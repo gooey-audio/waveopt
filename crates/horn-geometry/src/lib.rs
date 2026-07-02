@@ -1,0 +1,16 @@
+//! horn-geometry: Parametric horn/waveguide geometry generation.
+//!
+//! This crate generates horn and waveguide surface geometries from parametric
+//! descriptions. Supports axisymmetric (revolved), rectangular, and spline-defined
+//! freeform profiles.
+
+pub mod axisymmetric;
+pub mod error;
+pub mod params;
+pub mod profile;
+pub mod rectangular;
+pub mod spline;
+pub mod types;
+
+pub use params::HornParams;
+pub use types::*;

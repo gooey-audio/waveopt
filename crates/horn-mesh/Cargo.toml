@@ -1,0 +1,12 @@
+[package]
+name = "horn-mesh"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+horn-geometry = { path = "../horn-geometry" }
+stl_io.workspace = true
+nalgebra.workspace = true
+thiserror.workspace = true
+log.workspace = true

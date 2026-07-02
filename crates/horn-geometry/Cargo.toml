@@ -1,0 +1,11 @@
+[package]
+name = "horn-geometry"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+nalgebra = { workspace = true, features = ["serde-serialize"] }
+thiserror.workspace = true
+log.workspace = true

@@ -1,0 +1,53 @@
+# Optimization Problem: Waveguide Beamwidth Tuning
+# Optimize a rectangular waveguide for 90° × 60° coverage
+
+name = "90x60 waveguide beamwidth optimization"
+
+# Initial parameters
+[params]
+throat_radius = 0.0127
+throat_height = 0.0127
+mouth_radius = 0.12
+mouth_height = 0.08
+horn_length = 0.15
+mouth_roundover = 0.015
+
+# Parameter bounds for optimization
+[param_bounds.mouth_radius]
+min = 0.08
+max = 0.18
+
+[param_bounds.mouth_height]
+min = 0.05
+max = 0.12
+
+[param_bounds.horn_length]
+min = 0.08
+max = 0.25
+
+[param_bounds.mouth_roundover]
+min = 0.005
+max = 0.03
+
+# Frequencies to evaluate
+frequencies = [1000.0, 2000.0, 4000.0, 8000.0, 16000.0]
+
+# Optimization targets
+[targets]
+beamwidth = [90.0, 60.0]
+flatness_weight = 1.0
+smoothness_weight = 0.5
+min_roundover = 0.002
+
+# Optimizer settings
+[optimizer_settings]
+max_iterations = 30
+population_size = 15
+tolerance = 0.001
+method = "ParticleSwarm"
+
+# Speed of sound
+speed_of_sound = 343.0
+
+# Python solver path
+python_solver_path = "python/bem_solver/solve.py"

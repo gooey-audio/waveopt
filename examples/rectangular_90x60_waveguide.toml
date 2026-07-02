@@ -1,0 +1,36 @@
+# 90° × 60° Rectangular Waveguide
+# Suitable for a 1" compression driver
+
+horn_type = "Rectangular"
+
+# Throat (1", square)
+throat_radius = 0.0127      # half-width
+throat_height = 0.0127      # half-height
+
+# Mouth
+mouth_radius = 0.12          # half-width (90° coverage)
+mouth_height = 0.08          # half-height (60° coverage)
+
+# Waveguide depth
+horn_length = 0.15
+
+# OS waveguide profile for constant directivity
+flare_profile = "Oswg"
+
+# Mouth roundover
+mouth_roundover = 0.015
+
+# Mesh resolution
+circumferential_divisions = 64
+axial_divisions = 128
+
+# Wall thickness
+wall_thickness = 0.004
+
+# Simulation frequencies
+frequencies = [
+    500.0, 750.0, 1000.0, 1500.0, 2000.0,
+    3000.0, 5000.0, 8000.0, 12000.0, 16000.0,
+]
+
+speed_of_sound = 343.0

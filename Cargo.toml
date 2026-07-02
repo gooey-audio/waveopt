@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/horn-geometry",
+    "crates/horn-mesh",
+    "crates/horn-optimize",
+    "crates/horn-cli",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+repository = "https://github.com/gooey-audio/horn-optimizer"
+authors = ["Gooey Audio"]
+
+[workspace.dependencies]
+# Serialization
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+toml = "1.0"
+
+# Math & Geometry
+nalgebra = "0.35"
+
+# Mesh I/O
+stl_io = "0.11"
+
+# Optimization
+argmin = { version = "0.11", features = ["serde1"] }
+
+# CLI
+clap = { version = "4.6", features = ["derive"] }
+
+# Parallelism
+rayon = "1.12"
+
+# GPU (optional, feature-gated)
+# cust = { version = "0.3", optional = true }
+# cudarc = { version = "0.19", optional = true }
+
+# Logging
+log = "0.4"
+env_logger = "0.11"
+
+# Error handling
+thiserror = "2.0"
+anyhow = "1.0"
