@@ -27,11 +27,11 @@ def gmres_metal(
 ):
     """Right-Jacobi restarted GMRES with an independently checked true residual.
 
-    ``maxiter`` counts Arnoldi steps, not restart cycles. CPU is accepted only
-    for tests; the studio backend always explicitly selects METAL.
+    ``maxiter`` counts Arnoldi steps, not restart cycles. NUMPY selects CPU BLAS
+    with the same split-complex matvec and GMRES algorithm for benchmarking.
+    CPU selects Tinygrad's CPU runtime for tests. The studio uses METAL.
     """
-    from tinygrad import Tensor, TinyJit
-
+    started = time.perf_counter()
     a = np.asarray(matrix, dtype=np.complex64)
     b = np.asarray(rhs, dtype=np.complex128)
     n = len(b)
@@ -43,7 +43,14 @@ def gmres_metal(
         raise ValueError("invalid GMRES tolerance or iteration limit")
     norm_b = np.linalg.norm(b)
     if norm_b == 0:
-        return np.zeros(n, np.complex64), {"iterations": 0, "relative_residual": 0.0}
+        return np.zeros(n, np.complex64), {
+            "iterations": 0,
+            "relative_residual": 0.0,
+            "setup_s": time.perf_counter() - started,
+            "matvec_s": 0.0,
+            "residual_check_s": 0.0,
+            "host_iteration_s": 0.0,
+        }
     diagonal = np.diag(a).astype(np.complex128)
     if np.any(np.abs(diagonal) < np.finfo(np.float32).tiny):
         raise RuntimeError("Jacobi preconditioner has a zero diagonal")
@@ -51,19 +58,37 @@ def gmres_metal(
     scaled = (a * inverse[None, :]).astype(np.complex64)
     if not np.isfinite(scaled).all():
         raise RuntimeError("Jacobi-preconditioned matrix exceeds float32 range")
-    ar = Tensor(np.ascontiguousarray(scaled.real), device=device).realize()
-    ai = Tensor(np.ascontiguousarray(scaled.imag), device=device).realize()
+    ar, ai = np.ascontiguousarray(scaled.real), np.ascontiguousarray(scaled.imag)
+    if device != "NUMPY":
+        from tinygrad import Tensor, TinyJit
 
-    @TinyJit
-    def multiply(v):
-        real, imag = ar @ v, ai @ v
-        return (real[:, 0] - imag[:, 1]).stack(real[:, 1] + imag[:, 0], dim=1).realize()
+        ar = Tensor(ar, device=device).realize()
+        ai = Tensor(ai, device=device).realize()
+
+        @TinyJit
+        def multiply(v):
+            real, imag = ar @ v, ai @ v
+            return (
+                (real[:, 0] - imag[:, 1])
+                .stack(real[:, 1] + imag[:, 0], dim=1)
+                .realize()
+            )
+
+    matvec_s = 0.0
+    residual_check_s = 0.0
 
     def matvec(v):
+        nonlocal matvec_s
         if cancel is not None and cancel.is_set():
             raise Cancelled("cancelled")
+        t = time.perf_counter()
         split = np.stack((v.real, v.imag), axis=1).astype(np.float32)
-        out = multiply(Tensor(split, device=device)).numpy()
+        if device == "NUMPY":
+            real, imag = ar @ split, ai @ split
+            out = np.stack((real[:, 0] - imag[:, 1], real[:, 1] + imag[:, 0]), axis=1)
+        else:
+            out = multiply(Tensor(split, device=device)).numpy()
+        matvec_s += time.perf_counter() - t
         return out[:, 0].astype(np.float64) + 1j * out[:, 1].astype(np.float64)
 
     y = np.zeros(n, np.complex128)
@@ -73,6 +98,7 @@ def gmres_metal(
     # Use float64 host arithmetic for residual validation, not the GPU's
     # float32 matvec or the Hessenberg residual estimate.
     reference = a.astype(np.complex128)
+    setup_s = time.perf_counter() - started
     while steps < maxiter:
         beta = np.linalg.norm(residual)
         m = min(restart, maxiter - steps, n)
@@ -104,17 +130,27 @@ def gmres_metal(
                 pressure = inverse * candidate
                 # Check the actual float32 pressure sent back to Rust.
                 pressure = pressure.astype(np.complex64)
+                t = time.perf_counter()
                 residual = b - reference @ pressure.astype(np.complex128)
                 relative = float(np.linalg.norm(residual) / norm_b)
+                residual_check_s += time.perf_counter() - t
                 if np.isfinite(relative) and relative <= rtol:
                     return pressure, {
                         "iterations": steps,
                         "relative_residual": relative,
+                        "setup_s": setup_s,
+                        "matvec_s": matvec_s,
+                        "residual_check_s": residual_check_s,
+                        "host_iteration_s": time.perf_counter()
+                        - started
+                        - setup_s
+                        - matvec_s
+                        - residual_check_s,
                     }
                 y = pressure.astype(np.complex128) / inverse
                 break
     raise RuntimeError(
-        f"Metal GMRES did not converge after {steps} iterations (relative residual {relative:.3g})"
+        f"{device} GMRES did not converge after {steps} iterations (relative residual {relative:.3g})"
     )
 
 
@@ -126,7 +162,18 @@ class TinygradBem:
     kind = "local"
     auto_start = False
 
+    def __init__(self, *, device="METAL"):
+        if device not in ("METAL", "NUMPY"):
+            raise ValueError("backend device must be METAL or NUMPY")
+        self.device = device
+        if device == "NUMPY":
+            self.name = "numpy-gmres"
+            self.family = "numpy-gmres-v1"
+            self.label = "CPU BLAS GMRES (benchmark)"
+
     def available(self):
+        if self.device == "NUMPY":
+            return horn_bem() is not None
         return (
             sys.platform == "darwin"
             and importlib.util.find_spec("tinygrad") is not None
@@ -140,7 +187,7 @@ class TinygradBem:
             "label": self.label,
             "kind": self.kind,
             "state": "ready" if self.available() else "unavailable",
-            "message": "Experimental: Rust assembly + Metal matvecs, CPU Arnoldi; no LU fallback"
+            "message": f"Experimental: Rust assembly + {self.device} matvecs, CPU Arnoldi; no LU fallback"
             if self.available()
             else "Requires macOS, Python [tinygrad] extra, and the worktree horn-bem build",
         }
@@ -148,6 +195,8 @@ class TinygradBem:
     def start(self, warm_mesh=None):
         if not self.available():
             raise RuntimeError(self.status()["message"])
+        if self.device == "NUMPY":
+            return
         from tinygrad import Tensor
 
         Tensor([1.0], device="METAL").realize()
@@ -221,7 +270,9 @@ class TinygradBem:
                         ).reshape((n, n), order="F")
                         b = np.fromfile(Path(directory) / "rhs.bin", dtype="<c8")
                         started = time.monotonic()
-                        p, diagnostics = gmres_metal(a, b, cancel=cancel)
+                        p, diagnostics = gmres_metal(
+                            a, b, device=self.device, cancel=cancel
+                        )
                         solve_s = time.monotonic() - started
                         p.astype("<c8").tofile(Path(directory) / "pressure.bin")
                         proc.stdin.write(json.dumps({"solve_s": solve_s}) + "\n")

@@ -169,3 +169,113 @@ and per-iteration transfers, not just GPU execution. Increasing the sweep to 32
 frequencies does not overcome the current hybrid/transport overhead. Profiling
 and removing those round trips, then testing frequency concurrency, remain the
 next performance work.
+
+## Mesh-Size Crossover Benchmark
+
+Run the reproducible size sweep with:
+
+```bash
+python/.venv/bin/python scripts/dev/benchmark-metal-curve.py
+# Shorter diagnostic sweep:
+python/.venv/bin/python scripts/dev/benchmark-metal-curve.py --repeats 1 --frequencies 400 1000 8000 16000
+```
+
+The default sweep refines the same tuned Tritonia design using custom element
+sizes, producing 532, 970, 1490, 2492, 2526, and 4052 unknowns. All use the same
+32-frequency Full-tier frequency list and progressive order, regardless of mesh
+resolution. Each point performs three uncached sweeps with rotated backend order:
+
+- Existing Rust float32 LU, with its normal frequency scheduling.
+- CPU BLAS GMRES, using `TinygradBem(device="NUMPY")` in the benchmark only.
+- Tinygrad Metal GMRES, using the normal experimental backend.
+
+CPU and Metal GMRES share the exact same Jacobi preconditioner, float32
+split-complex matrix-vector formulation, host Arnoldi, restart size, iteration
+limit, and float64 true-residual validation. CPU uses NumPy BLAS, not Tinygrad's
+CPU compiler. They also share the same Rust assembly, field evaluation, and
+external-worker transport, so this comparison isolates matrix-vector execution
+much better than comparing Metal GMRES only with native LU. CPU GMRES is not
+registered as a new studio backend or selected automatically.
+
+The local NumPy 2.5.3 build uses Apple's Accelerate BLAS/LAPACK. The script also
+reports BLAS build metadata and explicit thread environment overrides. Library
+thread counts are not forced, so measurements use each backend's platform
+defaults. "Uncached" refers to bypassing simulation-result caches: runtime/JIT
+compiler caches can warm across frequencies and runs within this process. The
+matrix-vector timer includes float32 input packing, execution, and Metal
+upload/readback/JIT; the final conversion to a complex128 host vector is charged
+to host iteration work. These are whole matvec-path timings, not GPU kernel-only
+measurements.
+
+JSON lines report per-run wall times, summed assembly/RHS/solve/field stages,
+GMRES setup, matrix-vector execution (including transfer/JIT for Metal), host
+iteration work, true-residual validation, iterations, and acoustic error against
+Rust LU. `exchange_and_other_s` is the portion of Rust frequency-call time
+outside named stages, not a precise isolated I/O measurement. Rust LU stage
+sums span concurrent frequencies and must not be interpreted as wall times.
+
+The two meshes around 2500 unknowns deliberately bracket Rust's switch from
+parallel frequencies to one frequency at a time. Coarse meshes are used to
+measure performance, not to assert physical accuracy at 20 kHz. Every comparison
+checks both iterative backends against LU on the *same* mesh, with the same
+0.1% maximum relative acoustic-error threshold.
+
+### Measured Curve
+
+Measured on the same M4 Pro with NumPy 2.5.3 / Accelerate and Tinygrad 0.13.0.
+No explicit BLAS, OpenMP, or Rayon thread environment overrides were set. Each
+entry is the median of three complete uncached 32-frequency sweeps. This is
+18 comparisons (54 backend sweeps, 1728 frequency solves), not a fit or an
+extrapolation. Runtime/compiler caches were allowed to warm; simulation-result
+caches were bypassed.
+
+| Unknowns | Rust LU | CPU BLAS GMRES | Metal GMRES | Metal / CPU GMRES | Metal / LU |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 532 | 0.80 s | 1.11 s | 1.84 s | 1.65x | 2.31x |
+| 970 | 1.73 s | 2.51 s | 3.54 s | 1.41x | 2.05x |
+| 1490 | 3.44 s | 5.31 s | 6.40 s | 1.21x | 1.86x |
+| 2492 | 9.80 s | 14.39 s | 15.13 s | 1.05x | 1.54x |
+| 2526 | 11.40 s | 15.05 s | 16.25 s | 1.08x | 1.43x |
+| 4052 | 30.03 s | 39.45 s | 36.82 s | 0.93x | 1.23x |
+
+There is an observed **backend crossover against CPU GMRES somewhere between
+2526 and 4052 unknowns** for this design and sweep: Metal is about 6.7% faster
+at 4052. The gap is narrowing, but is not perfectly monotonic. At 4052, Metal
+ran in 36.45-37.79 s; CPU GMRES ran in 38.71-48.95 s. There is **no measured
+end-to-end crossover against Rust LU** up to the prototype's maximum tested
+size; Metal remains about 23% slower than LU at 4052.
+
+At 4052 unknowns, separately medianed serial GMRES stage totals were:
+
+| Stage, summed over 32 frequencies | CPU GMRES | Metal GMRES |
+| --- | ---: | ---: |
+| Rust assembly | 13.75 s | 13.36 s |
+| Iterative solve, including setup and host work | 12.75 s | 10.71 s |
+| Matrix-vector path, a subset of iterative solve | 5.97 s | 5.00 s |
+| External exchange and other unnamed frequency work | 12.80 s | 12.46 s |
+| Field evaluation | 0.38 s | 0.38 s |
+
+Metal's measured matrix-vector path is about 16% faster at this size, including
+its per-iteration transfers and JIT. At 1490 unknowns it was still much slower:
+1.51 s versus 0.43 s on CPU. The current GPU advantage at 4052 is real within
+this repeated sample, but is not sufficient to offset the hybrid's transport
+cost against the native solver. Stage medians are computed independently and
+need not sum to the median wall time. The backend improvement also includes
+differences in setup/host timing; it must not be attributed entirely to GPU
+kernel execution.
+
+Worst complex field-pressure relative error across all runs was `1.26e-4`
+(0.0126%); worst impedance relative error was `2.41e-5` (0.00241%). Every CPU
+and Metal GMRES result passed the true `2e-5` residual threshold. These are
+solver-agreement checks on each shared mesh, not proof that the coarse meshes
+are physically converged at 20 kHz.
+
+Next work: remove the dense binary exchange (about a third of Metal's time at
+4052), reduce host matrix copies/preconditioning setup, and keep Krylov vector
+operations GPU-resident. Do not claim or extrapolate a Rust-LU crossover beyond
+4096 unknowns without first revisiting memory limits and running larger cases.
+
+The updated Python suite passed all 27 tests (BEAT physics validation remains
+skipped). The CPU-only baseline tests also passed in an environment without
+Tinygrad: 8 passed, with the three Tinygrad/Metal cases skipped. Ruff lint and
+format checks passed for the new benchmark and changed numerical/test modules.
