@@ -132,3 +132,40 @@ new Python files; a broader check still reports pre-existing FastAPI default
 argument and broad-exception warnings in `server.py`. WebAssembly, TypeScript,
 and the production web build passed. The standalone worktree studio is running
 on port 8766; the original checkout's port 8765 server was left running.
+
+## 32-Frequency Full Sweep
+
+The full studio sweep was also compared on tuned Tritonia's Full mesh (1508
+unknowns): 32 log-spaced frequencies from 250 Hz to 20 kHz, delivered in the
+studio's progressive order. Three uncached runs reused the exact same prebuilt
+mesh for both backends and alternated backend execution order. Wall-clock timing
+includes backend preparation, subprocess startup, transfers, solve, and field
+evaluation, but excludes shared meshing and subsequent acoustic scoring. Metal
+compiler caches were already populated by earlier development tests; these are
+not pristine first-install timings. Rust retains parallel-frequency scheduling;
+Metal remains serial.
+
+| Run | Execution order | Rust CPU | Hybrid Metal |
+| --- | --- | ---: | ---: |
+| 1 | Rust, Metal | 3.56 s | 7.46 s |
+| 2 | Metal, Rust | 3.63 s | 6.95 s |
+| 3 | Rust, Metal | 3.50 s | 6.45 s |
+| Median | | 3.56 s | 6.95 s |
+
+The ratio of median times is **1.95x**: Metal is approximately **95% slower**,
+not faster, on this design. This is a small repeated development benchmark, not
+a claim about every geometry or GPU.
+
+Both backends returned all 32 frequencies and scored **76.7** on every run.
+Worst complex field-pressure relative error was `9.75e-5` (0.00975%); worst
+impedance relative error was `1.87e-5` (0.00187%). All independently checked
+residuals were below `2e-5`, with 14-44 GMRES iterations per frequency.
+
+On run 2, Metal's serial stage totals were approximately 2.78 s assembly,
+0.05 s RHS, 2.15 s iterative solve, and 0.21 s field evaluation. Roughly another
+1.72 s inside the Rust frequency calls was outside those named stages, including
+the external-worker exchange. The solve time itself also includes host Arnoldi
+and per-iteration transfers, not just GPU execution. Increasing the sweep to 32
+frequencies does not overcome the current hybrid/transport overhead. Profiling
+and removing those round trips, then testing frequency concurrency, remain the
+next performance work.
