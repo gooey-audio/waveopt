@@ -51,7 +51,8 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
    Ath's Tritonia is exactly `α = 48.5 − 7 cos⁵(2θ) − 16 sin¹²(θ)` with `s(θ) = 0.7 + 0.2 cos²θ`. That is the default preset. Optional *spiral twist* rotates the crease phase with depth.
 5. **Morph onto the rim.** `r = r_osse(z) + w(t)·(R_rim(θ) − r_osse(L))`, with `w = ((t − fixed)/(1 − fixed))^rate`.
 6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact.
-7. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
+7. **Reference presets.** "ES-800 (approx.)" stands in for Joseph Crowe's ES-800 bi-radial wood horn, so you can compare against it. It uses the published 300×152 mm outline and 1" throat on a 4 × M6 / 76 mm bolt circle, free-standing. The real horn's spiral flare and rolled lips can't be modelled exactly; instead the depth is tuned so the simulated horizontal beamwidth follows the published measurement: about 110° to 10 kHz, ~74° at 16 kHz.
+8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
 
 ### Symmetry and cost
 
