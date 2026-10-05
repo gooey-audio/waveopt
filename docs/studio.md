@@ -74,6 +74,10 @@ The UI shows a cost badge.
 
 All parts are meshed by a contour loft. Rings are sampled at equal arc length, neighbouring rings are stitched in θ order (conforming by construction), and vertices sit exactly on the symmetry planes. Element sizes are graded from throat to mouth to baffle to rear, like Ath/Boundary Lab: Quick uses 5/11/24/45 mm and Full uses 3/6.5/15/32 mm.
 
+These are target spacings, not maximum triangle edges or frequency-validity guarantees. Studio reports the **actual longest triangle edge per physical tag** (horn, source, enclosure) and, at the requested maximum frequency, `elements/wavelength = c/(f h)` and `kh = 2 pi f h/c`, where `h` is that edge in metres and `c = 343 m/s`. It also reports `c/(6 h)` as a conservative **6 elements/wavelength guideline frequency**, not a validated accuracy ceiling. Meeting this guideline does not establish convergence; exceeding it flags potential underresolution, including on the enclosure even when the horn is finer.
+
+An underresolution warning stays visible during and after simulation, including cached runs, and is included with the score/report. Adaptive or high-order quadrature improves integral evaluation on the existing mesh; **quadrature accuracy is not discretization accuracy**. Reliable high-frequency plots and scores require mesh-convergence checks. Studio neither truncates the requested frequency range nor silently increases mesh sizes/cost to satisfy the guideline.
+
 **Solvers.** Three backends share one request/response shape (`jobs.Backend`):
 
 - **horn-bem** (default, `crates/horn-bem`): native Rust collocation Burton–Miller with constant elements, analytic singular terms, kh-adaptive quadrature, rayon and faer LU. It needs no Julia and runs a Quick sweep in about 3 s locally. It is cross-checked against BEAT on real waveguide meshes (`docs/benchmarks.md`).
@@ -93,6 +97,8 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 |---|---|---|
 | Quick | quick | 16 log-spaced, 400 Hz–16 kHz |
 | Full | full | 32 log-spaced, 250 Hz–20 kHz |
+
+These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
 Measured times are in `docs/benchmarks.md`.
 

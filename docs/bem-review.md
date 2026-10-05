@@ -149,6 +149,20 @@ The original narrow-window case was also exercised through fresh `horn-cli` and
 `horn-bem` binaries: it now produces an unreduced 2150-triangle mesh and completes
 a finite f64 solve at 2 kHz.
 
+### Resolution mitigation
+
+Mesh summaries now include actual longest edges by physical tag. Studio converts
+them to minimum elements/wavelength, maximum `kh`, and the conservative
+`c/(6 h)` guideline frequency at the requested upper frequency. It displays a
+persistent warning when a region exceeds that guideline, with expandable
+per-region details, and includes the warning with the score/report. Cached jobs
+replay the same diagnostics. The mesh cache version is bumped to invalidate
+pre-fix results, including results computed with incorrect symmetry.
+
+Neither the frequency list nor mesh density is silently changed. Full is now
+described as a finer screening budget, not a validated 16-20 kHz mesh. These
+changes expose uncertainty rather than correcting the discretization error.
+
 ### Reproducible refinement study
 
 `scripts/dev/bem_convergence.py` runs three or more mesh sizes through native
@@ -196,3 +210,13 @@ steps and no exact reference. Further refinement, off-plane fields, narrow
 features, frequency sampling and higher-order/scalable formulations remain
 follow-up work. The second high finding is mitigated by diagnostics and honest
 reporting, not fully numerically resolved.
+
+### Quality gates
+
+- Full Rust workspace release tests passed (59 tests and one doctest).
+- Python suite: 26 passed, one BEAT validation module skipped.
+- Native CLI/solver, WASM and frontend production builds passed.
+- Workspace Clippy completed with existing warnings in unrelated code; scoped
+  Python lint and whitespace checks passed.
+- The refinement tool's nonzero exits for Round OS and Vortex are measured
+  tolerance failures, not test harness failures. They remain follow-up work.

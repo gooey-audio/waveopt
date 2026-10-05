@@ -92,6 +92,7 @@ export class ResultsPanel {
   private printBody!: HTMLDivElement;
   private exploreBody!: HTMLDivElement;
   private meshNote!: HTMLSpanElement;
+  private meshResolution = h("div", "mesh-resolution");
   private exploreId: string | null = null;
   private varyThroat = h("input");
   private exploreTimer = 0;
@@ -115,7 +116,7 @@ export class ResultsPanel {
       o.value = v;
       this.tierSel.appendChild(o);
     }
-    this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz.";
+    this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. These are requested ranges, not validated accuracy limits; check mesh resolution.";
     this.backendSel.title = "Where the BEM solve runs";
     this.runBtn.addEventListener("click", () => this.submit());
     this.cancelBtn.addEventListener("click", () => this.cancel());
@@ -126,7 +127,7 @@ export class ResultsPanel {
     auto.title = "Re-run a Quick simulation 1.5 s after you stop editing (cancels the previous run)";
     auto.append(this.autoChk, document.createTextNode(" Auto-run quick check after edits"));
     this.bar.appendChild(h("div"));
-    runBody.append(row, this.status, auto, this.bar, this.msg);
+    runBody.append(row, this.status, auto, this.bar, this.msg, this.meshResolution);
     this.backendSel.addEventListener("change", () => this.renderStatus());
 
     const [scoreCard, sb] = card("Verdict", "heuristic score");
@@ -229,6 +230,7 @@ export class ResultsPanel {
     const design = structuredClone(this.getDesign());
     this.stop?.();
     this.run = { rows: [], analysis: null, angles: [], design, meshSummary: null };
+    this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
     this.cancelBtn.disabled = false;
@@ -255,6 +257,7 @@ export class ResultsPanel {
       case "mesh":
         this.run.meshSummary = e.summary;
         if (e.summary) this.meshNote.textContent = `${e.summary.triangles} triangles · symmetry ${e.summary.symmetry}`;
+        this.renderMeshResolution();
         break;
       case "freq": {
         if (!this.run.angles.length) this.run.angles = Array.from({ length: e.spl_h.length }, (_, i) => -180 + (360 * i) / (e.spl_h.length - 1));
@@ -287,6 +290,28 @@ export class ResultsPanel {
   private setProgress(frac: number | null, text: string) {
     if (frac !== null) (this.bar.firstChild as HTMLElement).style.width = `${Math.round(frac * 100)}%`;
     this.msg.textContent = text;
+  }
+
+  private renderMeshResolution() {
+    const b = this.meshResolution;
+    b.replaceChildren();
+    const r = this.run.meshSummary?.resolution;
+    if (!r) return;
+    if (r.warning) {
+      const notes = h("ul", "notes");
+      const li = h("li");
+      li.setAttribute("role", "alert");
+      li.append(h("span", "icon-warn", "!"), h("span", "", r.warning));
+      notes.appendChild(li);
+      b.appendChild(notes);
+    }
+    const details = h("details");
+    details.appendChild(h("summary", "muted", `Mesh resolution at ${fmtHz(r.max_frequency_hz)} Hz`));
+    for (const t of r.tags) {
+      details.appendChild(h("p", "muted", `${t.name}: longest edge ${t.max_edge_mm.toFixed(2)} mm; ${t.elements_per_wavelength.toFixed(2)} elements/wavelength; kh ${t.kh.toFixed(2)}; 6 elements/wavelength guideline at ${fmtHz(t.guideline_frequency_hz)} Hz.`));
+    }
+    details.appendChild(h("p", "muted", "Conservative guideline only, not a validated accuracy ceiling. Meeting it does not establish mesh convergence. Quadrature accuracy is not discretization accuracy."));
+    b.appendChild(details);
   }
 
   // -------------------------------------------------------- instant checks

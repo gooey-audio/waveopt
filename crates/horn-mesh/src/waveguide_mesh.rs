@@ -7,6 +7,7 @@
 //! Units are millimetres; the throat is at z = 0 and the baffle plane at
 //! z = depth.
 
+use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 use horn_geometry::waveguide::design::{Ledge, MountMode, WaveguideDesign};
@@ -41,7 +42,7 @@ impl MeshSizing {
         Self { throat: 5.0, mouth: 11.0, baffle: 24.0, rear: 45.0 }
     }
 
-    /// Detailed run, valid towards 16–20 kHz in the horn.
+    /// Finer screening mesh; frequency accuracy requires a mesh-convergence study.
     pub fn full() -> Self {
         Self { throat: 3.0, mouth: 6.5, baffle: 15.0, rear: 32.0 }
     }
@@ -742,10 +743,21 @@ pub struct BemSummary {
     pub closed: bool,
     pub min_shape_ratio: f64,
     pub max_edge_mm: f64,
+    /// Actual longest triangle edge for each physical tag, not target sizing.
+    pub max_edge_mm_by_tag: BTreeMap<u32, f64>,
 }
 
 pub fn bem_summary(mesh: &TaggedMesh) -> BemSummary {
     let st = mesh.size_stats();
+    let mut max_edge_mm_by_tag = BTreeMap::<u32, f64>::new();
+    for (t, &tag) in mesh.triangles.iter().zip(&mesh.tags) {
+        let a = mesh.vertices[t[0] as usize];
+        let b = mesh.vertices[t[1] as usize];
+        let c = mesh.vertices[t[2] as usize];
+        let longest = norm(sub(b, a)).max(norm(sub(c, b))).max(norm(sub(a, c)));
+        let max_edge = max_edge_mm_by_tag.entry(tag).or_default();
+        *max_edge = max_edge.max(longest);
+    }
     BemSummary {
         symmetry: mesh.symmetry,
         triangles: mesh.triangles.len(),
@@ -754,6 +766,7 @@ pub fn bem_summary(mesh: &TaggedMesh) -> BemSummary {
         closed: mesh.edge_report().is_closed(),
         min_shape_ratio: st.min_shape_ratio,
         max_edge_mm: st.max_edge,
+        max_edge_mm_by_tag,
     }
 }
 
@@ -761,6 +774,21 @@ pub fn bem_summary(mesh: &TaggedMesh) -> BemSummary {
 mod tests {
     use super::*;
     use horn_geometry::waveguide::presets;
+
+    #[test]
+    fn summary_measures_longest_edges_by_tag() {
+        let mesh = TaggedMesh {
+            vertices: vec![[0.0, 0.0, 0.0], [3.0, 0.0, 0.0], [0.0, 4.0, 0.0], [0.0, 0.0, 12.0]],
+            triangles: vec![[0, 1, 2], [0, 2, 3], [0, 1, 2]],
+            tags: vec![TAG_HORN, TAG_HORN, TAG_SOURCE],
+            symmetry: Symmetry::Off,
+        };
+        let summary = bem_summary(&mesh);
+        assert_eq!(summary.max_edge_mm_by_tag.len(), 2);
+        assert_eq!(summary.max_edge_mm_by_tag[&TAG_HORN], 160f64.sqrt());
+        assert_eq!(summary.max_edge_mm_by_tag[&TAG_SOURCE], 5.0);
+        assert_eq!(summary.max_edge_mm, summary.max_edge_mm_by_tag[&TAG_HORN]);
+    }
 
     #[test]
     fn bem_bodies_are_closed_and_outward() {

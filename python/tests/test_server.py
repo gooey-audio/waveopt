@@ -3,10 +3,11 @@
 import time
 
 import numpy as np
+import pytest
 from fastapi.testclient import TestClient
 
 from waveopt_studio import geometry
-from waveopt_studio.jobs import JobManager, progressive_order
+from waveopt_studio.jobs import JobManager, MESH_VERSION, METRICS_VERSION, TIERS, mesh_resolution, progressive_order
 from waveopt_studio.server import create_app
 
 
@@ -57,6 +58,50 @@ def test_progressive_order_is_a_permutation():
         assert sorted(o) == list(range(n))
         if n > 2:
             assert o[:2] == [0, n - 1]
+
+
+def test_mesh_resolution_calculations():
+    summary = {"max_edge_mm_by_tag": {"1": 10.0, "2": 2.0, "3": 50.0}}
+    report = mesh_resolution(summary, 16000.0)
+    horn, source, enclosure = report["tags"]
+    assert horn["elements_per_wavelength"] == pytest.approx(343 / (16000 * 0.01))
+    assert horn["kh"] == pytest.approx(2 * np.pi * 16000 * 0.01 / 343)
+    assert enclosure["guideline_frequency_hz"] == pytest.approx(343 / (6 * 0.05))
+    assert not source["underresolved"]
+    assert report["underresolved"]
+    assert "horn, enclosure" in report["warning"]
+    assert "not a validated accuracy ceiling" in report["warning"]
+    boundary = mesh_resolution(summary, enclosure["guideline_frequency_hz"])
+    assert not boundary["underresolved"] and boundary["warning"] is None
+
+
+def test_resolution_survives_disk_cache_and_report(tmp_path, monkeypatch):
+    # The pipeline test needs no external mesher or solver binary.
+    monkeypatch.setattr(geometry, "bem_mesh", lambda *args: {
+        "summary": {"triangles": 3, "symmetry": "xy", "max_edge_mm_by_tag": {"1": 10.0, "2": 2.0, "3": 50.0}},
+        "mesh": {"symmetry": "xy"}, "sizing": {}, "throat_radius": 12.7,
+    })
+    fb = FakeBackend()
+    mgr = JobManager({"fake": fb}, cache_dir=tmp_path)
+    job = mgr.submit({}, "quick", "fake")
+    wait(job)
+    assert job.state == "done", job.error
+    mesh = next(e["summary"] for e in job.events if e["type"] == "mesh")
+    resolution = mesh["resolution"]
+    assert resolution["max_frequency_hz"] == max(TIERS["quick"]["freqs"])
+    assert job.analysis["mesh_resolution"] == resolution
+    assert resolution["warning"] in job.analysis["notes_bad"]
+    assert sorted(r["freq"] for r in job.results) == TIERS["quick"]["freqs"]
+    # A new manager must replay the warning from disk, without meshing again.
+    monkeypatch.setattr(geometry, "bem_mesh", lambda *args: pytest.fail("cached job remeshed"))
+    again = JobManager({"fake": fb}, cache_dir=tmp_path).submit({}, "quick", "fake")
+    assert again.cached and fb.calls == 1
+    assert again.analysis["mesh_resolution"] == resolution
+    assert resolution["warning"] in again.analysis["notes_bad"]
+    assert next(e["summary"] for e in again.events if e["type"] == "mesh") == mesh
+    # The previous mesher's cache key cannot be reused after the symmetry fix.
+    old_key = geometry.design_hash({}, "quick", "fake", METRICS_VERSION, MESH_VERSION - 1, TIERS["quick"])
+    assert job.key != old_key
 
 
 def test_job_runs_and_caches(tmp_path):

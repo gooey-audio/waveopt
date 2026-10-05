@@ -20,13 +20,13 @@ from typing import Protocol
 import numpy as np
 
 from . import geometry, metrics
-from .beat.request import SolveSpec
+from .beat.request import C, TAG_NAMES, SolveSpec
 from .config import RUNS_DIR
 
 log = logging.getLogger(__name__)
 
 METRICS_VERSION = 5
-MESH_VERSION = 2  # bump when the Rust mesher changes (invalidates cached results)
+MESH_VERSION = 3  # symmetry detection and actual per-tag edge diagnostics
 
 
 def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:
@@ -37,6 +37,41 @@ TIERS: dict[str, dict] = {
     "quick": {"mesh": "quick", "freqs": tier_frequencies(400, 16000, 16), "step": 5.0, "label": "Quick (16 freqs to 16 kHz)"},
     "full": {"mesh": "full", "freqs": tier_frequencies(250, 20000, 32), "step": 5.0, "label": "Full (32 freqs to 20 kHz)"},
 }
+
+
+def mesh_resolution(summary: dict, max_frequency_hz: float) -> dict:
+    """Conservative longest-edge guideline, not a validated accuracy ceiling."""
+    tags = []
+    for tag, edge_mm in sorted(summary["max_edge_mm_by_tag"].items(), key=lambda item: int(item[0])):
+        edge_m = edge_mm / 1000.0
+        guideline_hz = C / (6 * edge_m)
+        tags.append({
+            "tag": int(tag),
+            "name": TAG_NAMES.get(int(tag), f"tag{tag}"),
+            "max_edge_mm": edge_mm,
+            "elements_per_wavelength": C / (max_frequency_hz * edge_m),
+            "kh": 2 * np.pi * max_frequency_hz * edge_m / C,
+            "guideline_frequency_hz": guideline_hz,
+            "underresolved": max_frequency_hz > guideline_hz,
+        })
+    coarse = [t["name"] for t in tags if t["underresolved"]]
+    warning = None
+    if coarse:
+        warning = (
+            f"Mesh underresolved at {max_frequency_hz:g} Hz on {', '.join(coarse)} "
+            "relative to the conservative 6 elements/wavelength guideline (actual longest triangle edges). "
+            "This is a guideline, not a validated accuracy ceiling. "
+            "Accurate quadrature does not ensure discretization accuracy; plots and scores need "
+            "mesh-convergence checks. Requested frequencies are unchanged."
+        )
+    return {
+        "max_frequency_hz": max_frequency_hz,
+        "sound_speed_m_s": C,
+        "guideline_elements_per_wavelength": 6,
+        "tags": tags,
+        "underresolved": bool(coarse),
+        "warning": warning,
+    }
 
 
 def progressive_order(n: int) -> list[int]:
@@ -192,6 +227,7 @@ class JobManager:
         job.state = "meshing"
         job.emit("status", stage="meshing", message="Meshing BEM body…")
         bem = geometry.bem_mesh(job.design, tier["mesh"])
+        bem["summary"]["resolution"] = mesh_resolution(bem["summary"], max(tier["freqs"]))
         job.emit("mesh", summary=bem["summary"], sizing=bem["sizing"])
         backend = self.backends[job.backend]
         freqs = tier["freqs"]
@@ -225,7 +261,7 @@ class JobManager:
 
         try:
             summary = backend.solve(bem, spec, on_result, job.cancel)
-        except Exception as exc:
+        except Exception:
             if job.cancel.is_set():
                 job.state = "cancelled"
                 job.emit("cancelled")
@@ -236,14 +272,14 @@ class JobManager:
             job.emit("cancelled")
             return
         angles = np.asarray(summary["layout"]["angles_deg"], float)
-        job.analysis = self._analyze(job.results, angles, throat_area)
+        job.analysis = self._analyze(job.results, angles, throat_area, bem["summary"]["resolution"])
         self._save_cache(job, angles, throat_area, bem["summary"], summary["elapsed_s"])
         job.emit("analysis", analysis=job.analysis, solve_s=round(summary["elapsed_s"], 1))
         job.state = "done"
         job.emit("done")
 
     @staticmethod
-    def _analyze(results: list[dict], angles: np.ndarray, throat_area: float) -> dict:
+    def _analyze(results: list[dict], angles: np.ndarray, throat_area: float, resolution: dict) -> dict:
         p = metrics.Polars(
             np.array([r["freq"] for r in results]),
             angles,
@@ -252,7 +288,11 @@ class JobManager:
             np.array([r.get("z", np.nan) for r in results], dtype=complex),
             throat_area,
         )
-        return metrics.analyze(p)
+        analysis = metrics.analyze(p)
+        analysis["mesh_resolution"] = resolution
+        if resolution["warning"]:
+            analysis["notes_bad"].insert(0, resolution["warning"])
+        return analysis
 
     def _cache_path(self, key: str) -> Path:
         return self.cache_dir / f"{key}.json"
@@ -300,7 +340,7 @@ class JobManager:
                 total=len(data["results"]),
                 elapsed_s=0.0,
             )
-        job.analysis = self._analyze(job.results, np.asarray(data["angles"]), throat_area)
+        job.analysis = self._analyze(job.results, np.asarray(data["angles"]), throat_area, data["mesh"]["resolution"])
         job.emit("analysis", analysis=job.analysis, solve_s=data.get("solve_s"), cached=True)
         job.state = "done"
         job.emit("done")
