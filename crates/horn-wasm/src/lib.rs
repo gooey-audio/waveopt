@@ -1,0 +1,149 @@
+//! horn-wasm: browser bindings for the waveguide geometry (live preview,
+//! instant checks, profile curves). The same Rust code generates the BEM
+//! and print meshes on the server, so what you see is what gets simulated.
+
+use horn_geometry::waveguide::{checks, presets, shapes, HornSurface, WaveguideDesign};
+use horn_mesh::waveguide_mesh::{bem_body, print_body, MeshSizing, TaggedMesh};
+use serde_json::json;
+use wasm_bindgen::prelude::*;
+
+fn parse(design_json: &str) -> Result<WaveguideDesign, JsValue> {
+    serde_json::from_str(design_json).map_err(|e| JsValue::from_str(&format!("design JSON: {e}")))
+}
+
+/// Indexed triangle mesh handed to three.js.
+#[wasm_bindgen]
+pub struct MeshBuffers {
+    positions: Vec<f32>,
+    indices: Vec<u32>,
+    tags: Vec<u8>,
+    info: String,
+}
+
+#[wasm_bindgen]
+impl MeshBuffers {
+    #[wasm_bindgen(getter)]
+    pub fn positions(&self) -> Vec<f32> {
+        self.positions.clone()
+    }
+    #[wasm_bindgen(getter)]
+    pub fn indices(&self) -> Vec<u32> {
+        self.indices.clone()
+    }
+    /// Per-triangle physical tag (1 horn, 2 source, 3 enclosure, 4 front, 5 outer).
+    #[wasm_bindgen(getter)]
+    pub fn tags(&self) -> Vec<u8> {
+        self.tags.clone()
+    }
+    /// JSON with report/summary data for this mesh.
+    #[wasm_bindgen(getter)]
+    pub fn info(&self) -> String {
+        self.info.clone()
+    }
+}
+
+fn buffers(m: &TaggedMesh, info: serde_json::Value) -> MeshBuffers {
+    MeshBuffers {
+        positions: m.vertices.iter().flat_map(|v| [v[0] as f32, v[1] as f32, v[2] as f32]).collect(),
+        indices: m.triangles.iter().flat_map(|t| *t).collect(),
+        tags: m.tags.iter().map(|&t| t as u8).collect(),
+        info: info.to_string(),
+    }
+}
+
+/// All built-in presets (JSON array).
+#[wasm_bindgen]
+pub fn presets_json() -> String {
+    serde_json::to_string(&presets::all()).unwrap_or_else(|_| "[]".into())
+}
+
+/// Printable part for the 3D view. `detail` scales element size (1 = fine, 2 = drag preview).
+#[wasm_bindgen]
+pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue> {
+    let d = parse(design_json)?;
+    if let Err(e) = d.validate() {
+        return Err(JsValue::from_str(&e.join("; ")));
+    }
+    let p = print_body(&d, &MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)));
+    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes })))
+}
+
+/// The BEM body that the solver sees (reduced by symmetry).
+#[wasm_bindgen]
+pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
+    let d = parse(design_json)?;
+    if let Err(e) = d.validate() {
+        return Err(JsValue::from_str(&e.join("; ")));
+    }
+    let sizing = MeshSizing::by_name(tier).unwrap_or_else(MeshSizing::quick);
+    let m = bem_body(&d, &sizing);
+    Ok(buffers(&m, json!({ "summary": horn_mesh::waveguide_mesh::bem_summary(&m) })))
+}
+
+/// Instant checks (JSON).
+#[wasm_bindgen]
+pub fn check_json(design_json: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    serde_json::to_string(&checks::instant_report(&d)).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Validation errors (JSON array of strings, empty when valid).
+#[wasm_bindgen]
+pub fn validate_json(design_json: &str) -> String {
+    match parse(design_json) {
+        Ok(d) => match d.validate() {
+            Ok(()) => "[]".into(),
+            Err(e) => serde_json::to_string(&e).unwrap_or_default(),
+        },
+        Err(e) => serde_json::to_string(&vec![e.as_string().unwrap_or_default()]).unwrap_or_default(),
+    }
+}
+
+/// 2D curves for the profile editor: horizontal/vertical/diagonal
+/// meridians (z, r), the rim and faceplate outlines, and cross-sections.
+#[wasm_bindgen]
+pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    let s = HornSurface::new(&d);
+    let n = n.clamp(16, 400);
+    let meridian = |theta: f64| -> Vec<[f64; 2]> {
+        (0..=n)
+            .map(|i| {
+                let u = i as f64 / n as f64;
+                let z = d.depth * (1.0 - (1.0 - u).powi(2));
+                [z, s.radius(z, theta)]
+            })
+            .collect()
+    };
+    let pi = std::f64::consts::PI;
+    let outline = |o: &shapes::Outline| -> Vec<[f64; 2]> { (0..=180).map(|i| o.point(i as f64 * 2.0 * pi / 180.0)).collect() };
+    let section = |frac: f64| -> Vec<[f64; 2]> {
+        let z = frac * d.depth;
+        (0..=180)
+            .map(|i| {
+                let t = i as f64 * 2.0 * pi / 180.0;
+                let r = s.radius(z, t);
+                [r * t.cos(), r * t.sin()]
+            })
+            .collect()
+    };
+    let alpha: Vec<[f64; 2]> = (0..=180)
+        .map(|i| {
+            let t = i as f64 * 2.0 * pi / 180.0;
+            [t.to_degrees(), 2.0 * s.alpha(t, 1.0).to_degrees()]
+        })
+        .collect();
+    let sections: Vec<Vec<[f64; 2]>> = [0.25, 0.5, 0.75, 0.9].iter().map(|&f| section(f)).collect();
+    Ok(json!({
+        "h": meridian(0.0),
+        "v": meridian(0.5 * pi),
+        "d": meridian(0.25 * pi),
+        "rim": outline(&shapes::rim_outline(&d)),
+        "plate": outline(&shapes::plate_outline(&d)),
+        "sections": sections,
+        "coverage": alpha,
+        "depth": d.depth,
+        "throat_radius": d.throat_radius(),
+    })
+    .to_string())
+}

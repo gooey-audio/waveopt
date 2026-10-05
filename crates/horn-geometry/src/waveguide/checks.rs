@@ -1,0 +1,219 @@
+//! Instant (no-solver) design checks: rule-of-thumb acoustics, geometric
+//! sanity and printability. These run on every slider move.
+
+use std::f64::consts::PI;
+
+use serde::{Deserialize, Serialize};
+
+use super::design::WaveguideDesign;
+use super::shapes::{plate_size, rim_outline};
+use super::surface::HornSurface;
+use super::symmetry::{detect, Symmetry};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Finding {
+    pub level: Level,
+    pub code: String,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct InstantReport {
+    pub symmetry: Symmetry,
+    /// Relative solve cost versus a quarter model (1, ~8 or ~64 for LU).
+    pub solve_cost_factor: f64,
+    /// Nominal full coverage angles at the mouth (deg): horizontal, vertical, diagonal.
+    pub coverage_deg: [f64; 3],
+    /// Keele pattern-control frequency estimate (Hz) per plane: H, V.
+    pub pattern_control_hz: [f64; 2],
+    pub throat_wall_angle_deg: f64,
+    /// Smallest wall angle at the rim (deg from axis); ~90 means tangent to the baffle.
+    pub min_mouth_wall_angle_deg: f64,
+    /// Smallest dr/dz along any meridian (negative = the wall pinches inward).
+    pub min_flare_slope: f64,
+    /// Smallest cross-section radius of curvature at 80% depth (mm).
+    pub min_crease_radius_mm: f64,
+    pub plate_size_mm: [f64; 2],
+    pub overall_depth_mm: f64,
+    pub fits_bed: bool,
+    pub findings: Vec<Finding>,
+}
+
+pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
+    let s = HornSurface::new(d);
+    let mut findings = Vec::new();
+    let mut push = |level, code: &str, message: String| findings.push(Finding { level, code: code.into(), message });
+
+    if let Err(errs) = d.validate() {
+        for e in errs {
+            push(Level::Error, "invalid", e);
+        }
+    }
+
+    let symmetry = detect(d);
+    let solve_cost_factor = match symmetry {
+        Symmetry::Xy => 1.0,
+        Symmetry::X => 8.0,
+        Symmetry::Off => 64.0,
+    };
+    if symmetry != Symmetry::Xy {
+        push(
+            Level::Info,
+            "symmetry",
+            format!(
+                "Mirror symmetry is {}: the BEM model is {}× larger than a quarter model (≈{}× slower).",
+                symmetry.as_str(),
+                4 / symmetry.factor(),
+                solve_cost_factor
+            ),
+        );
+    }
+
+    // Nominal coverage: twice the OS-SE asymptotic half-angle, including
+    // crease layers. Rule-of-thumb only; BEM gives the real beamwidth.
+    let cov = |theta: f64| 2.0 * s.alpha(theta, 1.0).to_degrees();
+    let coverage_deg = [cov(0.0), cov(0.5 * PI), cov(0.25 * PI)];
+    let rim = rim_outline(d);
+    let w_h = 2.0 * rim.radius(0.0) / 1000.0;
+    let w_v = 2.0 * rim.radius(0.5 * PI) / 1000.0;
+    let keele = |theta_deg: f64, w: f64| 25_300.0 / (theta_deg.max(1.0) * w.max(1e-6));
+    let pattern_control_hz = [keele(coverage_deg[0], w_h), keele(coverage_deg[1], w_v)];
+
+    let throat_wall_angle_deg = s.wall_angle(1e-3 * d.depth, 0.0).to_degrees();
+    let n_theta = 72;
+    let thetas: Vec<f64> = (0..n_theta).map(|i| (i as f64 + 0.25) * 2.0 * PI / n_theta as f64).collect();
+    let min_mouth_wall_angle_deg = thetas
+        .iter()
+        .map(|&th| s.wall_angle(d.depth * 0.9995, th).to_degrees())
+        .fold(f64::INFINITY, f64::min);
+    if min_mouth_wall_angle_deg < 60.0 {
+        push(
+            Level::Warn,
+            "mouth_angle",
+            format!(
+                "Wall meets the baffle at only {:.0}° from the axis somewhere on the rim; expect mouth diffraction. Raise term_s or term_q, or lower guide_fraction.",
+                min_mouth_wall_angle_deg
+            ),
+        );
+    }
+
+    let nz = 120;
+    let mut min_flare_slope = f64::INFINITY;
+    for &th in &thetas {
+        let mut prev = s.radius(0.0, th);
+        for i in 1..=nz {
+            let z = d.depth * i as f64 / nz as f64;
+            let r = s.radius(z, th);
+            min_flare_slope = min_flare_slope.min((r - prev) / (d.depth / nz as f64));
+            prev = r;
+        }
+    }
+    if min_flare_slope < 0.0 {
+        push(
+            Level::Warn,
+            "pinch",
+            "The wall narrows somewhere along the horn (the morph shrinks the section). This creates reflections and needs support when printing mouth-up. Raise guide_fraction or the morph rate.".into(),
+        );
+    }
+
+    // Cross-section curvature at 80% depth (polar curve curvature).
+    let z = 0.8 * d.depth;
+    let m = 720;
+    let mut min_crease_radius_mm = f64::INFINITY;
+    let h = 2.0 * PI / m as f64;
+    for i in 0..m {
+        let th = i as f64 * h;
+        let r = s.radius(z, th);
+        let r1 = (s.radius(z, th + h) - s.radius(z, th - h)) / (2.0 * h);
+        let r2 = (s.radius(z, th + h) - 2.0 * r + s.radius(z, th - h)) / (h * h);
+        let num = (r * r + r1 * r1).powf(1.5);
+        let den = r * r + 2.0 * r1 * r1 - r * r2;
+        if den > 1e-12 {
+            min_crease_radius_mm = min_crease_radius_mm.min(num / den);
+        } else {
+            // Locally concave section (a crease ridge pointing inward).
+            min_crease_radius_mm = min_crease_radius_mm.min((num / den.abs().max(1e-12)).min(1e6));
+        }
+    }
+    if min_crease_radius_mm < 4.0 {
+        push(
+            Level::Warn,
+            "sharp_crease",
+            format!(
+                "The sharpest crease has a {:.1} mm radius, which is below 1/8 wavelength at 10 kHz (4.3 mm). It may scatter high frequencies. Lower the crease sharpness.",
+                min_crease_radius_mm
+            ),
+        );
+    }
+
+    if (throat_wall_angle_deg - d.throat.angle_deg).abs() > 2.0 {
+        push(
+            Level::Info,
+            "throat_angle",
+            format!("Throat wall angle is {:.1}°, but the driver exit is set to {:.1}°.", throat_wall_angle_deg, d.throat.angle_deg),
+        );
+    }
+
+    for (i, (cov, hz)) in [(coverage_deg[0], pattern_control_hz[0]), (coverage_deg[1], pattern_control_hz[1])].iter().enumerate() {
+        let plane = if i == 0 { "horizontal" } else { "vertical" };
+        push(
+            Level::Info,
+            "keele",
+            format!("{plane}: about {:.0}° coverage, held down to about {:.0} Hz (Keele estimate). Cross over above about {:.0} Hz.", cov, hz, 1.3 * hz),
+        );
+    }
+
+    let (pw, ph) = plate_size(d);
+    let overall_depth_mm = d.depth + d.print.rear_thickness;
+    let bed = d.print.bed;
+    let fits_bed = (pw <= bed[0] && ph <= bed[1] || pw <= bed[1] && ph <= bed[0]) && overall_depth_mm <= bed[2];
+    if !fits_bed {
+        push(
+            Level::Warn,
+            "bed",
+            format!(
+                "The part is {:.0}×{:.0}×{:.0} mm, which exceeds the {:.0}×{:.0}×{:.0} mm build volume.",
+                pw, ph, overall_depth_mm, bed[0], bed[1], bed[2]
+            ),
+        );
+    }
+
+    InstantReport {
+        symmetry,
+        solve_cost_factor,
+        coverage_deg,
+        pattern_control_hz,
+        throat_wall_angle_deg,
+        min_mouth_wall_angle_deg,
+        min_flare_slope,
+        min_crease_radius_mm,
+        plate_size_mm: [pw, ph],
+        overall_depth_mm,
+        fits_bed,
+        findings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::waveguide::presets;
+
+    #[test]
+    fn reports_are_finite() {
+        for d in presets::all() {
+            let r = instant_report(&d);
+            assert!(r.coverage_deg.iter().all(|v| v.is_finite()), "{}", d.name);
+            assert!(r.pattern_control_hz.iter().all(|v| v.is_finite() && *v > 100.0), "{}", d.name);
+            assert!(!r.findings.iter().any(|f| f.level == Level::Error), "{}: {:?}", d.name, r.findings);
+        }
+    }
+}

@@ -8,6 +8,8 @@
 
 use clap::{Parser, Subcommand};
 
+mod wg;
+
 #[derive(Parser)]
 #[command(name = "horn-optimizer")]
 #[command(version = "0.1.0")]
@@ -63,6 +65,10 @@ enum Commands {
 
     /// Display system and solver information
     Info,
+
+    /// Baffle-mounted waveguide designs (JSON in mm/deg)
+    #[command(subcommand)]
+    Wg(wg::WgCommand),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -88,6 +94,9 @@ fn main() -> anyhow::Result<()> {
         }
         Commands::Info => {
             cmd_info()?;
+        }
+        Commands::Wg(cmd) => {
+            wg::run(cmd)?;
         }
     }
 

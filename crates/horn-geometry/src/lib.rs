@@ -11,6 +11,7 @@ pub mod profile;
 pub mod rectangular;
 pub mod spline;
 pub mod types;
+pub mod waveguide;
 
 pub use params::HornParams;
 pub use types::*;

@@ -5,6 +5,28 @@ Rust-defined CAD parameters, evaluates their acoustic behavior with BEM++/Helmho
 solvers, and iteratively optimizes the shape for target frequency response, directivity,
 and manufacturability.
 
+## WaveOpt Studio (browser designer)
+
+Shape baffle-mounted waveguides by dragging parameters inside a fixed rim (rectangle, oval
+or superellipse). Add Tritonia-style creases, ridges and flutes, check the result with a
+BEM solve (local CPU or a RunPod GPU), get a 0–100 "sounds decent?" score, and export a
+watertight, support-free STL with driver and faceplate holes.
+
+```bash
+scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolchain, npm
+scripts/studio.sh          # http://127.0.0.1:8765
+```
+
+See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
+printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
+BEAT Engine (GPL-3.0, the Boundary Lab solver) is installed at runtime and driven as a
+separate process. `crates/horn-bem` is the default local solver: native Rust, no Julia, cross-checked against BEAT.
+
+> The legacy `simulate`/`optimize` commands below still use `python/bem_solver/solve.py`.
+> That solver is not physically valid: it shines a plane wave on an open shell with no
+> throat source. Use the studio pipeline (`python -m waveopt_studio solve`) for real
+> results.
+
 ## Quick Start
 
 ```bash
@@ -55,7 +77,9 @@ Export best design for printing/testing
 | `horn-geometry` | Parametric horn generation (axisymmetric, rectangular, spline) |
 | `horn-mesh` | Mesh export (STL, OBJ) and quality analysis |
 | `horn-optimize` | Optimization engine, Python solver bridge, metrics |
-| `horn-cli` | CLI interface |
+| `horn-cli` | CLI interface (`wg` subcommands drive the studio geometry) |
+| `horn-wasm` | Browser bindings for live preview |
+| `horn-bem` | Native Rust Burton–Miller BEM solver (studio default) |
 
 ## Supported Features
 

@@ -1,0 +1,188 @@
+# WaveOpt Studio
+
+WaveOpt Studio is a browser tool for designing baffle-mounted waveguides. You drag parameters to sculpt a horn inside a fixed mounting rim, check its acoustics with a boundary-element (BEM) solver, and export a printable STL.
+
+```
+web/ (Vite + TypeScript + three.js + horn-wasm)   live 3D preview, sliders, profile handles, plots
+        │  HTTP / SSE
+python/waveopt_studio (FastAPI)                   jobs, metrics, STL export, cloud control
+        ├─ horn-cli wg …          (Rust)            BEM body, print solid, instant checks
+        ├─ horn-bem · Rust, local CPU  (default)    native Burton–Miller solver, no Julia
+        ├─ BEAT Engine · local CPU (Julia)          reference solver, warm worker process
+        ├─ BEAT Engine · RunPod GPU (CUDA)          pod worker over HTTPS
+        └─ explore.py                               "Suggest tweaks" search
+```
+
+The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates/horn-mesh/src/waveguide_mesh.rs`). It is compiled to WASM for the instant browser preview, and the server runs the same code through `horn-cli`. The mesh you see is the mesh that gets simulated and printed.
+
+## Quick start
+
+```bash
+scripts/setup-local.sh            # Julia 1.12.6, Python venv, BEAT Engine (CPU), wasm toolchain, npm deps
+scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765
+# In a Conductor cloud workspace: conductor preview set --port 8765
+```
+
+Headless use:
+
+```bash
+python/.venv/bin/python -m waveopt_studio solve "preset:Tritonia" --tier quick [--backend rust|beat-cpu|beat-cloud]
+python/.venv/bin/python -m waveopt_studio export my_design.json -o horn.stl
+python/.venv/bin/python -m waveopt_studio cloud start|status|stop|teardown
+target/release/horn-cli wg check "preset:Six-petal flower"
+target/release/horn-cli wg bem design.json --tier full --stl bem.stl
+```
+
+## The waveguide family
+
+Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z = depth. +Z points forward, +X is horizontal and +Y is vertical; θ is measured from +X towards +Y. This matches Boundary Lab and BEAT. Design JSON uses millimetres and degrees, and partial JSON is fine because missing fields take their defaults.
+
+1. **Rim (hard constraint).** The mouth outline in the baffle plane: a rounded rectangle, an oval or circle, or a superellipse. The wall always lands exactly on it.
+2. **OS-SE profile per azimuth** (Ath's formula):
+   `r(z,θ) = √((k r0)² + 2 k r0 z tan a0 + z² tan² α(θ)) + r0(1−k) + (s(θ) L / q)(1 − (1 − (q z/L)ⁿ)^(1/n))`,
+   where `s(θ) = s + Δs·cos²θ`.
+3. **Coverage α(θ).** Either *auto* or *manual*:
+   - *Auto*: solved in closed form so the OS-SE wall reaches `guide_fraction` × rim radius at the mouth.
+   - *Manual*: set from H/V angles.
+4. **Crease layers.** These add to α(θ) and are what shape the creases and ridges inside the fixed rim:
+   - `Signed`: `A·sign(c)|c|^p`, with `c = cos(m(θ − φ))`.
+   - `Peaks`: `A·|c|^p`, giving 2m sharp creases.
+
+   Ath's Tritonia is exactly `α = 48.5 − 7 cos⁵(2θ) − 16 sin¹²(θ)` with `s(θ) = 0.7 + 0.2 cos²θ`. That is the default preset. Optional *spiral twist* rotates the crease phase with depth.
+5. **Morph onto the rim.** `r = r_osse(z) + w(t)·(R_rim(θ) − r_osse(L))`, with `w = ((t − fixed)/(1 − fixed))^rate`.
+6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact.
+7. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
+
+### Symmetry and cost
+
+Mirror symmetry is detected numerically by comparing r(θ) with r(−θ) and r(π − θ). The BEM then solves a quarter model (`xy`) or a half model (`x`). Asymmetric shapes need the full model, which means 4× the unknowns and up to 64× the LU cost. Shapes that need the full model:
+
+- spiral twist
+- odd `Signed` harmonics
+- odd flute counts
+- an off-centre axis in the baffle
+
+The UI shows a cost badge.
+
+## Simulation
+
+**Body.** The BEM body is closed:
+
+- a flat throat piston (tag 2, unit normal velocity)
+- the horn wall (tag 1)
+- a rigid enclosure (tag 3). This is either a box with rounded edges and the waveguide flush in its baffle, or the printed part alone.
+
+All parts are meshed by a contour loft. Rings are sampled at equal arc length, neighbouring rings are stitched in θ order (conforming by construction), and vertices sit exactly on the symmetry planes. Element sizes are graded from throat to mouth to baffle to rear, like Ath/Boundary Lab: Quick uses 5/11/24/45 mm and Full uses 3/6.5/15/32 mm.
+
+**Solvers.** Three backends share one request/response shape (`jobs.Backend`):
+
+- **horn-bem** (default, `crates/horn-bem`): native Rust collocation Burton–Miller with constant elements, analytic singular terms, kh-adaptive quadrature, rayon and faer LU. It needs no Julia and runs a Quick sweep in about 3 s locally. It is cross-checked against BEAT on real waveguide meshes (`docs/benchmarks.md`).
+- **BEAT CPU**: the reference solver, described below.
+- **BEAT CUDA on RunPod**: the same engine on a GPU.
+
+BEAT Engine (the solver behind Boundary Lab) runs as a separate warm Julia process with inline meshes. It uses Galerkin P1/DP0 Burton–Miller, dense LU, float32 and the `exp(+iωt)` convention. Outputs:
+
+- complex pressure on horizontal and vertical arcs (±180°, 5° steps, 2 m from the mouth centre)
+- throat radiation impedance
+
+The integration is validated against the analytic pulsating sphere: impedance within 0.8 %, pressure within 0.4 %, and phase matching (`python/tests/test_beat_validation.py`).
+
+**Tiers.** Frequencies are solved endpoints-first, then by van der Corput refinement, so plots fill in progressively.
+
+| Tier | Mesh | Frequencies |
+|---|---|---|
+| Quick | quick | 16 log-spaced, 400 Hz–16 kHz |
+| Full | full | 32 log-spaced, 250 Hz–20 kHz |
+
+Measured times are in `docs/benchmarks.md`.
+
+## "Will it sound decent?" — the score
+
+`python/waveopt_studio/metrics.py` computes everything from the H/V polars:
+
+- normalized isobars
+- −6 dB beamwidth
+- pattern-control frequency: the lowest frequency above which beamwidth stays within ±22 % of the band median
+- beamwidth constancy: σ of log2(beamwidth) above 1.5 kHz
+- lobing/fingering: the largest re-rise after a dip in the main lobe, plus an on-axis-dip check
+- CTA-2034-style listening window, early reflections, sound power (two orbits, spherical-band weights) and DIs
+- throat impedance ripple: RMS deviation of normalized Re(Z) from a smooth fit, 1–12 kHz
+
+Directivity is judged up to 16.5 kHz. Above that a 1" throat beams regardless of the horn, so it is reported as a note. The pattern-control sub-score is continuous: it is the log-frequency-weighted fraction of 1–16.5 kHz where beamwidth stays within ±10 % (fading to ±30 %) of its median above 2 kHz. This keeps small solver differences from flipping it.
+
+Five sub-scores combine into a 0–100 score:
+
+| Sub-score | Points |
+|---|---|
+| Pattern control | 25 |
+| Constant beamwidth | 25 |
+| Clean polars | 20 |
+| Smooth DI | 15 |
+| Smooth throat load | 15 |
+
+The verdict is Excellent (≥ 80), Good (≥ 65), Fair (≥ 50) or Problematic. These thresholds are **screening heuristics**, not a standard. Read them with the plots. The 2 m observation distance is not far-field for large mouths at high frequency; Boundary Lab uses the same convention, and normalizing to on-axis keeps the comparison fair.
+
+## Suggest tweaks
+
+`explore.py` runs a two-round coordinate search on the parameters that mostly affect the sound:
+
+- rim reach (or manual coverage angles)
+- termination s and n
+- OS k
+- morph rate
+- crease depths
+
+Everything visual stays fixed: the rim, crease harmonics and sharpness, flutes and faceplate. Each candidate is a Quick-tier BEM job. The best three are then re-scored on the Full tier, and the list is ranked by that. Results are cached, so re-runs are cheap.
+
+The throat exit angle is varied only when you opt in, because it must match your driver. Typical cost is about 40 evaluations: about 1 minute on the GPU, or about 2–3 minutes with horn-bem.
+
+## Printing
+
+The printable solid prints with the rear plate on the bed and the mouth up:
+
+- The horn cavity is a bowl, so it is support-free when the wall flares monotonically (the instant checks flag pinches).
+- The outer body grows at ≤ 45° to the faceplate and keeps `print.wall` of material around the cavity.
+- A driver boss carries blind holes for heat-set inserts (default 2 × M6 on a 76.2 mm circle).
+- The flat ledge under the faceplate is the only overhang, and it is non-acoustic. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.
+
+The holes are cut with `manifold3d` booleans at export. The export report covers:
+
+- size and bed fit
+- estimated grams
+- overhang area, split into the horn surface and everything else
+- watertightness and genus
+
+## RunPod GPU
+
+`python -m waveopt_studio cloud start` (or **Start GPU** in the UI) does three things:
+
+1. Creates a `waveopt-beat` network volume (40 GB, ≈ $2.8/month) in the datacenter with the best network-storage GPU stock.
+2. Launches a Secure Cloud pod. It takes the first available GPU from RTX 4090, 5090, L40S, RTX 6000 Ada, A6000, A40, RTX PRO 6000 and L4, and requires CUDA ≥ 12.8 drivers.
+3. Ships the stdlib-only worker (`runpod/pod_worker.py`) in an env var.
+
+First boot installs Julia, beat-engine and the CUDA runtime on the pod's local disk, then saves a single tarball to the volume. Later boots restore that tarball in seconds; network volumes are slow for thousands of small files.
+
+Solves go through `https://<pod>-8000.proxy.runpod.net`, bearer-token protected, using long-polling (the proxy drops idle connections after about 100 s).
+
+A restarted studio server re-attaches to a running pod (state in `runs/cloud/state.json`); stopping the server does not stop the pod.
+
+**Cost guards:**
+
+- refuses to start below a $5 balance
+- the local server stops the pod after 12 idle minutes
+- the pod deletes itself after 15 idle minutes or 3 hours of uptime
+- only `waveopt-` resources are ever modified
+
+`cloud teardown` deletes the pod and the volume. The pod receives the API key in an env var, used only to delete itself.
+
+## Licensing
+
+waveopt is MIT. BEAT Engine and Boundary Lab are GPL-3.0. BEAT is installed at runtime (`scripts/setup-local.sh`, or on the pod) and driven as a separate process over its JSON worker protocol; no BEAT or Boundary Lab code is vendored or copied. Ath's Tritonia formula is reproduced from its public description. The native `horn-bem` crate is the path to dropping the Julia dependency.
+
+## Tests
+
+```bash
+cargo test --workspace --release                     # geometry, meshing, watertightness, symmetry
+python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
+node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
+```

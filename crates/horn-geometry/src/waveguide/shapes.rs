@@ -1,0 +1,224 @@
+//! Planar outlines (rim, faceplate, baffle) as star-shaped polar functions.
+
+use std::f64::consts::PI;
+
+use super::design::{RimShape, WaveguideDesign};
+
+/// A convex planar outline, star-shaped about the origin (the horn axis).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Outline {
+    /// Rounded rectangle centred at (cx, cy) with half sizes (hw, hh).
+    RoundedRect { cx: f64, cy: f64, hw: f64, hh: f64, r: f64 },
+    /// Ellipse centred at the origin.
+    Ellipse { a: f64, b: f64 },
+    /// Superellipse centred at the origin.
+    Superellipse { a: f64, b: f64, n: f64 },
+}
+
+impl Outline {
+    /// Distance from the origin to the outline along azimuth `theta`.
+    pub fn radius(&self, theta: f64) -> f64 {
+        let (s, c) = theta.sin_cos();
+        match *self {
+            Outline::Ellipse { a, b } => 1.0 / ((c / a).powi(2) + (s / b).powi(2)).sqrt(),
+            Outline::Superellipse { a, b, n } => {
+                ((c / a).abs().powf(n) + (s / b).abs().powf(n)).powf(-1.0 / n)
+            }
+            Outline::RoundedRect { cx, cy, hw, hh, r } => {
+                if cx == 0.0 && cy == 0.0 {
+                    rounded_rect_ray(hw, hh, r, c.abs(), s.abs())
+                } else {
+                    self.radius_bisect(c, s)
+                }
+            }
+        }
+    }
+
+    /// Point on the outline at azimuth `theta`.
+    pub fn point(&self, theta: f64) -> [f64; 2] {
+        let r = self.radius(theta);
+        [r * theta.cos(), r * theta.sin()]
+    }
+
+    /// Signed distance (exact for rounded rectangles, approximate otherwise).
+    pub fn sdf(&self, x: f64, y: f64) -> f64 {
+        match *self {
+            Outline::RoundedRect { cx, cy, hw, hh, r } => {
+                let qx = (x - cx).abs() - (hw - r);
+                let qy = (y - cy).abs() - (hh - r);
+                let ox = qx.max(0.0);
+                let oy = qy.max(0.0);
+                (ox * ox + oy * oy).sqrt() + qx.max(qy).min(0.0) - r
+            }
+            _ => {
+                let theta = y.atan2(x);
+                (x * x + y * y).sqrt() - self.radius(theta)
+            }
+        }
+    }
+
+    /// Outline offset outward by `d` (exact for rounded rectangles).
+    pub fn offset(&self, d: f64) -> Outline {
+        match *self {
+            Outline::RoundedRect { cx, cy, hw, hh, r } => Outline::RoundedRect {
+                cx,
+                cy,
+                hw: hw + d,
+                hh: hh + d,
+                r: (r + d).max(0.0),
+            },
+            Outline::Ellipse { a, b } => Outline::Ellipse { a: a + d, b: b + d },
+            Outline::Superellipse { a, b, n } => Outline::Superellipse { a: a + d, b: b + d, n },
+        }
+    }
+
+    /// Half extents (x, y) of the bounding box measured from the origin.
+    pub fn half_extents(&self) -> (f64, f64) {
+        match *self {
+            Outline::RoundedRect { cx, cy, hw, hh, .. } => (cx.abs() + hw, cy.abs() + hh),
+            Outline::Ellipse { a, b } | Outline::Superellipse { a, b, .. } => (a, b),
+        }
+    }
+
+    fn radius_bisect(&self, c: f64, s: f64) -> f64 {
+        let (ex, ey) = self.half_extents();
+        let mut lo = 0.0;
+        let mut hi = 2.0 * (ex * ex + ey * ey).sqrt() + 1.0;
+        for _ in 0..64 {
+            let mid = 0.5 * (lo + hi);
+            if self.sdf(mid * c, mid * s) < 0.0 {
+                lo = mid;
+            } else {
+                hi = mid;
+            }
+        }
+        0.5 * (lo + hi)
+    }
+
+    /// Perimeter over an azimuth range (numerical).
+    pub fn perimeter(&self, theta0: f64, theta1: f64) -> f64 {
+        let n = 512;
+        let mut len = 0.0;
+        let mut prev = self.point(theta0);
+        for i in 1..=n {
+            let t = theta0 + (theta1 - theta0) * i as f64 / n as f64;
+            let p = self.point(t);
+            len += ((p[0] - prev[0]).powi(2) + (p[1] - prev[1]).powi(2)).sqrt();
+            prev = p;
+        }
+        len
+    }
+}
+
+/// Ray from the origin with direction (c, s), c, s >= 0, against a centred
+/// rounded rectangle.
+fn rounded_rect_ray(hw: f64, hh: f64, r: f64, c: f64, s: f64) -> f64 {
+    let tx = if c > 1e-15 { hw / c } else { f64::INFINITY };
+    let ty = if s > 1e-15 { hh / s } else { f64::INFINITY };
+    let t = tx.min(ty);
+    let (x, y) = (t * c, t * s);
+    let (kx, ky) = (hw - r, hh - r);
+    if r <= 0.0 || x <= kx || y <= ky {
+        return t;
+    }
+    // Corner arc centred at (kx, ky): |t d - k| = r, take the far root.
+    let b = c * kx + s * ky;
+    let cc = kx * kx + ky * ky - r * r;
+    let disc = (b * b - cc).max(0.0);
+    b + disc.sqrt()
+}
+
+/// The rim outline of a design.
+pub fn rim_outline(d: &WaveguideDesign) -> Outline {
+    let a = 0.5 * d.rim.width;
+    let b = 0.5 * d.rim.height;
+    match d.rim.shape {
+        RimShape::Rectangle => Outline::RoundedRect {
+            cx: 0.0,
+            cy: 0.0,
+            hw: a,
+            hh: b,
+            r: d.rim.corner_radius.clamp(0.0, a.min(b)),
+        },
+        RimShape::Oval => Outline::Ellipse { a, b },
+        RimShape::Superellipse => Outline::Superellipse { a, b, n: d.rim.exponent },
+    }
+}
+
+/// The faceplate outline: rim grown by the flange margin.
+pub fn plate_outline(d: &WaveguideDesign) -> Outline {
+    let m = d.faceplate.margin;
+    match rim_outline(d) {
+        Outline::RoundedRect { hw, hh, .. } => Outline::RoundedRect {
+            cx: 0.0,
+            cy: 0.0,
+            hw: hw + m,
+            hh: hh + m,
+            r: d.faceplate.corner_radius.clamp(0.0, (hw + m).min(hh + m)),
+        },
+        other => other.offset(m),
+    }
+}
+
+/// Faceplate overall size (width, height) in mm.
+pub fn plate_size(d: &WaveguideDesign) -> (f64, f64) {
+    let (x, y) = plate_outline(d).half_extents();
+    (2.0 * x, 2.0 * y)
+}
+
+/// Baffle front outline (box enclosure), relative to the horn axis.
+pub fn baffle_outline(d: &WaveguideDesign) -> Outline {
+    let m = &d.mount;
+    Outline::RoundedRect {
+        cx: 0.0,
+        cy: -m.axis_offset_y,
+        hw: 0.5 * m.baffle_width,
+        hh: 0.5 * m.baffle_height,
+        r: m.edge_radius.max(1.0).min(0.5 * m.baffle_width.min(m.baffle_height)),
+    }
+}
+
+/// Wrap an angle to [0, 2π).
+pub fn wrap(theta: f64) -> f64 {
+    theta.rem_euclid(2.0 * PI)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rounded_rect_axes_and_corner() {
+        let o = Outline::RoundedRect { cx: 0.0, cy: 0.0, hw: 100.0, hh: 50.0, r: 10.0 };
+        assert!((o.radius(0.0) - 100.0).abs() < 1e-9);
+        assert!((o.radius(PI / 2.0) - 50.0).abs() < 1e-9);
+        assert!((o.radius(PI) - 100.0).abs() < 1e-9);
+        // Corner point lies on the arc.
+        let th = (45.0f64).atan2(95.0);
+        let p = o.point(th);
+        assert!(o.sdf(p[0], p[1]).abs() < 1e-9);
+        let p = o.point(0.6);
+        assert!(o.sdf(p[0], p[1]).abs() < 1e-9);
+    }
+
+    #[test]
+    fn offset_rect_bisection_matches_sdf() {
+        let o = Outline::RoundedRect { cx: 0.0, cy: -40.0, hw: 130.0, hh: 160.0, r: 12.0 };
+        for i in 0..64 {
+            let th = i as f64 * 2.0 * PI / 64.0;
+            let p = o.point(th);
+            assert!(o.sdf(p[0], p[1]).abs() < 1e-7);
+        }
+    }
+
+    #[test]
+    fn ellipse_and_superellipse() {
+        let e = Outline::Ellipse { a: 90.0, b: 60.0 };
+        assert!((e.radius(0.0) - 90.0).abs() < 1e-9);
+        assert!((e.radius(PI / 2.0) - 60.0).abs() < 1e-9);
+        let s = Outline::Superellipse { a: 90.0, b: 60.0, n: 4.0 };
+        let p = s.point(0.7);
+        let f = (p[0] / 90.0).abs().powf(4.0) + (p[1] / 60.0).abs().powf(4.0);
+        assert!((f - 1.0).abs() < 1e-9);
+    }
+}
