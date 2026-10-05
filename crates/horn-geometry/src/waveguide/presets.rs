@@ -14,6 +14,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         fluted_superellipse(),
         vortex(),
         compact_xs(),
+        es800_approx(),
     ]
 }
 
@@ -194,6 +195,43 @@ pub fn compact_xs() -> WaveguideDesign {
         ],
         ..tritonia_like()
     })
+}
+
+/// Approximation of the Joseph Crowe ES-800 bi-radial wood horn, for
+/// comparison. Published: 300 W × 152 H × 140 D mm overall, 1" throat,
+/// 4 × M6 on a 76 mm bolt circle, loads to 800 Hz, crossover ≥ 1 kHz.
+/// The real horn is an "exponential spiral" with a rolled wrap-around mouth,
+/// which this family cannot reproduce exactly. Instead the 264 × 116 mm opening
+/// (300 × 152 minus ~18 mm wood) is matched with a short auto-fit OS-SE
+/// path, tuned so the simulated horizontal beamwidth follows the published
+/// ARTA measurement (≈110° to 10 kHz, narrowing above). Free-standing, as
+/// the ES-800 sits on top of the cabinet.
+pub fn es800_approx() -> WaveguideDesign {
+    WaveguideDesign {
+        name: "ES-800 (approx.)".into(),
+        throat: Throat { diameter: 25.4, angle_deg: 0.0 },
+        rim: Rim { shape: RimShape::Superellipse, width: 264.0, height: 116.0, corner_radius: 0.0, exponent: 3.0 },
+        depth: 60.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            guide_fraction: 0.9,
+            term_s: 0.3,
+            term_s_hv: 0.0,
+            ..Profile::default()
+        },
+        creases: vec![],
+        crease_twist_deg: 0.0,
+        morph: Morph { fixed_part: 0.0, rate: 3.0 },
+        flutes: Flutes::default(),
+        faceplate: Faceplate { margin: 18.0, thickness: 18.0, corner_radius: 30.0, hole_count: 0, ..Faceplate::default() },
+        mount: Mount { mode: MountMode::Free, ..Mount::default() },
+        print: Print {
+            rear_thickness: 25.0,
+            driver: DriverMount { bolt_count: 4, bolt_circle: 76.0, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0 },
+            bed: [320.0, 320.0, 320.0],
+            ..Print::default()
+        },
+    }
 }
 
 fn base() -> WaveguideDesign {
