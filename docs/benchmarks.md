@@ -69,6 +69,12 @@ The two solvers agree within ±2 points and the two tiers within ±3.
 
 ## Accuracy
 
+Quick and Full are mesh budgets, not validated frequency ranges. The reported
+sweeps extend beyond the meshes' conservative wavelength-resolution guideline.
+Solver agreement on a shared mesh does not establish discretization accuracy;
+see [the BEM review and refinement study](bem-review.md) for measured mesh
+sensitivity, including unresolved high-frequency differences.
+
 **BEAT integration vs analytic pulsating sphere** (a = 0.1 m, 512-triangle octasphere, `python/tests/test_beat_validation.py`):
 
 - Impedance is within 0.8 %, and on-axis pressure within 0.4 % with matching phase, at 300 Hz and 1 kHz.
@@ -96,7 +102,7 @@ The two solvers agree within ±2 points and the two tiers within ±3.
 | 8 kHz | 0.45 dB | 2.7 % | 0.20 dB | 0.7 % | 91/87 vs 90/87 |
 | 12 kHz | 1.03 dB | 6.4 % | 0.54 dB | 1.7 % | 82/83 vs 81/83 |
 
-"Polar RMS" is the normalized horizontal polar within ±90°, above −25 dB. The two independent formulations converge to the same answer as the mesh is refined: BEAT uses Galerkin P1/DP0, horn-bem uses collocation with constant elements.
+"Polar RMS" is the normalized horizontal polar within ±90°, above −25 dB. Agreement improves between these two mesh budgets, but this comparison is not proof of mesh convergence: BEAT uses Galerkin P1/DP0, horn-bem uses collocation with constant elements.
 
 ## Geometry speed (native release build)
 

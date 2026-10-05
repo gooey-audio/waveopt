@@ -19,6 +19,8 @@ scripts/studio.sh          # http://127.0.0.1:8765
 
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
+See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,
+refinement measurements and remaining numerical work.
 BEAT Engine (GPL-3.0, the Boundary Lab solver) is installed at runtime and driven as a
 separate process. `crates/horn-bem` is the default local solver: native Rust, no Julia, cross-checked against BEAT.
 
