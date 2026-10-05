@@ -41,10 +41,13 @@ min_roundover = 0.002
 
 # Optimizer settings
 [optimizer_settings]
-max_iterations = 30
-population_size = 15
-tolerance = 0.001
+max_iterations = 150
+population_size = 40
+tolerance = 0.00001
 method = "ParticleSwarm"
+pso_inertia = 0.9
+pso_cognitive = 2.0
+pso_social = 2.0
 
 # Speed of sound
 speed_of_sound = 343.0

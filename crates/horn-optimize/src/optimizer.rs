@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use anyhow::Result;
 use rand::Rng;
+use rayon::prelude::*;
 
 use crate::bridge::PythonSolver;
 use crate::objective::evaluate_objective;
@@ -23,6 +24,31 @@ pub fn run_optimization_loop(
     solver: PythonSolver,
     output_dir: &str,
 ) -> Result<OptimizationResult> {
+    use std::time::Instant;
+
+    let method_name = match problem.optimizer_settings.method {
+        OptimizationMethod::NelderMead => "Nelder-Mead Simplex",
+        OptimizationMethod::RandomSearch => "Random Search",
+        OptimizationMethod::ParticleSwarm => "Particle Swarm",
+        OptimizationMethod::BayesianOptimization => "Random Search (Bayesian fallback)",
+    };
+    let max_iter = problem.optimizer_settings.max_iterations;
+    let np = problem.param_bounds.len();
+
+    eprintln!(
+        "\n  Method:   {} | {} params, {} iterations",
+        method_name, np, max_iter
+    );
+    if matches!(problem.optimizer_settings.method, OptimizationMethod::ParticleSwarm) {
+        eprintln!(
+            "  Swarm:    {} particles (w={:.1}, c1={:.1}, c2={:.1})",
+            problem.optimizer_settings.population_size,
+            problem.optimizer_settings.pso_inertia,
+            problem.optimizer_settings.pso_cognitive,
+            problem.optimizer_settings.pso_social,
+        );
+    }
+
     // Generate initial mesh
     let mesh_path = generate_and_export_mesh(&problem.params, output_dir)?;
 
@@ -31,9 +57,10 @@ pub fn run_optimization_loop(
     let _param_bounds: HashMap<String, ParamBounds> = problem.param_bounds.clone();
 
     let mut rng = rand::thread_rng();
+    let started = Instant::now();
 
     // Run optimization based on method
-    match problem.optimizer_settings.method {
+    let result = match problem.optimizer_settings.method {
         OptimizationMethod::NelderMead => {
             run_nelder_mead(problem, &solver, &mesh_path, output_dir, &mut rng)
         }
@@ -48,13 +75,31 @@ pub fn run_optimization_loop(
             log::warn!("Bayesian optimization not yet implemented, falling back to random search");
             run_random_search(problem, &solver, &mesh_path, output_dir, &mut rng)
         }
-    }
+    };
+
+    let elapsed = started.elapsed();
+    eprintln!(
+        "  Done in {:.1}s  |  best objective = {:.6}\n",
+        elapsed.as_secs_f64(),
+        result.as_ref().map(|r| r.best_objective).unwrap_or(f64::NAN)
+    );
+
+    result
 }
 
 /// Generate a mesh from params and export to a file.
 fn generate_and_export_mesh(
     params: &HashMap<String, f64>,
     output_dir: &str,
+) -> Result<String> {
+    let mesh_path = format!("{}/current_horn.stl", output_dir);
+    generate_and_export_mesh_to(params, &mesh_path)
+}
+
+/// Generate a mesh from params and export to a specific file path.
+fn generate_and_export_mesh_to(
+    params: &HashMap<String, f64>,
+    mesh_path: &str,
 ) -> Result<String> {
     use horn_geometry::types::HornType;
     use horn_mesh::export::write_stl_file;
@@ -70,12 +115,13 @@ fn generate_and_export_mesh(
         }
     };
 
-    let mesh_path = format!("{}/current_horn.stl", output_dir);
-    std::fs::create_dir_all(output_dir)?;
-    write_stl_file(&mesh, &mesh_path)
+    if let Some(parent) = std::path::Path::new(mesh_path).parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    write_stl_file(&mesh, mesh_path)
         .map_err(|e| anyhow::anyhow!("STL export failed: {}", e))?;
 
-    Ok(mesh_path)
+    Ok(mesh_path.to_string())
 }
 
 /// Nelder-Mead simplex optimization.
@@ -220,10 +266,19 @@ fn run_nelder_mead(
             values[best_idx]
         );
 
+        eprintln!(
+            "  [{:4}/{}]  simplex  |  best = {:.6}  worst = {:.6}",
+            iter + 1,
+            max_iter,
+            values[best_idx],
+            values[worst_idx],
+        );
+
         // Convergence check
         let range = values[indices[n]] - values[indices[0]];
         if range < problem.optimizer_settings.tolerance {
             log::info!("Converged at iteration {}", iter);
+            eprintln!("  Converged at iteration {}", iter + 1);
             break;
         }
     }
@@ -281,6 +336,15 @@ fn run_random_search(
             best_value = obj;
             best_params = params.clone();
             log::info!("Iteration {}: new best objective = {:.4}", iter, obj);
+            eprintln!(
+                "  [{:4}/{}]  new best = {:.6}",
+                iter + 1, max_iter, obj
+            );
+        } else {
+            eprintln!(
+                "  [{:4}/{}]  best = {:.6}",
+                iter + 1, max_iter, best_value
+            );
         }
 
         records.push(IterationRecord {
@@ -347,17 +411,41 @@ fn run_particle_swarm(
     let mut records = Vec::new();
 
     for iter in 0..max_iter {
-        for p in &mut swarm {
-            let params = params_from_vec(&param_names, &p.position);
-            let mesh_path = generate_and_export_mesh(&params, output_dir)?;
-            let (obj, metrics) = evaluate_objective(
-                &params,
-                freq,
-                solver,
-                &mesh_path,
-                &problem.targets,
-                problem.speed_of_sound,
-            )?;
+        // Ensure output directory exists before parallel mesh writes
+        std::fs::create_dir_all(output_dir)?;
+
+        // Evaluate all particles in parallel
+        let results: Vec<(usize, f64, Option<crate::metrics::AcousticMetrics>)> = swarm
+            .par_iter_mut()
+            .enumerate()
+            .map(|(pi, p)| {
+                let params = params_from_vec(&param_names, &p.position);
+                let mesh_path = format!("{}/pso_{:04}_{:03}.stl", output_dir, iter, pi);
+                match generate_and_export_mesh_to(&params, &mesh_path) {
+                    Ok(_) => {
+                        match evaluate_objective(
+                            &params, freq, solver, &mesh_path,
+                            &problem.targets, problem.speed_of_sound,
+                        ) {
+                            Ok((obj, metrics)) => (pi, obj, metrics),
+                            Err(e) => {
+                                log::warn!("Particle {} eval failed: {}", pi, e);
+                                (pi, f64::MAX, None)
+                            }
+                        }
+                    }
+                    Err(e) => {
+                        log::warn!("Particle {} mesh failed: {}", pi, e);
+                        (pi, f64::MAX, None)
+                    }
+                }
+            })
+            .collect();
+
+        // Apply results: update personal/global bests
+        let mut iter_best = f64::MAX;
+        for (pi, obj, metrics) in results {
+            let p = &mut swarm[pi];
 
             if obj < p.best_value {
                 p.best_value = obj;
@@ -368,12 +456,20 @@ fn run_particle_swarm(
                 global_best_value = obj;
                 global_best_pos = p.position.clone();
                 log::info!("Iteration {}: new global best = {:.4}", iter, obj);
+                eprintln!(
+                    "  [{:4}/{}]  particle {:3}/{:3}  |  best = {:.6}  (new!)",
+                    iter + 1, max_iter, pi + 1, pop_size, obj
+                );
+            }
+
+            if obj < iter_best {
+                iter_best = obj;
             }
 
             if iter == 0 {
                 records.push(IterationRecord {
                     iteration: iter,
-                    params,
+                    params: params_from_vec(&param_names, &p.position),
                     objective_value: obj,
                     metrics,
                 });
@@ -381,9 +477,9 @@ fn run_particle_swarm(
         }
 
         // Update velocities and positions
-        let w = 0.7; // inertia
-        let c1 = 1.5; // cognitive
-        let c2 = 1.5; // social
+        let w = problem.optimizer_settings.pso_inertia;
+        let c1 = problem.optimizer_settings.pso_cognitive;
+        let c2 = problem.optimizer_settings.pso_social;
 
         for p in &mut swarm {
             for j in 0..n {
@@ -399,6 +495,13 @@ fn run_particle_swarm(
                 let bounds = &problem.param_bounds[&param_names[j]];
                 p.position[j] = p.position[j].clamp(bounds.min, bounds.max);
             }
+        }
+
+        if global_best_value <= iter_best {
+            eprintln!(
+                "  [{:4}/{}]  swarm done  |  best = {:.6}",
+                iter + 1, max_iter, global_best_value
+            );
         }
     }
 

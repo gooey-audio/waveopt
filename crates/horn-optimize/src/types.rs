@@ -111,10 +111,34 @@ pub struct OptimizerSettings {
     /// Optimization method.
     #[serde(default)]
     pub method: OptimizationMethod,
+
+    /// PSO inertia weight (w).
+    #[serde(default = "default_pso_inertia")]
+    pub pso_inertia: f64,
+
+    /// PSO cognitive coefficient (c1).
+    #[serde(default = "default_pso_cognitive")]
+    pub pso_cognitive: f64,
+
+    /// PSO social coefficient (c2).
+    #[serde(default = "default_pso_social")]
+    pub pso_social: f64,
 }
 
 fn default_max_iter() -> u64 {
     50
+}
+
+fn default_pso_inertia() -> f64 {
+    0.7
+}
+
+fn default_pso_cognitive() -> f64 {
+    1.5
+}
+
+fn default_pso_social() -> f64 {
+    1.5
 }
 
 impl Default for OptimizerSettings {
@@ -124,6 +148,9 @@ impl Default for OptimizerSettings {
             population_size: 20,
             tolerance: 1e-4,
             method: OptimizationMethod::NelderMead,
+            pso_inertia: 0.7,
+            pso_cognitive: 1.5,
+            pso_social: 1.5,
         }
     }
 }
