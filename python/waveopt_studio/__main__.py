@@ -39,6 +39,10 @@ def cmd_solve(args) -> None:
         from .rust_bem import RustBem
 
         backends = {"rust": RustBem()}
+    elif args.backend == "tinygrad-metal":
+        from .tinygrad_bem import TinygradBem
+
+        backends = {"tinygrad-metal": TinygradBem()}
     elif args.backend == "beat-cloud":
         from .runpod.session import CloudBackend
 
@@ -99,7 +103,7 @@ def main(argv: list[str] | None = None) -> None:
     s = sub.add_parser("solve", help="simulate a design and print the score")
     s.add_argument("design", help="design JSON path or preset:<name>")
     s.add_argument("--tier", default="quick")
-    s.add_argument("--backend", default="rust", choices=["rust", "beat-cpu", "beat-cloud"])
+    s.add_argument("--backend", default="rust", choices=["rust", "beat-cpu", "beat-cloud", "tinygrad-metal"])
     s.add_argument("-o", "--output")
     s.set_defaults(fn=cmd_solve)
     s = sub.add_parser("export", help="export a printable STL with holes")

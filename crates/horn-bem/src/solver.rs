@@ -313,6 +313,67 @@ fn solve_impl(
     element_velocities: &[C],
     lu_par: faer::Par,
 ) -> Result<FrequencyResult, BemError> {
+    solve_with(
+        prep,
+        f_hz,
+        element_velocities,
+        |k, alpha, q, osc, timings| {
+            Ok(match prep.options.precision {
+                Precision::F64 => solve_typed::<C>(prep, k, alpha, q, osc, lu_par, timings),
+                Precision::F32 => solve_typed::<Complex32>(prep, k, alpha, q, osc, lu_par, timings),
+            })
+        },
+    )
+}
+
+/// Assemble the validated system in complex f32 and delegate only the linear
+/// solve. The callback receives column-major A and RHS, and returns pressure
+/// and nonnegative finite solver seconds. No CPU solve or fallback is performed.
+pub fn solve_frequency_external<F>(
+    prep: &PreparedProblem,
+    f_hz: f64,
+    solve: F,
+) -> Result<FrequencyResult, BemError>
+where
+    F: FnOnce(&[Complex32], &[Complex32]) -> Result<(Vec<Complex32>, f64), BemError>,
+{
+    solve_with(
+        prep,
+        f_hz,
+        &prep.element_velocity,
+        |k, alpha, q, osc, timings| {
+            let (a, b) = assemble_typed::<Complex32>(prep, k, alpha, q, osc, timings);
+            if a.iter()
+                .chain(&b)
+                .any(|z| !z.re.is_finite() || !z.im.is_finite())
+            {
+                return Err(BemError::SingularSystem(f_hz));
+            }
+            let (p, solve_s) = solve(&a, &b)?;
+            if p.len() != prep.num_unknowns() {
+                return Err(BemError::InvalidInput(format!(
+                    "external pressure has length {}, expected {}",
+                    p.len(),
+                    prep.num_unknowns()
+                )));
+            }
+            if !solve_s.is_finite() || solve_s < 0.0 {
+                return Err(BemError::InvalidInput(
+                    "external solve_s must be finite and nonnegative".into(),
+                ));
+            }
+            timings.solve_s = solve_s;
+            Ok(p.into_iter().map(Scalar::to_c64).collect())
+        },
+    )
+}
+
+fn solve_with(
+    prep: &PreparedProblem,
+    f_hz: f64,
+    element_velocities: &[C],
+    solve: impl FnOnce(f64, C, &[C], &[Vec<(V3, f64)>], &mut Timings) -> Result<Vec<C>, BemError>,
+) -> Result<FrequencyResult, BemError> {
     let t_total = Instant::now();
     if !(f_hz.is_finite() && f_hz > 0.0) {
         return Err(BemError::InvalidFrequency(f_hz));
@@ -355,10 +416,7 @@ fn solve_impl(
         .map(|e| oscillatory_rule(e, k, &o.quadrature))
         .collect();
     let osc_s = t.elapsed().as_secs_f64();
-    let p = match o.precision {
-        Precision::F64 => solve_typed::<C>(prep, k, alpha, &q, &osc, lu_par, &mut timings),
-        Precision::F32 => solve_typed::<Complex32>(prep, k, alpha, &q, &osc, lu_par, &mut timings),
-    };
+    let p = solve(k, alpha, &q, &osc, &mut timings)?;
     timings.assembly_s += osc_s;
     if p.iter().any(|z| !(z.re.is_finite() && z.im.is_finite())) {
         return Err(BemError::SingularSystem(f_hz));
@@ -491,19 +549,31 @@ fn solve_typed<T: Scalar>(
     timings: &mut Timings,
 ) -> Vec<C> {
     let n = prep.num_unknowns();
-    let t = Instant::now();
-    let mut a: Vec<T> = assemble_matrix::<T>(prep, k, alpha, osc);
-    timings.assembly_s = t.elapsed().as_secs_f64();
-    let t = Instant::now();
-    let mut b: Vec<T> = assemble_rhs(prep, k, alpha, q, osc)
-        .into_iter()
-        .map(T::from_c64)
-        .collect();
-    timings.rhs_s = t.elapsed().as_secs_f64();
+    let (mut a, mut b) = assemble_typed::<T>(prep, k, alpha, q, osc, timings);
     let (lu_s, solve_s) = lu_solve_in_place(&mut a, n, &mut b, lu_par);
     timings.lu_s = lu_s;
     timings.solve_s = solve_s;
     b.into_iter().map(T::to_c64).collect()
+}
+
+fn assemble_typed<T: Scalar>(
+    prep: &PreparedProblem,
+    k: f64,
+    alpha: C,
+    q: &[C],
+    osc: &[Vec<(V3, f64)>],
+    timings: &mut Timings,
+) -> (Vec<T>, Vec<T>) {
+    let t = Instant::now();
+    let a: Vec<T> = assemble_matrix::<T>(prep, k, alpha, osc);
+    timings.assembly_s = t.elapsed().as_secs_f64();
+    let t = Instant::now();
+    let b: Vec<T> = assemble_rhs(prep, k, alpha, q, osc)
+        .into_iter()
+        .map(T::from_c64)
+        .collect();
+    timings.rhs_s = t.elapsed().as_secs_f64();
+    (a, b)
 }
 
 /// Collocation at element centroids of the Burton–Miller equation
@@ -711,4 +781,59 @@ pub fn debug_operators(prep: &PreparedProblem, k: f64) -> [Vec<C>; 4] {
         .collect();
     let flat = |f: fn(&Ints) -> C| rows.iter().flat_map(|r| r.iter().map(f)).collect();
     [flat(|s| s.v), flat(|s| s.k), flat(|s| s.kp), flat(|s| s.w)]
+}
+
+#[cfg(test)]
+mod external_tests {
+    use super::*;
+
+    #[test]
+    fn external_pressure_matches_f32_lu_and_postprocessing() {
+        let prep = PreparedProblem::new(
+            Problem {
+                mesh: crate::testing::icosphere(0.1, 1, 1),
+                velocities: HashMap::from([(1, C::new(1.0, 0.0))]),
+                observation_points: vec![[0.0, 0.0, 2.0]],
+                ..Problem::default()
+            },
+            SolveOptions {
+                precision: Precision::F32,
+                compute_surface_pressure: true,
+                coupling_ramp: [0.0, 0.0],
+                ..SolveOptions::default()
+            },
+        )
+        .unwrap();
+        let expected = solve_frequency(&prep, 500.0).unwrap();
+        let actual = solve_frequency_external(&prep, 500.0, |a, b| {
+            let mut a = a.to_vec();
+            let mut b = b.to_vec();
+            lu_solve_in_place(&mut a, b.len(), &mut b, faer::Par::Seq);
+            Ok((b, 0.25))
+        })
+        .unwrap();
+        assert_eq!(actual.surface_pressure, expected.surface_pressure);
+        assert_eq!(actual.force_by_tag, expected.force_by_tag);
+        assert_eq!(actual.impedance_by_tag, expected.impedance_by_tag);
+        assert_eq!(actual.radiated_power, expected.radiated_power);
+        for (a, b) in actual
+            .pressure_at_points
+            .iter()
+            .zip(&expected.pressure_at_points)
+        {
+            assert!((*a - *b).norm() < 1e-10);
+        }
+        assert_eq!(actual.timings.lu_s, 0.0);
+        assert_eq!(actual.timings.solve_s, 0.25);
+        assert!(solve_frequency_external(&prep, 500.0, |_, _| Ok((vec![], 0.0))).is_err());
+        for solve_s in [-1.0, f64::NAN, f64::INFINITY] {
+            assert!(
+                solve_frequency_external(&prep, 500.0, |_, b| Ok((b.to_vec(), solve_s))).is_err()
+            );
+        }
+        assert!(solve_frequency_external(&prep, 500.0, |_, b| {
+            Ok((vec![Complex32::new(f32::NAN, 0.0); b.len()], 0.0))
+        })
+        .is_err());
+    }
 }

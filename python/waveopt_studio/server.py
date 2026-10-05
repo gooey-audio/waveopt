@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import re
 import threading
 from contextlib import asynccontextmanager
@@ -55,6 +56,11 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         rb = RustBem()
         if rb.available():
             backends[rb.name] = rb
+        if os.environ.get("WAVEOPT_TINYGRAD") == "1":
+            from .tinygrad_bem import TinygradBem
+
+            tb = TinygradBem()
+            backends[tb.name] = tb
         backends["beat-cpu"] = LocalBeat()
     if cloud is None:
         try:

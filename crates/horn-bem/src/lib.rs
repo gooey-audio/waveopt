@@ -62,9 +62,10 @@ mod solver;
 pub mod testing;
 mod types;
 
-pub use num_complex::Complex64;
+pub use num_complex::{Complex32, Complex64};
 pub use solver::{
-    debug_operators, solve_frequency, solve_frequency_with_velocities, solve_sweep, PreparedProblem,
+    debug_operators, solve_frequency, solve_frequency_external, solve_frequency_with_velocities,
+    solve_sweep, PreparedProblem,
 };
 pub use types::{
     BemError, BemMesh, FrequencyResult, Precision, Problem, QuadratureOptions, SolveOptions,

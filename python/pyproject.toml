@@ -19,6 +19,7 @@ dependencies = [
 
 [project.optional-dependencies]
 dev = ["pytest>=8", "scipy>=1.12", "trimesh>=4"]
+tinygrad = ["tinygrad==0.13.0"]
 
 [project.scripts]
 waveopt-studio = "waveopt_studio.__main__:main"
