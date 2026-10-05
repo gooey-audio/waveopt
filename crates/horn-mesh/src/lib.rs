@@ -4,7 +4,9 @@
 //! and format conversion utilities.
 
 pub mod export;
+pub mod loft;
 pub mod quality;
+pub mod waveguide_mesh;
 
 use horn_geometry::types::HornMesh;
 

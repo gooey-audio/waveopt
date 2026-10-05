@@ -1,0 +1,117 @@
+"""Command line: `python -m waveopt_studio serve|solve|export|cloud ...`."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+from pathlib import Path
+
+
+def _load_design(arg: str) -> dict:
+    from . import geometry
+
+    if arg.startswith("preset:"):
+        name = arg[len("preset:") :]
+        for p in geometry.presets():
+            if p["name"] == name or p["name"].startswith(name):
+                return p
+        raise SystemExit(f"unknown preset {name}")
+    return json.loads(Path(arg).read_text())
+
+
+def cmd_serve(args) -> None:
+    import uvicorn
+
+    from .server import create_app
+
+    app = create_app(start_solver=not args.no_solver)
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+
+
+def cmd_solve(args) -> None:
+    from .jobs import JobManager
+    from .solvers import LocalBeat
+
+    if args.backend == "rust":
+        from .rust_bem import RustBem
+
+        backends = {"rust": RustBem()}
+    elif args.backend == "beat-cloud":
+        from .runpod.session import CloudBackend
+
+        backends = {"beat-cloud": CloudBackend.from_env()}
+    else:
+        backends = {"beat-cpu": LocalBeat()}
+    mgr = JobManager(backends)
+    design = _load_design(args.design)
+    job = mgr.submit(design, args.tier, args.backend)
+    seen = 0
+    while job.state not in ("done", "error", "cancelled"):
+        time.sleep(0.2)
+        for ev in job.events[seen:]:
+            seen += 1
+            if ev["type"] == "freq":
+                print(f"  {ev['freq']:8.0f} Hz  ({ev['done']}/{ev['total']}, {ev['elapsed_s']:.1f} s)", flush=True)
+            elif ev["type"] == "status":
+                print(ev["message"], flush=True)
+    if job.state != "done":
+        raise SystemExit(f"job {job.state}: {job.error}")
+    a = job.analysis
+    print(f"score {a['score']} ({a['verdict']})")
+    for n in a["notes_good"]:
+        print("  +", n)
+    for n in a["notes_bad"]:
+        print("  -", n)
+    if args.output:
+        Path(args.output).write_text(json.dumps(a))
+        print("wrote", args.output)
+    for b in backends.values():
+        getattr(b, "terminate", lambda: None)()
+
+
+def cmd_export(args) -> None:
+    from . import export
+
+    data, report = export.export_stl(_load_design(args.design))
+    Path(args.output).write_bytes(data)
+    print(json.dumps(report, indent=2))
+
+
+def cmd_cloud(args) -> None:
+    from .runpod import cli as cloud_cli
+
+    cloud_cli.main(args.cloud_args)
+
+
+def main(argv: list[str] | None = None) -> None:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    ap = argparse.ArgumentParser(prog="waveopt-studio")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    s = sub.add_parser("serve", help="run the studio web server")
+    s.add_argument("--host", default="127.0.0.1")
+    s.add_argument("--port", type=int, default=8765)
+    s.add_argument("--no-solver", action="store_true", help="do not start the BEAT worker")
+    s.set_defaults(fn=cmd_serve)
+    s = sub.add_parser("solve", help="simulate a design and print the score")
+    s.add_argument("design", help="design JSON path or preset:<name>")
+    s.add_argument("--tier", default="quick")
+    s.add_argument("--backend", default="rust", choices=["rust", "beat-cpu", "beat-cloud"])
+    s.add_argument("-o", "--output")
+    s.set_defaults(fn=cmd_solve)
+    s = sub.add_parser("export", help="export a printable STL with holes")
+    s.add_argument("design")
+    s.add_argument("-o", "--output", default="waveguide.stl")
+    s.set_defaults(fn=cmd_export)
+    s = sub.add_parser("cloud", help="RunPod GPU solver (setup/start/stop/status/teardown)")
+    s.add_argument("cloud_args", nargs=argparse.REMAINDER)
+    s.set_defaults(fn=cmd_cloud)
+    args = ap.parse_args(argv)
+    args.fn(args)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])

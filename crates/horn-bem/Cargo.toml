@@ -1,0 +1,13 @@
+[package]
+name = "horn-bem"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+faer = { version = "0.24", default-features = false, features = ["std", "rayon"] }
+num-complex = { version = "0.4", features = ["serde"] }
+rayon = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }

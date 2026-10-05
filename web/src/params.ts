@@ -1,0 +1,175 @@
+// Parameter schema for the side panel: grouped sliders with acoustic hints.
+
+export type Design = Record<string, any>;
+
+export type Field =
+  | {
+      kind: "range";
+      path: string;
+      label: string;
+      min: number;
+      max: number;
+      step: number;
+      unit?: string;
+      hint: string;
+      when?: (d: Design) => boolean;
+      int?: boolean;
+    }
+  | { kind: "select"; path: string; label: string; options: [string, string][]; hint: string; when?: (d: Design) => boolean; numeric?: boolean }
+  | { kind: "toggle"; path: string; label: string; hint: string; when?: (d: Design) => boolean };
+
+export interface Group {
+  id: string;
+  title: string;
+  hint?: string;
+  open?: boolean;
+  fields: Field[];
+  custom?: "creases";
+}
+
+export function getPath(obj: Design, path: string): any {
+  return path.split(".").reduce((o, k) => (o == null ? undefined : o[k]), obj as any);
+}
+
+export function setPath(obj: Design, path: string, value: any): void {
+  const keys = path.split(".");
+  let o: any = obj;
+  for (let i = 0; i < keys.length - 1; i++) {
+    if (o[keys[i]] == null) o[keys[i]] = /^\d+$/.test(keys[i + 1]) ? [] : {};
+    o = o[keys[i]];
+  }
+  o[keys[keys.length - 1]] = value;
+}
+
+const isRect = (d: Design) => d.rim?.shape === "rectangle";
+const isSuper = (d: Design) => d.rim?.shape === "superellipse";
+const isAuto = (d: Design) => d.profile?.coverage_mode === "auto";
+const isManual = (d: Design) => d.profile?.coverage_mode === "manual";
+const hasFlutes = (d: Design) => (d.flutes?.count ?? 0) > 0;
+const isBaffle = (d: Design) => d.mount?.mode === "baffle";
+
+export const GROUPS: Group[] = [
+  {
+    id: "rim",
+    title: "Mounting rim",
+    hint: "fixed mouth outline",
+    open: true,
+    fields: [
+      { kind: "select", path: "rim.shape", label: "Shape", options: [["rectangle", "Rounded rectangle"], ["oval", "Oval / circle"], ["superellipse", "Superellipse"]], hint: "Outline of the mouth in the baffle plane. The horn wall always lands exactly on this rim." },
+      { kind: "range", path: "rim.width", label: "Width", min: 60, max: 420, step: 1, unit: "mm", hint: "Mouth width. A wider mouth holds the horizontal pattern down to a lower frequency (Keele: f ≈ 25300 / (coverage° × width m))." },
+      { kind: "range", path: "rim.height", label: "Height", min: 60, max: 420, step: 1, unit: "mm", hint: "Mouth height. Sets how low the vertical pattern is controlled." },
+      { kind: "range", path: "rim.corner_radius", label: "Corner radius", min: 0, max: 100, step: 0.5, unit: "mm", hint: "Rounding of the rectangle corners.", when: isRect },
+      { kind: "range", path: "rim.exponent", label: "Squareness", min: 2, max: 12, step: 0.1, hint: "Superellipse exponent: 2 = ellipse, higher = squarer.", when: isSuper },
+      { kind: "range", path: "depth", label: "Depth", min: 20, max: 220, step: 0.5, unit: "mm", hint: "Throat-to-baffle depth. Deeper horns load the driver lower and allow gentler curvature; shallow ones are easier to fit and print." },
+    ],
+  },
+  {
+    id: "throat",
+    title: "Throat",
+    hint: "driver exit",
+    fields: [
+      { kind: "range", path: "throat.diameter", label: "Diameter", min: 12, max: 60, step: 0.1, unit: "mm", hint: "Driver exit diameter: 25.4 (1\"), 35.5 (1.4\"), 50.8 (2\")." },
+      { kind: "range", path: "throat.angle_deg", label: "Exit angle", min: 0, max: 20, step: 0.5, unit: "°", hint: "Initial wall angle. Match your compression driver's exit angle to avoid a step in the wavefront." },
+    ],
+  },
+  {
+    id: "profile",
+    title: "Profile (OS-SE)",
+    hint: "flare",
+    fields: [
+      { kind: "select", path: "profile.coverage_mode", label: "Coverage", options: [["auto", "Auto-fit to rim"], ["manual", "Manual angles"]], hint: "Auto solves the coverage angle per direction so the OS-SE wall reaches the rim naturally. Manual sets horizontal/vertical angles directly (the morph then pulls the wall onto the rim)." },
+      { kind: "range", path: "profile.guide_fraction", label: "Rim reach", min: 0.4, max: 1.0, step: 0.01, hint: "Auto mode: fraction of the rim radius the pure OS-SE profile reaches at the mouth. The morph closes the rest; lower values give more morph shaping.", when: isAuto },
+      { kind: "range", path: "profile.coverage_h_deg", label: "Coverage H", min: 30, max: 160, step: 0.5, unit: "°", hint: "Full horizontal coverage angle (twice the OS asymptote angle).", when: isManual },
+      { kind: "range", path: "profile.coverage_v_deg", label: "Coverage V", min: 30, max: 160, step: 0.5, unit: "°", hint: "Full vertical coverage angle.", when: isManual },
+      { kind: "range", path: "profile.os_k", label: "Throat rounding k", min: 0.3, max: 5, step: 0.05, hint: "OS expansion factor: larger values round off the throat region and delay the flare." },
+      { kind: "range", path: "profile.term_s", label: "Termination s", min: 0, max: 1.6, step: 0.01, hint: "Mouth flare strength. More flare turns the wall towards the baffle, so it meets the baffle tangentially with less diffraction." },
+      { kind: "range", path: "profile.term_s_hv", label: "s: H − V", min: -0.6, max: 0.6, step: 0.01, hint: "Extra termination on the horizontal sides: s(θ) = s + Δs·cos²θ (Tritonia uses 0.2)." },
+      { kind: "range", path: "profile.term_n", label: "Termination n", min: 1.5, max: 10, step: 0.1, hint: "Termination curvature exponent: higher keeps the flare for the very end of the horn." },
+      { kind: "range", path: "profile.term_q", label: "Termination q", min: 0.95, max: 1.0, step: 0.0005, hint: "Truncation: q → 1 makes the wall exactly tangent to the baffle." },
+    ],
+  },
+  {
+    id: "creases",
+    title: "Creases & ridges",
+    hint: "coverage modulation",
+    open: true,
+    fields: [
+      { kind: "range", path: "crease_twist_deg", label: "Spiral twist", min: -90, max: 90, step: 1, unit: "°", hint: "Rotates the creases from throat to mouth. Sculptural, but it breaks mirror symmetry: simulation needs about 4× more elements and is much slower." },
+    ],
+    custom: "creases",
+  },
+  {
+    id: "morph",
+    title: "Morph to rim",
+    fields: [
+      { kind: "range", path: "morph.fixed_part", label: "Un-morphed part", min: 0, max: 0.9, step: 0.01, hint: "Fraction of the depth (from the throat) that keeps the pure OS-SE section before morphing towards the rim starts." },
+      { kind: "range", path: "morph.rate", label: "Morph rate", min: 0.5, max: 10, step: 0.1, hint: "Morph progression exponent: 1 = gradual, higher = later and more abrupt (sharper features near the mouth)." },
+    ],
+  },
+  {
+    id: "flutes",
+    title: "Flutes",
+    hint: "fine wave ridges",
+    fields: [
+      { kind: "range", path: "flutes.count", label: "Count", min: 0, max: 48, step: 1, int: true, hint: "Number of radial flutes around the wall (0 = off). Even counts keep quarter symmetry (faster simulation)." },
+      { kind: "range", path: "flutes.depth", label: "Depth", min: -6, max: 6, step: 0.1, unit: "mm", hint: "Flute depth: negative carves grooves, positive raises ridges. Keep it well under 1/4 wavelength at your top frequency (4 mm at 20 kHz).", when: hasFlutes },
+      { kind: "range", path: "flutes.sharpness", label: "Sharpness", min: 0.5, max: 10, step: 0.1, hint: "Flute profile: 1 = sinusoidal, higher = narrow ridges.", when: hasFlutes },
+      { kind: "range", path: "flutes.start", label: "Fade in at", min: 0, max: 0.9, step: 0.01, hint: "Depth fraction where flutes begin.", when: hasFlutes },
+      { kind: "range", path: "flutes.end", label: "Fade out at", min: 0.1, max: 1, step: 0.01, hint: "Depth fraction where flutes vanish. They always vanish at the rim.", when: hasFlutes },
+      { kind: "range", path: "flutes.phase_deg", label: "Rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the flute pattern.", when: hasFlutes },
+    ],
+  },
+  {
+    id: "faceplate",
+    title: "Faceplate",
+    hint: "baffle flange",
+    fields: [
+      { kind: "range", path: "faceplate.margin", label: "Flange width", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Flat flange around the rim. The front face sits flush with the baffle." },
+      { kind: "range", path: "faceplate.thickness", label: "Thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Faceplate thickness, which is also the depth of the baffle rebate for flush mounting." },
+      { kind: "range", path: "faceplate.corner_radius", label: "Plate corner", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Outer corner radius of a rectangular plate.", when: isRect },
+      { kind: "range", path: "faceplate.hole_count", label: "Screw holes", min: 0, max: 16, step: 1, int: true, hint: "Mounting screw holes through the flange (corners first on rectangles)." },
+      { kind: "range", path: "faceplate.hole_diameter", label: "Hole Ø", min: 2, max: 8, step: 0.1, unit: "mm", hint: "Screw clearance diameter (4.5 mm suits M4 or #8 wood screws)." },
+      { kind: "range", path: "faceplate.hole_inset", label: "Hole inset", min: 3, max: 30, step: 0.5, unit: "mm", hint: "Distance from the plate edge to the hole centre." },
+      { kind: "toggle", path: "faceplate.countersink", label: "Countersink", hint: "Countersink for flat-head screws." },
+    ],
+  },
+  {
+    id: "mount",
+    title: "Simulation boundary",
+    hint: "what the BEM sees",
+    fields: [
+      { kind: "select", path: "mount.mode", label: "Mounting", options: [["baffle", "In a box baffle"], ["free", "Part alone (free)"]], hint: "Baffle: the waveguide sits flush in the front of a closed box (realistic speaker). Free: just the printed part radiating on its own." },
+      { kind: "range", path: "mount.baffle_width", label: "Baffle width", min: 100, max: 700, step: 1, unit: "mm", hint: "Box front width. Narrow baffles widen the low-frequency pattern and add edge diffraction.", when: isBaffle },
+      { kind: "range", path: "mount.baffle_height", label: "Baffle height", min: 100, max: 1000, step: 1, unit: "mm", hint: "Box front height.", when: isBaffle },
+      { kind: "range", path: "mount.box_depth", label: "Box depth", min: 100, max: 600, step: 1, unit: "mm", hint: "Enclosure depth (affects rear diffraction only).", when: isBaffle },
+      { kind: "range", path: "mount.edge_radius", label: "Edge radius", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Roundover of the box edges: larger radii soften edge diffraction.", when: isBaffle },
+      { kind: "range", path: "mount.axis_offset_y", label: "Axis above centre", min: -300, max: 300, step: 1, unit: "mm", hint: "Horn axis height above the baffle centre. Non-zero breaks the vertical mirror symmetry, so a half model is simulated (≈8× slower).", when: isBaffle },
+    ],
+  },
+  {
+    id: "print",
+    title: "Printing",
+    hint: "mouth-up, no supports",
+    fields: [
+      { kind: "range", path: "print.wall", label: "Min wall", min: 1.2, max: 12, step: 0.1, unit: "mm", hint: "Minimum material around the horn cavity. The outer body grows at ≤45° so the print needs no supports." },
+      { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver: must exceed the insert hole depth." },
+      { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: support-free, but needs a 45° chamfered baffle cutout." },
+      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes (blind, for heat-set inserts). Common 1\" drivers use 2 × M6 on a 76.2 mm circle; 3-bolt and 4-bolt patterns also exist." },
+      { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange." },
+      { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4." },
+      { kind: "range", path: "print.driver.hole_depth", label: "Insert depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth." },
+      { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern." },
+      { kind: "range", path: "print.bed.0", label: "Bed X", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, X." },
+      { kind: "range", path: "print.bed.1", label: "Bed Y", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Y." },
+      { kind: "range", path: "print.bed.2", label: "Bed Z", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Z." },
+    ],
+  },
+];
+
+export const CREASE_FIELDS: Field[] = [
+  { kind: "select", path: "kind", label: "Type", options: [["signed", "Ridges & valleys"], ["peaks", "Sharp creases"]], hint: "Ridges & valleys: sign(c)|c|^p with c = cos(m(θ−φ)), giving m wide and m narrow directions. Sharp creases: |cos(m(θ−φ))|^p, giving 2m crease lines." },
+  { kind: "range", path: "harmonic", label: "Harmonic m", min: 1, max: 12, step: 1, int: true, hint: "Number of lobes. Ridges & valleys: m maxima; sharp creases: 2m creases. Even m (ridges) or any m (creases) keeps quarter symmetry when the rotation is 0° or 90°." },
+  { kind: "range", path: "amplitude_deg", label: "Depth", min: -30, max: 30, step: 0.25, unit: "°", hint: "Modulation depth in degrees of coverage angle. Negative pulls the wall inward (ridges), positive pushes it outward (valleys)." },
+  { kind: "range", path: "sharpness", label: "Sharpness", min: 0.5, max: 24, step: 0.1, hint: "Exponent p: 1 = smooth sinusoid, higher = narrower, sharper creases. Very sharp creases can scatter high frequencies." },
+  { kind: "range", path: "phase_deg", label: "Rotation", min: 0, max: 180, step: 0.5, unit: "°", hint: "Rotate this layer's pattern (0° = horizontal axis)." },
+];

@@ -1,0 +1,423 @@
+//! Waveguide design parameters (JSON, millimetres and degrees).
+//!
+//! Coordinate frame: the throat sits at z = 0 and the mouth rim lies in the
+//! baffle plane z = `depth`. +Z points forward (out of the baffle), +X is
+//! horizontal and +Y vertical, matching Boundary Lab / BEAT conventions.
+//! Azimuth `theta` is measured from +X towards +Y.
+
+use serde::{Deserialize, Serialize};
+
+/// Complete parametric description of a baffle-mounted waveguide.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct WaveguideDesign {
+    pub name: String,
+    pub throat: Throat,
+    /// Mouth outline in the baffle plane. This is a hard constraint: the
+    /// horn wall always lands exactly on this rim.
+    pub rim: Rim,
+    /// Axial depth from throat to the baffle plane (mm).
+    pub depth: f64,
+    pub profile: Profile,
+    /// Coverage-angle modulation layers. These produce the creases/ridges
+    /// inside the fixed rim (Tritonia-style).
+    pub creases: Vec<CreaseLayer>,
+    /// Rotate crease phase from throat to mouth (deg). Spiral creases;
+    /// breaks mirror symmetry.
+    pub crease_twist_deg: f64,
+    pub morph: Morph,
+    pub flutes: Flutes,
+    pub faceplate: Faceplate,
+    pub mount: Mount,
+    pub print: Print,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Throat {
+    /// Throat (driver exit) diameter (mm).
+    pub diameter: f64,
+    /// Wall angle at the throat (deg); match the driver exit angle.
+    pub angle_deg: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RimShape {
+    /// Rounded rectangle (`corner_radius`).
+    Rectangle,
+    /// Ellipse; a circle when width == height.
+    Oval,
+    /// Superellipse |x/a|^n + |y/b|^n = 1 (`exponent`).
+    Superellipse,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Rim {
+    pub shape: RimShape,
+    /// Full width of the mouth opening (mm).
+    pub width: f64,
+    /// Full height of the mouth opening (mm).
+    pub height: f64,
+    /// Corner radius for `Rectangle` (mm).
+    pub corner_radius: f64,
+    /// Exponent for `Superellipse` (2 = ellipse, large = rectangle).
+    pub exponent: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CoverageMode {
+    /// Coverage angle per azimuth is solved so the OS-SE profile reaches
+    /// `guide_fraction` of the rim radius at the mouth; the morph closes
+    /// the rest. Best for a fixed mounting rim.
+    Auto,
+    /// Coverage angle from `coverage_h_deg` / `coverage_v_deg`.
+    Manual,
+}
+
+/// OS-SE profile parameters (Ath naming).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profile {
+    pub coverage_mode: CoverageMode,
+    /// Full horizontal coverage angle (deg), manual mode.
+    pub coverage_h_deg: f64,
+    /// Full vertical coverage angle (deg), manual mode.
+    pub coverage_v_deg: f64,
+    /// Auto mode: fraction of the rim radius reached by OS-SE at the mouth.
+    pub guide_fraction: f64,
+    /// OS expansion factor k (rounds the throat region).
+    pub os_k: f64,
+    /// Termination flare s(theta) = term_s + term_s_hv * cos^2(theta).
+    pub term_s: f64,
+    pub term_s_hv: f64,
+    /// Termination curvature exponent n.
+    pub term_n: f64,
+    /// Termination truncation q (0 < q <= 1).
+    pub term_q: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CreaseKind {
+    /// sign(c)|c|^p with c = cos(m(theta - phase)): m ridges and m valleys.
+    Signed,
+    /// |cos(m(theta - phase))|^p: 2m sharp creases per revolution.
+    Peaks,
+}
+
+/// One coverage-angle modulation term, added to alpha(theta) in degrees.
+/// Tritonia: alpha = 48.5 - 7 cos^5(2θ) - 16 sin^12(θ) is two layers:
+/// {Signed, m=2, p=5, amp=-7} and {Peaks, m=1, p=12, phase=90, amp=-16}.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CreaseLayer {
+    pub kind: CreaseKind,
+    /// Harmonic number m.
+    pub harmonic: u32,
+    /// Amplitude in degrees of coverage angle (negative = inward ridges).
+    pub amplitude_deg: f64,
+    /// Sharpness exponent p (1 = smooth sinusoid, large = sharp crease).
+    pub sharpness: f64,
+    pub phase_deg: f64,
+}
+
+/// Morph of the OS-SE cross-section onto the rim.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Morph {
+    /// Fraction of the depth (from the throat) left un-morphed.
+    pub fixed_part: f64,
+    /// Morph progression exponent (1 = linear, higher = later/abrupt).
+    pub rate: f64,
+}
+
+/// Fine radial flutes ("wave ridges") on the horn wall.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Flutes {
+    /// Number of flutes around the circumference (0 = off).
+    pub count: u32,
+    /// Radial depth (mm); negative carves grooves, positive raises ridges.
+    pub depth: f64,
+    pub sharpness: f64,
+    /// Axial window (fractions of depth) where flutes fade in and out.
+    pub start: f64,
+    pub end: f64,
+    pub phase_deg: f64,
+}
+
+/// Front mounting plate surrounding the rim.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Faceplate {
+    /// Flange width beyond the rim (mm).
+    pub margin: f64,
+    pub thickness: f64,
+    /// Corner radius of the plate outline when the rim is a rectangle.
+    pub corner_radius: f64,
+    pub hole_count: u32,
+    pub hole_diameter: f64,
+    /// Hole centre distance from the plate edge (mm).
+    pub hole_inset: f64,
+    pub countersink: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MountMode {
+    /// Waveguide flush in the front baffle of a closed box (simulation).
+    Baffle,
+    /// The printed part alone, radiating freely.
+    Free,
+}
+
+/// Acoustic boundary used for simulation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Mount {
+    pub mode: MountMode,
+    pub baffle_width: f64,
+    pub baffle_height: f64,
+    pub box_depth: f64,
+    pub edge_radius: f64,
+    /// Horn axis height above the baffle centre (mm). Non-zero breaks the
+    /// vertical mirror symmetry (half model instead of quarter).
+    pub axis_offset_y: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Ledge {
+    /// Flat ledge under the faceplate (needs support under the flange only).
+    Flat,
+    /// 45° chamfer from body to plate: support-free, needs a chamfered cutout.
+    Chamfer,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DriverMount {
+    pub bolt_count: u32,
+    pub bolt_circle: f64,
+    /// Hole diameter (sized for heat-set inserts by default).
+    pub hole_diameter: f64,
+    pub hole_depth: f64,
+    pub angle_deg: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Print {
+    /// Minimum wall thickness around the horn cavity (mm).
+    pub wall: f64,
+    /// Rear plate thickness carrying the driver (mm).
+    pub rear_thickness: f64,
+    pub ledge: Ledge,
+    pub driver: DriverMount,
+    /// Printer build volume (mm).
+    pub bed: [f64; 3],
+}
+
+impl Default for WaveguideDesign {
+    fn default() -> Self {
+        crate::waveguide::presets::tritonia_like()
+    }
+}
+
+impl Default for Throat {
+    fn default() -> Self {
+        Self { diameter: 25.4, angle_deg: 0.0 }
+    }
+}
+
+impl Default for Rim {
+    fn default() -> Self {
+        Self { shape: RimShape::Rectangle, width: 180.0, height: 156.0, corner_radius: 16.0, exponent: 4.0 }
+    }
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        Self {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 100.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.82,
+            os_k: 1.0,
+            term_s: 0.7,
+            term_s_hv: 0.2,
+            term_n: 3.7,
+            term_q: 0.995,
+        }
+    }
+}
+
+impl Default for CreaseLayer {
+    fn default() -> Self {
+        Self { kind: CreaseKind::Signed, harmonic: 2, amplitude_deg: 0.0, sharpness: 1.0, phase_deg: 0.0 }
+    }
+}
+
+impl Default for Morph {
+    fn default() -> Self {
+        Self { fixed_part: 0.0, rate: 3.0 }
+    }
+}
+
+impl Default for Flutes {
+    fn default() -> Self {
+        Self { count: 0, depth: 0.0, sharpness: 2.0, start: 0.25, end: 0.95, phase_deg: 0.0 }
+    }
+}
+
+impl Default for Faceplate {
+    fn default() -> Self {
+        Self {
+            margin: 14.0,
+            thickness: 8.0,
+            corner_radius: 10.0,
+            hole_count: 8,
+            hole_diameter: 4.5,
+            hole_inset: 7.0,
+            countersink: true,
+        }
+    }
+}
+
+impl Default for Mount {
+    fn default() -> Self {
+        Self {
+            mode: MountMode::Baffle,
+            baffle_width: 260.0,
+            baffle_height: 320.0,
+            box_depth: 240.0,
+            edge_radius: 12.0,
+            axis_offset_y: 0.0,
+        }
+    }
+}
+
+impl Default for DriverMount {
+    fn default() -> Self {
+        // Common 1" two-bolt compression drivers: M6 on a 76.2 mm circle,
+        // here as 8 mm holes for M6 heat-set inserts.
+        Self { bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 0.0 }
+    }
+}
+
+impl Default for Print {
+    fn default() -> Self {
+        Self { wall: 4.0, rear_thickness: 14.0, ledge: Ledge::Flat, driver: DriverMount::default(), bed: [256.0, 256.0, 256.0] }
+    }
+}
+
+impl WaveguideDesign {
+    pub fn throat_radius(&self) -> f64 {
+        0.5 * self.throat.diameter
+    }
+
+    /// Validate parameter ranges; returns human-readable problems.
+    pub fn validate(&self) -> Result<(), Vec<String>> {
+        let mut errs = Vec::new();
+        let r0 = self.throat_radius();
+        let finite = |name: &str, v: f64, errs: &mut Vec<String>| {
+            if !v.is_finite() {
+                errs.push(format!("{name} must be finite"));
+            }
+        };
+        for (n, v) in [
+            ("throat.diameter", self.throat.diameter),
+            ("rim.width", self.rim.width),
+            ("rim.height", self.rim.height),
+            ("depth", self.depth),
+        ] {
+            finite(n, v, &mut errs);
+            if v <= 0.0 {
+                errs.push(format!("{n} must be positive"));
+            }
+        }
+        if self.throat.angle_deg < 0.0 || self.throat.angle_deg > 45.0 {
+            errs.push("throat.angle_deg must be within 0..45".into());
+        }
+        if 0.5 * self.rim.width.min(self.rim.height) <= r0 * 1.05 {
+            errs.push("rim must be larger than the throat".into());
+        }
+        if self.rim.shape == RimShape::Rectangle
+            && self.rim.corner_radius > 0.5 * self.rim.width.min(self.rim.height)
+        {
+            errs.push("rim.corner_radius exceeds half the rim size".into());
+        }
+        if self.rim.shape == RimShape::Superellipse && !(1.0..=20.0).contains(&self.rim.exponent) {
+            errs.push("rim.exponent must be within 1..20".into());
+        }
+        let p = &self.profile;
+        if !(0.05..=1.0).contains(&p.guide_fraction) {
+            errs.push("profile.guide_fraction must be within 0.05..1".into());
+        }
+        if !(0.0 < p.term_q && p.term_q <= 1.0) {
+            errs.push("profile.term_q must be within (0, 1]".into());
+        }
+        if p.term_n < 1.0 {
+            errs.push("profile.term_n must be >= 1".into());
+        }
+        if p.os_k <= 0.0 {
+            errs.push("profile.os_k must be positive".into());
+        }
+        if p.coverage_mode == CoverageMode::Manual
+            && ![p.coverage_h_deg, p.coverage_v_deg].iter().all(|a| (4.0..=170.0).contains(a))
+        {
+            errs.push("coverage angles must be within 4..170 deg".into());
+        }
+        for (i, c) in self.creases.iter().enumerate() {
+            if c.sharpness <= 0.0 {
+                errs.push(format!("creases[{i}].sharpness must be positive"));
+            }
+            if c.harmonic > 24 {
+                errs.push(format!("creases[{i}].harmonic must be <= 24"));
+            }
+        }
+        if !(0.0..1.0).contains(&self.morph.fixed_part) {
+            errs.push("morph.fixed_part must be within 0..1".into());
+        }
+        if self.morph.rate <= 0.0 {
+            errs.push("morph.rate must be positive".into());
+        }
+        let f = &self.flutes;
+        if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
+            errs.push("flutes window must satisfy 0 <= start < end <= 1".into());
+        }
+        if self.faceplate.thickness <= 0.0 || self.faceplate.thickness >= self.depth {
+            errs.push("faceplate.thickness must be within (0, depth)".into());
+        }
+        if self.faceplate.margin < 0.0 {
+            errs.push("faceplate.margin must be >= 0".into());
+        }
+        if self.print.wall <= 0.4 {
+            errs.push("print.wall must be > 0.4 mm".into());
+        }
+        if self.print.rear_thickness <= 0.0 {
+            errs.push("print.rear_thickness must be positive".into());
+        }
+        let m = &self.mount;
+        if m.mode == MountMode::Baffle {
+            let (pw, ph) = crate::waveguide::shapes::plate_size(self);
+            if m.baffle_width < pw + 2.0 * m.edge_radius || m.baffle_height < ph + 2.0 * m.edge_radius + 2.0 * m.axis_offset_y.abs() {
+                errs.push("baffle must be larger than the faceplate (plus edge radius and offset)".into());
+            }
+            if m.box_depth <= self.depth + 2.0 * m.edge_radius {
+                errs.push("box_depth must exceed the waveguide depth plus two edge radii".into());
+            }
+            if m.edge_radius < 0.0 {
+                errs.push("mount.edge_radius must be >= 0".into());
+            }
+        }
+        if errs.is_empty() {
+            Ok(())
+        } else {
+            Err(errs)
+        }
+    }
+}

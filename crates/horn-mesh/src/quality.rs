@@ -178,3 +178,129 @@ mod tests {
         assert!(quality.quality_score > 0.5, "Quality score: {}", quality.quality_score);
     }
 }
+
+/// Topology report for a raw indexed triangle mesh.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct EdgeReport {
+    pub edges: usize,
+    /// Edges used by one triangle that lie on an active symmetry plane.
+    pub symmetry_boundary_edges: usize,
+    /// Edges used by one triangle elsewhere (holes in the surface).
+    pub open_edges: usize,
+    /// Edges used by more than two triangles.
+    pub nonmanifold_edges: usize,
+    /// Directed edges repeated in the same direction (flipped neighbours).
+    pub misoriented_edges: usize,
+}
+
+impl EdgeReport {
+    pub fn is_closed(&self) -> bool {
+        self.open_edges == 0 && self.nonmanifold_edges == 0 && self.misoriented_edges == 0
+    }
+}
+
+/// Edge-manifold and orientation check. With `symmetry`, open edges are
+/// allowed when both vertices lie on an active mirror plane.
+pub fn edge_report(
+    vertices: &[[f64; 3]],
+    triangles: &[[u32; 3]],
+    symmetry: Option<horn_geometry::waveguide::Symmetry>,
+) -> EdgeReport {
+    use horn_geometry::waveguide::Symmetry;
+    use std::collections::HashMap;
+    let mut extent: f64 = 0.0;
+    for v in vertices {
+        extent = extent.max(v[0].abs()).max(v[1].abs()).max(v[2].abs());
+    }
+    let tol = 1e-6 * extent.max(1e-12);
+    let on_plane = |i: u32| {
+        let v = vertices[i as usize];
+        match symmetry {
+            Some(Symmetry::X) => v[0].abs() <= tol,
+            Some(Symmetry::Xy) => v[0].abs() <= tol || v[1].abs() <= tol,
+            _ => false,
+        }
+    };
+    let same_plane = |a: u32, b: u32| {
+        let (va, vb) = (vertices[a as usize], vertices[b as usize]);
+        match symmetry {
+            Some(Symmetry::X) => va[0].abs() <= tol && vb[0].abs() <= tol,
+            Some(Symmetry::Xy) => {
+                (va[0].abs() <= tol && vb[0].abs() <= tol) || (va[1].abs() <= tol && vb[1].abs() <= tol)
+            }
+            _ => false,
+        }
+    };
+    let mut directed: HashMap<(u32, u32), u32> = HashMap::new();
+    let mut undirected: HashMap<(u32, u32), u32> = HashMap::new();
+    for t in triangles {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            *directed.entry((a, b)).or_default() += 1;
+            *undirected.entry((a.min(b), a.max(b))).or_default() += 1;
+        }
+    }
+    let mut rep = EdgeReport { edges: undirected.len(), ..Default::default() };
+    for (&(a, b), &n) in &undirected {
+        match n {
+            1 => {
+                if on_plane(a) && on_plane(b) && same_plane(a, b) {
+                    rep.symmetry_boundary_edges += 1;
+                } else {
+                    rep.open_edges += 1;
+                }
+            }
+            2 => {}
+            _ => rep.nonmanifold_edges += 1,
+        }
+    }
+    rep.misoriented_edges = directed.values().filter(|&&n| n > 1).count();
+    rep
+}
+
+/// Element size statistics for raw meshes.
+#[derive(Debug, Clone, Default, serde::Serialize)]
+pub struct SizeStats {
+    pub triangles: usize,
+    pub vertices: usize,
+    pub min_edge: f64,
+    pub max_edge: f64,
+    pub mean_edge: f64,
+    pub area: f64,
+    /// Worst altitude / longest-edge ratio (equilateral = 0.866).
+    pub min_shape_ratio: f64,
+    /// Triangles with altitude/edge below 2e-3 (BEM-hostile slivers).
+    pub slivers: usize,
+}
+
+pub fn size_stats(vertices: &[[f64; 3]], triangles: &[[u32; 3]]) -> SizeStats {
+    let mut s = SizeStats {
+        triangles: triangles.len(),
+        vertices: vertices.len(),
+        min_edge: f64::INFINITY,
+        min_shape_ratio: f64::INFINITY,
+        ..Default::default()
+    };
+    let mut edge_sum = 0.0;
+    for t in triangles {
+        let p = [vertices[t[0] as usize], vertices[t[1] as usize], vertices[t[2] as usize]];
+        let e = [dist(p[0], p[1]), dist(p[1], p[2]), dist(p[2], p[0])];
+        let area = 0.5 * crate::loft::norm(crate::loft::cross(crate::loft::sub(p[1], p[0]), crate::loft::sub(p[2], p[0])));
+        let emax = e[0].max(e[1]).max(e[2]);
+        let ratio = if emax > 0.0 { 2.0 * area / (emax * emax) } else { 0.0 };
+        s.min_shape_ratio = s.min_shape_ratio.min(ratio);
+        if ratio < 2e-3 {
+            s.slivers += 1;
+        }
+        s.min_edge = s.min_edge.min(e[0].min(e[1]).min(e[2]));
+        s.max_edge = s.max_edge.max(emax);
+        edge_sum += e[0] + e[1] + e[2];
+        s.area += area;
+    }
+    s.mean_edge = edge_sum / (3.0 * triangles.len().max(1) as f64);
+    s
+}
+
+fn dist(a: [f64; 3], b: [f64; 3]) -> f64 {
+    crate::loft::norm(crate::loft::sub(a, b))
+}

@@ -1,0 +1,597 @@
+// Results panel: run controls, instant checks, score card, plots, print report.
+
+import { api, followJob, type JobEvent } from "./api";
+import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
+import type { Design } from "./params";
+
+const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
+
+interface FreqRow {
+  freq: number;
+  spl_h: number[];
+  spl_v: number[];
+  z_norm: [number, number] | null;
+}
+
+interface RunState {
+  rows: FreqRow[];
+  analysis: any | null;
+  angles: number[];
+  design: Design | null;
+  meshSummary: any | null;
+}
+
+function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, txt?: string): HTMLElementTagNameMap[K] {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (txt !== undefined) e.textContent = txt;
+  return e;
+}
+
+function card(title: string, sub?: string): [HTMLDivElement, HTMLDivElement] {
+  const c = h("div", "card");
+  const t = h("h3");
+  t.append(document.createTextNode(title));
+  const s = h("span", "sub", sub ?? "");
+  t.appendChild(s);
+  const body = h("div");
+  c.append(t, body);
+  return [c, body];
+}
+
+function beamwidth(row: number[], angles: number[], level = -6): number {
+  const i0 = angles.indexOf(0) >= 0 ? angles.indexOf(0) : Math.floor(angles.length / 2);
+  const edge = (dir: number) => {
+    let i = i0;
+    while (i + dir >= 0 && i + dir < angles.length) {
+      const j = i + dir;
+      if (row[j] <= level) {
+        const t = row[j] === row[i] ? 0 : (level - row[i]) / (row[j] - row[i]);
+        return Math.abs(angles[i] + t * (angles[j] - angles[i]));
+      }
+      i = j;
+    }
+    return 180;
+  };
+  return edge(1) + edge(-1);
+}
+
+function normalize(row: number[], angles: number[]): number[] {
+  const i0 = angles.indexOf(0);
+  return row.map((v) => v - row[i0]);
+}
+
+export class ResultsPanel {
+  private el: HTMLElement;
+  private getDesign: () => Design;
+  private run: RunState = { rows: [], analysis: null, angles: [], design: null, meshSummary: null };
+  private ref: { rows: FreqRow[]; analysis: any; name: string } | null = null;
+  private stop: (() => void) | null = null;
+  private jobId: string | null = null;
+  private autoTimer = 0;
+  private backends: any[] = [];
+  private polarFreqIdx = -1;
+  private dirTab: "h" | "v" = "h";
+  // DOM
+  private tierSel = h("select");
+  private backendSel = h("select");
+  private runBtn = h("button", "primary", "Simulate");
+  private cancelBtn = h("button", "", "Cancel");
+  private autoChk = h("input");
+  private status = h("div", "backend-state");
+  private bar = h("div", "progress");
+  private msg = h("div", "muted");
+  private checksBody!: HTMLDivElement;
+  private scoreBody!: HTMLDivElement;
+  private dirBody!: HTMLDivElement;
+  private bwBody!: HTMLDivElement;
+  private spinBody!: HTMLDivElement;
+  private diBody!: HTMLDivElement;
+  private zBody!: HTMLDivElement;
+  private polarBody!: HTMLDivElement;
+  private printBody!: HTMLDivElement;
+  private exploreBody!: HTMLDivElement;
+  private meshNote!: HTMLSpanElement;
+  private exploreId: string | null = null;
+  private varyThroat = h("input");
+  private exploreTimer = 0;
+  private applyDesign: (d: Design) => void;
+
+  constructor(el: HTMLElement, getDesign: () => Design, applyDesign: (d: Design) => void) {
+    this.el = el;
+    this.getDesign = getDesign;
+    this.applyDesign = applyDesign;
+    this.build();
+    this.refreshBackends();
+    setInterval(() => this.refreshBackends(), 3000);
+  }
+
+  private build() {
+    const [runCard, runBody] = card("Sound check", "BEM simulation");
+    this.meshNote = runCard.querySelector(".sub") as HTMLSpanElement;
+    const row = h("div", "run-row");
+    for (const [v, l] of [["quick", "Quick · 16 freqs"], ["full", "Full · 32 freqs"]]) {
+      const o = h("option", "", l);
+      o.value = v;
+      this.tierSel.appendChild(o);
+    }
+    this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz.";
+    this.backendSel.title = "Where the BEM solve runs";
+    this.runBtn.addEventListener("click", () => this.submit());
+    this.cancelBtn.addEventListener("click", () => this.cancel());
+    this.cancelBtn.disabled = true;
+    row.append(this.tierSel, this.backendSel, this.runBtn, this.cancelBtn);
+    const auto = h("label", "chk");
+    this.autoChk.type = "checkbox";
+    auto.title = "Re-run a Quick simulation 1.5 s after you stop editing (cancels the previous run)";
+    auto.append(this.autoChk, document.createTextNode(" Auto-run quick check after edits"));
+    this.bar.appendChild(h("div"));
+    runBody.append(row, this.status, auto, this.bar, this.msg);
+    this.backendSel.addEventListener("change", () => this.renderStatus());
+
+    const [scoreCard, sb] = card("Verdict", "heuristic score");
+    this.scoreBody = sb;
+    const [checksCard, cb] = card("Instant checks", "no solver");
+    this.checksBody = cb;
+    const [dirCard, db] = card("Directivity", "normalized to on-axis");
+    this.dirBody = db;
+    const [bwCard, bb] = card("Beamwidth", "−6 dB");
+    this.bwBody = bb;
+    const [spinCard, spb] = card("Response curves", "CTA-2034 style, from H/V orbits");
+    this.spinBody = spb;
+    const [diCard, dib] = card("Directivity index");
+    this.diBody = dib;
+    const [zCard, zb] = card("Throat impedance", "normalized to ρc/S");
+    this.zBody = zb;
+    const [polarCard, pb] = card("Polar", "normalized");
+    this.polarBody = pb;
+    const [printCard, prb] = card("Print report", "mouth-up, rear plate on the bed");
+    this.printBody = prb;
+    const [exCard, exb] = card("Suggest tweaks", "keeps rim & creases, nudges the profile");
+    this.exploreBody = exb;
+    this.renderExplore(null);
+    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, spinCard, diCard, zCard, polarCard, printCard);
+    this.renderAll();
+  }
+
+  // ------------------------------------------------------------- backends
+  async refreshBackends() {
+    try {
+      this.backends = await api<any[]>("/api/backends");
+    } catch {
+      this.backends = [];
+    }
+    const cur = this.backendSel.value;
+    this.backendSel.replaceChildren();
+    for (const b of this.backends) {
+      const o = h("option", "", b.label ?? b.name);
+      o.value = b.name;
+      this.backendSel.appendChild(o);
+    }
+    if (cur && this.backends.some((b) => b.name === cur)) this.backendSel.value = cur;
+    else {
+      const ready = this.backends.find((b) => b.state === "ready");
+      if (ready) this.backendSel.value = ready.name;
+    }
+    this.renderStatus();
+  }
+
+  private renderStatus() {
+    const b = this.backends.find((x) => x.name === this.backendSel.value);
+    this.status.replaceChildren();
+    if (!b) {
+      this.status.append(h("span", "dot error"), document.createTextNode("Server not reachable"));
+      return;
+    }
+    const cls = b.state === "ready" ? "ready" : ["starting", "warming", "booting", "provisioning", "installing"].includes(b.state) ? "busy" : b.state === "error" ? "error" : "";
+    const txt = h("span", "", `${b.label}: ${b.state}${b.message ? " · " + b.message : ""}`);
+    this.status.append(h("span", `dot ${cls}`), txt);
+    if (b.kind === "cloud") {
+      const btn = h("button", "small-btn", b.state === "stopped" || b.state === "cold" || b.state === "error" ? "Start GPU" : "Stop GPU");
+      btn.title = b.state === "ready" ? "Terminate the RunPod GPU pod (stops billing)" : "Launch a RunPod GPU pod (billed per second; auto-stops when idle)";
+      btn.addEventListener("click", async () => {
+        btn.disabled = true;
+        const start = btn.textContent === "Start GPU";
+        try {
+          await api(`/api/backends/${b.name}/${start ? "start" : "stop"}`, { method: "POST" });
+        } catch (e: any) {
+          this.toast(e.message);
+        }
+        this.refreshBackends();
+      });
+      this.status.appendChild(btn);
+      if (b.cost_per_hr) this.status.appendChild(h("span", "muted", `$${b.cost_per_hr.toFixed(2)}/h · spent ≈ $${(b.spent ?? 0).toFixed(2)}`));
+    } else if (b.state === "cold" || b.state === "error") {
+      const btn = h("button", "small-btn", "Start");
+      btn.addEventListener("click", async () => {
+        await api(`/api/backends/${b.name}/start`, { method: "POST" });
+        this.refreshBackends();
+      });
+      this.status.appendChild(btn);
+    }
+  }
+
+  private toast(s: string) {
+    const t = document.getElementById("toast")!;
+    t.textContent = s;
+    t.hidden = false;
+    setTimeout(() => (t.hidden = true), 4000);
+  }
+
+  // ------------------------------------------------------------------ run
+  designChanged() {
+    if (!this.autoChk.checked) return;
+    clearTimeout(this.autoTimer);
+    this.autoTimer = window.setTimeout(() => this.submit("quick"), 1500);
+  }
+
+  async submit(tier?: string) {
+    const design = structuredClone(this.getDesign());
+    this.stop?.();
+    this.run = { rows: [], analysis: null, angles: [], design, meshSummary: null };
+    this.polarFreqIdx = -1;
+    this.setProgress(0, "Submitting…");
+    this.cancelBtn.disabled = false;
+    try {
+      const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value } });
+      this.jobId = job.id;
+      this.stop = followJob(job.id, (e) => this.onEvent(e));
+    } catch (e: any) {
+      this.setProgress(0, `Error: ${e.message}`);
+      this.cancelBtn.disabled = true;
+    }
+    this.renderAll();
+  }
+
+  async cancel() {
+    if (this.jobId) await api(`/api/jobs/${this.jobId}`, { method: "DELETE" }).catch(() => {});
+  }
+
+  private onEvent(e: JobEvent) {
+    switch (e.type) {
+      case "status":
+        this.setProgress(null, e.message);
+        break;
+      case "mesh":
+        this.run.meshSummary = e.summary;
+        if (e.summary) this.meshNote.textContent = `${e.summary.triangles} triangles · symmetry ${e.summary.symmetry}`;
+        break;
+      case "freq": {
+        if (!this.run.angles.length) this.run.angles = Array.from({ length: e.spl_h.length }, (_, i) => -180 + (360 * i) / (e.spl_h.length - 1));
+        this.run.rows.push({ freq: e.freq, spl_h: e.spl_h, spl_v: e.spl_v, z_norm: e.z_norm });
+        const eta = e.done < e.total && e.elapsed_s > 0 ? ` · ~${Math.round((e.elapsed_s / e.done) * (e.total - e.done))} s left` : "";
+        this.setProgress(e.done / e.total, `${e.done}/${e.total} frequencies · ${fmtHz(e.freq)} Hz${eta}`);
+        this.renderResults();
+        break;
+      }
+      case "analysis":
+        this.run.analysis = e.analysis;
+        this.setProgress(1, `Done${e.cached ? " (cached)" : e.solve_s ? ` in ${e.solve_s} s` : ""}`);
+        this.renderResults();
+        this.renderScore();
+        break;
+      case "error":
+        this.setProgress(0, `Error: ${e.message}`);
+        this.cancelBtn.disabled = true;
+        break;
+      case "cancelled":
+        this.setProgress(null, "Cancelled");
+        this.cancelBtn.disabled = true;
+        break;
+      case "done":
+        this.cancelBtn.disabled = true;
+        break;
+    }
+  }
+
+  private setProgress(frac: number | null, text: string) {
+    if (frac !== null) (this.bar.firstChild as HTMLElement).style.width = `${Math.round(frac * 100)}%`;
+    this.msg.textContent = text;
+  }
+
+  // -------------------------------------------------------- instant checks
+  renderChecks(rep: any | null, err?: string) {
+    const b = this.checksBody;
+    b.replaceChildren();
+    if (err) {
+      b.appendChild(h("div", "", err));
+      return;
+    }
+    if (!rep) return;
+    const kv = h("div", "kv");
+    const add = (k: string, v: string, title?: string) => {
+      const ks = h("span", "", k);
+      if (title) ks.title = title;
+      kv.append(ks, h("b", "", v));
+    };
+    add("Nominal coverage H × V", `${rep.coverage_deg[0].toFixed(0)}° × ${rep.coverage_deg[1].toFixed(0)}°`, "Twice the OS-SE asymptotic angle including creases. The BEM result is the real answer.");
+    add("Pattern control from (Keele)", `${fmtHz(rep.pattern_control_hz[0])} / ${fmtHz(rep.pattern_control_hz[1])} Hz`, "Rule of thumb from mouth size and coverage: horizontal / vertical");
+    add("Wall angle at rim", `${rep.min_mouth_wall_angle_deg.toFixed(0)}°`, "90° = tangent to the baffle (smooth). Below ~60° expect mouth diffraction.");
+    add("Sharpest crease radius", `${rep.min_crease_radius_mm.toFixed(1)} mm`, "Cross-section curvature at 80% depth");
+    add("Symmetry", `${rep.symmetry === "xy" ? "quarter" : rep.symmetry === "x" ? "half" : "none"} · ${rep.solve_cost_factor}× cost`, "Mirror symmetry lets the solver simulate a quarter or half model");
+    add("Plate size", `${rep.plate_size_mm[0].toFixed(0)} × ${rep.plate_size_mm[1].toFixed(0)} × ${rep.overall_depth_mm.toFixed(0)} mm`);
+    b.appendChild(kv);
+    const ul = h("ul", "notes findings");
+    for (const f of rep.findings) {
+      if (f.code === "keele") continue;
+      const li = h("li");
+      const icon = f.level === "error" ? "✕" : f.level === "warn" ? "!" : "i";
+      li.append(h("span", f.level === "error" ? "icon-bad" : f.level === "warn" ? "icon-warn" : "icon-info", icon), h("span", "", f.message));
+      ul.appendChild(li);
+    }
+    if (ul.children.length) b.appendChild(ul);
+  }
+
+  renderPrint(rep: any | null) {
+    const b = this.printBody;
+    b.replaceChildren();
+    if (!rep) return;
+    const kv = h("div", "kv");
+    const add = (k: string, v: string) => kv.append(h("span", "", k), h("b", "", v));
+    add("Size", `${rep.size_mm.map((v: number) => v.toFixed(0)).join(" × ")} mm`);
+    add("Fits build volume", rep.fits_bed ? "yes" : "no");
+    add("Filament (20% infill est.)", `${rep.est_grams.toFixed(0)} g`);
+    add("Overhang >45°, horn surface", `${rep.horn_overhang_area_cm2.toFixed(1)} cm²`);
+    add("Overhang >45°, other", `${(rep.overhang_area_cm2 - rep.horn_overhang_area_cm2).toFixed(1)} cm²`);
+    add("Watertight", rep.watertight ? "yes" : "no");
+    b.appendChild(kv);
+    if (rep.notes?.length) {
+      const ul = h("ul", "notes");
+      for (const n of rep.notes) {
+        const li = h("li");
+        li.append(h("span", "icon-warn", "!"), h("span", "", n));
+        ul.appendChild(li);
+      }
+      b.appendChild(ul);
+    }
+  }
+
+  // -------------------------------------------------------------- explore
+  private async startExplore() {
+    const backend = this.backendSel.value;
+    try {
+      const r = await api<any>("/api/explore", { json: { design: structuredClone(this.getDesign()), backend, rounds: 2, vary_throat: this.varyThroat.checked } });
+      this.exploreId = r.id;
+      this.renderExplore(r);
+      clearInterval(this.exploreTimer);
+      this.exploreTimer = window.setInterval(() => this.pollExplore(), 1500);
+    } catch (e: any) {
+      this.toast(e.message);
+    }
+  }
+
+  private async pollExplore() {
+    if (!this.exploreId) return;
+    try {
+      const r = await api<any>(`/api/explore/${this.exploreId}`);
+      this.renderExplore(r);
+      if (r.state !== "running") clearInterval(this.exploreTimer);
+    } catch {
+      clearInterval(this.exploreTimer);
+    }
+  }
+
+  private renderExplore(r: any | null) {
+    const b = this.exploreBody;
+    b.replaceChildren();
+    const row = h("div", "run-row");
+    const go = h("button", "", r?.state === "running" ? "Searching…" : "Suggest tweaks");
+    go.disabled = r?.state === "running";
+    const be = this.backends.find((x) => x.name === this.backendSel.value);
+    go.title = "Runs about 25 Quick simulations around this design and lists better-scoring variants. Seconds each on the GPU, about 20 s each on CPU.";
+    go.addEventListener("click", () => this.startExplore());
+    row.appendChild(go);
+    if (r?.state === "running") {
+      const stop = h("button", "", "Stop");
+      stop.addEventListener("click", () => api(`/api/explore/${this.exploreId}`, { method: "DELETE" }));
+      row.appendChild(stop);
+    }
+    if (be && be.kind !== "cloud" && !r) row.appendChild(h("span", "muted", "Tip: on the RunPod GPU this takes about a minute."));
+    b.appendChild(row);
+    const vt = h("label", "chk");
+    this.varyThroat.type = "checkbox";
+    vt.title = "The throat angle must match your compression driver's exit angle; only allow changes if you can choose the driver accordingly";
+    vt.append(this.varyThroat, document.createTextNode(" Also vary the throat exit angle (driver-dependent)"));
+    b.appendChild(vt);
+    if (!r) return;
+    const prog = h("div", "progress");
+    const bar = h("div");
+    bar.style.width = `${Math.round((100 * r.evaluated) / Math.max(1, r.budget))}%`;
+    prog.appendChild(bar);
+    b.append(prog, h("div", "muted", `${r.message} · ${r.evaluated}/${r.budget} · ${r.elapsed_s} s`));
+    const better = (r.top as any[]).filter((c) => r.base_score != null && c.score > r.base_score + 0.5);
+    if (r.top?.length && !better.length && r.state !== "running") b.appendChild(h("div", "muted", "No better variant found nearby; the current profile is a local optimum for the score."));
+    for (const c of better) {
+      const line = h("div", "compare-row");
+      const full = c.full_score != null && r.base_full != null ? ` · full ${c.full_score.toFixed(0)} (${c.full_score - r.base_full >= 0 ? "+" : ""}${(c.full_score - r.base_full).toFixed(0)})` : "";
+      const sc = h("b", "", `${c.score.toFixed(0)}`);
+      sc.title = "Quick-tier score; the Full-tier confirmation follows";
+      const delta = h("span", "icon-good", `+${(c.score - r.base_score).toFixed(0)}${full}`);
+      const ch = h("span", "", c.changes.join(", "));
+      ch.style.flex = "1";
+      const apply = h("button", "small-btn", "Apply");
+      apply.title = "Use this variant (undo with Ctrl+Z)";
+      apply.addEventListener("click", () => this.applyDesign(structuredClone(c.design)));
+      line.append(sc, delta, ch, apply);
+      b.appendChild(line);
+    }
+  }
+
+  // ---------------------------------------------------------------- plots
+  private renderAll() {
+    this.renderScore();
+    this.renderResults();
+  }
+
+  private renderScore() {
+    const b = this.scoreBody;
+    b.replaceChildren();
+    const a = this.run.analysis;
+    if (!a) {
+      b.appendChild(h("div", "empty", this.run.rows.length ? "Scoring when all frequencies are in…" : "Run a sound check to score this shape."));
+      return;
+    }
+    const s = h("div", "score");
+    const hero = h("div", "hero", a.score.toFixed(0));
+    hero.title = "0–100 screening score (heuristic weights)";
+    const verdict = h("div", "verdict");
+    const good = a.score >= 65;
+    const icon = h("span", good ? "icon-good" : a.score >= 50 ? "icon-warn" : "icon-bad", good ? "✓" : a.score >= 50 ? "!" : "✕");
+    verdict.append(icon, document.createTextNode(`${a.verdict}${good ? ": likely to sound good" : a.score >= 50 ? ": usable, with caveats" : ": expect audible problems"}`));
+    const sub = h("div", "muted", `Coverage ≈ ${a.median_beamwidth[0].toFixed(0)}° H × ${a.median_beamwidth[1].toFixed(0)}° V · control from ${fmtHz(Math.min(...a.pattern_control_hz))} Hz`);
+    s.append(hero, verdict, sub);
+    b.appendChild(s);
+    const meters = h("div", "meters");
+    const names: Record<string, string> = { pattern_control: "Pattern control", constant_directivity: "Constant beamwidth", lobing: "Clean polars (no lobing)", di_smoothness: "Smooth DI", impedance: "Smooth throat load" };
+    for (const k of Object.keys(names)) {
+      const v = a.subscores[k] ?? 0;
+      const m = h("div", "meter");
+      const f = h("div");
+      f.style.width = `${Math.round(v * 100)}%`;
+      m.appendChild(f);
+      const lab = h("span", "", names[k]);
+      lab.title = `weight ${a.weights[k]} points`;
+      meters.append(lab, m, h("span", "val", `${Math.round(v * a.weights[k])}`));
+    }
+    b.appendChild(meters);
+    const ul = h("ul", "notes");
+    for (const n of a.notes_good) {
+      const li = h("li");
+      li.append(h("span", "icon-good", "✓"), h("span", "", n));
+      ul.appendChild(li);
+    }
+    for (const n of a.notes_bad) {
+      const li = h("li");
+      li.append(h("span", "icon-bad", "!"), h("span", "", n));
+      ul.appendChild(li);
+    }
+    b.appendChild(ul);
+    const cmp = h("div", "compare-row");
+    const pin = h("button", "small-btn", "Pin as reference");
+    pin.title = "Keep this result to compare the next designs against (grey curves)";
+    pin.addEventListener("click", () => {
+      this.ref = { rows: structuredClone(this.run.rows), analysis: a, name: this.run.design?.name ?? "reference" };
+      this.renderResults();
+      this.renderScore();
+    });
+    cmp.appendChild(pin);
+    if (this.ref) {
+      cmp.appendChild(h("span", "", `Reference: ${this.ref.name}, score ${this.ref.analysis.score.toFixed(0)} (${a.score - this.ref.analysis.score >= 0 ? "+" : ""}${(a.score - this.ref.analysis.score).toFixed(0)})`));
+      const clr = h("button", "small-btn", "Clear");
+      clr.addEventListener("click", () => {
+        this.ref = null;
+        this.renderAll();
+      });
+      cmp.appendChild(clr);
+    }
+    b.appendChild(cmp);
+  }
+
+  private sortedRows(rows: FreqRow[]) {
+    return [...rows].sort((a, b) => a.freq - b.freq);
+  }
+
+  private renderResults() {
+    const rows = this.sortedRows(this.run.rows);
+    const ang = this.run.angles;
+    const empty = (el: HTMLElement, s = "Results appear here while the solver runs.") => {
+      el.replaceChildren(h("div", "empty", s));
+    };
+    if (!rows.length) {
+      for (const el of [this.dirBody, this.bwBody, this.spinBody, this.diBody, this.zBody, this.polarBody]) empty(el);
+      return;
+    }
+    const xd: [number, number] = [rows[0].freq, rows[rows.length - 1].freq];
+    // Directivity heatmaps
+    this.dirBody.replaceChildren();
+    const tabs = h("div", "tabs");
+    for (const [k, l] of [["h", "Horizontal"], ["v", "Vertical"]] as const) {
+      const bt = h("button", this.dirTab === k ? "on" : "", l);
+      bt.addEventListener("click", () => {
+        this.dirTab = k;
+        this.renderResults();
+      });
+      tabs.appendChild(bt);
+    }
+    const hm = h("div");
+    const lg = h("div");
+    this.dirBody.append(tabs, hm, lg);
+    const norm = rows.map((r) => normalize(this.dirTab === "h" ? r.spl_h : r.spl_v, ang));
+    if (rows.length >= 2) heatmap(hm, rows.map((r) => r.freq), ang, norm, { angleLimit: 180, xDomain: xd });
+    else empty(hm, "Waiting for more frequencies…");
+    heatLegend(lg);
+    // Beamwidth
+    const bwH: [number, number][] = rows.map((r) => [r.freq, beamwidth(normalize(r.spl_h, ang), ang)]);
+    const bwV: [number, number][] = rows.map((r) => [r.freq, beamwidth(normalize(r.spl_v, ang), ang)]);
+    const bwSeries: Series[] = [
+      { name: "Horizontal", color: C.s1, points: bwH },
+      { name: "Vertical", color: C.s2, points: bwV },
+    ];
+    if (this.ref) {
+      const rr = this.sortedRows(this.ref.rows);
+      bwSeries.push({ name: `Ref H`, color: C.ref, points: rr.map((r) => [r.freq, beamwidth(normalize(r.spl_h, ang), ang)]), emphasis: "ref" });
+      bwSeries.push({ name: `Ref V`, color: "#5c5b57", points: rr.map((r) => [r.freq, beamwidth(normalize(r.spl_v, ang), ang)]), emphasis: "ref" });
+    }
+    lineChart(this.bwBody, bwSeries, { yLabel: "degrees", yDomain: [0, 200], yUnit: "°", yDigits: 0, xDomain: xd });
+    // Spinorama & DI (needs final analysis for consistent CTA curves)
+    const a = this.run.analysis;
+    if (a) {
+      const f = a.freqs as number[];
+      const sp = a.spin;
+      const ref = (arr: number[]) => {
+        const sel = f.map((x, i) => [x, arr[i]] as [number, number]).filter(([x]) => x >= 1000 && x <= 10000);
+        return sel.reduce((s, q) => s + q[1], 0) / Math.max(1, sel.length);
+      };
+      const off = ref(sp.listening_window);
+      const mk = (arr: number[]): [number, number][] => f.map((x, i) => [x, arr[i] - off]);
+      lineChart(this.spinBody, [
+        { name: "On-axis", color: C.s1, points: mk(sp.on_axis) },
+        { name: "Listening window", color: C.s2, points: mk(sp.listening_window) },
+        { name: "Early reflections", color: C.s3, points: mk(sp.early_reflections) },
+        { name: "Sound power", color: C.s4, points: mk(sp.sound_power) },
+      ], { yLabel: "dB (LW 1–10 kHz = 0)", yUnit: " dB", xDomain: xd });
+      lineChart(this.diBody, [
+        { name: "Sound power DI", color: C.s1, points: f.map((x, i) => [x, sp.spdi[i]]) },
+        { name: "Early reflections DI", color: C.s2, points: f.map((x, i) => [x, sp.erdi[i]]) },
+      ], { yLabel: "dB", yUnit: " dB", xDomain: xd });
+    } else {
+      empty(this.spinBody, "Computed when the run completes.");
+      empty(this.diBody, "Computed when the run completes.");
+    }
+    // Impedance
+    const zr = rows.filter((r) => r.z_norm);
+    if (zr.length) {
+      lineChart(this.zBody, [
+        { name: "Resistance (Re)", color: C.s1, points: zr.map((r) => [r.freq, r.z_norm![0]]) },
+        { name: "Reactance (Im)", color: C.s2, points: zr.map((r) => [r.freq, r.z_norm![1]]) },
+      ], { yLabel: "× ρc/S", yDigits: 2, xDomain: xd });
+    }
+    // Polar
+    this.polarBody.replaceChildren();
+    const sel = h("select");
+    rows.forEach((r, i) => {
+      const o = h("option", "", `${fmtHz(r.freq)} Hz`);
+      o.value = String(i);
+      sel.appendChild(o);
+    });
+    if (this.polarFreqIdx < 0 || this.polarFreqIdx >= rows.length) {
+      let best = 0;
+      rows.forEach((r, i) => {
+        if (Math.abs(Math.log(r.freq / 4000)) < Math.abs(Math.log(rows[best].freq / 4000))) best = i;
+      });
+      this.polarFreqIdx = best;
+    }
+    sel.value = String(this.polarFreqIdx);
+    sel.addEventListener("change", () => {
+      this.polarFreqIdx = +sel.value;
+      this.renderResults();
+    });
+    const pc = h("div");
+    this.polarBody.append(sel, pc);
+    const r = rows[this.polarFreqIdx];
+    polarChart(pc, ang, [
+      { name: "Horizontal", color: C.s1, points: ang.map((x, i) => [x, normalize(r.spl_h, ang)[i]]) },
+      { name: "Vertical", color: C.s2, points: ang.map((x, i) => [x, normalize(r.spl_v, ang)[i]]) },
+    ]);
+  }
+}

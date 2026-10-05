@@ -1,0 +1,275 @@
+"""FastAPI server for WaveOpt Studio (serves the UI and the JSON API)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import re
+import threading
+from contextlib import asynccontextmanager
+
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__, export, geometry
+from .config import DESIGNS_DIR, WEB_DIST
+from .explore import Explorer
+from .jobs import TIERS, JobManager
+from .solvers import LocalBeat
+
+log = logging.getLogger(__name__)
+
+
+def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        if start_solver:
+            threading.Thread(target=_warm, daemon=True).start()
+        yield
+        for b in backends.values():
+            term = getattr(b, "shutdown", None) or getattr(b, "terminate", None)
+            if term:
+                try:
+                    term()
+                except Exception:  # pragma: no cover
+                    pass
+
+    def _warm() -> None:
+        try:
+            warm_mesh = geometry.bem_mesh(geometry.presets()[0], "quick")
+        except Exception:  # pragma: no cover
+            warm_mesh = None
+        for b in backends.values():
+            if getattr(b, "auto_start", True) and hasattr(b, "start"):
+                b.start(warm_mesh=warm_mesh)
+
+    app = FastAPI(title="WaveOpt Studio", version=__version__, lifespan=lifespan)
+    if backends is None:
+        # Order = UI preference: native Rust first (fast, no Julia), BEAT CPU as
+        # the reference solver, then the RunPod GPU (BEAT CUDA).
+        backends = {}
+        from .rust_bem import RustBem
+
+        rb = RustBem()
+        if rb.available():
+            backends[rb.name] = rb
+        backends["beat-cpu"] = LocalBeat()
+    if cloud is None:
+        try:
+            from .runpod.session import CloudBackend
+
+            cloud = CloudBackend.from_env()
+        except Exception as exc:  # pragma: no cover - optional
+            log.info("cloud backend unavailable: %s", exc)
+            cloud = None
+    if cloud:
+        backends[cloud.name] = cloud
+    else:
+        cloud = None
+    manager = JobManager(backends)
+    explorer = Explorer(manager)
+    app.state.manager = manager
+    app.state.cloud = cloud
+    DESIGNS_DIR.mkdir(parents=True, exist_ok=True)
+
+    # ---------------------------------------------------------------- info
+    @app.get("/api/health")
+    def health():
+        return {"ok": True, "version": __version__}
+
+    @app.get("/api/presets")
+    def presets():
+        return geometry.presets()
+
+    @app.get("/api/tiers")
+    def tiers():
+        return {k: {"label": v["label"], "n_freqs": len(v["freqs"]), "f_min": v["freqs"][0], "f_max": v["freqs"][-1]} for k, v in TIERS.items()}
+
+    @app.post("/api/check")
+    def check(design: dict = Body(...)):
+        try:
+            return geometry.check(design)
+        except geometry.GeometryError as exc:
+            raise HTTPException(422, str(exc))
+
+    @app.post("/api/bem-mesh")
+    def bem_mesh(payload: dict = Body(...)):
+        try:
+            return geometry.bem_mesh(payload["design"], payload.get("tier", "quick"))
+        except geometry.GeometryError as exc:
+            raise HTTPException(422, str(exc))
+
+    # -------------------------------------------------------------- export
+    @app.post("/api/export/stl")
+    def export_stl(design: dict = Body(...)):
+        try:
+            data, report = export.export_stl(design, "preview")
+        except (geometry.GeometryError, RuntimeError) as exc:
+            raise HTTPException(422, str(exc))
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
+        return Response(
+            data,
+            media_type="model/stl",
+            headers={
+                "Content-Disposition": f'attachment; filename="{name}.stl"',
+                "X-Print-Report": json.dumps(report, ensure_ascii=True),
+                "Access-Control-Expose-Headers": "X-Print-Report, Content-Disposition",
+            },
+        )
+
+    @app.post("/api/export/report")
+    def export_report(design: dict = Body(...)):
+        try:
+            pb = geometry.print_body(design, "quick")
+        except geometry.GeometryError as exc:
+            raise HTTPException(422, str(exc))
+        return {"report": pb["report"], "holes": pb["holes"]}
+
+    # ------------------------------------------------------------ backends
+    @app.get("/api/backends")
+    def list_backends():
+        return [b.status() | {"name": name} for name, b in backends.items()]
+
+    @app.post("/api/backends/{name}/start")
+    def start_backend(name: str):
+        b = backends.get(name)
+        if b is None:
+            raise HTTPException(404, "unknown backend")
+        try:
+            b.start()
+        except Exception as exc:
+            raise HTTPException(400, str(exc))
+        return b.status()
+
+    @app.post("/api/backends/{name}/stop")
+    def stop_backend(name: str):
+        b = backends.get(name)
+        if b is None:
+            raise HTTPException(404, "unknown backend")
+        stop = getattr(b, "stop", None) or getattr(b, "terminate", None)
+        if stop:
+            stop()
+        return b.status()
+
+    # ---------------------------------------------------------------- jobs
+    @app.post("/api/jobs")
+    def submit(payload: dict = Body(...)):
+        try:
+            job = manager.submit(payload["design"], payload.get("tier", "quick"), payload.get("backend", "beat-cpu"), payload.get("supersede", True))
+        except (ValueError, KeyError) as exc:
+            raise HTTPException(400, str(exc))
+        return job.summary()
+
+    @app.get("/api/jobs/{job_id}")
+    def job_status(job_id: str, after: int = -1):
+        job = manager.get(job_id)
+        if job is None:
+            raise HTTPException(404, "unknown job")
+        return {"job": job.summary(), "events": job.events[after + 1 :]}
+
+    @app.delete("/api/jobs/{job_id}")
+    def job_cancel(job_id: str):
+        if not manager.cancel(job_id):
+            raise HTTPException(404, "unknown job")
+        return {"ok": True}
+
+    @app.get("/api/jobs/{job_id}/events")
+    async def job_events(job_id: str, request: Request, after: int = -1):
+        job = manager.get(job_id)
+        if job is None:
+            raise HTTPException(404, "unknown job")
+
+        async def stream():
+            i = after + 1
+            idle = 0.0
+            while True:
+                if await request.is_disconnected():
+                    return
+                while i < len(job.events):
+                    ev = job.events[i]
+                    yield f"id: {ev['seq']}\ndata: {json.dumps(ev)}\n\n"
+                    i += 1
+                    idle = 0.0
+                    if ev["type"] in ("done", "error", "cancelled"):
+                        return
+                await asyncio.sleep(0.15)
+                idle += 0.15
+                if idle >= 10.0:
+                    yield ": keep-alive\n\n"
+                    idle = 0.0
+
+        return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+    # ------------------------------------------------------------- explore
+    @app.post("/api/explore")
+    def explore_start(payload: dict = Body(...)):
+        backend = payload.get("backend", "beat-cpu")
+        if backend not in backends:
+            raise HTTPException(400, "unknown backend")
+        ex = explorer.start(payload["design"], backend, int(payload.get("rounds", 2)), bool(payload.get("vary_throat", False)))
+        return ex.summary()
+
+    @app.get("/api/explore/{ex_id}")
+    def explore_status(ex_id: str):
+        ex = explorer.runs.get(ex_id)
+        if ex is None:
+            raise HTTPException(404, "unknown exploration")
+        return ex.summary()
+
+    @app.delete("/api/explore/{ex_id}")
+    def explore_cancel(ex_id: str):
+        ex = explorer.runs.get(ex_id)
+        if ex:
+            ex.cancel.set()
+        return {"ok": True}
+
+    # ------------------------------------------------------------- designs
+    def _design_path(name: str):
+        slug = re.sub(r"[^A-Za-z0-9 _.-]+", "", name).strip()
+        if not slug:
+            raise HTTPException(400, "bad name")
+        return DESIGNS_DIR / f"{slug}.json"
+
+    @app.get("/api/designs")
+    def list_designs():
+        out = []
+        for p in sorted(DESIGNS_DIR.glob("*.json")):
+            try:
+                d = json.loads(p.read_text())
+                out.append({"name": p.stem, "design": d})
+            except (OSError, json.JSONDecodeError):
+                continue
+        return out
+
+    @app.put("/api/designs/{name}")
+    def save_design(name: str, design: dict = Body(...)):
+        p = _design_path(name)
+        p.write_text(json.dumps(design, indent=2))
+        return {"ok": True, "name": p.stem}
+
+    @app.delete("/api/designs/{name}")
+    def delete_design(name: str):
+        p = _design_path(name)
+        if p.exists():
+            p.unlink()
+        return {"ok": True}
+
+    # ---------------------------------------------------------------- web
+    if WEB_DIST.exists():
+        app.mount("/assets", StaticFiles(directory=WEB_DIST / "assets"), name="assets")
+
+        @app.get("/{path:path}")
+        def spa(path: str):
+            f = WEB_DIST / path
+            if path and f.is_file():
+                return FileResponse(f)
+            return FileResponse(WEB_DIST / "index.html")
+    else:
+
+        @app.get("/")
+        def no_ui():
+            return JSONResponse({"error": "web UI not built; run `npm run build` in web/"}, status_code=503)
+
+    return app

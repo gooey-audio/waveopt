@@ -5,6 +5,8 @@ members = [
     "crates/horn-mesh",
     "crates/horn-optimize",
     "crates/horn-cli",
+    "crates/horn-bem",
+    "crates/horn-wasm",
 ]
 
 [workspace.package]
