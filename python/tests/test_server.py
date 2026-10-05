@@ -115,3 +115,21 @@ def test_explore_finds_candidates(tmp_path):
     assert ex.state == "done", ex.message
     assert ex.base_score is not None
     assert ex.evaluated == ex.budget == 1 + 2 * len(knobs_for(preset())) + 4
+
+
+def test_reference_es800(tmp_path):
+    """Builds the ES-800 reference body when its STL is present locally."""
+    import pytest
+
+    from waveopt_studio import references
+
+    if not references.REFERENCES["es800"].available():
+        pytest.skip("ES-800.STL not present in references/")
+    b = geometry.bem_mesh({"reference": "es800", "name": "ES-800"}, "quick")
+    assert b["mesh"]["symmetry"] == "xy" and b["summary"]["source_triangles"] > 0
+    v = np.asarray(b["mesh"]["vertices"])
+    assert v[:, 0].min() >= 0 and v[:, 1].min() >= 0
+    mgr = JobManager({"fake": FakeBackend()}, cache_dir=tmp_path)
+    job = mgr.submit({"reference": "es800", "name": "ES-800"}, "quick", "fake")
+    wait(job)
+    assert job.state == "done", job.error

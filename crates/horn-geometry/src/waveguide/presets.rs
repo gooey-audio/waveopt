@@ -197,26 +197,24 @@ pub fn compact_xs() -> WaveguideDesign {
     })
 }
 
-/// Approximation of the Joseph Crowe ES-800 bi-radial wood horn, for
-/// comparison. Published: 300 W × 152 H × 140 D mm overall, 1" throat,
-/// 4 × M6 on a 76 mm bolt circle, loads to 800 Hz, crossover ≥ 1 kHz.
-/// The real horn is an "exponential spiral" with a rolled wrap-around mouth,
-/// which this family cannot reproduce exactly. Instead the 264 × 116 mm opening
-/// (300 × 152 minus ~18 mm wood) is matched with a short auto-fit OS-SE
-/// path, tuned so the simulated horizontal beamwidth follows the published
-/// ARTA measurement (≈110° to 10 kHz, narrowing above). Free-standing, as
-/// the ES-800 sits on top of the cabinet.
+/// Parametric stand-in for the Joseph Crowe ES-800 bi-radial wood horn:
+/// published 300 W × 152 H mm outline, 1" throat, 4 × M6 on a 76 mm bolt
+/// circle, free-standing. The real horn (a slot between two rolled lips) is
+/// outside this family. For an exact comparison use the "ES-800 (real
+/// geometry)" reference, built from the STL. These settings are the closest
+/// fit of this family to that reference's simulated beamwidth.
 pub fn es800_approx() -> WaveguideDesign {
     WaveguideDesign {
-        name: "ES-800 (approx.)".into(),
+        name: "ES-800-like (parametric)".into(),
         throat: Throat { diameter: 25.4, angle_deg: 0.0 },
         rim: Rim { shape: RimShape::Superellipse, width: 264.0, height: 116.0, corner_radius: 0.0, exponent: 3.0 },
-        depth: 60.0,
+        depth: 120.0,
         profile: Profile {
             coverage_mode: CoverageMode::Auto,
-            guide_fraction: 0.9,
-            term_s: 0.3,
+            guide_fraction: 0.75,
+            term_s: 0.7,
             term_s_hv: 0.0,
+            term_n: 3.0,
             ..Profile::default()
         },
         creases: vec![],

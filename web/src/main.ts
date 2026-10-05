@@ -292,7 +292,59 @@ function update(fine: boolean) {
 }
 let pendingFine = false;
 
+const isReference = () => design && typeof design.reference === "string";
+const refMeshCache = new Map<string, any>();
+
+function setLocked(locked: boolean, note = "") {
+  $("params").classList.toggle("locked", locked);
+  ($("export") as HTMLButtonElement).disabled = locked;
+  let banner = document.getElementById("ref-banner");
+  if (locked) {
+    if (!banner) {
+      banner = document.createElement("div");
+      banner.id = "ref-banner";
+      banner.className = "ref-banner";
+      $("params").before(banner);
+    }
+    banner.textContent = note;
+  } else banner?.remove();
+}
+
+/** Reference horns (real geometry from STL) come from the server. */
+async function renderReference() {
+  const id = design.reference as string;
+  setLocked(true, `${design.name ?? id}: fixed reference geometry from STL. Simulate it, then "Pin as reference" and switch to your own design to compare.`);
+  const errBox = $("view-error");
+  try {
+    const key = `${id}:${viewMode}`;
+    let mesh = refMeshCache.get(key);
+    if (!mesh) {
+      if (viewMode === "print") mesh = await api(`/api/references/${id}/mesh`);
+      else {
+        const b = await api<any>("/api/bem-mesh", { json: { design, tier: "quick" } });
+        mesh = { positions: b.mesh.vertices.flat(), indices: b.mesh.triangles.flat(), tags: b.mesh.tags, symmetry: b.mesh.symmetry, n: b.summary.triangles };
+      }
+      refMeshCache.set(key, mesh);
+    }
+    viewer.show({ positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices), tags: new Uint8Array(mesh.tags) }, [], mesh.symmetry ?? "off");
+    $("mesh-info").textContent = viewMode === "print" ? `reference body · ${(mesh.indices.length / 3).toLocaleString()} tris · driver plug in grey, source in orange` : `quick BEM: ${mesh.n} tris (quarter model)`;
+    errBox.hidden = true;
+  } catch (e: any) {
+    errBox.hidden = false;
+    errBox.textContent = `Reference unavailable: ${e?.message ?? e}`;
+  }
+  $("profile").replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: "Profile editing is not available for reference horns." }));
+  results.renderChecks(null, "Reference horn: no parametric checks.");
+  results.renderPrint(null);
+}
+
 function render(fine: boolean) {
+  if (isReference()) {
+    renderReference();
+    return;
+  }
+  setLocked(false);
+  if (!$("profile").querySelector("svg") && !profile.isDragging()) profile.remount($("profile"));
   const json = JSON.stringify(design);
   const errs: string[] = JSON.parse(validate_json(json));
   const errBox = $("view-error");
@@ -392,9 +444,30 @@ async function main() {
     o.textContent = p.name;
     presetSel.appendChild(o);
   });
+  try {
+    const refs = await api<{ id: string; name: string; available: boolean; description: string }[]>("/api/references");
+    const avail = refs.filter((r) => r.available);
+    if (avail.length) {
+      const g = document.createElement("optgroup");
+      g.label = "References (compare)";
+      for (const r of avail) {
+        const o = document.createElement("option");
+        o.value = `ref:${r.id}`;
+        o.textContent = r.name;
+        o.title = r.description;
+        g.appendChild(o);
+      }
+      presetSel.appendChild(g);
+    }
+  } catch {
+    /* server optional */
+  }
   presetSel.addEventListener("change", () => {
     if (presetSel.value === "") return;
-    design = structuredClone(presets[+presetSel.value]);
+    if (presetSel.value.startsWith("ref:")) {
+      const id = presetSel.value.slice(4);
+      design = { reference: id, name: presetSel.selectedOptions[0].textContent };
+    } else design = structuredClone(presets[+presetSel.value]);
     presetSel.value = "";
     buildCreases();
     syncInputs();

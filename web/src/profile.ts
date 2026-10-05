@@ -96,6 +96,11 @@ export class ProfileEditor {
     host.replaceChildren(this.side, this.front, this.cov);
   }
 
+  /** Re-attach the three panels (after the host was used for a message). */
+  remount(host: HTMLElement) {
+    host.replaceChildren(this.side, this.front, this.cov);
+  }
+
   isDragging() {
     return this.dragging;
   }

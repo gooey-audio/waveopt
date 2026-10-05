@@ -14,11 +14,13 @@ dependencies = [
   "uvicorn[standard]>=0.29",
   "httpx>=0.27",
   "manifold3d>=3.0",
+  "pymeshlab>=2023.12",
+  "trimesh>=4",
   "matplotlib>=3.8",
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "scipy>=1.12", "trimesh>=4"]
+dev = ["pytest>=8", "scipy>=1.12"]
 
 [project.scripts]
 waveopt-studio = "waveopt_studio.__main__:main"

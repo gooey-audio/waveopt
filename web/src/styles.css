@@ -737,3 +737,21 @@ details.table-view > summary {
   font-size: 12px;
   color: var(--text-secondary);
 }
+
+.params.locked {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.ref-banner {
+  grid-area: params;
+  align-self: start;
+  z-index: 2;
+  margin: 10px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #262624;
+  border: 1px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
