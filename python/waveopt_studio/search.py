@@ -1205,7 +1205,33 @@ class PodPool:
 
 
 # ------------------------------------------------------------------ CLI
+BLOB_SEARCH = "waveopt/search/"
+UPLOAD_TYPES = {".stl": "model/stl", ".json": "application/json", ".html": "text/html", ".jsonl": "application/x-ndjson"}
+
+
+def upload(label: str, progress=print) -> list[str]:
+    """Copy a search's gallery, STLs, design JSONs, state and evaluation log
+    to the private blob store under waveopt/search/<label>/."""
+    from . import blob
+
+    root = SEARCH_DIR / label
+    files = [root / "gallery.html", root / "state.json", root / "evals.jsonl"]
+    files += sorted((root / "stl").glob("*.stl")) + sorted((root / "designs").glob("*.json"))
+    done = []
+    for f in files:
+        if not f.exists():
+            continue
+        path = f"{BLOB_SEARCH}{label}/{f.relative_to(root).as_posix()}"
+        blob.put(path, f.read_bytes(), UPLOAD_TYPES.get(f.suffix, "application/octet-stream"))
+        progress(f"  uploaded {path} ({f.stat().st_size / 1e6:.1f} MB)")
+        done.append(path)
+    return done
+
+
 def cli(args) -> None:
+    if args.upload:
+        upload(args.upload)
+        return
     if args.gallery:
         from .gallery import build_search
 
@@ -1268,6 +1294,13 @@ def cli(args) -> None:
         from .gallery import build_search
 
         print(f"wrote {build_search(label, studio_url=args.studio_url)}")
+        from . import blob
+
+        if blob.token():
+            try:
+                upload(label)
+            except Exception as exc:  # the local copy is complete; never lose the run over this
+                print(f"blob upload failed: {exc}")
 
 
 def add_parser(sub) -> None:
@@ -1291,6 +1324,7 @@ def add_parser(sub) -> None:
     s.add_argument("--validate", action="store_true", help="re-solve the finalists on a refined mesh before stopping the pods")
     s.add_argument("--no-search", action="store_true", help="skip the search phase (e.g. only --validate a finished search)")
     s.add_argument("--gallery", metavar="LABEL", help="write the HTML gallery of a search")
+    s.add_argument("--upload", metavar="LABEL", help="copy a search's gallery, STLs and logs to the blob store (waveopt/search/<label>/)")
     s.add_argument("--gallery-always", action="store_true")
     s.add_argument("--studio-url", default="http://127.0.0.1:8765/")
     s.set_defaults(fn=cli)

@@ -241,6 +241,8 @@ The run lasts at least `--min-hours` (1 h by default). After that it stops when 
 
 Re-running with the same label resumes. Spend and elapsed time carry over.
 
+With `WAVEOPT_BLOB_TOKEN` (or `BLOB_READ_WRITE_TOKEN`) set, a finished search also copies its gallery, STLs, design JSONs, `state.json` and `evals.jsonl` to the private blob store under `waveopt/search/<label>/`. `search --upload <label>` does the same for an existing run.
+
 ## Printing
 
 The printable solid prints with the rear plate on the bed and the mouth up:
