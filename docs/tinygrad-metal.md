@@ -279,3 +279,82 @@ The updated Python suite passed all 27 tests (BEAT physics validation remains
 skipped). The CPU-only baseline tests also passed in an environment without
 Tinygrad: 8 passed, with the three Tinygrad/Metal cases skipped. Ruff lint and
 format checks passed for the new benchmark and changed numerical/test modules.
+
+## Session Handoff: 2026-10-06
+
+### Repository And Commits
+
+- Worktree: `/Users/pretzel/code/gooey/waveopt-tinygrad-metal`.
+- Branch: `feat/tinygrad-metal`, tracking `origin/feat/tinygrad-metal`.
+- `5de8694`: optional Tinygrad Metal hybrid backend, Rust tensor-worker bridge,
+  numerical/protocol tests, validation script, and initial documentation.
+- `bac5626`: repeated 32-frequency Full-tier comparison against Rust LU.
+- `dc70c89`: shared CPU BLAS GMRES baseline, detailed timing diagnostics,
+  reproducible six-size benchmark, and crossover results.
+- The implementation is not merged into `main`. The native Rust backend remains
+  the default; Metal is opt-in, and CPU GMRES is benchmark-only.
+
+### Earlier Environment Fixes
+
+The original checkout initially failed with `sh: wasm-bindgen: command not found`.
+Installed `wasm-bindgen-cli` 0.2.126 to match `Cargo.lock`, and verified
+`npm run wasm` succeeded. The wasm32 target was already installed.
+
+Vite then reported `ECONNREFUSED 127.0.0.1:8765` because the API was not running,
+and the Python environment and native solver binaries were absent. Created the
+Python 3.12 environment, installed the studio dependencies, built `horn-cli` and
+`horn-bem`, started the local API without BEAT warm-up, and verified an uncached
+16-frequency Rust simulation and Vite's `/api/backends` proxy. No Julia, BEAT,
+or paid cloud GPU was started.
+
+The Metal worktree has its own Python environment, Rust target directory, and
+built web assets. Its studio was separately launched on port 8766, and an
+uncached 16-frequency Metal simulation completed through the HTTP API.
+
+### Current Runtime State
+
+At handoff, **neither port 8765 nor 8766 has a listening process**. Earlier
+references to the running studios describe the state during validation, not
+the current state. The Tinygrad size-sweep process has completed.
+
+Restart the experimental studio from the worktree root with:
+
+```bash
+WAVEOPT_TINYGRAD=1 python/.venv/bin/python -m waveopt_studio serve --no-solver --port 8766
+```
+
+The worktree's already-built web UI is served directly at
+`http://127.0.0.1:8766`. Select `Tinygrad Metal (experimental hybrid)` to use it.
+The existing Vite development proxy still targets port 8765; do not accidentally
+connect it to the wrong checkout's API.
+
+Local diagnostic artifacts, which are temporary and not committed:
+
+- Size-sweep JSONL: `/private/var/folders/ww/mzn2p7s1323_mdjcnjv_wt680000gn/T/opencode/metal-curve.jsonl`.
+- Original API log: `/private/var/folders/ww/mzn2p7s1323_mdjcnjv_wt680000gn/T/opencode/waveopt-backend.log`.
+- Experimental API log: `/private/var/folders/ww/mzn2p7s1323_mdjcnjv_wt680000gn/T/opencode/waveopt-metal-backend.log`.
+
+The durable benchmark tables, methods, limitations, and reproduction commands
+are recorded above. The raw size-sweep trace predates the additional BLAS/thread
+metadata and finite-output guards; the finished benchmark script was separately
+smoke-tested after those reporting/validation changes.
+
+### Next Session
+
+1. Profile the external-worker exchange rather than attributing all unnamed
+   time to disk I/O. Consider shared memory or an in-process bridge to eliminate
+   full matrix serialization and repeated copies.
+2. Reduce host preconditioning/matrix copies and move Krylov vector operations
+   onto Metal to remove per-iteration synchronization.
+3. Repeat the same CPU GMRES / Metal GMRES / Rust LU comparisons after changes,
+   preserving true residual checks and acoustic agreement thresholds.
+4. Review memory use before increasing the 4096-unknown guard. No end-to-end
+   win against Rust LU has been demonstrated within the tested range.
+5. Only then consider GPU regular-interaction assembly; preserve Rust's singular,
+   near-singular, symmetry, and adjoint corrections and their regression tests.
+
+At exit, the original `/Users/pretzel/code/gooey/waveopt` checkout contains
+uncommitted work involving a Torch/Metal benchmark and Rust solver refactoring.
+Those changes are outside this worktree's work and were not modified, committed,
+or reverted. Inspect that checkout's current state before coordinating any
+merge or combining implementations.
