@@ -1,4 +1,4 @@
-"""Command line: `python -m waveopt_studio serve|solve|export|cloud ...`."""
+"""Command line: `python -m waveopt_studio serve|solve|export|matrix|cloud ...`."""
 
 from __future__ import annotations
 
@@ -106,6 +106,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("design")
     s.add_argument("-o", "--output", default="waveguide.stl")
     s.set_defaults(fn=cmd_export)
+    from .matrix import add_parser as add_matrix
+
+    add_matrix(sub)
     s = sub.add_parser("cloud", help="RunPod GPU solver (setup/start/stop/status/teardown)")
     s.add_argument("cloud_args", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_cloud)
