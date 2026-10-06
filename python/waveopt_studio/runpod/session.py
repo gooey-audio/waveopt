@@ -45,6 +45,11 @@ class CloudConfig:
     beat_version: str = os.environ.get("WAVEOPT_BEAT_VERSION", "0.2.0")
     datacenter: str | None = os.environ.get("WAVEOPT_CLOUD_DATACENTER") or None
     allowed_cuda: list[str] = field(default_factory=lambda: ["13.0", "12.9", "12.8"])
+    # Warm BEAT workers on the pod; >1 runs small solves concurrently.
+    pod_workers: int = int(os.environ.get("WAVEOPT_POD_WORKERS", "1"))
+    # Attach the shared install-cache volume. Without it the pod installs from
+    # scratch (about 5 min) but may land in any datacenter.
+    use_volume: bool = True
 
 
 @dataclass
@@ -59,15 +64,18 @@ class CloudState:
     history: list[dict] = field(default_factory=list)
 
     @classmethod
-    def load(cls) -> "CloudState":
+    def load(cls, path: Path = STATE_FILE) -> "CloudState":
         try:
-            return cls(**json.loads(STATE_FILE.read_text()))
+            st = cls(**json.loads(path.read_text()))
         except (OSError, json.JSONDecodeError, TypeError):
-            return cls()
+            st = cls()
+        st._path = path
+        return st
 
     def save(self) -> None:
-        STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
-        STATE_FILE.write_text(json.dumps(asdict(self), indent=2))
+        path = getattr(self, "_path", STATE_FILE)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(asdict(self), indent=2))
 
 
 def worker_payload() -> str:
@@ -81,10 +89,15 @@ class CloudBackend:
     kind = "cloud"
     auto_start = False
 
-    def __init__(self, client: RunPodClient, config: CloudConfig | None = None):
+    def __init__(self, client: RunPodClient, config: CloudConfig | None = None, instance: str | None = None, idle_watch: bool = True):
+        """`instance` names an extra, independent pod (own state file and pod
+        name), so several can run at once; None is the studio's single pod."""
         self.client = client
         self.cfg = config or CloudConfig()
-        self.st = CloudState.load()
+        self.instance = instance
+        self.pod_name = f"{PREFIX}{instance}" if instance else f"{PREFIX}beat-gpu"
+        state_file = STATE_FILE.with_name(f"state-{instance}.json") if instance else STATE_FILE
+        self.st = CloudState.load(state_file)
         self.state = "stopped"
         self.message = ""
         self.health: dict = {}
@@ -97,7 +110,8 @@ class CloudBackend:
             self.state = "booting"
             self.message = f"Re-attaching to pod {self.st.pod_id}"
             self._spawn(self._wait_ready)
-        threading.Thread(target=self._idle_watch, daemon=True).start()
+        if idle_watch:
+            threading.Thread(target=self._idle_watch, daemon=True).start()
 
     @classmethod
     def from_env(cls) -> "CloudBackend":
@@ -150,11 +164,12 @@ class CloudBackend:
             bal = self.client.balance()
             if bal < self.cfg.min_balance:
                 raise RunPodError(f"RunPod balance ${bal:.2f} is below the ${self.cfg.min_balance:.0f} safety minimum")
-            self._ensure_volume()
-            self.message = f"Requesting a GPU in {self.st.datacenter}"
+            if self.cfg.use_volume:
+                self._ensure_volume()
+            self.message = f"Requesting a GPU in {self.st.datacenter if self.cfg.use_volume else 'any datacenter'}"
             self.st.token = secrets.token_urlsafe(24)
             spec = {
-                "name": f"{PREFIX}beat-gpu",
+                "name": self.pod_name,
                 "imageName": self.cfg.image,
                 "computeType": "GPU",
                 "gpuTypeIds": self.cfg.gpus,
@@ -175,6 +190,7 @@ class CloudBackend:
                     "WAVEOPT_MAX_HOURS": str(self.cfg.max_hours),
                     "WAVEOPT_BEAT_VERSION": self.cfg.beat_version,
                     "WAVEOPT_RUNPOD_KEY": self.client.api_key,
+                    "WAVEOPT_POD_WORKERS": str(self.cfg.pod_workers),
                 },
                 "dockerStartCmd": [
                     "bash",
@@ -182,6 +198,9 @@ class CloudBackend:
                     'mkdir -p /workspace/waveopt /opt/waveopt && echo "$WAVEOPT_WORKER_B64" | base64 -d | gunzip > /opt/waveopt/pod_worker.py && exec python3 -u /opt/waveopt/pod_worker.py',
                 ],
             }
+            if not self.cfg.use_volume:
+                for k in ("networkVolumeId", "volumeMountPath", "dataCenterIds"):
+                    spec.pop(k)
             pod = self.client.create_pod(spec)
             self.st.pod_id = pod["id"]
             self.st.started_at = time.time()
@@ -307,6 +326,8 @@ class CloudBackend:
             if cancel is not None and cancel.is_set() and not cancelled_sent:
                 self.http.delete(f"{self.url}/jobs/{jid}", headers=self._headers())
                 cancelled_sent = True
+            if not self.st.pod_id:
+                raise SolverUnavailable("pod stopped")
             try:
                 resp = self.http.get(f"{self.url}/jobs/{jid}", params={"after": after, "wait": 20}, headers=self._headers(), timeout=60)
                 resp.raise_for_status()
