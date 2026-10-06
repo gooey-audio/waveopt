@@ -51,7 +51,7 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
    Ath's Tritonia is exactly `α = 48.5 − 7 cos⁵(2θ) − 16 sin¹²(θ)` with `s(θ) = 0.7 + 0.2 cos²θ`. That is the default preset. Optional *spiral twist* rotates the crease phase with depth.
 5. **Morph onto the rim.** `r = r_osse(z) + w(t)·(R_rim(θ) − r_osse(L))`, with `w = ((t − fixed)/(1 − fixed))^rate`.
 6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact.
-7. **ES-800-like (parametric).** An editable stand-in for Joseph Crowe's ES-800 bi-radial horn. It uses the published 300×152 mm outline and the 1" throat on 4 × M6 / 76 mm, and is the closest fit of this family to the real horn's simulated beamwidth. For exact comparison use the reference below.
+7. **ES-800-like (parametric).** An editable stand-in for Joseph Crowe's ES-800 bi-radial horn. It uses the published 300×152 mm outline and the 1" throat on 4 × M6 / 76 mm, and is the closest fit of this family to the real horn's simulated beamwidth. For exact comparison use the real-geometry reference (see Reference horns; needs blob access).
 8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
 
 ### Symmetry and cost
@@ -133,18 +133,21 @@ The verdict is Excellent (≥ 80), Good (≥ 65), Fair (≥ 50) or Problematic. 
 
 The presets menu has a **References (compare)** group. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
 
-**ES-800 (real geometry)** is built from Joseph Crowe's `ES-800.STL`. That file is one wooden lip; the two lips mate on the flat face carrying the half-round 1" throat.
+Reference meshes are third-party designs, some proprietary, so they are **not in git**. They live in the private Gooey Vercel Blob store under `waveopt/references/`:
 
-`references.py` builds the body in these steps:
-1. Cleans the CAD export (drops zero-area slivers).
-2. Mirrors the lip about the mating plane.
-3. Adds the driver as a Ø100 mm plug; its face inside the throat is the source.
-4. Remeshes the closed body (pymeshlab, 6 mm for Quick, 3.5 mm for Full).
-5. Cuts it to the quarter model. The piece is left/right symmetric within about 1 mm.
+- `manifest.json` is the catalog: id, name, description, author, license, source URL, throat radius, symmetry, mount and driver-plug size per horn.
+- `<id>/body.stl` is the horn in the standard format: one closed STL of the whole horn, in mm, with the throat centre at the origin, the throat plane at z = 0, +Z towards the mouth, X horizontal and Y vertical.
+- `<id>/source/` keeps the original downloaded files.
 
-It is simulated free-standing (no cabinet). BEAT and horn-bem give identical results for it: score 49, horizontal beamwidth about 114° at 1 kHz narrowing to 48° at 16 kHz. Joseph Crowe's published ARTA plot looks wider at high frequencies, but its measurement conditions (distance, cabinet, normalization) are unknown.
+Set `WAVEOPT_BLOB_TOKEN` (a read-write token for that store; `BLOB_READ_WRITE_TOKEN` also works) and the server fetches the catalog, downloads each body once into `runs/references/files/`, and caches the meshes. Without a token the group is hidden. For offline work, put a `manifest.json` plus bodies in `references/` (gitignored) or the dir in `WAVEOPT_REFERENCES`; a local manifest replaces the blob catalog.
 
-The STL is proprietary to Joseph Crowe and is **not in git**. Put it at `references/ES-800.STL` (gitignored) or set `WAVEOPT_REF_ES800=/path/to/ES-800.STL`; the reference only appears when the file is present. To add other horns, add an entry and a builder in `python/waveopt_studio/references.py`.
+Each manifest entry also sets the mount:
+- **free**: the part on its own, with the driver as a cylindrical plug behind the throat. The plug's face inside the throat is the source.
+- **baffle**: the part flush in the front of a rounded box, 260 × 320 × 240 mm or larger if needed (the studio's default cabinet). The box face at the bottom of the bore is the source. Flush parts are stored as the solid under their front-visible surface, so hidden ribs and screw holes don't form cavities.
+
+`references.py` remeshes the closed body (pymeshlab, 6 mm for Quick, 3.5 mm for Full). Exterior surfaces away from the horn are coarsened to 20 mm / 12 mm and tagged separately: the baffle box and driver plug as enclosure (tag 3), the part's back and outer walls as outer (tag 5). The resolution diagnostics then report the horn surface on its own. Finally the body is cut to the quarter or half model given by the manifest's `symmetry`.
+
+To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py`. The script reorients the file (`--frame`), centres it on the throat bore, unions parts or mirrors half models (`--mirror`), measures the throat and symmetry, writes `references/<id>/body.stl`, and with `--upload` stores the files and updates the manifest. Run it with `--help` for the options.
 
 ## Suggest tweaks
 

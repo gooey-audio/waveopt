@@ -162,19 +162,57 @@ def test_explore_finds_candidates(tmp_path):
     assert ex.evaluated == ex.budget == 1 + 2 * len(knobs_for(preset())) + 4
 
 
-def test_reference_es800(tmp_path):
-    """Builds the ES-800 reference body when its STL is present locally."""
-    import pytest
+def _local_references(tmp_path, monkeypatch):
+    """A tiny conical horn in the reference standard format, as a local catalog."""
+    import json
+
+    import manifold3d as m3d
+    import trimesh
 
     from waveopt_studio import references
 
-    if not references.REFERENCES["es800"].available():
-        pytest.skip("ES-800.STL not present in references/")
-    b = geometry.bem_mesh({"reference": "es800", "name": "ES-800"}, "quick")
+    body = m3d.Manifold.cylinder(60.0, 60.0, 60.0, 64) - m3d.Manifold.cylinder(60.2, 12.7, 50.0, 64).translate((0.0, 0.0, -0.1))
+    m = body.to_mesh()
+    ref_dir = tmp_path / "refs"
+    (ref_dir / "cone").mkdir(parents=True)
+    trimesh.Trimesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts)).export(ref_dir / "cone" / "body.stl")
+    entry = {"id": "cone", "name": "Cone", "file": "cone/body.stl", "throat_radius": 12.7, "symmetry": "xy", "plug": {"radius": 40.0, "length": 30.0}}
+    baffle = {**entry, "id": "cone-baffle", "name": "Cone (baffle)", "mount": {"mode": "baffle", "width": 260.0, "height": 320.0, "depth": 240.0, "edge_radius": 12.0}}
+    (ref_dir / "manifest.json").write_text(json.dumps({"references": [entry, baffle]}))
+    monkeypatch.setattr(references, "REF_DIR", ref_dir)
+    monkeypatch.setattr(references, "CACHE_DIR", tmp_path / "cache")
+    monkeypatch.setattr(references, "_catalog", None)  # restored on teardown
+    return references
+
+
+@pytest.mark.parametrize("ref_id", ["cone", "cone-baffle"])
+def test_reference_local_catalog(tmp_path, monkeypatch, ref_id):
+    """Reference bodies in the standard format mesh, solve and are listed,
+    free-standing and flush in a baffle box."""
+    references = _local_references(tmp_path, monkeypatch)
+    assert [r["id"] for r in references.list_references()] == ["cone", "cone-baffle"]
+    b = geometry.bem_mesh({"reference": ref_id, "name": "Cone"}, "quick")
     assert b["mesh"]["symmetry"] == "xy" and b["summary"]["source_triangles"] > 0
     v = np.asarray(b["mesh"]["vertices"])
     assert v[:, 0].min() >= 0 and v[:, 1].min() >= 0
+    assert abs(b["depth"] - 60.0) < 0.5
+    if ref_id == "cone-baffle":
+        assert v[:, 0].max() > 125 and v[:, 1].max() > 155  # the box
+    assert len(references.preview_mesh(ref_id)["indices"]) > 0
     mgr = JobManager({"fake": FakeBackend()}, cache_dir=tmp_path)
-    job = mgr.submit({"reference": "es800", "name": "ES-800"}, "quick", "fake")
+    job = mgr.submit({"reference": ref_id, "name": "Cone"}, "quick", "fake")
     wait(job)
     assert job.state == "done", job.error
+
+
+def test_reference_blob_catalog():
+    """The private blob catalog loads and its first body meshes (needs WAVEOPT_BLOB_TOKEN)."""
+    from waveopt_studio import blob, references
+
+    if not blob.token() or references._local_manifest().exists():
+        pytest.skip("WAVEOPT_BLOB_TOKEN not set")
+    references.catalog(refresh=True)
+    refs = references.list_references()
+    assert refs, "blob catalog is empty"
+    b = references.bem_mesh(refs[0]["id"], "quick")
+    assert b["summary"]["source_triangles"] > 0
