@@ -27,6 +27,10 @@ pub struct WaveguideDesign {
     pub crease_twist_deg: f64,
     pub morph: Morph,
     pub flutes: Flutes,
+    /// Bold radial relief (petals, scallops): the flute shape with few lobes
+    /// and large depth. It rises over start..end and is then held; it is
+    /// added before the morph, which blends it into the exact rim.
+    pub lobes: Flutes,
     pub faceplate: Faceplate,
     pub mount: Mount,
     pub print: Print,
@@ -97,6 +101,10 @@ pub struct Profile {
     pub term_n: f64,
     /// Termination truncation q (0 < q <= 1).
     pub term_q: f64,
+    /// Top/bottom asymmetry: adds tilt·sin(theta) to the coverage half-angle
+    /// (deg). Positive widens the upper half and narrows the lower half;
+    /// keeps the left/right mirror only.
+    pub tilt_deg: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +155,9 @@ pub struct Flutes {
     pub start: f64,
     pub end: f64,
     pub phase_deg: f64,
+    /// Rotate the pattern from throat to mouth (deg): spiral flutes. Breaks
+    /// mirror symmetry.
+    pub twist_deg: f64,
 }
 
 /// Front mounting plate surrounding the rim.
@@ -251,6 +262,7 @@ impl Default for Profile {
             term_s_hv: 0.2,
             term_n: 3.7,
             term_q: 0.995,
+            tilt_deg: 0.0,
         }
     }
 }
@@ -269,7 +281,7 @@ impl Default for Morph {
 
 impl Default for Flutes {
     fn default() -> Self {
-        Self { count: 0, depth: 0.0, sharpness: 2.0, start: 0.25, end: 0.95, phase_deg: 0.0 }
+        Self { count: 0, depth: 0.0, sharpness: 2.0, start: 0.25, end: 0.95, phase_deg: 0.0, twist_deg: 0.0 }
     }
 }
 
@@ -385,10 +397,13 @@ impl WaveguideDesign {
         if self.morph.rate <= 0.0 {
             errs.push("morph.rate must be positive".into());
         }
-        let f = &self.flutes;
-        if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
-            errs.push("flutes window must satisfy 0 <= start < end <= 1".into());
+        for (name, f) in [("flutes", &self.flutes), ("lobes", &self.lobes)] {
+            if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
+                errs.push(format!("{name} window must satisfy 0 <= start < end <= 1"));
+            }
+            finite(&format!("{name}.twist_deg"), f.twist_deg, &mut errs);
         }
+        finite("profile.tilt_deg", self.profile.tilt_deg, &mut errs);
         if self.faceplate.thickness <= 0.0 || self.faceplate.thickness >= self.depth {
             errs.push("faceplate.thickness must be within (0, depth)".into());
         }

@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import references
+from . import geometry, references
 
 DISPLAY_FACES = 24000
 THREE = "https://cdn.jsdelivr.net/npm/three@0.170.0"
@@ -112,11 +112,17 @@ def _verdict(score: float) -> str:
 def _describe(d: dict, sym: str) -> list[list[str]]:
     p, rim, m = d["profile"], d["rim"], d["morph"]
     cov = f"manual {p['coverage_h_deg']:g}° H × {p['coverage_v_deg']:g}° V" if p["coverage_mode"] == "manual" else f"auto, guide fraction {p['guide_fraction']:g}"
+    rim_desc = {
+        "rectangle": f"rectangle {rim['width']:g} × {rim['height']:g} mm, corner r {rim['corner_radius']:g}",
+        "oval": f"oval {rim['width']:g} × {rim['height']:g} mm",
+        "superellipse": f"superellipse {rim['width']:g} × {rim['height']:g} mm, exponent {rim.get('exponent', 4):g}",
+    }[rim.get("shape", "rectangle")]
     rows = [
-        ["Rim", f"rectangle {rim['width']:g} × {rim['height']:g} mm, corner r {rim['corner_radius']:g}"],
+        ["Rim", rim_desc],
         ["Depth", f"{d['depth']:g} mm"],
         ["Coverage", cov],
-        ["OS-SE", f"k {p['os_k']:g} · s {p['term_s']:g} (+{p['term_s_hv']:g} cos²θ) · n {p['term_n']:g} · q {p['term_q']:g}"],
+        ["OS-SE", f"k {p['os_k']:g} · s {p['term_s']:g} (+{p['term_s_hv']:g} cos²θ) · n {p['term_n']:g} · q {p['term_q']:g}"
+                  + (f" · tilt {p['tilt_deg']:+g}°" if p.get("tilt_deg") else "")],
         ["Morph", f"fixed {m['fixed_part']:g} · rate {m['rate']:g}"],
     ]
     for i, c in enumerate(d["creases"]):
@@ -125,7 +131,12 @@ def _describe(d: dict, sym: str) -> list[list[str]]:
         rows.append(["Twist", f"{d['crease_twist_deg']:+g}° over the depth"])
     fl = d.get("flutes", {})
     if fl.get("count") and fl.get("depth"):
-        rows.append(["Flutes", f"{fl['count']} × {fl['depth']:+g} mm · sharpness {fl['sharpness']:g} · {fl['start']:g}–{fl['end']:g} · phase {fl['phase_deg']:g}°"])
+        rows.append(["Flutes", f"{fl['count']} × {fl['depth']:+g} mm · sharpness {fl['sharpness']:g} · {fl['start']:g}–{fl['end']:g} · phase {fl['phase_deg']:g}°"
+                     + (f" · spiral {fl['twist_deg']:+g}°" if fl.get("twist_deg") else "")])
+    lb = d.get("lobes", {})
+    if lb.get("count") and lb.get("depth"):
+        rows.append(["Lobes", f"{lb['count']} × {lb['depth']:+g} mm · sharpness {lb['sharpness']:g} · grow {lb['start']:g}–{lb['end']:g} · phase {lb['phase_deg']:g}°"
+                     + (f" · swirl {lb['twist_deg']:+g}°" if lb.get("twist_deg") else "")])
     rows.append(["Throat", f"{d['throat']['diameter']:g} mm, {d['throat']['angle_deg']:g}° exit"])
     rows.append(["BEM model", {"xy": "quarter (xy symmetry)", "x": "half (x symmetry)", "off": "full (no symmetry)"}.get(sym, sym)])
     return rows
@@ -138,13 +149,20 @@ def _family_name(d: dict) -> str:
         if c["kind"] == "peaks":
             parts.append(f"{2 * m} creases")
         else:
-            parts.append(f"{m}-fold {'ridges' if c['amplitude_deg'] < 0 else 'lobes'}")
+            parts.append(f"{m}-fold {'ridges' if c['amplitude_deg'] < 0 else 'bulges'}")
     if d.get("crease_twist_deg"):
         parts.append(f"{d['crease_twist_deg']:+g}° twist")
     fl = d.get("flutes", {})
     if fl.get("count") and fl.get("depth"):
-        parts.append(f"{fl['count']} {'grooves' if fl['depth'] < 0 else 'flutes'}")
-    return " + ".join(parts) or "plain OS-SE"
+        parts.append(f"{fl['count']} {'spiral ' if fl.get('twist_deg') else ''}{'grooves' if fl['depth'] < 0 else 'flutes'}")
+    lb = d.get("lobes", {})
+    if lb.get("count") and lb.get("depth"):
+        parts.append(f"{lb['count']} {'swirled ' if lb.get('twist_deg') else ''}{'scallops' if lb['depth'] < 0 else 'petals'}")
+    if d.get("profile", {}).get("tilt_deg"):
+        parts.append(f"{d['profile']['tilt_deg']:+g}° tilt")
+    name = " + ".join(parts) or "plain OS-SE"
+    shape = d.get("rim", {}).get("shape", "rectangle")
+    return name if shape == "rectangle" else f"{shape} · {name}"
 
 
 def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progress=print) -> Path:
@@ -163,7 +181,7 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
     s = Search(label, None, cfg, progress=lambda *_: None)
     s.load()
     validated = any(v.get("fine") is not None for v in s.accepted.values())
-    chosen = [(gid, True) for gid in s.selection(require_fine=validated)]
+    chosen = [(gid, True) for gid in s.selection(require_fine=validated, fresh=True)]
     if len(chosen) < cfg.want:
         judged = sorted((gid for gid, g in s.groups.items() if "verdict" in g and gid not in dict(chosen)), key=lambda gid: -s.groups[gid]["verdict"]["full"])
         for gid in judged:
@@ -193,6 +211,9 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
         m = solid.to_mesh()
         mesh = display_mesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts))
         rep = pb["report"]
+        relief = (q.desc or {}).get("relief_rms_mm")
+        if relief is None:
+            relief = geometry.check(d)["shape"]["relief_rms_mm"]
         enc = b64.b64encode(json.dumps(d).encode()).decode()
         w, h, depth = d["rim"]["width"], d["rim"]["height"], d["depth"]
         plate = (w + 2 * d["faceplate"]["margin"], h + 2 * d["faceplate"]["margin"])
@@ -235,7 +256,7 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
             }
         )
         rows.append([
-            f"#{rank}", _family_name(d), f"{w:g}×{h:g}×{depth:g}", f"{plate[0]:g}×{plate[1]:g}",
+            f"#{rank}", _family_name(d), f"{w:g}×{h:g}×{depth:g}", f"{plate[0]:g}×{plate[1]:g}", f"{relief:.1f}",
             f"{fine.score:.1f}" if fine is not None and fine.score is not None else "–", f"{full.score:.1f}", f"{q.score:.1f}", f"{v['perturb_median']:.1f}",
             *[f"{sub[k] * wt:.1f}" for k, wt in (("pattern_control", 25), ("constant_directivity", 25), ("lobing", 20), ("di_smoothness", 15), ("impedance", 15))],
             f"{det['median_bw'][0]:.0f}°×{det['median_bw'][1]:.0f}°", q.sym, "✓" if ok else "–",
@@ -245,17 +266,26 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
     meta = {
         "heading": f"Waveguide search · {label}",
         "line": f"{len(items)} designs · {len(s.records):,} BEM solves ({n_quick:,} Quick) · {len(fams)} structural families · ${state.get('spent_usd', 0):.2f} GPU",
-        "intro": [
+        "intro": ([
+            f"Shape exploration (MAP-Elites): the search keeps the best design for every look, a cell of relief size × lobe count around the wall × twist × "
+            f"top/bottom tilt × rim shape × depth proportion × aspect, within a plate ≤ {cfg.max_plate_w / 25.4:g}″ × {cfg.max_plate_h / 25.4:g}″. "
+            "Free: rim shape (rectangle, oval, superellipse) and size, depth, OS-SE profile, morph, two crease layers with phase and twist, flutes with spiral, bold lobes with swirl, and top/bottom tilt. "
+            "Throat fixed at 1″ / 0°. Flush in a closed baffle box.",
+            f"Accepted = Full-tier score ≥ {cfg.target:g} (decent rather than best), |Quick − Full| ≤ {cfg.max_tier_gap:g}, and the median of {cfg.n_perturb} perturbed Quick solves ≥ {cfg.target - cfg.robust_margin:g}. "
+            "The designs below are the most different-looking accepted ones: farthest-point picks over the sampled wall shape (normalized), size and proportions, starting from the best score. "
+            + (f"Each was re-solved on a refined mesh and scores ≥ {cfg.target:g} there too, within {cfg.max_tier_gap:g} of Full; the headline score is that fine-mesh score. " if validated else "")
+            + f"Scores are the Studio's screening heuristic (metric v5), not a standard. Solver: {state.get('solver') or 'BEAT CUDA on RunPod GPUs'}.",
+        ] if cfg.mode == "diverse" else [
             f"Batch search over the Studio parameter space: wide rectangular rim (rim width ≥ {cfg.min_aspect:g} × height, plate ≤ {cfg.max_plate_w / 25.4:g}″ × {cfg.max_plate_h / 25.4:g}″), "
             "free depth, OS-SE profile, morph, up to two crease layers with phase and spiral twist, and flutes. Throat fixed at 1″ / 0°. Flush in a closed baffle box.",
             f"Accepted = Full-tier score ≥ {cfg.target:g}, |Quick − Full| ≤ {cfg.max_tier_gap:g}, and the median of {cfg.n_perturb} slightly perturbed Quick solves (±{100 * cfg.perturb_u:g} % of each range) "
             f"≥ {cfg.target - cfg.robust_margin:g}. Designs listed are pairwise distinct (another crease/flute family, or ≥ {cfg.min_distance:g} apart in normalized parameters), at most {cfg.max_per_family} per crease/flute family and {cfg.max_per_style} per style (plain, creases, ridges, twist, flutes). "
             + (f"Finalists were re-solved on a refined mesh (about 2× the Full-tier triangles) and must score ≥ {cfg.target:g} there too, within {cfg.max_tier_gap:g} of Full; the headline score is that fine-mesh score. " if validated else "")
             + f"Scores are the Studio's screening heuristic (metric v5), not a standard. Solver: {state.get('solver') or 'BEAT CUDA on RunPod GPUs'}.",
-        ],
+        ]),
         "table": {
             "left": 3,
-            "columns": ["Rank", "Shape", "Rim W×H×D mm", "Plate mm", "Fine", "Full", "Quick", "Perturbed", "Pattern /25", "Constant /25", "Polars /20", "DI /15", "Throat /15", "Median BW H×V", "BEM model", "Accepted"],
+            "columns": ["Rank", "Shape", "Rim W×H×D mm", "Plate mm", "Relief mm", "Fine", "Full", "Quick", "Perturbed", "Pattern /25", "Constant /25", "Polars /20", "DI /15", "Throat /15", "Median BW H×V", "BEM model", "Accepted"],
             "rows": rows,
         },
         "label": label,

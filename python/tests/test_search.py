@@ -113,3 +113,53 @@ def test_gallery_render_generic_items(tmp_path):
     out = render({"heading": "H", "line": "L", "table": {"columns": ["Rank"], "rows": [["#1"]]}}, [item], "T", tmp_path / "g.html")
     page = out.read_text()
     assert "<title>T</title>" in page and '"heading": "H"' in page and "__DATA__" not in page
+
+
+def test_diverse_space_shapes_and_descriptors():
+    from waveopt_studio.search import RIM_KINDS, descriptors, shape_distance, shape_features
+
+    cfg = SearchConfig(mode="diverse", min_aspect=0.0)
+    ops = Operators(cfg, random.Random(3))
+    gs = [ops.random() for _ in range(300)]
+    kinds = {RIM_KINDS[g["rim_kind"]] for g in gs}
+    assert kinds == set(RIM_KINDS)
+    assert any(g["height"] > g["width"] for g in gs)  # tall rims allowed
+    assert any(g["lb_on"] for g in gs) and any(g["tilt_on"] for g in gs)
+    ok = 0
+    cells = set()
+    for g in gs[:80]:
+        passed, _why, rep = screen(decode(g), cfg)
+        if passed:
+            ok += 1
+            cells.add(tuple(descriptors(g, rep["shape"])["cell"]))
+    assert ok >= 10 and len(cells) >= 8
+    # mirror images look the same; a different shape does not
+    g = next(g for g in gs if g["lb_on"])
+    d = decode(g)
+    mirrored = json.loads(json.dumps(d))
+    mirrored["lobes"]["phase_deg"] = -d["lobes"]["phase_deg"]
+    for c in mirrored["creases"]:
+        c["phase_deg"] = -c["phase_deg"]
+    mirrored["crease_twist_deg"] *= -1
+    mirrored["lobes"]["twist_deg"] *= -1
+    mirrored["flutes"]["phase_deg"] *= -1
+    mirrored["flutes"]["twist_deg"] *= -1
+    mirrored["profile"]["tilt_deg"] *= -1
+    fa = shape_features(g, geometry.check(d)["shape"])
+    fb = shape_features(g, geometry.check(mirrored)["shape"])
+    h = next(x for x in gs if x is not g and screen(decode(x), cfg)[0])
+    other = shape_features(h, geometry.check(decode(h))["shape"])
+    assert shape_distance(fa, fb) < 0.005 < 0.05 < shape_distance(fa, other)
+
+
+def test_diverse_search_loop_fills_cells(tmp_path, monkeypatch):
+    monkeypatch.setattr(search, "SEARCH_DIR", tmp_path)
+    cfg = SearchConfig(mode="diverse", min_aspect=0.0, target=75, confirm_from=75, n_perturb=2, n_seed=40, want=4, min_hours=0, stall_minutes=0)
+    s = Search("d", FakeEvaluator(), cfg, max_evals=300, progress=lambda *_: None)
+    s.run()
+    assert len(s.cells) >= 10
+    sel = s.selection(fresh=True)
+    assert sel and len(set(sel)) == len(sel)
+    r = Search("d", FakeEvaluator(), cfg, max_evals=len(s.records), progress=lambda *_: None)
+    r.load()
+    assert set(r.cells) == set(s.cells)

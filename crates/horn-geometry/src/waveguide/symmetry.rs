@@ -76,11 +76,19 @@ pub fn detect(d: &WaveguideDesign) -> Symmetry {
         mirror_x &= aligned(frequency * (90.0 - phase) / 180.0);
         mirror_y &= aligned(frequency * phase / 180.0);
     }
-    let f = &d.flutes;
-    if f.count > 0 && f.depth != 0.0 {
-        let phase = f.phase_deg.rem_euclid(360.0);
-        mirror_x &= aligned(f.count as f64 * (90.0 - phase) / 180.0);
-        mirror_y &= aligned(f.count as f64 * phase / 180.0);
+    for f in [&d.flutes, &d.lobes] {
+        if f.count > 0 && f.depth != 0.0 {
+            if f.twist_deg != 0.0 {
+                return Symmetry::Off;
+            }
+            let phase = f.phase_deg.rem_euclid(360.0);
+            mirror_x &= aligned(f.count as f64 * (90.0 - phase) / 180.0);
+            mirror_y &= aligned(f.count as f64 * phase / 180.0);
+        }
+    }
+    // tilt·sin(θ) is odd under θ → −θ and even under θ → π − θ.
+    if d.profile.tilt_deg != 0.0 {
+        mirror_y = false;
     }
     if d.mount.mode == MountMode::Baffle && d.mount.axis_offset_y != 0.0 {
         mirror_y = false;
@@ -182,5 +190,38 @@ mod tests {
         assert_eq!(detect(&d), Symmetry::Xy);
         d.mount.axis_offset_y = 1.0;
         assert_eq!(detect(&d), Symmetry::X);
+    }
+
+    #[test]
+    fn lobes_tilt_and_spiral_relief() {
+        let mut d = presets::round_os();
+        d.lobes.count = 4;
+        d.lobes.depth = 10.0;
+        assert_eq!(detect(&d), Symmetry::Xy);
+        let s = HornSurface::new(&d);
+        let z = 0.6 * d.depth;
+        // four lobes: peaks on the axes, valleys on the diagonals
+        assert!(s.radius(z, 0.0) - s.radius(z, PI / 4.0) > 2.0);
+        // ...and the rim stays exact
+        assert!((s.radius(d.depth, 0.0) - s.rim.radius(0.0)).abs() < 1e-9);
+        d.lobes.count = 3;
+        assert_eq!(detect(&d), Symmetry::Off);
+        d.lobes.phase_deg = 90.0;
+        assert_eq!(detect(&d), Symmetry::X);
+        d.lobes.count = 4;
+        d.lobes.phase_deg = 0.0;
+        d.lobes.twist_deg = 30.0;
+        assert_eq!(detect(&d), Symmetry::Off);
+        d.lobes.twist_deg = 0.0;
+        d.flutes.count = 12;
+        d.flutes.depth = 1.0;
+        d.flutes.twist_deg = 20.0;
+        assert_eq!(detect(&d), Symmetry::Off);
+        d.flutes.twist_deg = 0.0;
+        d.profile.tilt_deg = 8.0;
+        assert_eq!(detect(&d), Symmetry::X);
+        let s = HornSurface::new(&d);
+        // the upper half flares wider than the lower half
+        assert!(s.radius(0.5 * d.depth, PI / 2.0) > s.radius(0.5 * d.depth, -PI / 2.0) + 1.0);
     }
 }

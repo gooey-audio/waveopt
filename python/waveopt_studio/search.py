@@ -92,16 +92,30 @@ class SearchConfig:
     confirm_window: float = 1.0  # confirm only within this of the family best
     min_hours: float = 1.0  # keep searching at least this long…
     stall_minutes: float = 20.0  # …then stop once the top-`want` stops changing
+    # "score": optimize the score (converges on one best region).
+    # "diverse": MAP-Elites over shape descriptors; keep the best design per
+    # look, accept anything ≥ target, then pick the `want` most different.
+    mode: str = "score"
+
+
+RIM_KINDS = ["rectangle", "oval", "superellipse"]
 
 
 def space(cfg: SearchConfig) -> list[Dim]:
+    diverse = cfg.mode == "diverse"
     w_hi = cfg.max_plate_w - 2 * MARGIN
-    h_hi = min(cfg.max_plate_h - 2 * MARGIN, w_hi / cfg.min_aspect)
+    h_hi = cfg.max_plate_h - 2 * MARGIN
+    if cfg.min_aspect > 0:
+        h_hi = min(h_hi, w_hi / cfg.min_aspect)
+    amp = 25.0 if diverse else 20.0
+    twist = 90.0 if diverse else 60.0
     dims = [
-        Dim("width", 160.0, w_hi, step=1, core=True),
-        Dim("height", 100.0, h_hi, step=1, core=True),
+        Dim("width", 100.0 if diverse else 160.0, w_hi, step=1, core=True),
+        Dim("height", 90.0 if diverse else 100.0, h_hi, step=1, core=True),
+        Dim("rim_kind", 0, 2, "int", step=1),
+        Dim("exponent", 2.0, 8.0, step=0.1),
         Dim("corner", 0.0, 40.0, step=0.5, core=True),
-        Dim("depth", 40.0, 150.0, step=0.5, core=True),
+        Dim("depth", 40.0, 160.0 if diverse else 150.0, step=0.5, core=True),
         Dim("cov_manual", 0, 1, "bool"),
         Dim("guide", 0.6, 1.0, core=True),
         Dim("cov_h", 60.0, 130.0, step=0.5, core=True),
@@ -119,13 +133,13 @@ def space(cfg: SearchConfig) -> list[Dim]:
             Dim(f"c{i}_on", 0, 1, "bool"),
             Dim(f"c{i}_peaks", 0, 1, "bool"),
             Dim(f"c{i}_harm", 1, 8, "int", step=1),
-            Dim(f"c{i}_amp", -20.0, 20.0, step=0.25),
+            Dim(f"c{i}_amp", -amp, amp, step=0.25),
             Dim(f"c{i}_sharp", 0.5, 16.0, "log", step=0.1),
             Dim(f"c{i}_phase", 0.0, 180.0, step=0.5),
         ]
     dims += [
         Dim("twist_on", 0, 1, "bool"),
-        Dim("twist", -60.0, 60.0, step=1),
+        Dim("twist", -twist, twist, step=1),
         Dim("fl_on", 0, 1, "bool"),
         Dim("fl_count", 4, 40, "int", step=1),
         Dim("fl_depth", -4.0, 4.0, step=0.1),
@@ -133,8 +147,29 @@ def space(cfg: SearchConfig) -> list[Dim]:
         Dim("fl_start", 0.0, 0.6),
         Dim("fl_end", 0.6, 1.0),
         Dim("fl_phase", 0.0, 180.0, step=1),
+        Dim("fl_twist_on", 0, 1, "bool"),
+        Dim("fl_twist", -90.0, 90.0, step=1),
+        Dim("lb_on", 0, 1, "bool"),
+        Dim("lb_count", 2, 12, "int", step=1),
+        Dim("lb_depth", -18.0, 18.0, step=0.25),
+        Dim("lb_sharp", 0.5, 6.0, step=0.1),
+        Dim("lb_start", 0.0, 0.5),
+        Dim("lb_end", 0.3, 1.0),
+        Dim("lb_phase", 0.0, 180.0, step=1),
+        Dim("lb_twist_on", 0, 1, "bool"),
+        Dim("lb_twist", -90.0, 90.0, step=1),
+        Dim("tilt_on", 0, 1, "bool"),
+        Dim("tilt", -15.0, 15.0, step=0.5),
     ]
     return dims
+
+
+def fill(g: Genome, dims: dict[str, Dim]) -> Genome:
+    """Genomes from older runs lack newer dimensions: add them switched off."""
+    for name, d in dims.items():
+        if name not in g:
+            g[name] = 0 if d.kind == "bool" or name == "rim_kind" else (4.0 if name == "exponent" else d.lo)
+    return g
 
 
 Genome = dict  # dim name -> value in real units
@@ -156,7 +191,12 @@ def from_u(d: Dim, u: float) -> float:
         v = d.lo + u * (d.hi - d.lo)
     if d.kind == "int":
         return int(round(v))
-    return round(round(v / d.step) * d.step, 6)
+    v = round(v / d.step) * d.step
+    if v > d.hi + 1e-9:  # rounding must not leave the bounds
+        v -= d.step
+    elif v < d.lo - 1e-9:
+        v += d.step
+    return round(v, 6)
 
 
 def effective_frequency(peaks: bool, harm: int) -> int:
@@ -175,24 +215,27 @@ def symmetric_phase(rng: random.Random, f_eff: int) -> float:
 
 def repair(g: Genome, dims: dict[str, Dim], cfg: SearchConfig) -> Genome:
     """Clamp to bounds and enforce the cabinet / shape constraints."""
+    fill(g, dims)
     for name, d in dims.items():
         g[name] = from_u(d, to_u(d, g[name])) if d.kind != "bool" else int(bool(g[name]))
-    if g["width"] < cfg.min_aspect * g["height"]:
+    if cfg.min_aspect > 0 and g["width"] < cfg.min_aspect * g["height"]:
         g["height"] = round(max(dims["height"].lo, g["width"] / cfg.min_aspect) - 0.5)
         if g["width"] < cfg.min_aspect * g["height"]:
             g["width"] = min(dims["width"].hi, math.ceil(cfg.min_aspect * g["height"]))
     g["corner"] = min(g["corner"], round(0.45 * g["height"] * 2) / 2)
     if g["fl_end"] - g["fl_start"] < 0.25:
         g["fl_start"] = round(max(0.0, g["fl_end"] - 0.25), 2)
+    if g["lb_end"] - g["lb_start"] < 0.15:
+        g["lb_start"] = round(max(0.0, g["lb_end"] - 0.15), 2)
     return g
 
 
 def decode(g: Genome, base: dict | None = None) -> dict:
-    """Genome → Studio design JSON (wide rectangular rim, baffle mount)."""
+    """Genome → Studio design JSON (baffle mount)."""
     d = copy.deepcopy(base) if base else {}
     d["name"] = "search"
     d["throat"] = {"diameter": 25.4, "angle_deg": 0.0}
-    d["rim"] = {"shape": "rectangle", "width": g["width"], "height": g["height"], "corner_radius": g["corner"], "exponent": 4.0}
+    d["rim"] = {"shape": RIM_KINDS[int(g.get("rim_kind", 0))], "width": g["width"], "height": g["height"], "corner_radius": g["corner"], "exponent": g.get("exponent", 4.0)}
     d["depth"] = g["depth"]
     d["profile"] = {
         "coverage_mode": "manual" if g["cov_manual"] else "auto",
@@ -204,6 +247,7 @@ def decode(g: Genome, base: dict | None = None) -> dict:
         "term_s_hv": g["term_s_hv"],
         "term_n": g["term_n"],
         "term_q": g["term_q"],
+        "tilt_deg": g["tilt"] if g.get("tilt_on") else 0.0,
     }
     creases = []
     for i in range(2):
@@ -228,9 +272,22 @@ def decode(g: Genome, base: dict | None = None) -> dict:
             "start": g["fl_start"],
             "end": g["fl_end"],
             "phase_deg": g["fl_phase"],
+            "twist_deg": g["fl_twist"] if g.get("fl_twist_on") else 0.0,
         }
     else:
-        d["flutes"] = {"count": 0, "depth": 0.0, "sharpness": 2.0, "start": 0.25, "end": 0.95, "phase_deg": 0.0}
+        d["flutes"] = {"count": 0, "depth": 0.0, "sharpness": 2.0, "start": 0.25, "end": 0.95, "phase_deg": 0.0, "twist_deg": 0.0}
+    if g.get("lb_on"):
+        d["lobes"] = {
+            "count": int(g["lb_count"]),
+            "depth": g["lb_depth"],
+            "sharpness": g["lb_sharp"],
+            "start": g["lb_start"],
+            "end": g["lb_end"],
+            "phase_deg": g["lb_phase"],
+            "twist_deg": g["lb_twist"] if g.get("lb_twist_on") else 0.0,
+        }
+    else:
+        d["lobes"] = {"count": 0, "depth": 0.0, "sharpness": 2.0, "start": 0.25, "end": 0.95, "phase_deg": 0.0, "twist_deg": 0.0}
     d.setdefault("faceplate", {})["margin"] = MARGIN
     fit_baffle(d)
     return d
@@ -289,13 +346,23 @@ def encode(design: dict, dims: dict[str, Dim], cfg: SearchConfig) -> Genome:
     g["fl_start"] = fl.get("start", 0.25)
     g["fl_end"] = fl.get("end", 0.95)
     g["fl_phase"] = fl.get("phase_deg", 0.0)
-    if g["width"] < g["height"]:
+    g["rim_kind"] = RIM_KINDS.index(rim.get("shape", "rectangle")) if cfg.mode == "diverse" and rim.get("shape") in RIM_KINDS else 0
+    g["exponent"] = rim.get("exponent", 4.0)
+    g["fl_twist_on"], g["fl_twist"] = int(bool(fl.get("twist_deg"))), fl.get("twist_deg", 0.0)
+    lb = design.get("lobes", {})
+    g["lb_on"] = int(bool(lb.get("count")) and bool(lb.get("depth")))
+    g["lb_count"], g["lb_depth"], g["lb_sharp"] = lb.get("count") or 4, lb.get("depth") or 6.0, lb.get("sharpness", 2.0)
+    g["lb_start"], g["lb_end"], g["lb_phase"] = lb.get("start", 0.25), lb.get("end", 0.95), lb.get("phase_deg", 0.0)
+    g["lb_twist_on"], g["lb_twist"] = int(bool(lb.get("twist_deg"))), lb.get("twist_deg", 0.0)
+    tilt = p.get("tilt_deg", 0.0)
+    g["tilt_on"], g["tilt"] = int(bool(tilt)), tilt
+    if cfg.min_aspect > 0 and g["width"] < g["height"]:
         g["width"], g["height"] = g["height"], g["width"]
     return repair(g, dims, cfg)
 
 
 # Below these a feature barely changes the shape, so it doesn't make a new family.
-WEAK_CREASE_DEG, WEAK_TWIST_DEG, WEAK_FLUTE_MM = 2.0, 5.0, 0.5
+WEAK_CREASE_DEG, WEAK_TWIST_DEG, WEAK_FLUTE_MM, WEAK_LOBE_MM, WEAK_TILT_DEG = 2.0, 5.0, 0.5, 2.0, 2.0
 
 
 def family(g: Genome) -> str:
@@ -307,12 +374,23 @@ def family(g: Genome) -> str:
         key += "·twist"
     if g["fl_on"] and abs(g["fl_depth"]) >= WEAK_FLUTE_MM:
         key += "·flutes"
-    return key
+        if g.get("fl_twist_on") and abs(g["fl_twist"]) >= WEAK_TWIST_DEG:
+            key += "·spiral"
+    if g.get("lb_on") and abs(g["lb_depth"]) >= WEAK_LOBE_MM:
+        key += f"·lobes{g['lb_count']}"
+        if g.get("lb_twist_on") and abs(g["lb_twist"]) >= WEAK_TWIST_DEG:
+            key += "·swirl"
+    if g.get("tilt_on") and abs(g["tilt"]) >= WEAK_TILT_DEG:
+        key += "·tilt"
+    kind = int(g.get("rim_kind", 0))
+    return key if kind == 0 else f"{RIM_KINDS[kind]}:{key}"
 
 
 def active_dims(g: Genome, dims: dict[str, Dim]) -> list[str]:
     """Continuous dimensions that change the geometry for this structure."""
-    out = ["width", "height", "corner", "depth", "os_k", "term_s", "term_s_hv", "term_n", "term_q", "fixed_part", "rate"]
+    kind = int(g.get("rim_kind", 0))
+    out = ["width", "height", "depth", "os_k", "term_s", "term_s_hv", "term_n", "term_q", "fixed_part", "rate"]
+    out += ["corner"] if kind == 0 else (["exponent"] if kind == 2 else [])
     out += ["cov_h", "cov_v"] if g["cov_manual"] else ["guide"]
     for i in range(2):
         if g[f"c{i}_on"]:
@@ -321,6 +399,14 @@ def active_dims(g: Genome, dims: dict[str, Dim]) -> list[str]:
         out.append("twist")
     if g["fl_on"]:
         out += ["fl_count", "fl_depth", "fl_sharp", "fl_start", "fl_end", "fl_phase"]
+        if g.get("fl_twist_on"):
+            out.append("fl_twist")
+    if g.get("lb_on"):
+        out += ["lb_count", "lb_depth", "lb_sharp", "lb_start", "lb_end", "lb_phase"]
+        if g.get("lb_twist_on"):
+            out.append("lb_twist")
+    if g.get("tilt_on"):
+        out.append("tilt")
     return out
 
 
@@ -329,7 +415,7 @@ def distance(a: Genome, b: Genome, dims: dict[str, Dim]) -> float:
     parameters both designs use, plus a fixed penalty when the structural
     family differs."""
     shared = set(active_dims(a, dims)) & set(active_dims(b, dims))
-    names = [n for n, d in dims.items() if d.core] + [n for n in dims if not dims[n].core and n in shared and n[:2] in ("c0", "c1", "fl", "tw")]
+    names = [n for n, d in dims.items() if d.core] + [n for n in dims if not dims[n].core and n in shared and n[:2] in ("c0", "c1", "fl", "tw", "lb", "ti")]
     if a["cov_manual"] != b["cov_manual"]:
         names = [n for n in names if n not in ("guide", "cov_h", "cov_v")]
     elif a["cov_manual"]:
@@ -346,6 +432,8 @@ def phase_period(g: Genome, name: str) -> float:
     every 180°/m, sign(cos m(θ−φ)) every 360°/m, flutes every 360°/count."""
     if name == "fl_phase":
         return 360.0 / max(1, g["fl_count"])
+    if name == "lb_phase":
+        return 360.0 / max(1, g["lb_count"])
     i = name[1]
     return (180.0 if g[f"c{i}_peaks"] else 360.0) / max(1, g[f"c{i}_harm"])
 
@@ -407,6 +495,16 @@ class Operators:
         if g["fl_on"] and r.random() < 0.5:
             g["fl_count"] = 2 * r.randint(4, 18)
             g["fl_phase"] = 0.0
+        if self.cfg.mode == "diverse":
+            g["rim_kind"] = r.choice([0, 0, 1, 2])
+            g["fl_twist_on"] = int(r.random() < 0.3)
+            g["lb_on"] = int(r.random() < 0.5)
+            g["lb_twist_on"] = int(r.random() < 0.35)
+            g["tilt_on"] = int(r.random() < 0.3)
+            if g["lb_on"] and r.random() < 0.5:
+                g["lb_phase"] = 0.0
+        else:
+            g["rim_kind"] = g["fl_twist_on"] = g["lb_on"] = g["lb_twist_on"] = g["tilt_on"] = 0
         return repair(g, self.dims, self.cfg)
 
     def mutate(self, g: Genome, sigma: float, structural: float = 0.08) -> Genome:
@@ -425,8 +523,14 @@ class Operators:
                 changed = True
         # structure: toggle a crease layer / twist / flutes / coverage mode
         if r.random() < structural:
-            which = r.choice(["c0_on", "c1_on", "twist_on", "fl_on", "cov_manual", "c0_peaks", "c1_peaks"])
-            c[which] = 1 - c[which]
+            toggles = ["c0_on", "c1_on", "twist_on", "fl_on", "cov_manual", "c0_peaks", "c1_peaks"]
+            if self.cfg.mode == "diverse":
+                toggles += ["lb_on", "lb_on", "lb_twist_on", "fl_twist_on", "tilt_on", "rim_kind"]
+            which = r.choice(toggles)
+            if which == "rim_kind":
+                c[which] = r.choice([k for k in range(len(RIM_KINDS)) if k != c[which]])
+            else:
+                c[which] = 1 - c[which]
             changed = True
         # rotation: snap a crease phase onto a symmetric value now and then
         for i in range(2):
@@ -497,9 +601,63 @@ def screen(design: dict, cfg: SearchConfig) -> tuple[bool, str, dict | None]:
     pw, ph = rep["plate_size_mm"]
     if pw > cfg.max_plate_w + 0.5 or ph > cfg.max_plate_h + 0.5:
         return False, "plate", rep
-    if pw <= ph:
+    if cfg.min_aspect > 0 and pw <= ph:
         return False, "aspect", rep
     return True, "", rep
+
+
+# ------------------------------------------------------------- descriptors
+RELIEF_BINS = [0.75, 2.0, 4.0, 7.0]  # mm RMS
+HARMONIC_BINS = [(0, 0), (1, 2), (3, 4), (5, 6), (7, 10), (11, 99)]
+PROPORTION_BINS = [0.35, 0.55]  # depth / sqrt(W·H)
+ASPECT_BINS = [0.95, 1.15]  # W / H
+
+
+def _bin(x: float, edges: list[float]) -> int:
+    return sum(x >= e for e in edges)
+
+
+def descriptors(g: Genome, shape: dict) -> dict:
+    """How a design looks, from its sampled wall (horn-cli `wg check`):
+    relief size, the dominant number of lobes/creases around the wall,
+    twist, top/bottom asymmetry, rim kind, proportions. `cell` is the
+    MAP-Elites archive cell."""
+    relief = np.asarray(shape["relief"], float)
+    rms = float(shape["relief_rms_mm"])
+    spec = np.abs(np.fft.rfft(relief[4]))  # t = 0.75
+    harm = int(np.argmax(spec[1:]) + 1) if rms >= RELIEF_BINS[0] else 0
+    twisted = any(
+        g.get(on) and abs(g.get(v, 0)) >= WEAK_TWIST_DEG
+        for on, v in (("twist_on", "twist"), ("fl_twist_on", "fl_twist"), ("lb_twist_on", "lb_twist"))
+    ) and rms >= RELIEF_BINS[0]
+    tilted = bool(g.get("tilt_on")) and abs(g.get("tilt", 0)) >= WEAK_TILT_DEG
+    prop = g["depth"] / math.sqrt(g["width"] * g["height"])
+    aspect = g["width"] / g["height"]
+    hb = next(i for i, (lo, hi) in enumerate(HARMONIC_BINS) if lo <= harm <= hi)
+    cell = [_bin(rms, RELIEF_BINS), hb, int(twisted), int(tilted), int(g.get("rim_kind", 0)), _bin(prop, PROPORTION_BINS), _bin(aspect, ASPECT_BINS)]
+    return {"relief_rms_mm": round(rms, 2), "relief_max_mm": round(float(shape["relief_max_mm"]), 2), "harmonic": harm, "twisted": twisted,
+            "tilted": tilted, "proportion": round(prop, 3), "aspect": round(aspect, 3), "cell": cell}
+
+
+def shape_features(g: Genome, shape: dict) -> np.ndarray:
+    """Vector for "how different do two designs look": the wall radius grid
+    normalized by the mean mouth radius (shape regardless of size), plus
+    size and proportions."""
+    r = np.asarray(shape["r"], float)
+    scale = float(np.mean(r[-1])) or 1.0
+    size = [math.log(g["width"]), math.log(g["height"]), math.log(g["depth"])]
+    return np.concatenate([(r / scale).ravel(), 0.6 * np.asarray(size)])
+
+
+def shape_distance(a: np.ndarray, b: np.ndarray, n_theta: int = 36) -> float:
+    """RMS feature difference; a design and its mirror images look the same."""
+    grid_a, grid_b = a[:-3].reshape(-1, n_theta), b[:-3].reshape(-1, n_theta)
+    idx = np.arange(n_theta)
+    best = np.inf
+    for perm in (idx, (-idx) % n_theta, (n_theta // 2 - idx) % n_theta, (n_theta // 2 + idx) % n_theta):
+        d = np.sqrt(np.mean((grid_a - grid_b[:, perm]) ** 2))
+        best = min(best, d)
+    return float(best + np.sqrt(np.mean((a[-3:] - b[-3:]) ** 2)))
 
 
 # ------------------------------------------------------------- evaluation
@@ -515,6 +673,7 @@ class Task:
     parent: int | None = field(compare=False, default=None)
     group: int | None = field(compare=False, default=None)  # confirmation group (quick eval id)
     note: str = field(compare=False, default="")
+    desc: dict | None = field(compare=False, default=None)  # shape descriptors (diverse mode)
 
 
 PRIO = {"validate": 0, "confirm": 0, "perturb": 0, "polish": 1, "evo": 2, "seed": 3}
@@ -602,6 +761,7 @@ class Record:
     triangles: int | None = None
     detail: dict | None = None
     error: str | None = None
+    desc: dict | None = None
 
 
 class Search:
@@ -646,8 +806,12 @@ class Search:
         self.log_f = None
         self.fails: dict[str, int] = {}
         self._sel_cache: tuple = (None, [])
+        self._sel_time = 0.0
         self._n_fine = 0
         self.groups_by_family: dict[str, list[int]] = {}
+        self.cells: dict[tuple, tuple[float, int]] = {}  # diverse mode: cell -> (best quick score, record id)
+        self.cell_confirmed: dict[tuple, float] = {}
+        self._features: dict[int, np.ndarray] = {}
 
     # ------------------------------------------------------------ persistence
     def _append(self, rec: Record) -> None:
@@ -665,12 +829,18 @@ class Search:
                 rec = Record(**json.loads(line))
             except (json.JSONDecodeError, TypeError):
                 continue
+            rec.genome = fill(rec.genome, self.dims)
             rec.family = family(rec.genome)  # family rules may have changed since
             self.records.append(rec)
             self.seen.add((geometry.design_hash(rec.design), rec.tier))
         # replay bookkeeping
         for rec in self.records:
             self._account(rec, replay=True)
+        for gid in self.groups:
+            d = self.records[gid].desc
+            if d is not None:
+                cell = tuple(d["cell"])
+                self.cell_confirmed[cell] = max(self.cell_confirmed.get(cell, -1.0), self.records[gid].score or 0)
         self.progress(f"resumed {len(self.records)} evaluations, {len(self.accepted)} accepted")
 
     def load_if_needed(self) -> None:
@@ -709,6 +879,8 @@ class Search:
             return False
         self.seen.add(key)
         task.sym = rep["symmetry"]
+        if self.cfg.mode == "diverse" and task.desc is None:
+            task.desc = descriptors(task.genome, rep["shape"])
         with self.qlock:
             heapq.heappush(self.queues[QCLASS[task.kind]], task)
             self.qlock.notify()
@@ -775,7 +947,7 @@ class Search:
             id=len(self.records), kind=task.kind, tier=task.tier, family=family(task.genome), genome=task.genome, design=task.design,
             sym=task.sym, parent=task.parent, group=task.group, note=task.note, t=round(time.time() - self.t0, 1),
             score=out.get("score"), sub=out.get("sub"), slot=out.get("slot", ""), wall_s=out.get("wall_s", 0.0), cached=out.get("cached", False),
-            triangles=out.get("triangles"), detail=out.get("detail"), error=out.get("error"),
+            triangles=out.get("triangles"), detail=out.get("detail"), error=out.get("error"), desc=task.desc,
         )
         self.records.append(rec)
         self._append(rec)
@@ -814,6 +986,9 @@ class Search:
         el.append((rec.score, rec.id))
         el.sort(key=lambda x: -x[0])
         del el[10:]
+        if self.cfg.mode == "diverse":
+            self._account_cell(rec, replay)
+            return
         top = self.top_scores
         if len(top) < self.cfg.polish_top:
             heapq.heappush(top, rec.score)
@@ -838,6 +1013,24 @@ class Search:
             and not self._near_confirmed(rec)
         ):
             self._confirm(rec)
+
+    def _account_cell(self, rec: Record, replay: bool) -> None:
+        """MAP-Elites: keep the best design per shape cell; confirm new cell
+        bests that clear the floor (unless the cell already has a confirmed
+        design about as good)."""
+        if rec.desc is None:
+            return
+        cell = tuple(rec.desc["cell"])
+        cur = self.cells.get(cell)
+        if cur is not None and rec.score <= cur[0]:
+            return
+        self.cells[cell] = (rec.score, rec.id)
+        if replay or rec.score < self.cfg.confirm_from or rec.id in self.groups:
+            return
+        if self.cell_confirmed.get(cell, -1.0) >= rec.score - 1.0:
+            return
+        self.cell_confirmed[cell] = rec.score
+        self._confirm(rec)
 
     def _near_confirmed(self, rec: Record) -> bool:
         """Skip confirming a near-copy of an already confirmed design unless it
@@ -891,7 +1084,7 @@ class Search:
         v = self.accepted[gid]
         return v["fine"] if v.get("fine") is not None else v["full"]
 
-    def selection(self, want: int | None = None, require_fine: bool | None = None) -> list[int]:
+    def selection(self, want: int | None = None, require_fine: bool | None = None, fresh: bool = False) -> list[int]:
         """Greedy by score (fine-mesh score once validated), skipping near-
         duplicates and capping picks per family and per style. With
         validation on, designs that failed the fine check are skipped and
@@ -900,6 +1093,14 @@ class Search:
         key = (len(self.accepted), self._n_fine, want, require_fine)
         if self._sel_cache[0] == key:
             return list(self._sel_cache[1])
+        if self.cfg.mode == "diverse":
+            # farthest-point picks over thousands of accepted designs take a
+            # while; during the search a selection up to a minute old will do
+            if not fresh and self._sel_cache[0] is not None and self._sel_cache[0][2:] == key[2:] and time.time() - self._sel_time < 60:
+                return list(self._sel_cache[1])
+            out = self._selection_diverse(want, require_fine)
+            self._sel_cache, self._sel_time = (key, out), time.time()
+            return list(out)
         out: list[int] = []
         per_fam: dict[str, int] = {}
         per_style: dict[str, int] = {}
@@ -921,6 +1122,34 @@ class Search:
                     break
         self._sel_cache = (key, out)
         return list(out)
+
+    def features(self, gid: int) -> np.ndarray:
+        if gid not in self._features:
+            rec = self.records[gid]
+            self._features[gid] = shape_features(rec.genome, geometry.check(rec.design)["shape"])
+        return self._features[gid]
+
+    def _selection_diverse(self, want: int, require_fine: bool | None) -> list[int]:
+        """Farthest-point sampling over how the designs look: start from the
+        best score, then repeatedly add the accepted design farthest from
+        everything picked so far (a small score bonus breaks near-ties)."""
+        cands = [g for g, v in self.accepted.items() if v.get("fine_ok") is not False and (not require_fine or v.get("fine_ok") is True)]
+        if not cands:
+            return []
+        out = [max(cands, key=self.rank_score)]
+        near = {g: shape_distance(self.features(g), self.features(out[0])) for g in cands}
+        while len(out) < want:
+            rest = [g for g in cands if g not in out]
+            if not rest:
+                break
+            nxt = max(rest, key=lambda g: near[g] + 0.002 * (self.rank_score(g) - self.cfg.target))
+            if near[nxt] <= 1e-6:
+                break
+            out.append(nxt)
+            f = self.features(nxt)
+            for g in rest:
+                near[g] = min(near[g], shape_distance(self.features(g), f))
+        return out
 
     # ------------------------------------------------------------ generation
     def _seeds(self) -> list[Genome]:
@@ -953,6 +1182,8 @@ class Search:
         """Top the queue up so every slot stays busy."""
         n_slots = len(self.ev.slots) if self.ev else 1
         tries = 0
+        if self.cfg.mode == "diverse":
+            return self._generate_diverse(n_slots)
         while len(self.queues["lo"]) < 2 * n_slots + 2 and tries < 50 and not self.stop.is_set():
             tries += 1
             if self.seed_left:
@@ -972,6 +1203,31 @@ class Search:
                 child = self.ops.mutate(parent.genome, sigma)
                 note = f"σ{sigma:.2f}"
             self.push(self.task("evo", child, parent=parent.id, note=note))
+
+    def _generate_diverse(self, n_slots: int) -> None:
+        """MAP-Elites: mutate the elite of a random occupied cell. Some
+        children are bold (big steps, structural changes) to reach new cells;
+        some are small steps from elites near the floor, to lift them over it."""
+        r, floor = self.rng, self.cfg.target
+        tries = 0
+        while len(self.queues["lo"]) < 2 * n_slots + 2 and tries < 50 and not self.stop.is_set():
+            tries += 1
+            if self.seed_left:
+                self.push(self.task("seed", self.seed_left.pop()))
+                continue
+            x = r.random()
+            if x < 0.1 or not self.cells:
+                self.push(self.task("seed", self.ops.random(), note="random"))
+                continue
+            occupied = list(self.cells.values())
+            if x < 0.4:
+                pool = [c for c in occupied if floor - 6 <= c[0] < floor + 4] or occupied
+                sigma, structural, note = 0.04, 0.03, "lift"
+            else:
+                pool = [c for c in occupied if c[0] >= 55] or occupied
+                sigma, structural, note = 0.12, 0.2, "explore"
+            parent = self.records[r.choice(pool)[1]]
+            self.push(self.task("evo", self.ops.mutate(parent.genome, sigma, structural), parent=parent.id, note=note))
 
     # ------------------------------------------------------------------ run
     def done_reason(self) -> str | None:
@@ -1003,6 +1259,7 @@ class Search:
         return (
             f"[{el / 60:6.1f} min] evals {n} ({rate:.0f}/min) rejected {self.rejected} · queue {len(self.queues['hi'])}/{len(self.queues['mid'])}/{len(self.queues['lo'])} · ≥{self.cfg.confirm_from:g} {nq} · "
             f"accepted {len(self.accepted)} · selected {len(self.selection())}/{self.cfg.want} · ${self.spend():.2f} · "
+            + (f"cells {len(self.cells)} (≥{self.cfg.target:g}: {sum(1 for c in self.cells.values() if c[0] >= self.cfg.target)}) · " if self.cfg.mode == "diverse" else "")
             + " ".join(f"{f}:{s:.1f}" for s, f in best)
         )
 
@@ -1082,7 +1339,7 @@ def _validate_loop(self: Search) -> str:
                     # a fine solve that keeps failing (e.g. GPU memory) can't validate
                     self.accepted[task.group].update(fine_ok=False, fine_error=rec.error)
                     self._n_fine += 1
-            sel = self.selection()
+            sel = self.selection(fresh=True)
             todo = [g for g in sel if self.accepted[g].get("fine") is None and g not in pending]
             for gid in todo:
                 q = self.records[gid]
@@ -1238,8 +1495,13 @@ def cli(args) -> None:
         out = build_search(args.gallery, studio_url=args.studio_url)
         print(f"wrote {out}")
         return
-    cfg = SearchConfig(target=args.target, want=args.want, n_seed=args.seeds, seed=args.seed, min_hours=args.min_hours, stall_minutes=args.stall_minutes,
-                       max_plate_w=args.max_width_in * INCH, max_plate_h=args.max_height_in * INCH)
+    diverse = args.mode == "diverse"
+    pick = lambda v, score_default, diverse_default: v if v is not None else (diverse_default if diverse else score_default)
+    target = pick(args.target, 80.0, 75.0)
+    cfg = SearchConfig(target=target, want=args.want, n_seed=args.seeds, seed=args.seed, min_hours=args.min_hours, stall_minutes=args.stall_minutes,
+                       max_plate_w=args.max_width_in * INCH, max_plate_h=args.max_height_in * INCH, mode=args.mode,
+                       min_aspect=pick(args.min_aspect, 1.1, 0.0), confirm_from=pick(args.confirm_from, 78.0, target),
+                       n_perturb=pick(args.perturb, 4, 2))
     label = args.label or time.strftime("%Y%m%d-%H%M")
     pool = None
     if args.backend == "rust":
@@ -1315,13 +1577,18 @@ def add_parser(sub) -> None:
     s.add_argument("--max-evals", type=int)
     s.add_argument("--min-hours", type=float, default=1.0, help="search at least this long even once enough designs pass")
     s.add_argument("--stall-minutes", type=float, default=20.0, help="then stop when the top designs stop changing this long")
-    s.add_argument("--target", type=float, default=80.0)
+    s.add_argument("--mode", default="score", choices=["score", "diverse"], help="score: chase the best score; diverse: MAP-Elites over shapes, keep the most different decent designs")
+    s.add_argument("--target", type=float, help="acceptance floor (Full tier); default 80 (score) / 75 (diverse)")
+    s.add_argument("--confirm-from", type=float, help="Quick score that triggers confirmation; default 78 (score) / the target (diverse)")
+    s.add_argument("--perturb", type=int, help="perturbed Quick solves per confirmation; default 4 (score) / 2 (diverse)")
+    s.add_argument("--min-aspect", type=float, help="rim width ≥ this × height; 0 = any; default 1.1 (score) / 0 (diverse)")
     s.add_argument("--want", type=int, default=10)
     s.add_argument("--seeds", type=int, default=1200)
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--max-width-in", type=float, default=12.0)
     s.add_argument("--max-height-in", type=float, default=10.0)
     s.add_argument("--validate", action="store_true", help="re-solve the finalists on a refined mesh before stopping the pods")
+    s.add_argument("--no-validate", dest="validate", action="store_false", help="skip the fine-mesh check (overrides --validate)")
     s.add_argument("--no-search", action="store_true", help="skip the search phase (e.g. only --validate a finished search)")
     s.add_argument("--gallery", metavar="LABEL", help="write the HTML gallery of a search")
     s.add_argument("--upload", metavar="LABEL", help="copy a search's gallery, STLs and logs to the blob store (waveopt/search/<label>/)")

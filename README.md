@@ -17,6 +17,8 @@ scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolch
 scripts/studio.sh          # http://127.0.0.1:8765
 ```
 
+Batch design search on GPUs (results gallery with STLs): `scripts/search.sh run <label>`, see [docs/search.md](docs/search.md).
+
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
 See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,

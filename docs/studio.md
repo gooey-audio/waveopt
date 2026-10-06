@@ -50,7 +50,12 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
 
    Ath's Tritonia is exactly `α = 48.5 − 7 cos⁵(2θ) − 16 sin¹²(θ)` with `s(θ) = 0.7 + 0.2 cos²θ`. That is the default preset. Optional *spiral twist* rotates the crease phase with depth.
 5. **Morph onto the rim.** `r = r_osse(z) + w(t)·(R_rim(θ) − r_osse(L))`, with `w = ((t − fixed)/(1 − fixed))^rate`.
-6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact.
+6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact. `flutes.twist_deg` turns them into spirals by rotating the pattern from throat to mouth.
+   - **Lobes** (`lobes`) have the same shape as flutes but are bold: 2–16 petals (positive depth) or scallops (negative), up to ±20 mm.
+   - Lobes grow over `start`…`end` and are then held. They are added before the morph, which blends them into the exact rim; large lobes with an abrupt morph can pinch, and the instant checks flag it.
+   - `lobes.twist_deg` swirls them.
+   - **Top/bottom tilt** (`profile.tilt_deg`) adds tilt·sin θ to the coverage angle, so the upper half flares wider than the lower (or the reverse). It keeps the left/right mirror only, so the BEM uses a half model.
+   - Twisted flutes or lobes need the full model, like twisted creases.
 7. **ES-800-like (parametric).** An editable stand-in for Joseph Crowe's ES-800 bi-radial horn. It uses the published 300×152 mm outline and the 1" throat on 4 × M6 / 76 mm, and is the closest fit of this family to the real horn's simulated beamwidth. For exact comparison use the real-geometry reference (see Reference horns; needs blob access).
 8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
 
@@ -192,6 +197,12 @@ The throat exit angle is varied only when you opt in, because it must match your
 
 ## Batch search
 
+How to run it, what it costs, and how to add parameters: see [search.md](search.md) and `scripts/search.sh`.
+
+There are two modes:
+- `--mode score` (the default) chases the best score. It converges: all of the first run's ten winners were near-identical large rectangles.
+- `--mode diverse` explores shapes instead, as described in "Diverse mode" below.
+
 `python -m waveopt_studio search` runs the loop the other way round. Instead of tweaking one design and waiting for each solve, it samples and evolves thousands of designs on several GPU pods at once. It keeps the ones that score well and still score well after a second check (`python/waveopt_studio/search.py`).
 
 ```bash
@@ -240,6 +251,25 @@ The run lasts at least `--min-hours` (1 h by default). After that it stops when 
 - `stl/` and `designs/`: the printable part and design JSON for each selected design
 
 Re-running with the same label resumes. Spend and elapsed time carry over.
+
+### Diverse mode
+
+`--mode diverse` runs MAP-Elites: it keeps the best design for every *look* rather than one best design. The look comes from the wall itself: `wg check` reports a coarse r(t, θ) grid and the relief added by creases, flutes, lobes and tilt.
+
+**Archive cells** combine seven descriptors:
+- relief RMS (mm)
+- the dominant number of lobes around the wall
+- twist
+- top/bottom tilt
+- rim shape (rectangle, oval or superellipse)
+- depth ÷ √(W·H)
+- aspect
+
+**Defaults:**
+- **Space:** a plate ≤ 12″ × 10″ with any aspect, wider ranges, and lobes, spirals and tilt switched on.
+- **Floor:** "decent" is Full ≥ 75, checked with two perturbed solves.
+- **Children:** each one mutates the elite of a random occupied cell. Most take bold steps, with structural changes, to reach new cells. Some take small steps from elites just under the floor, to lift them over it.
+- **Final selection:** farthest-point picks over the normalized wall shape, size and proportions, starting from the best score. Mirror images count as the same shape. `--validate` re-checks the picks on the fine mesh.
 
 With `WAVEOPT_BLOB_TOKEN` (or `BLOB_READ_WRITE_TOKEN`) set, a finished search also copies its gallery, STLs, design JSONs, `state.json` and `evals.jsonl` to the private blob store under `waveopt/search/<label>/`. `search --upload <label>` does the same for an existing run.
 

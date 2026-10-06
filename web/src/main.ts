@@ -141,7 +141,7 @@ function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) =>
 
 function onParam(path: string, v: any, final: boolean) {
   setPath(design, path, v);
-  if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode") syncInputs();
+  if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "lobes.count" || path === "mount.mode") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
