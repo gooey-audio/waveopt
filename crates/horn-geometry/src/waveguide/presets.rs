@@ -55,6 +55,7 @@ pub fn tritonia_like() -> WaveguideDesign {
             term_s_hv: 0.2,
             term_n: 3.7,
             term_q: 0.995,
+            tilt_deg: 0.0,
         },
         creases: vec![
             CreaseLayer { kind: CreaseKind::Signed, harmonic: 2, amplitude_deg: -7.0, sharpness: 5.0, phase_deg: 0.0 },
@@ -63,6 +64,7 @@ pub fn tritonia_like() -> WaveguideDesign {
         crease_twist_deg: 0.0,
         morph: Morph { fixed_part: 0.0, rate: 3.0 },
         flutes: Flutes::default(),
+        lobes: Flutes::default(),
         faceplate: Faceplate::default(),
         mount: Mount::default(),
         print: Print::default(),
@@ -96,6 +98,7 @@ pub fn round_os() -> WaveguideDesign {
             term_s_hv: 0.0,
             term_n: 5.0,
             term_q: 0.996,
+            tilt_deg: 0.0,
             ..Profile::default()
         },
         creases: vec![],
@@ -118,6 +121,7 @@ pub fn rect_90x60() -> WaveguideDesign {
             term_s_hv: 0.0,
             term_n: 4.0,
             term_q: 0.995,
+            tilt_deg: 0.0,
             ..Profile::default()
         },
         creases: vec![],
@@ -160,7 +164,8 @@ pub fn fluted_superellipse() -> WaveguideDesign {
         depth: 70.0,
         profile: Profile { coverage_mode: CoverageMode::Auto, guide_fraction: 0.92, os_k: 0.3, term_s: 0.4, term_n: 4.7, ..Profile::default() },
         creases: vec![],
-        flutes: Flutes { count: 24, depth: -1.6, sharpness: 2.0, start: 0.2, end: 0.92, phase_deg: 0.0 },
+        flutes: Flutes { count: 24, depth: -1.6, sharpness: 2.0, start: 0.2, end: 0.92, phase_deg: 0.0, twist_deg: 0.0 },
+        lobes: Flutes::default(),
         morph: Morph { fixed_part: 0.0, rate: 2.0 },
         ..base()
     })
@@ -221,6 +226,7 @@ pub fn es800_approx() -> WaveguideDesign {
         crease_twist_deg: 0.0,
         morph: Morph { fixed_part: 0.0, rate: 3.0 },
         flutes: Flutes::default(),
+        lobes: Flutes::default(),
         faceplate: Faceplate { margin: 18.0, thickness: 18.0, corner_radius: 30.0, hole_count: 0, ..Faceplate::default() },
         mount: Mount { mode: MountMode::Free, ..Mount::default() },
         print: Print {

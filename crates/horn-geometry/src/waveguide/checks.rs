@@ -45,6 +45,55 @@ pub struct InstantReport {
     pub overall_depth_mm: f64,
     pub fits_bed: bool,
     pub findings: Vec<Finding>,
+    /// Coarse samples of the wall, for comparing how designs look.
+    pub shape: ShapeSample,
+}
+
+/// Wall radius on a coarse (depth fraction × azimuth) grid, and the relief:
+/// the part added by creases, tilt, twist, flutes and lobes on top of the
+/// same design without them.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShapeSample {
+    pub theta_deg: Vec<f64>,
+    pub t: Vec<f64>,
+    /// r[t][theta] (mm)
+    pub r: Vec<Vec<f64>>,
+    /// relief[t][theta] (mm)
+    pub relief: Vec<Vec<f64>>,
+    pub relief_rms_mm: f64,
+    pub relief_max_mm: f64,
+}
+
+pub fn shape_sample(d: &WaveguideDesign) -> ShapeSample {
+    let s = HornSurface::new(d);
+    let mut plain = d.clone();
+    plain.creases.clear();
+    plain.crease_twist_deg = 0.0;
+    plain.flutes.count = 0;
+    plain.lobes.count = 0;
+    plain.profile.tilt_deg = 0.0;
+    let p = HornSurface::new(&plain);
+    let theta_deg: Vec<f64> = (0..36).map(|i| i as f64 * 10.0).collect();
+    let t = vec![0.15, 0.3, 0.45, 0.6, 0.75, 0.9];
+    let (mut r, mut relief) = (Vec::new(), Vec::new());
+    let (mut sq, mut mx, mut n) = (0.0f64, 0.0f64, 0usize);
+    for &tt in &t {
+        let z = tt * s.length;
+        let (mut row, mut rel) = (Vec::new(), Vec::new());
+        for &a in &theta_deg {
+            let th = a * PI / 180.0;
+            let v = s.radius(z, th);
+            let dv = v - p.radius(z, th);
+            row.push((v * 100.0).round() / 100.0);
+            rel.push((dv * 100.0).round() / 100.0);
+            sq += dv * dv;
+            mx = mx.max(dv.abs());
+            n += 1;
+        }
+        r.push(row);
+        relief.push(rel);
+    }
+    ShapeSample { theta_deg, t, r, relief, relief_rms_mm: (sq / n as f64).sqrt(), relief_max_mm: mx }
 }
 
 pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
@@ -199,6 +248,7 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         overall_depth_mm,
         fits_bed,
         findings,
+        shape: shape_sample(d),
     }
 }
 

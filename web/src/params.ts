@@ -46,6 +46,7 @@ const isSuper = (d: Design) => d.rim?.shape === "superellipse";
 const isAuto = (d: Design) => d.profile?.coverage_mode === "auto";
 const isManual = (d: Design) => d.profile?.coverage_mode === "manual";
 const hasFlutes = (d: Design) => (d.flutes?.count ?? 0) > 0;
+const hasLobes = (d: Design) => (d.lobes?.count ?? 0) > 0;
 const isBaffle = (d: Design) => d.mount?.mode === "baffle";
 
 export const GROUPS: Group[] = [
@@ -86,6 +87,7 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "profile.term_s_hv", label: "s: H − V", min: -0.6, max: 0.6, step: 0.01, hint: "Extra termination on the horizontal sides: s(θ) = s + Δs·cos²θ (Tritonia uses 0.2)." },
       { kind: "range", path: "profile.term_n", label: "Termination n", min: 1.5, max: 10, step: 0.1, hint: "Termination curvature exponent: higher keeps the flare for the very end of the horn." },
       { kind: "range", path: "profile.term_q", label: "Termination q", min: 0.95, max: 1.0, step: 0.0005, hint: "Truncation: q → 1 makes the wall exactly tangent to the baffle." },
+      { kind: "range", path: "profile.tilt_deg", label: "Top/bottom tilt", min: -20, max: 20, step: 0.5, unit: "°", hint: "Adds tilt·sin θ to the coverage angle: positive flares the upper half wider and the lower half narrower. Keeps the left/right mirror only (half model)." },
     ],
   },
   {
@@ -117,6 +119,21 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "flutes.start", label: "Fade in at", min: 0, max: 0.9, step: 0.01, hint: "Depth fraction where flutes begin.", when: hasFlutes },
       { kind: "range", path: "flutes.end", label: "Fade out at", min: 0.1, max: 1, step: 0.01, hint: "Depth fraction where flutes vanish. They always vanish at the rim.", when: hasFlutes },
       { kind: "range", path: "flutes.phase_deg", label: "Rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the flute pattern.", when: hasFlutes },
+      { kind: "range", path: "flutes.twist_deg", label: "Spiral", min: -90, max: 90, step: 1, unit: "°", hint: "Rotates the flutes from throat to mouth. Breaks mirror symmetry (full model, much slower to simulate).", when: hasFlutes },
+    ],
+  },
+  {
+    id: "lobes",
+    title: "Lobes",
+    hint: "bold petals and scallops",
+    fields: [
+      { kind: "range", path: "lobes.count", label: "Count", min: 0, max: 16, step: 1, int: true, hint: "Number of lobes around the wall (0 = off). Even counts keep quarter symmetry." },
+      { kind: "range", path: "lobes.depth", label: "Depth", min: -20, max: 20, step: 0.25, unit: "mm", hint: "Radial size of the lobes. Added before the morph, which blends them into the rim; large values with an abrupt morph can pinch the wall.", when: hasLobes },
+      { kind: "range", path: "lobes.sharpness", label: "Sharpness", min: 0.5, max: 10, step: 0.1, hint: "Lobe profile: 1 = sinusoidal, higher = narrow petals.", when: hasLobes },
+      { kind: "range", path: "lobes.start", label: "Start at", min: 0, max: 0.9, step: 0.01, hint: "Depth fraction where the lobes start to grow.", when: hasLobes },
+      { kind: "range", path: "lobes.end", label: "Full at", min: 0.1, max: 1, step: 0.01, hint: "Depth fraction where the lobes reach full size; the morph then blends them into the rim.", when: hasLobes },
+      { kind: "range", path: "lobes.phase_deg", label: "Rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the lobe pattern.", when: hasLobes },
+      { kind: "range", path: "lobes.twist_deg", label: "Spiral", min: -90, max: 90, step: 1, unit: "°", hint: "Rotates the lobes from throat to mouth. Breaks mirror symmetry (full model, much slower to simulate).", when: hasLobes },
     ],
   },
   {

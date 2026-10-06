@@ -6,11 +6,47 @@
 
 use std::f64::consts::PI;
 
-use super::design::{CoverageMode, CreaseKind, WaveguideDesign};
+use super::design::{CoverageMode, CreaseKind, Flutes, WaveguideDesign};
 use super::shapes::{rim_outline, Outline};
 
 const MIN_ALPHA: f64 = 2.0 * PI / 180.0;
 const MAX_ALPHA: f64 = 85.0 * PI / 180.0;
+
+/// Radial relief layer (flutes or lobes): depth · window(t) · (|cos(n/2 (θ − φ − twist·t))|^p − mean).
+#[derive(Debug, Clone)]
+struct Relief {
+    count: u32,
+    depth: f64,
+    sharp: f64,
+    start: f64,
+    end: f64,
+    phase: f64,
+    twist: f64,
+    mean: f64,
+    /// Lobes: rise smoothly over start..end and hold; the morph blends them
+    /// into the rim. Flutes: fade in and out again inside the window.
+    hold: bool,
+}
+
+impl Relief {
+    fn new(f: &Flutes, hold: bool) -> Self {
+        let sharp = f.sharpness.max(0.01);
+        let m = 2048;
+        let mean = (0..m).map(|i| ((i as f64 + 0.5) / m as f64 * PI).cos().abs().powf(sharp)).sum::<f64>() / m as f64;
+        let deg = PI / 180.0;
+        Self { count: f.count, depth: f.depth, sharp, start: f.start, end: f.end, phase: f.phase_deg * deg, twist: f.twist_deg * deg, mean, hold }
+    }
+
+    fn at(&self, theta: f64, t: f64) -> f64 {
+        if self.count == 0 || self.depth == 0.0 || t <= self.start || (!self.hold && t >= self.end) {
+            return 0.0;
+        }
+        let u = ((t - self.start) / (self.end - self.start)).min(1.0);
+        let env = if self.hold { u * u * (3.0 - 2.0 * u) } else { (PI * u).sin().powi(2) };
+        let g = (0.5 * self.count as f64 * (theta - self.phase - self.twist * t)).cos().abs().powf(self.sharp);
+        self.depth * env * (g - self.mean)
+    }
+}
 
 /// Evaluator for the inner horn wall.
 #[derive(Debug, Clone)]
@@ -31,13 +67,9 @@ pub struct HornSurface {
     twist: f64,
     fixed_part: f64,
     rate: f64,
-    flute_count: u32,
-    flute_depth: f64,
-    flute_sharp: f64,
-    flute_start: f64,
-    flute_end: f64,
-    flute_phase: f64,
-    flute_mean: f64,
+    tilt: f64,
+    flutes: Relief,
+    lobes: Relief,
     pub rim: Outline,
 }
 
@@ -45,14 +77,6 @@ impl HornSurface {
     pub fn new(d: &WaveguideDesign) -> Self {
         let deg = PI / 180.0;
         let p = &d.profile;
-        let f = &d.flutes;
-        let flute_mean = {
-            let m = 2048;
-            (0..m)
-                .map(|i| ((i as f64 + 0.5) / m as f64 * PI).cos().abs().powf(f.sharpness.max(0.01)))
-                .sum::<f64>()
-                / m as f64
-        };
         Self {
             r0: d.throat_radius(),
             length: d.depth,
@@ -74,13 +98,9 @@ impl HornSurface {
             twist: d.crease_twist_deg * deg,
             fixed_part: d.morph.fixed_part.clamp(0.0, 0.999),
             rate: d.morph.rate.max(1e-3),
-            flute_count: f.count,
-            flute_depth: f.depth,
-            flute_sharp: f.sharpness.max(0.01),
-            flute_start: f.start,
-            flute_end: f.end,
-            flute_phase: f.phase_deg * deg,
-            flute_mean,
+            tilt: p.tilt_deg * deg,
+            flutes: Relief::new(&d.flutes, false),
+            lobes: Relief::new(&d.lobes, true),
             rim: rim_outline(d),
         }
     }
@@ -148,13 +168,13 @@ impl HornSurface {
 
     /// Final coverage half-angle alpha(theta, t).
     pub fn alpha(&self, theta: f64, t: f64) -> f64 {
-        (self.base_alpha(theta) + self.crease(theta, t)).clamp(MIN_ALPHA, MAX_ALPHA)
+        (self.base_alpha(theta) + self.crease(theta, t) + self.tilt * theta.sin()).clamp(MIN_ALPHA, MAX_ALPHA)
     }
 
     /// OS-SE radius before morph.
     pub fn r_osse(&self, z: f64, theta: f64) -> f64 {
         let t = (z / self.length).clamp(0.0, 1.0);
-        self.os(z, self.alpha(theta, t).tan()) + self.termination(z, theta)
+        self.os(z, self.alpha(theta, t).tan()) + self.termination(z, theta) + self.lobes.at(theta, t)
     }
 
     fn morph_weight(&self, t: f64) -> f64 {
@@ -165,15 +185,6 @@ impl HornSurface {
         }
     }
 
-    fn flute(&self, theta: f64, t: f64) -> f64 {
-        if self.flute_count == 0 || self.flute_depth == 0.0 || t <= self.flute_start || t >= self.flute_end {
-            return 0.0;
-        }
-        let u = (t - self.flute_start) / (self.flute_end - self.flute_start);
-        let env = (PI * u).sin().powi(2);
-        let g = (0.5 * self.flute_count as f64 * (theta - self.flute_phase)).cos().abs().powf(self.flute_sharp);
-        self.flute_depth * env * (g - self.flute_mean)
-    }
 
     /// Wall radius at axial position z (0..=L) and azimuth theta.
     pub fn radius(&self, z: f64, theta: f64) -> f64 {
@@ -187,7 +198,7 @@ impl HornSurface {
         } else {
             base
         };
-        (r + self.flute(theta, t)).max(0.05 * self.r0)
+        (r + self.flutes.at(theta, t)).max(0.05 * self.r0)
     }
 
     pub fn point(&self, z: f64, theta: f64) -> [f64; 3] {
