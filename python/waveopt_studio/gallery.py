@@ -162,7 +162,8 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
     cfg = SearchConfig(**state["config"])
     s = Search(label, None, cfg, progress=lambda *_: None)
     s.load()
-    chosen = [(gid, True) for gid in s.selection()]
+    validated = any(v.get("fine") is not None for v in s.accepted.values())
+    chosen = [(gid, True) for gid in s.selection(require_fine=validated)]
     if len(chosen) < cfg.want:
         judged = sorted((gid for gid, g in s.groups.items() if "verdict" in g and gid not in dict(chosen)), key=lambda gid: -s.groups[gid]["verdict"]["full"])
         for gid in judged:
@@ -170,14 +171,18 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
                 break
             if all(distance(s.records[gid].genome, s.records[o].genome, s.dims) >= cfg.min_distance for o, _ in chosen):
                 chosen.append((gid, False))
-    (root / "stl").mkdir(exist_ok=True)
-    (root / "designs").mkdir(exist_ok=True)
+    for sub_dir, pattern in (("stl", "*.stl"), ("designs", "*.json")):
+        (root / sub_dir).mkdir(exist_ok=True)
+        for old in (root / sub_dir).glob(pattern):  # from earlier builds
+            old.unlink()
     items, rows = [], []
     for rank, (gid, ok) in enumerate(chosen, 1):
         q = s.records[gid]
         v = s.groups[gid]["verdict"]
         full = s.records[v["full_id"]]
-        det = full.detail
+        fine = s.records[v["fine_id"]] if v.get("fine_id") is not None else None
+        head = fine if fine is not None and fine.score is not None else full
+        det = head.detail
         d = copy.deepcopy(q.design)
         slug = f"{rank:02d}-{re.sub(r'[^a-z0-9]+', '-', q.family.lower()).strip('-')}"
         d["name"] = f"Search {label} #{rank} ({q.family})"
@@ -191,7 +196,7 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
         enc = b64.b64encode(json.dumps(d).encode()).decode()
         w, h, depth = d["rim"]["width"], d["rim"]["height"], d["depth"]
         plate = (w + 2 * d["faceplate"]["margin"], h + 2 * d["faceplate"]["margin"])
-        sub = full.sub
+        sub = head.sub
         notes = [["good", n] for n in det["notes_good"]] + [["bad", n] for n in det["notes_bad"]]
         if det.get("underresolved"):
             notes.append(["bad", "Full-tier mesh is coarser than 6 elements/wavelength near 20 kHz (a guideline): treat the top octave as indicative."])
@@ -200,26 +205,27 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
             {
                 "id": slug,
                 "name": f"{_family_name(d)} · {w:g} × {h:g} × {depth:g} mm",
-                "score": full.score,
-                "verdict": _verdict(full.score),
+                "score": head.score,
+                "verdict": _verdict(head.score),
                 "freqs": det["freqs"],
                 "beamwidth_h": det["beamwidth_h"],
                 "beamwidth_v": det["beamwidth_v"],
                 "median_bw": det["median_bw"],
                 "di_2_10k_db": det["di_2_10k_db"],
                 "lobing_db": det["lobing_db"],
-                "triangles": full.triangles,
-                "solve_s": full.wall_s,
+                "triangles": head.triangles,
+                "solve_s": head.wall_s,
                 "mount": "baffle",
                 "symmetry": q.sym,
                 "subtitle": (
-                    f"Full {full.score:.1f} · Quick {q.score:.1f} · perturbed median {v['perturb_median']:.1f} ({', '.join(f'{x:.0f}' for x in v['perturb'])}) · {status}"
+                    (f"Fine mesh {fine.score:.1f} · " if fine is not None and fine.score is not None else "")
+                    + f"Full {full.score:.1f} · Quick {q.score:.1f} · perturbed median {v['perturb_median']:.1f} ({', '.join(f'{x:.0f}' for x in v['perturb'])}) · {status}"
                 ),
                 "subscores": [[SUBSCORE_LABELS[k], sub[k], wt] for k, wt in (("pattern_control", 25), ("constant_directivity", 25), ("lobing", 20), ("di_smoothness", 15), ("impedance", 15))],
                 "stats": (
                     f"Plate {plate[0]:g} × {plate[1]:g} mm · print {' × '.join(f'{x:.0f}' for x in rep.get('size_mm', []))} mm, ≈ {rep.get('est_grams', 0):.0f} g"
                     f"{'' if rep.get('fits_bed') else ' (larger than a 256 mm bed)'} · DI 2–10 kHz {det['di_2_10k_db']:.1f} dB · lobing {det['lobing_db']:.2f} dB · "
-                    f"pattern control from {det['pattern_control_hz'][0]:.0f} / {det['pattern_control_hz'][1]:.0f} Hz (H/V) · {full.triangles:,} BEM triangles (Full)"
+                    f"pattern control from {det['pattern_control_hz'][0]:.0f} / {det['pattern_control_hz'][1]:.0f} Hz (H/V) · {head.triangles:,} BEM triangles ({'fine' if head is fine else 'Full'} mesh)"
                 ),
                 "hint": "Printable part (exported STL) · drag to orbit",
                 "params": _describe(d, q.sym),
@@ -230,7 +236,7 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
         )
         rows.append([
             f"#{rank}", _family_name(d), f"{w:g}×{h:g}×{depth:g}", f"{plate[0]:g}×{plate[1]:g}",
-            f"{full.score:.1f}", f"{q.score:.1f}", f"{v['perturb_median']:.1f}",
+            f"{fine.score:.1f}" if fine is not None and fine.score is not None else "–", f"{full.score:.1f}", f"{q.score:.1f}", f"{v['perturb_median']:.1f}",
             *[f"{sub[k] * wt:.1f}" for k, wt in (("pattern_control", 25), ("constant_directivity", 25), ("lobing", 20), ("di_smoothness", 15), ("impedance", 15))],
             f"{det['median_bw'][0]:.0f}°×{det['median_bw'][1]:.0f}°", q.sym, "✓" if ok else "–",
         ])
@@ -243,12 +249,13 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
             f"Batch search over the Studio parameter space: wide rectangular rim (rim width ≥ {cfg.min_aspect:g} × height, plate ≤ {cfg.max_plate_w / 25.4:g}″ × {cfg.max_plate_h / 25.4:g}″), "
             "free depth, OS-SE profile, morph, up to two crease layers with phase and spiral twist, and flutes. Throat fixed at 1″ / 0°. Flush in a closed baffle box.",
             f"Accepted = Full-tier score ≥ {cfg.target:g}, |Quick − Full| ≤ {cfg.max_tier_gap:g}, and the median of {cfg.n_perturb} slightly perturbed Quick solves (±{100 * cfg.perturb_u:g} % of each range) "
-            f"≥ {cfg.target - cfg.robust_margin:g}. Designs listed are pairwise distinct (another crease/flute family, or ≥ {cfg.min_distance:g} apart in normalized parameters). "
-            f"Scores are the Studio's screening heuristic (metric v5), not a standard. Solver: {state.get('solver') or 'BEAT CUDA on RunPod GPUs'}.",
+            f"≥ {cfg.target - cfg.robust_margin:g}. Designs listed are pairwise distinct (another crease/flute family, or ≥ {cfg.min_distance:g} apart in normalized parameters), at most {cfg.max_per_family} per crease/flute family and {cfg.max_per_style} per style (plain, creases, ridges, twist, flutes). "
+            + (f"Finalists were re-solved on a refined mesh (about 2× the Full-tier triangles) and must score ≥ {cfg.target:g} there too, within {cfg.max_tier_gap:g} of Full; the headline score is that fine-mesh score. " if validated else "")
+            + f"Scores are the Studio's screening heuristic (metric v5), not a standard. Solver: {state.get('solver') or 'BEAT CUDA on RunPod GPUs'}.",
         ],
         "table": {
             "left": 3,
-            "columns": ["Rank", "Shape", "Rim W×H×D mm", "Plate mm", "Full", "Quick", "Perturbed", "Pattern /25", "Constant /25", "Polars /20", "DI /15", "Throat /15", "Median BW H×V", "BEM model", "Accepted"],
+            "columns": ["Rank", "Shape", "Rim W×H×D mm", "Plate mm", "Fine", "Full", "Quick", "Perturbed", "Pattern /25", "Constant /25", "Polars /20", "DI /15", "Throat /15", "Median BW H×V", "BEM model", "Accepted"],
             "rows": rows,
         },
         "label": label,
@@ -507,9 +514,14 @@ function startViewer(card, it) {
   key.position.set(1, 1.5, 2);
   scene.add(key);
   const camera = new THREE.PerspectiveCamera(35, 1, radius / 100, radius * 20);
-  // Three-quarter view into the mouth, far enough for the bounding sphere to fit.
-  const dist = radius / Math.sin(THREE.MathUtils.degToRad(35 / 2)) * 1.05;
-  camera.position.set(0.5, 0.35, 1).normalize().multiplyScalar(dist);
+  // Three-quarter view into the mouth, far enough for the bounding sphere to
+  // fit in both the vertical and the horizontal field of view.
+  const viewDir = new THREE.Vector3(0.5, 0.35, 1).normalize();
+  const fit = () => {
+    const v = THREE.MathUtils.degToRad(camera.fov);
+    const h = 2 * Math.atan(Math.tan(v / 2) * camera.aspect);
+    camera.position.copy(viewDir).multiplyScalar((radius / Math.sin(Math.min(v, h) / 2)) * 1.05);
+  };
   const controls = new OrbitControls(camera, renderer.domElement);
   controls.enableDamping = true;
   controls.autoRotate = true;
@@ -522,6 +534,7 @@ function startViewer(card, it) {
     camera.updateProjectionMatrix();
   };
   size();
+  fit();
   const ro = new ResizeObserver(size);
   ro.observe(host);
   let raf = 0;

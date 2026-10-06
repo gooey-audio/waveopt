@@ -218,7 +218,13 @@ python/.venv/bin/python -m waveopt_studio search --gallery wide                 
    - |Quick − Full| ≤ 4
    - the median perturbed score is ≥ 77
 
-The run lasts at least `--min-hours` (1 h by default). After that it stops when ten pairwise-distinct accepted designs exist and that top ten has not changed for `--stall-minutes` (20). It also stops at `--budget-usd` or `--hours`.
+**The final ten.**
+- Accepted designs are picked greedily by score. At most one comes from each crease/flute family, and at most two from each style: plain, creases, ridges, twist, flutes, or a combination.
+- Near-duplicates are skipped. Crease and flute phases count as the same when they differ by a whole rotation period or by a mirror image.
+- `--validate` re-solves the finalists on a refined mesh: the hidden `fine` tier, about 2× the Full-tier triangles. A finalist must also score ≥ 80 there, within 4 points of its Full score. If one fails, the next candidate is checked. Once a design is validated, its fine-mesh score is the headline score.
+- `--no-search --validate` validates a finished search.
+
+The run lasts at least `--min-hours` (1 h by default). After that it stops when ten pairwise-distinct accepted designs exist and that top ten has not changed for `--stall-minutes` (20). In practice the top scores keep creeping up, so `--budget-usd` or `--hours` is usually what ends a long run.
 
 **Pods.**
 - Each pod is `waveopt-search-<i>` with its own state file, and all of them restore the shared `waveopt-beat` install volume.

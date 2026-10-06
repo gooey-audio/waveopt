@@ -85,7 +85,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
 
     @app.get("/api/tiers")
     def tiers():
-        return {k: {"label": v["label"], "n_freqs": len(v["freqs"]), "f_min": v["freqs"][0], "f_max": v["freqs"][-1]} for k, v in TIERS.items()}
+        return {k: {"label": v["label"], "n_freqs": len(v["freqs"]), "f_min": v["freqs"][0], "f_max": v["freqs"][-1]} for k, v in TIERS.items() if not v.get("hidden")}
 
     @app.post("/api/check")
     def check(design: dict = Body(...)):

@@ -31,7 +31,7 @@ def test_mutation_and_perturbation_stay_valid(ops):
         g = ops.mutate(g, 0.2, structural=0.3)
         assert g["width"] >= ops.cfg.min_aspect * g["height"] - 1
         p = ops.perturb(g)
-        assert family(p) == family(g)
+        assert all(p[k] == g[k] for k in g if k.endswith(("_on", "_peaks", "_harm")))
         assert all(p[k] == g[k] for k in g if k.endswith("_phase"))
 
 

@@ -36,6 +36,8 @@ def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:
 TIERS: dict[str, dict] = {
     "quick": {"mesh": "quick", "freqs": tier_frequencies(400, 16000, 16), "step": 5.0, "label": "Quick (16 freqs to 16 kHz)"},
     "full": {"mesh": "full", "freqs": tier_frequencies(250, 20000, 32), "step": 5.0, "label": "Full (32 freqs to 20 kHz)"},
+    # Mesh-refinement check (about 2× the Full triangles); not offered in the UI.
+    "fine": {"mesh": "full", "sizes": [2.0, 4.5, 10.0, 22.0], "freqs": tier_frequencies(250, 20000, 32), "step": 5.0, "label": "Fine (refined mesh check)", "hidden": True},
 }
 
 
@@ -226,7 +228,7 @@ class JobManager:
         tier = TIERS[job.tier]
         job.state = "meshing"
         job.emit("status", stage="meshing", message="Meshing BEM body…")
-        bem = geometry.bem_mesh(job.design, tier["mesh"])
+        bem = geometry.bem_mesh(job.design, tier["mesh"], tier.get("sizes"))
         bem["summary"]["resolution"] = mesh_resolution(bem["summary"], max(tier["freqs"]))
         job.emit("mesh", summary=bem["summary"], sizing=bem["sizing"])
         backend = self.backends[job.backend]

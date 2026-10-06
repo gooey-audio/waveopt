@@ -326,6 +326,8 @@ class CloudBackend:
             if cancel is not None and cancel.is_set() and not cancelled_sent:
                 self.http.delete(f"{self.url}/jobs/{jid}", headers=self._headers())
                 cancelled_sent = True
+            if not self.st.pod_id:
+                raise SolverUnavailable("pod stopped")
             try:
                 resp = self.http.get(f"{self.url}/jobs/{jid}", params={"after": after, "wait": 20}, headers=self._headers(), timeout=60)
                 resp.raise_for_status()

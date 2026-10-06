@@ -85,6 +85,9 @@ class SearchConfig:
     min_distance: float = 0.1
     n_seed: int = 1200
     seed: int = 1
+    max_per_family: int = 1  # variety in the final list…
+    max_per_style: int = 2  # …and across looks (plain / creases / ridges / twist / flutes)
+    validate: bool = False  # finalists must also pass a refined-mesh (fine tier) solve
     polish_top: int = 30  # only polish designs among the best N so far
     confirm_window: float = 1.0  # confirm only within this of the family best
     min_hours: float = 1.0  # keep searching at least this long…
@@ -291,13 +294,18 @@ def encode(design: dict, dims: dict[str, Dim], cfg: SearchConfig) -> Genome:
     return repair(g, dims, cfg)
 
 
+# Below these a feature barely changes the shape, so it doesn't make a new family.
+WEAK_CREASE_DEG, WEAK_TWIST_DEG, WEAK_FLUTE_MM = 2.0, 5.0, 0.5
+
+
 def family(g: Genome) -> str:
-    """Structural family: active crease layers, twist and flutes."""
-    parts = sorted(f"{'p' if g[f'c{i}_peaks'] else 's'}{g[f'c{i}_harm']}" for i in range(2) if g[f"c{i}_on"])
+    """Structural family: the noticeable crease layers (duplicates merged),
+    twist and flutes."""
+    parts = sorted({f"{'p' if g[f'c{i}_peaks'] else 's'}{g[f'c{i}_harm']}" for i in range(2) if g[f"c{i}_on"] and abs(g[f"c{i}_amp"]) >= WEAK_CREASE_DEG})
     key = "+".join(parts) or "plain"
-    if parts and g["twist_on"]:
+    if parts and g["twist_on"] and abs(g["twist"]) >= WEAK_TWIST_DEG:
         key += "·twist"
-    if g["fl_on"]:
+    if g["fl_on"] and abs(g["fl_depth"]) >= WEAK_FLUTE_MM:
         key += "·flutes"
     return key
 
@@ -317,18 +325,58 @@ def active_dims(g: Genome, dims: dict[str, Dim]) -> list[str]:
 
 
 def distance(a: Genome, b: Genome, dims: dict[str, Dim]) -> float:
-    """RMS normalized distance over the shared core dimensions, plus a fixed
-    penalty when the structural family differs."""
-    names = [n for n, d in dims.items() if d.core]
+    """RMS normalized distance over the core dimensions and the crease/flute
+    parameters both designs use, plus a fixed penalty when the structural
+    family differs."""
+    shared = set(active_dims(a, dims)) & set(active_dims(b, dims))
+    names = [n for n, d in dims.items() if d.core] + [n for n in dims if not dims[n].core and n in shared and n[:2] in ("c0", "c1", "fl", "tw")]
     if a["cov_manual"] != b["cov_manual"]:
         names = [n for n in names if n not in ("guide", "cov_h", "cov_v")]
     elif a["cov_manual"]:
         names = [n for n in names if n != "guide"]
     else:
         names = [n for n in names if n not in ("cov_h", "cov_v")]
-    sq = [(to_u(dims[n], a[n]) - to_u(dims[n], b[n])) ** 2 for n in names]
+    sq = [(_phase_gap(a, b, n) if n.endswith("_phase") else to_u(dims[n], a[n]) - to_u(dims[n], b[n])) ** 2 for n in names]
     d = math.sqrt(sum(sq) / len(sq))
     return d + (0.25 if family(a) != family(b) else 0.0)
+
+
+def phase_period(g: Genome, name: str) -> float:
+    """Rotation period (degrees) of a crease / flute pattern: |cos m(θ−φ)| repeats
+    every 180°/m, sign(cos m(θ−φ)) every 360°/m, flutes every 360°/count."""
+    if name == "fl_phase":
+        return 360.0 / max(1, g["fl_count"])
+    i = name[1]
+    return (180.0 if g[f"c{i}_peaks"] else 360.0) / max(1, g[f"c{i}_harm"])
+
+
+def _phase_gap(a: Genome, b: Genome, name: str) -> float:
+    """Phase difference as a fraction of half a period, treating rotations by
+    a whole period and mirror images (φ ↔ −φ) as the same shape."""
+    if phase_period(a, name) != phase_period(b, name):
+        return 1.0
+    p = phase_period(a, name)
+
+    def gap(x: float) -> float:
+        x %= p
+        return min(x, p - x) / (p / 2)
+
+    return min(gap(a[name] - b[name]), gap(a[name] + b[name]))
+
+
+def style(g: Genome) -> str:
+    """Coarse look: plain, creases (peaks), ridges/lobes (signed), twist, flutes."""
+    f = family(g)
+    parts = []
+    if "p" in f.split("·")[0] and f != "plain":
+        parts.append("creases")
+    if any(t.startswith("s") for t in f.split("·")[0].split("+")):
+        parts.append("ridges")
+    if "twist" in f:
+        parts.append("twist")
+    if "flutes" in f:
+        parts.append("flutes")
+    return "+".join(parts) or "plain"
 
 
 # ------------------------------------------------------------- operators
@@ -469,10 +517,10 @@ class Task:
     note: str = field(compare=False, default="")
 
 
-PRIO = {"confirm": 0, "perturb": 0, "polish": 1, "evo": 2, "seed": 3}
+PRIO = {"validate": 0, "confirm": 0, "perturb": 0, "polish": 1, "evo": 2, "seed": 3}
 # queue class per task kind: confirmations first, then polish and exploration
 # share the slots (so coordinate polishing can't starve breadth)
-QCLASS = {"confirm": "hi", "perturb": "hi", "polish": "mid", "evo": "lo", "seed": "lo"}
+QCLASS = {"validate": "hi", "confirm": "hi", "perturb": "hi", "polish": "mid", "evo": "lo", "seed": "lo"}
 
 
 def summarize(analysis: dict) -> dict:
@@ -527,7 +575,7 @@ class Evaluator:
         out.update(summarize(job.analysis))
         mesh = next((e.get("summary") for e in job.events if e["type"] == "mesh"), None) or {}
         out["triangles"] = mesh.get("triangles")
-        if task.tier == "full" or task.kind == "confirm":
+        if task.tier in ("full", "fine"):
             out["detail"] = detail(job.analysis)
         return out
 
@@ -597,6 +645,9 @@ class Search:
         self.seed_left: list[Genome] = []
         self.log_f = None
         self.fails: dict[str, int] = {}
+        self._sel_cache: tuple = (None, [])
+        self._n_fine = 0
+        self.groups_by_family: dict[str, list[int]] = {}
 
     # ------------------------------------------------------------ persistence
     def _append(self, rec: Record) -> None:
@@ -614,12 +665,17 @@ class Search:
                 rec = Record(**json.loads(line))
             except (json.JSONDecodeError, TypeError):
                 continue
+            rec.family = family(rec.genome)  # family rules may have changed since
             self.records.append(rec)
             self.seen.add((geometry.design_hash(rec.design), rec.tier))
         # replay bookkeeping
         for rec in self.records:
             self._account(rec, replay=True)
         self.progress(f"resumed {len(self.records)} evaluations, {len(self.accepted)} accepted")
+
+    def load_if_needed(self) -> None:
+        if not self.records:
+            self.load()
 
     def save_state(self) -> None:
         sel = self.selection()
@@ -728,10 +784,21 @@ class Search:
     def _account(self, rec: Record, replay: bool = False) -> None:
         if rec.score is None:
             return
+        if rec.kind == "validate":
+            v = self.accepted.get(rec.group)
+            if v is not None:
+                v["fine"], v["fine_id"] = rec.score, rec.id
+                v["fine_ok"] = rec.score >= self.cfg.target and abs(rec.score - v["full"]) <= self.cfg.max_tier_gap
+                self._n_fine += 1
+            return
         if rec.kind in ("confirm", "perturb"):
+            if rec.group not in self.groups:
+                self.groups_by_family.setdefault(family(self.records[rec.group].genome), []).append(rec.group)
             g = self.groups.setdefault(rec.group, {"full": None, "perturb": [], "n_perturb": self.cfg.n_perturb})
             if rec.kind == "confirm":
                 g["full"] = rec.id
+                if rec.note.startswith("np="):
+                    g["n_perturb"] = int(rec.note[3:].split()[0])
             else:
                 g["perturb"].append(rec.id)
             self._judge(rec.group)
@@ -775,22 +842,15 @@ class Search:
     def _near_confirmed(self, rec: Record) -> bool:
         """Skip confirming a near-copy of an already confirmed design unless it
         is clearly better."""
-        for gid in self.groups:
+        for gid in self.groups_by_family.get(rec.family, ()):
             other = self.records[gid]
-            if other.family == rec.family and distance(rec.genome, other.genome, self.dims) < 0.5 * self.cfg.min_distance and rec.score < (other.score or 0) + 1.0:
+            if distance(rec.genome, other.genome, self.dims) < 0.5 * self.cfg.min_distance and rec.score < (other.score or 0) + 1.0:
                 return True
         return False
 
     def _confirm(self, rec: Record) -> None:
         self.groups[rec.id] = {"full": None, "perturb": []}
-        t = self.task("confirm", rec.genome, tier="full", parent=rec.id, group=rec.id)
-        t.design = rec.design
-        if not self.push(t):
-            # already solved on Full (e.g. resumed): find it
-            h = geometry.design_hash(rec.design)
-            for r in self.records:
-                if r.tier == "full" and r.score is not None and geometry.design_hash(r.design) == h:
-                    self.groups[rec.id]["full"] = r.id
+        self.groups_by_family.setdefault(rec.family, []).append(rec.id)
         n = 0
         for _ in range(self.cfg.n_perturb * 4):
             if n >= self.cfg.n_perturb:
@@ -798,6 +858,16 @@ class Search:
             if self.push(self.task("perturb", self.ops.perturb(rec.genome), parent=rec.id, group=rec.id)):
                 n += 1
         self.groups[rec.id]["n_perturb"] = n
+        # the confirm record carries the perturbation count, for resume
+        t = self.task("confirm", rec.genome, tier="full", parent=rec.id, group=rec.id, note=f"np={n}")
+        t.design = rec.design
+        if not self.push(t):
+            # already solved on Full (e.g. resumed): find it
+            h = geometry.design_hash(rec.design)
+            for r in self.records:
+                if r.tier == "full" and r.score is not None and geometry.design_hash(r.design) == h:
+                    self.groups[rec.id]["full"] = r.id
+            self._judge(rec.id)
 
     def _judge(self, gid: int) -> None:
         g = self.groups.get(gid)
@@ -817,14 +887,40 @@ class Search:
         if ok:
             self.accepted[gid] = verdict
 
-    def selection(self) -> list[int]:
-        """Greedy: best Full score first, skipping near-duplicates."""
+    def rank_score(self, gid: int) -> float:
+        v = self.accepted[gid]
+        return v["fine"] if v.get("fine") is not None else v["full"]
+
+    def selection(self, want: int | None = None, require_fine: bool | None = None) -> list[int]:
+        """Greedy by score (fine-mesh score once validated), skipping near-
+        duplicates and capping picks per family and per style. With
+        validation on, designs that failed the fine check are skipped and
+        unvalidated ones still count (they are what gets validated next)."""
+        want = want or self.cfg.want
+        key = (len(self.accepted), self._n_fine, want, require_fine)
+        if self._sel_cache[0] == key:
+            return list(self._sel_cache[1])
         out: list[int] = []
-        for gid, v in sorted(self.accepted.items(), key=lambda kv: -kv[1]["full"]):
+        per_fam: dict[str, int] = {}
+        per_style: dict[str, int] = {}
+        for gid in sorted(self.accepted, key=lambda g: -self.rank_score(g)):
+            v = self.accepted[gid]
+            if v.get("fine_ok") is False:
+                continue
+            if require_fine and v.get("fine_ok") is not True:
+                continue
             g = self.records[gid].genome
+            fam, sty = family(g), style(g)
+            if per_fam.get(fam, 0) >= self.cfg.max_per_family or per_style.get(sty, 0) >= self.cfg.max_per_style:
+                continue
             if all(distance(g, self.records[o].genome, self.dims) >= self.cfg.min_distance for o in out):
                 out.append(gid)
-        return out[: self.cfg.want]
+                per_fam[fam] = per_fam.get(fam, 0) + 1
+                per_style[sty] = per_style.get(sty, 0) + 1
+                if len(out) >= want:
+                    break
+        self._sel_cache = (key, out)
+        return list(out)
 
     # ------------------------------------------------------------ generation
     def _seeds(self) -> list[Genome]:
@@ -962,6 +1058,69 @@ class Search:
         return reason or "stopped"
 
 
+def _validate_loop(self: Search) -> str:
+    """Refined-mesh check of the finalists: solve the current selection on the
+    fine tier; designs whose fine score misses the target (or disagrees with
+    Full) drop out and the next candidates are checked, until the top `want`
+    have all passed or no candidates are left."""
+    self.stop.clear()
+    threads = [threading.Thread(target=self._slot_loop, args=(s,), daemon=True, name=f"val-{s}") for s in self.ev.slots]
+    for t in threads:
+        t.start()
+    pending: set[int] = set()
+    reason = "no candidates left"
+    last = 0.0
+    try:
+        while True:
+            with self.rlock:
+                batch, self.results = self.results, []
+            for task, out in batch:
+                rec = self._record(task, out)
+                self._account(rec)
+                pending.discard(task.group)
+                if rec.score is None and task.group in self.accepted:
+                    # a fine solve that keeps failing (e.g. GPU memory) can't validate
+                    self.accepted[task.group].update(fine_ok=False, fine_error=rec.error)
+                    self._n_fine += 1
+            sel = self.selection()
+            todo = [g for g in sel if self.accepted[g].get("fine") is None and g not in pending]
+            for gid in todo:
+                q = self.records[gid]
+                t = Task(0.0, next(self.seq), "validate", "fine", q.genome, q.design, sym=q.sym, parent=gid, group=gid)
+                key = (geometry.design_hash(t.design), "fine")
+                if key in self.seen:
+                    continue
+                self.seen.add(key)
+                with self.qlock:
+                    heapq.heappush(self.queues["hi"], t)
+                    self.qlock.notify()
+                pending.add(gid)
+            if not pending and all(self.accepted[g].get("fine") is not None for g in sel):
+                reason = f"{len(sel)} finalists validated on the fine mesh"
+                break
+            if self.spend() >= self.budget:
+                reason = f"budget ${self.budget:.0f} reached"
+                break
+            if time.time() - last > 30:
+                done = sum(1 for v in self.accepted.values() if v.get("fine") is not None)
+                passed = sum(1 for v in self.accepted.values() if v.get("fine_ok"))
+                self.progress(f"[validate] checked {done}, passed {passed}, pending {len(pending)} · ${self.spend():.2f}")
+                last = time.time()
+            time.sleep(0.2)
+    except KeyboardInterrupt:
+        reason = "interrupted"
+    finally:
+        self.stop.set()
+        with self.qlock:
+            self.qlock.notify_all()
+        self.save_state()
+    self.progress(f"validation: {reason}")
+    return reason
+
+
+Search.validate_loop = _validate_loop  # type: ignore[attr-defined]
+
+
 # ------------------------------------------------------------------ pods
 class PodPool:
     """N independent RunPod GPU pods (`waveopt-search-<i>`), with a spend
@@ -1092,7 +1251,11 @@ def cli(args) -> None:
                     raise SystemExit("no pod became ready within 30 min")
                 if int(time.time() - t0) % 60 < 5:
                     print("  " + " | ".join(f"{b.state}: {b.message[:60]}" for b in pool.backends), flush=True)
-        reason = search.run()
+        reason = search.run() if not args.no_search else "search skipped"
+        if args.validate:
+            search.load_if_needed()
+            search.cfg.validate = True
+            search.validate_loop()
     finally:
         if pool:
             print("stopping pods…", flush=True)
@@ -1125,6 +1288,8 @@ def add_parser(sub) -> None:
     s.add_argument("--seed", type=int, default=1)
     s.add_argument("--max-width-in", type=float, default=12.0)
     s.add_argument("--max-height-in", type=float, default=10.0)
+    s.add_argument("--validate", action="store_true", help="re-solve the finalists on a refined mesh before stopping the pods")
+    s.add_argument("--no-search", action="store_true", help="skip the search phase (e.g. only --validate a finished search)")
     s.add_argument("--gallery", metavar="LABEL", help="write the HTML gallery of a search")
     s.add_argument("--gallery-always", action="store_true")
     s.add_argument("--studio-url", default="http://127.0.0.1:8765/")
