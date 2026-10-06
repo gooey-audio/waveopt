@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, export, geometry, references
+from . import __version__, blob, export, geometry, references
 from .config import DESIGNS_DIR, WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -100,6 +100,10 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             return geometry.bem_mesh(payload["design"], payload.get("tier", "quick"))
         except geometry.GeometryError as exc:
             raise HTTPException(422, str(exc))
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+        except blob.BlobError as exc:
+            raise HTTPException(503, str(exc))
 
     # ---------------------------------------------------------- references
     @app.get("/api/references")
@@ -108,12 +112,12 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
 
     @app.get("/api/references/{ref_id}/mesh")
     def ref_mesh(ref_id: str):
-        if ref_id not in references.REFERENCES:
-            raise HTTPException(404, "unknown reference")
         try:
             return references.preview_mesh(ref_id)
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc))
+        except blob.BlobError as exc:
+            raise HTTPException(503, str(exc))
 
     # -------------------------------------------------------------- export
     @app.post("/api/export/stl")

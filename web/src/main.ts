@@ -445,7 +445,7 @@ async function main() {
     presetSel.appendChild(o);
   });
   try {
-    const refs = await api<{ id: string; name: string; available: boolean; description: string }[]>("/api/references");
+    const refs = await api<{ id: string; name: string; available: boolean; description: string; author?: string; license?: string }[]>("/api/references");
     const avail = refs.filter((r) => r.available);
     if (avail.length) {
       const g = document.createElement("optgroup");
@@ -454,7 +454,7 @@ async function main() {
         const o = document.createElement("option");
         o.value = `ref:${r.id}`;
         o.textContent = r.name;
-        o.title = r.description;
+        o.title = [r.description, r.author && `by ${r.author}`, r.license && `license: ${r.license}`].filter(Boolean).join("\n");
         g.appendChild(o);
       }
       presetSel.appendChild(g);
