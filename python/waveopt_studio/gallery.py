@@ -1,6 +1,7 @@
-"""HTML gallery of a reference-matrix run: each horn's 3D body next to its score.
+"""HTML gallery of horns: each 3D body next to its score.
 
     python -m waveopt_studio matrix --gallery <label>   # -> runs/matrix/<label>.html
+    python -m waveopt_studio search --gallery <label>   # -> runs/search/<label>/gallery.html
 
 The page is self-contained apart from three.js (CDN): meshes are decimated
 for display and embedded, quantized, as base64. It holds third-party
@@ -10,6 +11,7 @@ geometry, so keep it private (it lives in runs/, which is gitignored).
 from __future__ import annotations
 
 import base64
+import copy
 import html
 import json
 from pathlib import Path
@@ -23,11 +25,15 @@ THREE = "https://cdn.jsdelivr.net/npm/three@0.170.0"
 
 
 def _display_mesh(ref: dict) -> dict:
+    t = references._load_body(ref)
+    return display_mesh(t.vertices, t.faces)
+
+
+def display_mesh(vertices, faces) -> dict:
     """Decimated, quantized body for the viewer (uint16 positions in its bbox)."""
     import pymeshlab as ml
 
-    t = references._load_body(ref)
-    v, f = np.asarray(t.vertices, float), np.asarray(t.faces, np.int64)
+    v, f = np.asarray(vertices, float), np.asarray(faces, np.int64)
     if len(f) > DISPLAY_FACES:
         ms = ml.MeshSet()
         ms.add_mesh(ml.Mesh(v, f.astype(np.int32)))
@@ -74,9 +80,182 @@ def build(record: dict, out: Path, progress=print) -> Path:
         "commit": record["git"].get("commit"),
         "failed": record.get("failed", {}),
     }
-    page = TEMPLATE.replace("__THREE__", THREE).replace("__TITLE__", html.escape(f"Reference horns · {record['label']}"))
+    meta["heading"] = "Reference horns"
+    meta["facets"] = {"key": "mount", "options": [["all", "All"], ["baffle", "Baffle"], ["free", "Free-standing"]]}
+    return render(meta, items, f"Reference horns · {record['label']}", out)
+
+
+def render(meta: dict, items: list[dict], title: str, out: Path) -> Path:
+    """Write the page. `meta` may carry `heading`, `facets` (a filter on an
+    item field), `intro` and `table` (a summary table linking to the cards);
+    items may carry `subtitle`, `stats`, `hint`, `subscores`, `params`,
+    `links` and `notes` in place of the reference-horn fields."""
+    page = TEMPLATE.replace("__THREE__", THREE).replace("__TITLE__", html.escape(title))
     page = page.replace("__DATA__", json.dumps({"meta": meta, "items": items}).replace("</", "<\\/"))
     out.write_text(page)
+    return out
+
+
+SUBSCORE_LABELS = {
+    "pattern_control": "Pattern control",
+    "constant_directivity": "Constant beamwidth",
+    "lobing": "Clean polars",
+    "di_smoothness": "Smooth DI",
+    "impedance": "Smooth throat load",
+}
+
+
+def _verdict(score: float) -> str:
+    return "Excellent" if score >= 80 else "Good" if score >= 65 else "Fair" if score >= 50 else "Problematic"
+
+
+def _describe(d: dict, sym: str) -> list[list[str]]:
+    p, rim, m = d["profile"], d["rim"], d["morph"]
+    cov = f"manual {p['coverage_h_deg']:g}° H × {p['coverage_v_deg']:g}° V" if p["coverage_mode"] == "manual" else f"auto, guide fraction {p['guide_fraction']:g}"
+    rows = [
+        ["Rim", f"rectangle {rim['width']:g} × {rim['height']:g} mm, corner r {rim['corner_radius']:g}"],
+        ["Depth", f"{d['depth']:g} mm"],
+        ["Coverage", cov],
+        ["OS-SE", f"k {p['os_k']:g} · s {p['term_s']:g} (+{p['term_s_hv']:g} cos²θ) · n {p['term_n']:g} · q {p['term_q']:g}"],
+        ["Morph", f"fixed {m['fixed_part']:g} · rate {m['rate']:g}"],
+    ]
+    for i, c in enumerate(d["creases"]):
+        rows.append([f"Crease {i + 1}", f"{c['kind']} m={c['harmonic']} · {c['amplitude_deg']:+g}° · sharpness {c['sharpness']:g} · phase {c['phase_deg']:g}°"])
+    if d.get("crease_twist_deg"):
+        rows.append(["Twist", f"{d['crease_twist_deg']:+g}° over the depth"])
+    fl = d.get("flutes", {})
+    if fl.get("count") and fl.get("depth"):
+        rows.append(["Flutes", f"{fl['count']} × {fl['depth']:+g} mm · sharpness {fl['sharpness']:g} · {fl['start']:g}–{fl['end']:g} · phase {fl['phase_deg']:g}°"])
+    rows.append(["Throat", f"{d['throat']['diameter']:g} mm, {d['throat']['angle_deg']:g}° exit"])
+    rows.append(["BEM model", {"xy": "quarter (xy symmetry)", "x": "half (x symmetry)", "off": "full (no symmetry)"}.get(sym, sym)])
+    return rows
+
+
+def _family_name(d: dict) -> str:
+    parts = []
+    for c in d["creases"]:
+        m = c["harmonic"]
+        if c["kind"] == "peaks":
+            parts.append(f"{2 * m} creases")
+        else:
+            parts.append(f"{m}-fold {'ridges' if c['amplitude_deg'] < 0 else 'lobes'}")
+    if d.get("crease_twist_deg"):
+        parts.append(f"{d['crease_twist_deg']:+g}° twist")
+    fl = d.get("flutes", {})
+    if fl.get("count") and fl.get("depth"):
+        parts.append(f"{fl['count']} {'grooves' if fl['depth'] < 0 else 'flutes'}")
+    return " + ".join(parts) or "plain OS-SE"
+
+
+def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progress=print) -> Path:
+    """Gallery of a design search: the selected designs (accepted, distinct),
+    topped up with the best unaccepted ones when fewer than `want` passed."""
+    import base64 as b64
+    import hashlib
+    import re
+
+    from . import export
+    from .search import SEARCH_DIR, Search, SearchConfig, distance
+
+    root = SEARCH_DIR / label
+    state = json.loads((root / "state.json").read_text())
+    cfg = SearchConfig(**state["config"])
+    s = Search(label, None, cfg, progress=lambda *_: None)
+    s.load()
+    chosen = [(gid, True) for gid in s.selection()]
+    if len(chosen) < cfg.want:
+        judged = sorted((gid for gid, g in s.groups.items() if "verdict" in g and gid not in dict(chosen)), key=lambda gid: -s.groups[gid]["verdict"]["full"])
+        for gid in judged:
+            if len(chosen) >= cfg.want:
+                break
+            if all(distance(s.records[gid].genome, s.records[o].genome, s.dims) >= cfg.min_distance for o, _ in chosen):
+                chosen.append((gid, False))
+    (root / "stl").mkdir(exist_ok=True)
+    (root / "designs").mkdir(exist_ok=True)
+    items, rows = [], []
+    for rank, (gid, ok) in enumerate(chosen, 1):
+        q = s.records[gid]
+        v = s.groups[gid]["verdict"]
+        full = s.records[v["full_id"]]
+        det = full.detail
+        d = copy.deepcopy(q.design)
+        slug = f"{rank:02d}-{re.sub(r'[^a-z0-9]+', '-', q.family.lower()).strip('-')}"
+        d["name"] = f"Search {label} #{rank} ({q.family})"
+        progress(f"  #{rank} {q.family}: full {full.score} · exporting STL")
+        solid, pb = export.build_solid(d)
+        (root / "stl" / f"{slug}.stl").write_bytes(export.stl_bytes(solid))
+        (root / "designs" / f"{slug}.json").write_text(json.dumps(d, indent=1))
+        m = solid.to_mesh()
+        mesh = display_mesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts))
+        rep = pb["report"]
+        enc = b64.b64encode(json.dumps(d).encode()).decode()
+        w, h, depth = d["rim"]["width"], d["rim"]["height"], d["depth"]
+        plate = (w + 2 * d["faceplate"]["margin"], h + 2 * d["faceplate"]["margin"])
+        sub = full.sub
+        notes = [["good", n] for n in det["notes_good"]] + [["bad", n] for n in det["notes_bad"]]
+        if det.get("underresolved"):
+            notes.append(["bad", "Full-tier mesh is coarser than 6 elements/wavelength near 20 kHz (a guideline): treat the top octave as indicative."])
+        status = "accepted" if ok else "not accepted (best remaining)"
+        items.append(
+            {
+                "id": slug,
+                "name": f"{_family_name(d)} · {w:g} × {h:g} × {depth:g} mm",
+                "score": full.score,
+                "verdict": _verdict(full.score),
+                "freqs": det["freqs"],
+                "beamwidth_h": det["beamwidth_h"],
+                "beamwidth_v": det["beamwidth_v"],
+                "median_bw": det["median_bw"],
+                "di_2_10k_db": det["di_2_10k_db"],
+                "lobing_db": det["lobing_db"],
+                "triangles": full.triangles,
+                "solve_s": full.wall_s,
+                "mount": "baffle",
+                "symmetry": q.sym,
+                "subtitle": (
+                    f"Full {full.score:.1f} · Quick {q.score:.1f} · perturbed median {v['perturb_median']:.1f} ({', '.join(f'{x:.0f}' for x in v['perturb'])}) · {status}"
+                ),
+                "subscores": [[SUBSCORE_LABELS[k], sub[k], wt] for k, wt in (("pattern_control", 25), ("constant_directivity", 25), ("lobing", 20), ("di_smoothness", 15), ("impedance", 15))],
+                "stats": (
+                    f"Plate {plate[0]:g} × {plate[1]:g} mm · print {' × '.join(f'{x:.0f}' for x in rep.get('size_mm', []))} mm, ≈ {rep.get('est_grams', 0):.0f} g"
+                    f"{'' if rep.get('fits_bed') else ' (larger than a 256 mm bed)'} · DI 2–10 kHz {det['di_2_10k_db']:.1f} dB · lobing {det['lobing_db']:.2f} dB · "
+                    f"pattern control from {det['pattern_control_hz'][0]:.0f} / {det['pattern_control_hz'][1]:.0f} Hz (H/V) · {full.triangles:,} BEM triangles (Full)"
+                ),
+                "hint": "Printable part (exported STL) · drag to orbit",
+                "params": _describe(d, q.sym),
+                "links": [["Download STL", f"stl/{slug}.stl"], ["Design JSON", f"designs/{slug}.json"], ["Open in Studio", f"{studio_url}#d={enc}"]],
+                "notes": notes,
+                "mesh": mesh,
+            }
+        )
+        rows.append([
+            f"#{rank}", _family_name(d), f"{w:g}×{h:g}×{depth:g}", f"{plate[0]:g}×{plate[1]:g}",
+            f"{full.score:.1f}", f"{q.score:.1f}", f"{v['perturb_median']:.1f}",
+            *[f"{sub[k] * wt:.1f}" for k, wt in (("pattern_control", 25), ("constant_directivity", 25), ("lobing", 20), ("di_smoothness", 15), ("impedance", 15))],
+            f"{det['median_bw'][0]:.0f}°×{det['median_bw'][1]:.0f}°", q.sym, "✓" if ok else "–",
+        ])
+    n_quick = sum(1 for r in s.records if r.tier == "quick")
+    fams = {r.family for r in s.records}
+    meta = {
+        "heading": f"Waveguide search · {label}",
+        "line": f"{len(items)} designs · {len(s.records):,} BEM solves ({n_quick:,} Quick) · {len(fams)} structural families · ${state.get('spent_usd', 0):.2f} GPU",
+        "intro": [
+            f"Batch search over the Studio parameter space: wide rectangular rim (rim width ≥ {cfg.min_aspect:g} × height, plate ≤ {cfg.max_plate_w / 25.4:g}″ × {cfg.max_plate_h / 25.4:g}″), "
+            "free depth, OS-SE profile, morph, up to two crease layers with phase and spiral twist, and flutes. Throat fixed at 1″ / 0°. Flush in a closed baffle box.",
+            f"Accepted = Full-tier score ≥ {cfg.target:g}, |Quick − Full| ≤ {cfg.max_tier_gap:g}, and the median of {cfg.n_perturb} slightly perturbed Quick solves (±{100 * cfg.perturb_u:g} % of each range) "
+            f"≥ {cfg.target - cfg.robust_margin:g}. Designs listed are pairwise distinct (another crease/flute family, or ≥ {cfg.min_distance:g} apart in normalized parameters). "
+            f"Scores are the Studio's screening heuristic (metric v5), not a standard. Solver: {state.get('solver') or 'BEAT CUDA on RunPod GPUs'}.",
+        ],
+        "table": {
+            "left": 3,
+            "columns": ["Rank", "Shape", "Rim W×H×D mm", "Plate mm", "Full", "Quick", "Perturbed", "Pattern /25", "Constant /25", "Polars /20", "DI /15", "Throat /15", "Median BW H×V", "BEM model", "Accepted"],
+            "rows": rows,
+        },
+        "label": label,
+    }
+    out = render(meta, items, f"Waveguide search · {label}", root / "gallery.html")
+    digest = hashlib.sha256(out.read_bytes()).hexdigest()[:8]
+    progress(f"gallery {out} ({digest})")
     return out
 
 
@@ -149,6 +328,28 @@ table.bw th:first-child, table.bw td:first-child { text-align: left; }
 details { font-size: 12px; color: var(--text-secondary); }
 details table { border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 6px; }
 details td, details th { padding: 1px 8px; text-align: right; }
+.intro { color: var(--text-secondary); font-size: 13px; max-width: 980px; }
+.intro p { margin: 0 0 6px; }
+.tablewrap { overflow-x: auto; background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; }
+table.summary { border-collapse: collapse; font-size: 12px; font-variant-numeric: tabular-nums; width: 100%; }
+table.summary th { color: var(--muted); font-weight: 500; text-align: right; padding: 6px 8px; white-space: nowrap; border-bottom: 1px solid var(--border); }
+table.summary td { text-align: right; padding: 5px 8px; border-top: 1px solid var(--grid); white-space: nowrap; }
+table.summary th.l, table.summary td.l { text-align: left; }
+table.summary tr:hover td { background: var(--page); }
+table.summary a { color: var(--text-primary); }
+.subs { display: grid; grid-template-columns: max-content 1fr max-content; gap: 3px 10px; font-size: 12px; align-items: center; }
+.subs .bar { height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; }
+.subs .bar i { display: block; height: 100%; background: var(--series-1); }
+.subs span { color: var(--text-secondary); }
+.subs b { font-weight: 500; font-variant-numeric: tabular-nums; text-align: right; }
+table.params { border-collapse: collapse; font-size: 12px; width: 100%; }
+table.params td { padding: 2px 6px; border-top: 1px solid var(--grid); vertical-align: top; }
+table.params td:first-child { color: var(--muted); white-space: nowrap; width: 1%; }
+.links { display: flex; gap: 12px; font-size: 12px; flex-wrap: wrap; }
+.links a { color: var(--series-1); }
+ul.notes { margin: 0; padding-left: 18px; font-size: 12px; color: var(--text-secondary); }
+ul.notes li.bad::marker { content: "− "; }
+ul.notes li.good::marker { content: "+ "; }
 @media (max-width: 860px) { .card { grid-template-columns: 1fr; } .view { border-right: 0; border-bottom: 1px solid var(--border); } }
 </style>
 <script type="importmap">{"imports": {"three": "__THREE__/build/three.module.js", "three/addons/": "__THREE__/examples/jsm/"}}</script>
@@ -156,13 +357,9 @@ details td, details th { padding: 1px 8px; text-align: right; }
 <body>
 <div class="viz-root">
 <header>
-  <h1>Reference horns</h1>
+  <h1 id="heading"></h1>
   <span class="meta" id="meta"></span>
-  <div class="filters" role="group" aria-label="Mount">
-    <button data-mount="all" aria-pressed="true">All</button>
-    <button data-mount="baffle" aria-pressed="false">Baffle</button>
-    <button data-mount="free" aria-pressed="false">Free-standing</button>
-  </div>
+  <div class="filters" id="filters" role="group"></div>
 </header>
 <main id="cards"></main>
 </div>
@@ -193,8 +390,9 @@ const interp = (f, y, at) => {
   return y[y.length - 1];
 };
 
-document.getElementById("meta").textContent =
-  `${items.length} horns · ${meta.backend} · ${meta.tier} tier · run ${meta.label}` + (Object.keys(meta.failed).length ? ` · ${Object.keys(meta.failed).length} failed` : "");
+document.getElementById("heading").textContent = meta.heading || "Horns";
+document.getElementById("meta").textContent = meta.line ||
+  `${items.length} horns · ${meta.backend} · ${meta.tier} tier · run ${meta.label}` + (Object.keys(meta.failed || {}).length ? ` · ${Object.keys(meta.failed).length} failed` : "");
 
 // ------------------------------------------------------------- beamwidth chart
 const YMAX = 200;
@@ -345,14 +543,52 @@ const io = new IntersectionObserver((entries) => {
 
 // ------------------------------------------------------------- cards
 const main = document.getElementById("cards");
+if (meta.intro) {
+  const intro = el("div", { class: "intro" });
+  for (const p of meta.intro) intro.append(el("p", {}, p));
+  main.append(intro);
+}
+if (meta.table) {
+  const t = el("table", { class: "summary" });
+  t.append(el("tr", {}, ...meta.table.columns.map((c, k) => el("th", { class: k < (meta.table.left || 0) ? "l" : "" }, c))));
+  meta.table.rows.forEach((row, r) => {
+    const cells = row.map((v, k) => {
+      const td = el("td", { class: k < (meta.table.left || 0) ? "l" : "" });
+      if (k === 0) td.append(el("a", { href: `#item-${r}` }, String(v)));
+      else td.append(String(v));
+      return td;
+    });
+    t.append(el("tr", {}, ...cells));
+  });
+  main.append(el("div", { class: "tablewrap" }, t));
+}
+function subscores(it) {
+  const box = el("div", { class: "subs" });
+  for (const [label, frac, pts] of it.subscores) {
+    const bar = el("div", { class: "bar" }), fill = el("i");
+    fill.style.width = `${Math.round(100 * frac)}%`;
+    bar.append(fill);
+    box.append(el("span", {}, label), bar, el("b", {}, `${(frac * pts).toFixed(1)} / ${pts}`));
+  }
+  return box;
+}
+function params(it) {
+  const d = el("details", {}, el("summary", {}, "Parameters"));
+  const t = el("table", { class: "params" });
+  for (const [k, v] of it.params) t.append(el("tr", {}, el("td", {}, k), el("td", {}, v)));
+  d.append(t);
+  return d;
+}
 items.forEach((it, i) => {
   const [statusVar, icon] = STATUS[it.verdict] || ["--muted", "·"];
   const dot = el("i"); dot.style.background = `var(${statusVar})`;
   const score = el("div", { class: "score" }, el("div", { class: "num" }, it.score.toFixed(1)), el("div", { class: "verdict" }, dot, `${icon} ${it.verdict}`));
   const size = it.size_mm ? it.size_mm.map((v) => Math.round(v)).join(" × ") + " mm" : "";
   const src = it.source_url ? el("a", { href: it.source_url, target: "_blank", rel: "noopener" }, "source") : "";
-  const sub = el("div", { class: "sub" }, `${it.mount === "baffle" ? "Flush in baffle box" : "Free-standing"} · ${Math.round(it.throat_mm)} mm throat · ${size}`);
+  const sub = el("div", { class: "sub" }, it.subtitle || `${it.mount === "baffle" ? "Flush in baffle box" : "Free-standing"} · ${Math.round(it.throat_mm)} mm throat · ${size}`);
   const by = el("div", { class: "sub" }, [it.author, it.license].filter(Boolean).join(" · "), it.source_url ? " · " : "", src);
+  const extra = [];
+  if (it.subscores) extra.push(subscores(it));
   const bw = el("table", { class: "bw" });
   const heads = ["", "1k", "2k", "4k", "8k", "16k", "Median"];
   bw.append(el("tr", {}, ...heads.map((h) => el("th", {}, h))));
@@ -360,18 +596,30 @@ items.forEach((it, i) => {
     const cells = [1000, 2000, 4000, 8000, 16000].map((f) => el("td", {}, Math.round(interp(it.freqs, ys, f)) + "°"));
     bw.append(el("tr", {}, el("td", {}, lab === "H" ? "Horizontal" : "Vertical"), ...cells, el("td", {}, Math.round(it.median_bw[k]) + "°")));
   }
-  const stats = el("div", { class: "sub" }, `DI 2–10 kHz ${it.di_2_10k_db.toFixed(1)} dB · lobing ${it.lobing_db.toFixed(2)} dB · ${it.triangles.toLocaleString()} BEM triangles · solved in ${it.solve_s ?? "?"} s`);
-  const info = el("div", { class: "info" }, el("div", { class: "title" }, el("h2", {}, it.name), score), sub, by, bw, chart(it), stats, dataTable(it));
-  const view = el("div", { class: "view" }, el("div", { class: "rank" }, `#${i + 1}`), el("div", { class: "hint" }, it.mount === "baffle" ? "Simulated body (back filled; sits in a 260×320 mm box) · drag to orbit" : "Simulated body · drag to orbit"));
-  const card = el("section", { class: "card", "data-i": i, "data-mount": it.mount }, view, info);
+  const stats = el("div", { class: "sub" }, it.stats || `DI 2–10 kHz ${it.di_2_10k_db.toFixed(1)} dB · lobing ${it.lobing_db.toFixed(2)} dB · ${it.triangles.toLocaleString()} BEM triangles · solved in ${it.solve_s ?? "?"} s`);
+  const tail = [];
+  if (it.notes) {
+    const ul = el("ul", { class: "notes" });
+    for (const [kind, text] of it.notes) ul.append(el("li", { class: kind }, text));
+    tail.push(ul);
+  }
+  if (it.params) tail.push(params(it));
+  if (it.links) tail.push(el("div", { class: "links" }, ...it.links.map(([label, href]) => el("a", { href, target: "_blank", rel: "noopener" }, label))));
+  const info = el("div", { class: "info" }, el("div", { class: "title" }, el("h2", {}, it.name), score), sub, ...(it.author || it.license || it.source_url ? [by] : []), ...extra, bw, chart(it), stats, ...tail, dataTable(it));
+  const view = el("div", { class: "view" }, el("div", { class: "rank" }, `#${i + 1}`), el("div", { class: "hint" }, it.hint || (it.mount === "baffle" ? "Simulated body (back filled; sits in a 260×320 mm box) · drag to orbit" : "Simulated body · drag to orbit")));
+  const card = el("section", { class: "card", id: `item-${i}`, "data-i": i, "data-facet": meta.facets ? String(it[meta.facets.key]) : "" }, view, info);
   main.append(card);
   io.observe(card);
 });
 
+if (meta.facets) {
+  const box = document.getElementById("filters");
+  for (const [value, label] of meta.facets.options) box.append(el("button", { "data-value": value, "aria-pressed": String(value === "all") }, label));
+}
 document.querySelectorAll("header button").forEach((b) =>
   b.addEventListener("click", () => {
     document.querySelectorAll("header button").forEach((o) => o.setAttribute("aria-pressed", String(o === b)));
-    document.querySelectorAll(".card").forEach((c) => (c.hidden = b.dataset.mount !== "all" && c.dataset.mount !== b.dataset.mount));
+    document.querySelectorAll(".card").forEach((c) => (c.hidden = b.dataset.value !== "all" && c.dataset.facet !== b.dataset.value));
   }),
 );
 </script>

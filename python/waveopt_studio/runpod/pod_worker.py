@@ -4,7 +4,8 @@
 Shipped to the pod as a base64 env var and started by the pod's start
 command. On first boot it installs Julia, beat-engine and the CUDA runtime
 onto the network volume (idempotent); afterwards it keeps one warm BEAT
-CUDA worker and serves solve requests over HTTP:
+CUDA worker (or WAVEOPT_POD_WORKERS of them, which run solves concurrently
+on the one GPU) and serves solve requests over HTTP:
 
   GET    /health                 public status (state, message, GPU, log tail)
   POST   /solve                  {"request": <BEAT request>} -> {"job": id}
@@ -20,6 +21,7 @@ WAVEOPT_MAX_HOURS of uptime.
 from __future__ import annotations
 
 import collections
+import queue
 import json
 import os
 import shutil
@@ -44,6 +46,9 @@ CUDA_RUNTIME = os.environ.get("WAVEOPT_CUDA_RUNTIME", "12.8")
 IDLE_MINUTES = float(os.environ.get("WAVEOPT_IDLE_MINUTES", "15"))
 MAX_HOURS = float(os.environ.get("WAVEOPT_MAX_HOURS", "3"))
 PORT = int(os.environ.get("WAVEOPT_PORT", "8000"))
+# Small (Quick-tier) solves leave the GPU mostly idle; several warm workers
+# run them concurrently. Each is a separate Julia process.
+N_WORKERS = max(1, int(os.environ.get("WAVEOPT_POD_WORKERS", "1")))
 POD_ID = os.environ.get("RUNPOD_POD_ID", "")
 API_KEY = os.environ.get("WAVEOPT_RUNPOD_KEY") or os.environ.get("RUNPOD_API_KEY", "")
 
@@ -66,8 +71,10 @@ STATE = {
 }
 LOG: collections.deque = collections.deque(maxlen=60)
 JOBS: dict[str, dict] = {}
-SOLVE_LOCK = threading.Lock()
-WORKER = None
+WORKERS: list = []
+FREE: "queue.Queue" = None  # type: ignore[assignment]  # idle workers
+BUSY = [0]
+BUSY_LOCK = threading.Lock()
 
 
 def log(msg: str) -> None:
@@ -207,35 +214,67 @@ def warmup_request() -> dict:
     }
 
 
+def _engine(EngineWorker, paths, threads: int):
+    return EngineWorker(
+        julia_executable=str(JULIA_DIR / "bin" / "julia"),
+        solver_script=paths.system_solver,
+        julia_project=paths.project,
+        julia_threads=threads,
+        environment=julia_env(),
+        backend_label="BEAT CUDA",
+        startup_timeout_s=1800.0,
+    )
+
+
+def _start_one(w) -> None:
+    w.ensure_started(status_callback=lambda m: LOG.append(m[-300:]))
+    info = w.worker_info or {}
+    cuda = (info.get("backends") or {}).get("cuda", {})
+    if not cuda.get("available"):
+        raise RuntimeError(f"CUDA backend unavailable: {cuda.get('reason')}")
+    for ev in w.submit(warmup_request()):
+        if ev.get("type") == "failed":
+            raise RuntimeError(ev.get("error", "warm-up failed"))
+
+
 def start_engine() -> None:
-    global WORKER
+    global FREE
     sys.path.insert(0, str(PYLIB))
     os.environ.update({k: v for k, v in julia_env().items() if k in ("JULIA_DEPOT_PATH", "JULIA_CPU_TARGET", "PATH")})
     from beat_engine import EngineWorker, engine_paths
 
     paths = engine_paths("cuda")
-    set_state("starting", "Starting Julia + CUDA worker")
-    WORKER = EngineWorker(
-        julia_executable=str(JULIA_DIR / "bin" / "julia"),
-        solver_script=paths.system_solver,
-        julia_project=paths.project,
-        julia_threads=os.cpu_count() or 4,
-        environment=julia_env(),
-        backend_label="BEAT CUDA",
-        startup_timeout_s=1800.0,
-    )
-    WORKER.ensure_started(status_callback=lambda m: LOG.append(m[-300:]))
-    info = WORKER.worker_info or {}
-    cuda = (info.get("backends") or {}).get("cuda", {})
-    if not cuda.get("available"):
-        raise RuntimeError(f"CUDA backend unavailable: {cuda.get('reason')}")
-    set_state("warming", "Compiling GPU kernels (warm-up solve)")
+    threads = max(1, (os.cpu_count() or 4) // N_WORKERS)
+    set_state("starting", f"Starting {N_WORKERS} Julia + CUDA worker(s), {threads} threads each")
     t0 = time.time()
-    for ev in WORKER.submit(warmup_request()):
-        if ev.get("type") == "failed":
-            raise RuntimeError(ev.get("error", "warm-up failed"))
+    first = _engine(EngineWorker, paths, threads)
+    set_state("warming", "Compiling GPU kernels (warm-up solve)")
+    _start_one(first)  # the first start populates compile caches for the rest
+    started = [first]
+    errors: list = []
+
+    def extra() -> None:
+        try:
+            w = _engine(EngineWorker, paths, threads)
+            _start_one(w)
+            started.append(w)
+        except Exception as exc:  # keep serving with fewer workers
+            errors.append(str(exc))
+
+    ts = [threading.Thread(target=extra, daemon=True) for _ in range(N_WORKERS - 1)]
+    for t in ts:
+        t.start()
+    for t in ts:
+        t.join()
+    if errors:
+        log(f"{len(errors)} extra worker(s) failed: {errors[0][-200:]}")
+    WORKERS[:] = started
+    FREE = queue.Queue()
+    for w in started:
+        FREE.put(w)
+    STATE["workers"] = len(started)
     STATE["warmup_s"] = round(time.time() - t0, 1)
-    set_state("ready", f"Ready (install {STATE['install_s']} s, warm-up {STATE['warmup_s']} s)")
+    set_state("ready", f"Ready (install {STATE['install_s']} s, warm-up {STATE['warmup_s']} s, {len(started)} worker(s))")
 
 
 def gpu_name() -> str:
@@ -273,7 +312,7 @@ def watchdog() -> None:
     while True:
         time.sleep(20)
         now = time.time()
-        busy = SOLVE_LOCK.locked()
+        busy = BUSY[0] > 0
         if not busy and STATE["state"] in ("ready", "error") and now - STATE["last_activity"] > IDLE_MINUTES * 60:
             self_terminate(f"idle for {IDLE_MINUTES} min")
         if now - STATE["boot"] > MAX_HOURS * 3600:
@@ -281,25 +320,34 @@ def watchdog() -> None:
 
 
 def run_job(job: dict) -> None:
-    with SOLVE_LOCK:
-        job["state"] = "running"
-        try:
-            if STATE["state"] != "ready":
-                raise RuntimeError(f"worker not ready: {STATE['state']}")
-            req = job["request"]
-            req["cancel_path"] = job["cancel_path"]
-            for ev in WORKER.submit(req):
-                kind = ev.get("type")
-                if kind in ("result", "completed", "failed", "cancelled"):
-                    job["events"].append(ev)
-                STATE["last_activity"] = time.time()
-            job["state"] = "done"
-        except Exception as exc:
-            job["events"].append({"type": "failed", "error": str(exc)})
-            job["state"] = "error"
-        finally:
-            job.pop("request", None)
-            job["done_at"] = time.time()
+    if STATE["state"] != "ready" or FREE is None:
+        job["events"].append({"type": "failed", "error": f"worker not ready: {STATE['state']}"})
+        job["state"] = "error"
+        job.pop("request", None)
+        job["done_at"] = time.time()
+        return
+    worker = FREE.get()
+    with BUSY_LOCK:
+        BUSY[0] += 1
+    job["state"] = "running"
+    try:
+        req = job["request"]
+        req["cancel_path"] = job["cancel_path"]
+        for ev in worker.submit(req):
+            kind = ev.get("type")
+            if kind in ("result", "completed", "failed", "cancelled"):
+                job["events"].append(ev)
+            STATE["last_activity"] = time.time()
+        job["state"] = "done"
+    except Exception as exc:
+        job["events"].append({"type": "failed", "error": str(exc)})
+        job["state"] = "error"
+    finally:
+        with BUSY_LOCK:
+            BUSY[0] -= 1
+        FREE.put(worker)
+        job.pop("request", None)
+        job["done_at"] = time.time()
 
 
 class Handler(BaseHTTPRequestHandler):

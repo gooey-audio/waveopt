@@ -56,12 +56,14 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
 
 ### Symmetry and cost
 
-Mirror symmetry is detected numerically by comparing r(θ) with r(−θ) and r(π − θ). The BEM then solves a quarter model (`xy`) or a half model (`x`). Asymmetric shapes need the full model, which means 4× the unknowns and up to 64× the LU cost. Shapes that need the full model:
+Mirror symmetry is decided from the parameters (`crates/horn-geometry/src/waveguide/symmetry.rs`). The BEM then solves a quarter model (`xy`) or a half model (`x`). Asymmetric shapes need the full model, which means 4× the unknowns and up to 64× the LU cost. Shapes that need the full model:
 
-- spiral twist
-- odd `Signed` harmonics
-- odd flute counts
-- an off-centre axis in the baffle
+- spiral twist (with any active crease layer)
+- odd `Signed` harmonics at phase 0
+- odd flute counts at phase 0
+- crease or flute phases that are not a multiple of 90°/F (F = m for `Signed`, 2m for `Peaks`, the count for flutes)
+
+An off-centre axis in the baffle only removes the horizontal mirror, so it gives a half model (`x`).
 
 The UI shows a cost badge.
 
@@ -187,6 +189,51 @@ Horns whose mesh changed are marked ⚠, so a geometry change isn't read as a so
 Everything visual stays fixed: the rim, crease harmonics and sharpness, flutes and faceplate. Each candidate is a Quick-tier BEM job. The best three are then re-scored on the Full tier, and the list is ranked by that. Results are cached, so re-runs are cheap.
 
 The throat exit angle is varied only when you opt in, because it must match your driver. Typical cost is about 40 evaluations: about 1 minute on the GPU, or about 2–3 minutes with horn-bem.
+
+## Batch search
+
+`python -m waveopt_studio search` runs the loop the other way round. Instead of tweaking one design and waiting for each solve, it samples and evolves thousands of designs on several GPU pods at once. It keeps the ones that score well and still score well after a second check (`python/waveopt_studio/search.py`).
+
+```bash
+python/.venv/bin/python -m waveopt_studio search --label wide --pods 3 --budget-usd 25   # RunPod GPUs
+python/.venv/bin/python -m waveopt_studio search --label smoke --backend rust --max-evals 40
+python/.venv/bin/python -m waveopt_studio search --gallery wide                          # rebuild the page
+```
+
+**The space.**
+- **Rim:** a rectangle that is wider than tall (width ≥ 1.1 × height). The faceplate must fit a cabinet cut-out; the default is 12″ × 10″, set with `--max-width-in` and `--max-height-in`.
+- **Profile:** free depth, corner radius, auto or manual coverage, every OS-SE term, and morph.
+- **Creases and flutes:** up to two crease layers (kind, harmonic, depth, sharpness, phase), spiral twist, and flutes.
+- **Fixed:** the throat is held at 1″ / 0° because it must match the driver. The baffle is grown around the plate the same way the presets do it.
+- **Screening:** `horn-cli wg check` rejects candidates with invalid, pinched or razor-sharp geometry before any solve.
+
+**The loop.** All stages share every solver slot.
+
+1. Latin-hypercube seeds with random structure, plus the presets reshaped to fit the space.
+2. A (μ+λ) evolution inside each structural family (crease layers × twist × flutes), so the population stays diverse.
+   - Mutation is Gaussian, with step sizes set by the 1/5 rule.
+   - New family bests in the top 30 get a coordinate polish.
+3. Confirmation. A Quick score of 78 or more, close to its family's best, triggers a Full-tier solve and four slightly perturbed Quick solves. A design is **accepted** when all of these hold:
+   - Full ≥ 80
+   - |Quick − Full| ≤ 4
+   - the median perturbed score is ≥ 77
+
+The run lasts at least `--min-hours` (1 h by default). After that it stops when ten pairwise-distinct accepted designs exist and that top ten has not changed for `--stall-minutes` (20). It also stops at `--budget-usd` or `--hours`.
+
+**Pods.**
+- Each pod is `waveopt-search-<i>` with its own state file, and all of them restore the shared `waveopt-beat` install volume.
+- If a pod can't start there, it is replaced by one in any datacenter that installs from scratch.
+- Each pod runs `--pod-workers` warm BEAT workers (`WAVEOPT_POD_WORKERS`), because one Quick solve leaves the GPU mostly idle.
+- The client keeps `--slots-per-pod` requests in flight.
+- Every pod is deleted when the search ends, including on Ctrl-C or SIGTERM.
+
+**Output.** Everything goes to `runs/search/<label>/`:
+- `evals.jsonl`: every solve
+- `state.json`: families, acceptances, spend
+- `gallery.html`: the selected designs, as an orbitable STL, score breakdown, beamwidth chart and parameters, next to a summary table
+- `stl/` and `designs/`: the printable part and design JSON for each selected design
+
+Re-running with the same label resumes. Spend and elapsed time carry over.
 
 ## Printing
 
