@@ -197,6 +197,8 @@ The throat exit angle is varied only when you opt in, because it must match your
 
 ## Batch search
 
+How to run it, what it costs, and how to add parameters: see [search.md](search.md) and `scripts/search.sh`.
+
 There are two modes:
 - `--mode score` (the default) chases the best score. It converges: all of the first run's ten winners were near-identical large rectangles.
 - `--mode diverse` explores shapes instead, as described in "Diverse mode" below.

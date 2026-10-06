@@ -1588,6 +1588,7 @@ def add_parser(sub) -> None:
     s.add_argument("--max-width-in", type=float, default=12.0)
     s.add_argument("--max-height-in", type=float, default=10.0)
     s.add_argument("--validate", action="store_true", help="re-solve the finalists on a refined mesh before stopping the pods")
+    s.add_argument("--no-validate", dest="validate", action="store_false", help="skip the fine-mesh check (overrides --validate)")
     s.add_argument("--no-search", action="store_true", help="skip the search phase (e.g. only --validate a finished search)")
     s.add_argument("--gallery", metavar="LABEL", help="write the HTML gallery of a search")
     s.add_argument("--upload", metavar="LABEL", help="copy a search's gallery, STLs and logs to the blob store (waveopt/search/<label>/)")
