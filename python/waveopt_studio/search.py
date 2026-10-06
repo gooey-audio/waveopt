@@ -806,6 +806,7 @@ class Search:
         self.log_f = None
         self.fails: dict[str, int] = {}
         self._sel_cache: tuple = (None, [])
+        self._sel_time = 0.0
         self._n_fine = 0
         self.groups_by_family: dict[str, list[int]] = {}
         self.cells: dict[tuple, tuple[float, int]] = {}  # diverse mode: cell -> (best quick score, record id)
@@ -1083,7 +1084,7 @@ class Search:
         v = self.accepted[gid]
         return v["fine"] if v.get("fine") is not None else v["full"]
 
-    def selection(self, want: int | None = None, require_fine: bool | None = None) -> list[int]:
+    def selection(self, want: int | None = None, require_fine: bool | None = None, fresh: bool = False) -> list[int]:
         """Greedy by score (fine-mesh score once validated), skipping near-
         duplicates and capping picks per family and per style. With
         validation on, designs that failed the fine check are skipped and
@@ -1093,8 +1094,12 @@ class Search:
         if self._sel_cache[0] == key:
             return list(self._sel_cache[1])
         if self.cfg.mode == "diverse":
+            # farthest-point picks over thousands of accepted designs take a
+            # while; during the search a selection up to a minute old will do
+            if not fresh and self._sel_cache[0] is not None and self._sel_cache[0][2:] == key[2:] and time.time() - self._sel_time < 60:
+                return list(self._sel_cache[1])
             out = self._selection_diverse(want, require_fine)
-            self._sel_cache = (key, out)
+            self._sel_cache, self._sel_time = (key, out), time.time()
             return list(out)
         out: list[int] = []
         per_fam: dict[str, int] = {}
@@ -1334,7 +1339,7 @@ def _validate_loop(self: Search) -> str:
                     # a fine solve that keeps failing (e.g. GPU memory) can't validate
                     self.accepted[task.group].update(fine_ok=False, fine_error=rec.error)
                     self._n_fine += 1
-            sel = self.selection()
+            sel = self.selection(fresh=True)
             todo = [g for g in sel if self.accepted[g].get("fine") is None and g not in pending]
             for gid in todo:
                 q = self.records[gid]

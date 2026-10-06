@@ -149,7 +149,7 @@ def _family_name(d: dict) -> str:
         if c["kind"] == "peaks":
             parts.append(f"{2 * m} creases")
         else:
-            parts.append(f"{m}-fold {'ridges' if c['amplitude_deg'] < 0 else 'lobes'}")
+            parts.append(f"{m}-fold {'ridges' if c['amplitude_deg'] < 0 else 'bulges'}")
     if d.get("crease_twist_deg"):
         parts.append(f"{d['crease_twist_deg']:+g}° twist")
     fl = d.get("flutes", {})
@@ -181,7 +181,7 @@ def build_search(label: str, studio_url: str = "http://127.0.0.1:8765/", progres
     s = Search(label, None, cfg, progress=lambda *_: None)
     s.load()
     validated = any(v.get("fine") is not None for v in s.accepted.values())
-    chosen = [(gid, True) for gid in s.selection(require_fine=validated)]
+    chosen = [(gid, True) for gid in s.selection(require_fine=validated, fresh=True)]
     if len(chosen) < cfg.want:
         judged = sorted((gid for gid, g in s.groups.items() if "verdict" in g and gid not in dict(chosen)), key=lambda gid: -s.groups[gid]["verdict"]["full"])
         for gid in judged:

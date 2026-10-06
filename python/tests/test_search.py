@@ -158,7 +158,7 @@ def test_diverse_search_loop_fills_cells(tmp_path, monkeypatch):
     s = Search("d", FakeEvaluator(), cfg, max_evals=300, progress=lambda *_: None)
     s.run()
     assert len(s.cells) >= 10
-    sel = s.selection()
+    sel = s.selection(fresh=True)
     assert sel and len(set(sel)) == len(sel)
     r = Search("d", FakeEvaluator(), cfg, max_evals=len(s.records), progress=lambda *_: None)
     r.load()
