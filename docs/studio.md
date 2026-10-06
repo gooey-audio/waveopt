@@ -149,6 +149,31 @@ Each manifest entry also sets the mount:
 
 To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py`. The script reorients the file (`--frame`), centres it on the throat bore, unions parts or mirrors half models (`--mirror`), measures the throat and symmetry, writes `references/<id>/body.stl`, and with `--upload` stores the files and updates the manifest. Run it with `--help` for the options.
 
+## Reference matrix (solver regression check)
+
+`matrix` simulates every reference horn and compares the run with an earlier one. Use it after changing the BEM solver:
+
+```bash
+export WAVEOPT_BLOB_TOKEN=...                                # catalog + run storage
+python/.venv/bin/python -m waveopt_studio matrix             # rebuild horn-bem, run all, compare with the latest run
+python/.venv/bin/python -m waveopt_studio matrix --baseline <label> --only es800 mcl-60x60-horn
+python/.venv/bin/python -m waveopt_studio matrix --list      # stored runs (local and blob)
+python/.venv/bin/python -m waveopt_studio matrix --report <label> --baseline <label>
+python/.venv/bin/python -m waveopt_studio matrix --gallery <label>  # HTML: 3D model + score per horn
+```
+
+Each run:
+- rebuilds `horn-bem` first for the Rust backend (`--no-build` to skip);
+- never reuses cached job results (`--cached` reuses them, which is only useful for re-reporting);
+- records the git commit, the solver binary hash and each horn's mesh hash and triangle count.
+
+The run is saved as `runs/matrix/<label>.json` plus a Markdown report and an HTML gallery (each horn's simulated body as an orbitable 3D model next to its score, beamwidth table and beamwidth-vs-frequency chart). The JSON and report are also uploaded to `waveopt/matrix/` in the blob store, so a baseline made on one machine can be used on another. The report gives:
+- score, −6 dB beamwidth at 1/2/4/8/16 kHz, DI and lobing per horn, each with its change from the baseline;
+- the largest score, beamwidth and DI changes;
+- the solve-time speedup on unchanged meshes.
+
+Horns whose mesh changed are marked ⚠, so a geometry change isn't read as a solver change; `--remesh` rebuilds the reference meshes when the mesher itself changed. `--backend beat-cpu` runs the same matrix on BEAT, for cross-checking.
+
 ## Suggest tweaks
 
 `explore.py` runs a two-round coordinate search on the parameters that mostly affect the sound:
