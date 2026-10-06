@@ -373,6 +373,10 @@ export class ResultsPanel {
 
   // -------------------------------------------------------------- explore
   private async startExplore() {
+    if (typeof this.getDesign().reference === "string") {
+      this.toast("Reference horns are fixed geometry; nothing to tweak.");
+      return;
+    }
     const backend = this.backendSel.value;
     try {
       const r = await api<any>("/api/explore", { json: { design: structuredClone(this.getDesign()), backend, rounds: 2, vary_throat: this.varyThroat.checked } });

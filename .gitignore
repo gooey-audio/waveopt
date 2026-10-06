@@ -33,3 +33,4 @@ web/src/pkg/
 python/.venv/
 *.egg-info/
 .pytest_cache/
+references/

@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, export, geometry
+from . import __version__, export, geometry, references
 from .config import DESIGNS_DIR, WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -100,6 +100,20 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             return geometry.bem_mesh(payload["design"], payload.get("tier", "quick"))
         except geometry.GeometryError as exc:
             raise HTTPException(422, str(exc))
+
+    # ---------------------------------------------------------- references
+    @app.get("/api/references")
+    def list_refs():
+        return references.list_references()
+
+    @app.get("/api/references/{ref_id}/mesh")
+    def ref_mesh(ref_id: str):
+        if ref_id not in references.REFERENCES:
+            raise HTTPException(404, "unknown reference")
+        try:
+            return references.preview_mesh(ref_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
 
     # -------------------------------------------------------------- export
     @app.post("/api/export/stl")
@@ -208,7 +222,10 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         backend = payload.get("backend", "beat-cpu")
         if backend not in backends:
             raise HTTPException(400, "unknown backend")
-        ex = explorer.start(payload["design"], backend, int(payload.get("rounds", 2)), bool(payload.get("vary_throat", False)))
+        try:
+            ex = explorer.start(payload["design"], backend, int(payload.get("rounds", 2)), bool(payload.get("vary_throat", False)))
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
         return ex.summary()
 
     @app.get("/api/explore/{ex_id}")

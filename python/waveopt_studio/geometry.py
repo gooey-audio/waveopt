@@ -34,10 +34,18 @@ def presets() -> list[dict]:
 
 
 def check(design: dict) -> dict:
+    from . import references
+
+    if references.is_reference(design):
+        raise GeometryError("reference horns have no parametric checks")
     return _run(["check", "-"], design)  # type: ignore[return-value]
 
 
 def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None) -> dict:
+    from . import references
+
+    if references.is_reference(design):
+        return references.bem_mesh(design["reference"], tier)
     args = ["bem", "-", "--tier", tier]
     if sizes:
         args += ["--sizes", ",".join(str(s) for s in sizes)]
@@ -45,6 +53,10 @@ def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None
 
 
 def print_body(design: dict, tier: str = "preview") -> dict:
+    from . import references
+
+    if references.is_reference(design):
+        raise GeometryError("reference horns are third-party designs and cannot be exported")
     return _run(["print", "-", "--tier", tier], design)  # type: ignore[return-value]
 
 

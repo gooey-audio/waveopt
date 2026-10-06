@@ -97,6 +97,8 @@ class Explorer:
         self.runs: dict[str, Exploration] = {}
 
     def start(self, design: dict, backend: str, rounds: int = 2, vary_throat: bool = False) -> Exploration:
+        if "reference" in design:
+            raise ValueError("reference horns are fixed geometry; nothing to tweak")
         ex = Exploration(id=uuid.uuid4().hex[:10], base=copy.deepcopy(design), backend=backend)
         ex.vary_throat = vary_throat
         ex.budget = 1 + rounds * 2 * len(knobs_for(design, vary_throat))
