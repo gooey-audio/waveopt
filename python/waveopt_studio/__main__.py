@@ -75,9 +75,23 @@ def cmd_solve(args) -> None:
 def cmd_export(args) -> None:
     from . import export
 
-    data, report = export.export_stl(_load_design(args.design))
-    Path(args.output).write_bytes(data)
-    print(json.dumps(report, indent=2))
+    if args.split == "1":
+        data, report = export.export_stl(_load_design(args.design))
+        Path(args.output).write_bytes(data)
+        print(json.dumps(report, indent=2))
+        return
+    from . import split
+
+    parts, report = split.print_kit(_load_design(args.design))
+    keep = {"2": ("half",), "4": ("quarter",), "kit": ("full", "half", "quarter")}[args.split]
+    out = Path(args.output)
+    stem = out.with_suffix("") if out.suffix.lower() == ".stl" else out
+    for name, solid in parts.items():
+        if name.startswith(keep):
+            path = stem.parent / f"{stem.name}-{name}.stl"
+            path.write_bytes(export.stl_bytes(solid))
+            print("wrote", path)
+    print(json.dumps({k: report[k] for k in ("pins", "parts")}, indent=2, default=float))
 
 
 def cmd_cloud(args) -> None:
@@ -104,11 +118,19 @@ def main(argv: list[str] | None = None) -> None:
     s.set_defaults(fn=cmd_solve)
     s = sub.add_parser("export", help="export a printable STL with holes")
     s.add_argument("design")
-    s.add_argument("-o", "--output", default="waveguide.stl")
+    s.add_argument("-o", "--output", default="waveguide.stl", help="STL path, or file prefix with --split")
+    s.add_argument(
+        "--split",
+        default="1",
+        choices=["1", "2", "4", "kit"],
+        help="cut into halves/quarters with dowel holes for small beds; kit writes full, halves and quarters",
+    )
     s.set_defaults(fn=cmd_export)
     from .matrix import add_parser as add_matrix
+    from .report import cli_add as add_report
 
     add_matrix(sub)
+    add_report(sub)
     s = sub.add_parser("cloud", help="RunPod GPU solver (setup/start/stop/status/teardown)")
     s.add_argument("cloud_args", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_cloud)
