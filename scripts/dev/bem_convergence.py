@@ -53,6 +53,7 @@ def main() -> int:
     parser.add_argument(
         "--preset", default="Round OS", help="unique preset name prefix"
     )
+    parser.add_argument("--design", help="design JSON path (overrides --preset)")
     parser.add_argument("--tier", choices=["quick", "full"], default="full")
     parser.add_argument("--scales", type=float, nargs="+", default=[1.0, 0.8, 0.64])
     parser.add_argument(
@@ -98,6 +99,8 @@ def main() -> int:
     ):
         parser.error("resource limit and tolerances must be positive and finite")
     matches = [d for d in geometry.presets() if d["name"].startswith(args.preset)]
+    if args.design:
+        matches = [json.loads(Path(args.design).read_text())]
     if len(matches) != 1:
         parser.error("preset prefix must match exactly one design")
     design = matches[0]

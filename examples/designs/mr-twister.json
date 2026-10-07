@@ -1,0 +1,38 @@
+{
+  "name": "Mr Twister",
+  "throat": { "diameter": 25.4, "angle_deg": 0 },
+  "rim": { "shape": "superellipse", "width": 223, "height": 182, "corner_radius": 0, "exponent": 12 },
+  "depth": 70,
+  "profile": {
+    "coverage_mode": "auto",
+    "coverage_h_deg": 100,
+    "coverage_v_deg": 90,
+    "guide_fraction": 0.92,
+    "os_k": 0.3,
+    "term_s": 0.4,
+    "term_s_hv": 0.2,
+    "term_n": 4.7,
+    "term_q": 0.995
+  },
+  "creases": [{ "kind": "signed", "harmonic": 4, "amplitude_deg": -2, "sharpness": 11.3, "phase_deg": 21 }],
+  "crease_twist_deg": 43,
+  "morph": { "fixed_part": 0, "rate": 2 },
+  "flutes": { "count": 14, "depth": 2.3, "sharpness": 2, "start": 0, "end": 0.92, "phase_deg": 0 },
+  "faceplate": {
+    "margin": 14,
+    "thickness": 8,
+    "corner_radius": 10,
+    "hole_count": 8,
+    "hole_diameter": 4.5,
+    "hole_inset": 7,
+    "countersink": true
+  },
+  "mount": { "mode": "baffle", "baffle_width": 288, "baffle_height": 318, "box_depth": 240, "edge_radius": 12, "axis_offset_y": 0 },
+  "print": {
+    "wall": 4,
+    "rear_thickness": 14,
+    "ledge": "flat",
+    "driver": { "bolt_count": 2, "bolt_circle": 76.0, "hole_diameter": 8, "hole_depth": 12, "angle_deg": 45 },
+    "bed": [256, 256, 256]
+  }
+}
