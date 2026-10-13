@@ -33,31 +33,25 @@ def mesh(path: Path) -> dict:
 
 def main(kit: Path) -> None:
     rep = json.loads((kit / "kit.json").read_text())
-    names = [p.stem for p in kit.glob("*.stl")] + ["preview/" + p.stem for p in (kit / "preview").glob("*.stl")]
-    meshes = {n: mesh(kit / f"{n}.stl") for n in names}
+    names = [p.stem for p in kit.glob("*.stl")] + [f"{d}/{p.stem}" for d in ("parts", "preview") for p in (kit / d).glob("*.stl")]
+    meshes = {n.split("/")[-1] if n.startswith("parts/") else n: mesh(kit / f"{n}.stl") for n in names}
+    jobs = rep["jobs"]
     z = rep["z"]
     flip = {"rx": 180}  # mouth down
     steps = [
         {
-            "title": "1 · Print",
+            "title": "1 · Print: two jobs",
             "text": [
-                "Print master-quadrant.stl mouth-up (it needs no supports: the bowl flares and the outer shell is ≤ 45°). Use 0.12–0.16 mm layers on the horn surface, 3+ walls. Sand it smooth, then seal it (shellac, clear coat or XTC-3D) so platinum silicone cures against it.",
-                "Print the tooling: box-a, jacket-base, jacket-frame, divider-1 and divider-2 (bumps up), plus the three drill jigs. PLA/PETG is fine for all of it.",
-                "Have the adapter plate cut from 6 mm aluminium (adapter-plate.dxf; countersink the four Ø6.6 holes on the face that meets the horn).",
+                f"Job 1, job-1-master-and-dividers.stl ({' × '.join(f'{v:.0f}' for v in jobs['job-1-master-and-dividers.stl']['size_mm'])} mm): the master, mouth up, plus the two dividers lying flat with their bumps up. No supports. Use 0.12–0.16 mm layers for the horn surface and 3+ walls. Sand the master smooth, then seal it (shellac, clear coat or XTC-3D) so platinum silicone cures against it.",
+                f"Job 2, job-2-frame-with-box-a-inside.stl ({' × '.join(f'{v:.0f}' for v in jobs['job-2-frame-with-box-a-inside.stl']['size_mm'])} mm): the jacket frame with box-a printed inside it, 6.7 mm apart. Use 0.2–0.28 mm layers; PLA or PETG.",
+                "Both plates need a 256 × 256 mm bed. The single parts are in parts/ if yours is smaller. Have the adapter plate cut from 6 mm aluminium (adapter-plate.dxf; countersink the four Ø6.6 holes on the face that meets the horn). It is also the drilling template for the rear holes.",
             ],
             "items": [
-                {"m": "master-quadrant", "c": "master", "at": [0, 0, 0]},
-                {"m": "box-a", "c": "print", "at": [175, 0, 0]},
-                {"m": "jacket-frame", "c": "print", "at": [365, 0, 0]},
-                {"m": "jacket-base", "c": "print", "at": [365, 0, -40]},
-                {"m": "divider-2", "c": "print", "at": [0, -175, 0]},
-                {"m": "divider-1", "c": "print", "at": [-40, -175, 0]},
-                {"m": "jig-seam", "c": "print", "at": [140, -190, 0]},
-                {"m": "jig-faceplate", "c": "print", "at": [230, -230, -40]},
-                {"m": "jig-rear", "c": "print", "at": [430, -175, 40]},
-                {"m": "adapter-plate", "c": "metal", "at": [610, -40, 0]},
+                {"m": "job-1-master-and-dividers", "c": "master", "at": [0, 0, 0]},
+                {"m": "job-2-frame-with-box-a-inside", "c": "print", "at": [300, 0, 0]},
+                {"m": "adapter-plate", "c": "metal", "at": [520, 40, 0]},
             ],
-            "view": [0.25, -0.9, 0.55],
+            "view": [0.2, -0.9, 0.75],
         },
         {
             "title": "2 · Pour the core (silicone A)",
@@ -76,9 +70,9 @@ def main(kit: Path) -> None:
         {
             "title": "3 · Pour the jacket (silicone B, two halves)",
             "text": [
-                "Seat master + core in the pocket of jacket-base, put jacket-frame on (it locates on the rim), and push the two dividers into the diagonal slots and groove. They meet the master and the core along the x = y diagonal.",
+                "Stand master + core on a flat board (glass, melamine), with a dab of hot glue under the rear face and a thin bead of clay around its edge. Slide each divider in along the diagonal until it touches the master and core. Lower the frame over everything so the dividers' outer edges drop into its slots, leaving 10 mm between the frame and each cut face (use a ruler as a spacer). Seal the frame's foot to the board with hot glue.",
                 f"Pour half B1 (the side the divider bumps face) to the frame rim — {rep['silicone_g']['B1'] / 1000:.2f} kg. Pour slowly down the frame wall so air under the faceplate's 15° gusset escapes outward.",
-                f"When it has cured, pull the dividers, brush mould release (or petroleum jelly) on B1's split face and on the core's top, and pour B2 — {rep['silicone_g']['B2'] / 1000:.2f} kg. The bumps leave keys that lock B1 and B2 together.",
+                f"When it has cured, lift the frame, slide the dividers out, put the frame back, brush mould release (or petroleum jelly) on B1's split face and on the core's top, and pour B2 — {rep['silicone_g']['B2'] / 1000:.2f} kg. The bumps leave keys that lock B1 and B2 together.",
             ],
             "items": [
                 {"m": "master-quadrant", "c": "master", "at": [0, 0, 0]},
@@ -86,7 +80,6 @@ def main(kit: Path) -> None:
                 {"m": "preview/silicone-b1", "c": "silicone2", "at": [0, 0, 0]},
                 {"m": "divider-2", "c": "print", "at": [0, 0, 0]},
                 {"m": "divider-1", "c": "print", "at": [0, 0, 0]},
-                {"m": "jacket-base", "c": "print", "at": [0, 0, 0]},
                 {"m": "jacket-frame", "c": "print", "at": [0, 0, 0], "ghost": True},
             ],
             "view": [0.95, -0.45, 0.7],
@@ -123,15 +116,14 @@ def main(kit: Path) -> None:
         {
             "title": "6 · Drill, assemble, mount the DE250",
             "text": [
-                f"Seam dowels: clamp jig-seam to each cut face (its lips sit on the rear face and the flange edge; it fits both faces of every part, either way round) and drill Ø6 × 12 mm for {len(rep['dowels'])} dowels per face.",
+                f"Every casting comes out with 0.8 mm drill-point dimples, so no jigs are needed. Seam dowels: rest the part on one cut face on the drill-press table (the two cut faces are exactly 90° apart) and drill Ø6 × 12 mm into the other at its {len(rep['dowels'])} dimples. Turn it over and repeat.",
                 "Glue the four quarters with epoxy and dowels on a flat plate, mouth down. Check the throat bore with a 25 mm dowel before it sets.",
-                "Faceplate: clamp jig-faceplate on each quarter's front corner, drill Ø5.5 and countersink. Rear: plug jig-rear into the throat with its notches on the seams and drill the four Ø4.3 holes. Then tap M5, or open them up for glue-in M5 brass inserts.",
+                "Faceplate: drill Ø5.5 at the three front-face dimples per quarter and countersink. Rear: centre the aluminium adapter plate on the throat with a 25 mm dowel, put its four Ø5.5 holes mid-quadrant (45° off the seams) and spot-drill through them, then drill Ø4.2. Tap M5, or open the holes up for glue-in M5 brass inserts.",
                 "Driver: bolt the DE250 to the adapter plate with two M6 countersunk screws on the Ø76 circle (screw heads on the horn side). Then fix the plate to the horn with four M5 screws on Ø140, reached from behind, outside the driver body.",
             ],
             "items": [
                 {"m": "master-quadrant", "c": "epoxy", "at": [0, 0, 0], "rot4": True},
                 {"m": "adapter-plate", "c": "metal", "at": [0, 0, z["rear"] - 6 - 25]},
-                {"m": "jig-rear", "c": "print", "at": [0, 0, -95]},
             ],
             "view": [0.75, -0.85, -0.6],
         },
@@ -167,7 +159,7 @@ table{border-collapse:collapse;font-size:12px;width:100%;font-variant-numeric:ta
 </head><body><div class="viz-root">
 <header><div class="wrap">
 <h1>Silicone mould kit · C4 Cross Ribs quadrant (epoxy, B&amp;C DE250)</h1>
-<p>One quadrant master → one three-piece silicone mould (core A, jacket halves B1 + B2) → four identical epoxy castings. A one-plane split cannot release this part: the core silicone narrows towards the throat, and the outer body has a waist between the driver boss and the faceplate. So the core comes off straight and the jacket halves slide off sideways along the diagonal.</p>
+<p>Two print jobs. One quadrant master → one three-piece silicone mould (core A, jacket halves B1 + B2) → four identical epoxy castings. A one-plane split cannot release this part: the core silicone narrows towards the throat, and the outer body has a waist between the driver boss and the faceplate. So the core comes off straight and the jacket halves slide off sideways along the diagonal.</p>
 <div class="facts" id="facts"></div>
 </div></header>
 <main id="steps"></main></div>

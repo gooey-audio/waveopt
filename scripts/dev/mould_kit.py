@@ -155,19 +155,14 @@ def build(design: dict, out: Path) -> dict:
     # Tub for A (mouth up, master stands on its rear face).
     box_a = prism(qpoly.buffer(FIT + WALL, join_style="mitre"), z_b - WALL, z_t + SLAB) - prism(qpoly.buffer(FIT, join_style="mitre"), z_b, z_t + SLAB + 1)
 
-    # Jacket: frame on a base. The master+A footprint sits in a 1.5 mm pocket
-    # whose floor is the rear-face plane z_b; the divider seats in a groove.
-    pocket_d = 1.5
+    # Jacket: a floorless frame on any flat board (glass, melamine). It is
+    # also the mother mould when casting. The dividers sit in its diagonal slots.
     g = qpoly.buffer(JACKET)
-    foot = to_poly((master + a).slice(z_b + 0.2))
-    base_top = z_b + pocket_d
-    base = prism(g.buffer(WALL + 2.3), base_top - 5.5, base_top) + prism(g.buffer(WALL + 2.3).difference(g.buffer(WALL + FIT)), base_top, base_top + 3)
-    base = base - prism(foot.buffer(FIT), z_b, base_top + 0.01) - (slab_diag(1.2, z_b, base_top + 0.01) ^ prism(g, z_b - 1, base_top + 1))
-    frame = prism(g.buffer(WALL), base_top, z_t + SLAB) - prism(g, base_top - 1, z_t + SLAB + 1)
-    frame = frame - (slab_diag(1.2, base_top - 1, z_t + SLAB + 1) ^ prism(g.buffer(1.5), base_top - 1, z_t + SLAB + 1))
+    frame = prism(g.buffer(WALL), z_b, z_t + SLAB) - prism(g, z_b - 1, z_t + SLAB + 1)
+    frame = frame - (slab_diag(1.2, z_b - 1, z_t + SLAB + 1) ^ prism(g.buffer(1.5), z_b - 1, z_t + SLAB + 1))
 
     solid_ab = master + a
-    jacket = prism(g, base_top, z_t + SLAB) - solid_ab
+    jacket = prism(g, z_b, z_t + SLAB) - solid_ab
     # 0.2 mm clear of the flange edge: the slab outline and the meshed flange
     # edge differ by hundredths of a mm, which would leave a knife edge.
     divider = (prism(g.buffer(1.4), z_b, z_t + SLAB) ^ slab_diag(1.0, z_b, z_t + SLAB)) - solid_ab - prism(plate.buffer(0.2), z_l, z_t + SLAB + 1)
@@ -199,43 +194,33 @@ def build(design: dict, out: Path) -> dict:
         b1 = b1 - keys
         b2 = b2 + keys
 
-    # Full assembled cast (4 turned copies) for dowel placement.
-    full = master_full
-    pins = split.place_pins_c4(full, 6.0, 12.0)
+    # Dowel positions (same (r, z) on both cut faces of every part).
+    pins = split.place_pins_c4(master_full, 6.0, 12.0)
     seam_pins = [p for p in pins["y"] if p["center"][0] > 0]
-
-    # ---- jigs
     sec = split._section(master_full, "y").intersection(box(0, -BIG, BIG, BIG))  # (u = x, v = z)
-    jt = 4.0
-    seam_plate = cs(sec).extrude(jt).translate((0, 0, -jt / 2))
-    seam_parts = [seam_plate]
-    for p in seam_pins:
-        u, v = p["center"][0], p["center"][2]
-        seam_parts.append(m3d.Manifold.cylinder(2 * 8 + jt, 6.5, 6.5, 32).translate((u, v, -8 - jt / 2)))
-    xs = sec.bounds
-    # Lips (both faces, so one jig fits both cut faces of every part): rear face and flange edge.
-    seam_parts.append(m3d.Manifold.cube((xs[2] - r0 - 8, 4, 2 * 10 + jt)).translate((r0 + 4, z_b - 4, -10 - jt / 2)))
-    seam_parts.append(m3d.Manifold.cube((4, z_t - z_l, 2 * 10 + jt)).translate((hw, z_l, -10 - jt / 2)))
-    seam_jig = m3d.Manifold.batch_boolean(seam_parts, m3d.OpType.Add)
-    seam_jig = seam_jig - m3d.Manifold.batch_boolean([m3d.Manifold.cylinder(60, 3.1, 3.1, 32).translate((p["center"][0], p["center"][2], -30)) for p in seam_pins], m3d.OpType.Add)
-    seam_jig = seam_jig.rotate((90, 0, 0))  # (u, v, w) -> (x = u, y = -w, z = v)
+
+    # Drill-point dimples cast into every part instead of drilling jigs:
+    # 120-degree cones, 0.8 mm deep, on the cut faces (dowels) and the front
+    # face (faceplate screws). They release from the silicone; drill with a
+    # drill press, resting the part on its other cut face (exactly 90 degrees).
+    def dimple(at, axis) -> m3d.Manifold:
+        depth = 0.8
+        r = depth * math.tan(math.radians(60))
+        cone = m3d.Manifold.cylinder(depth + 0.5, 0.0, r * (depth + 0.5) / depth, 32)  # tip at z = 0, opening +z
+        cone = cone.translate((0, 0, -depth))  # tip depth below the face plane z = 0
+        rot = {"+x": (0, 90, 0), "+y": (-90, 0, 0), "-z": (180, 0, 0)}[axis]
+        return cone.rotate(rot).translate(tuple(at))
 
     fp_holes = [h for h in pb["holes"] if h["kind"] == "faceplate" and h["center"][0] > 0 and h["center"][1] > 0]
-    fj = prism(qpoly, z_t, z_t + jt)
-    fj = fj + prism(qpoly.difference(qpoly.buffer(-4)).intersection(box(hw - 4, -1, BIG, BIG).union(box(-1, hw - 4, BIG, BIG))), z_t - 8, z_t)
-    fj = fj + m3d.Manifold.batch_boolean([m3d.Manifold.cylinder(10, 6, 6, 32).translate((*h["center"], z_t)) for h in fp_holes], m3d.OpType.Add)
-    fj = fj - m3d.Manifold.batch_boolean([m3d.Manifold.cylinder(40, 2.8, 2.8, 32).translate((*h["center"], z_t - 20)) for h in fp_holes], m3d.OpType.Add)
-
+    dimples = [dimple((h["center"][0], h["center"][1], z_t), "-z") for h in fp_holes]
+    for p in seam_pins:
+        r_, z_ = p["center"][0], p["center"][2]
+        dimples.append(dimple((r_, 0.0, z_), "+y"))  # cone opens towards -y (outside), tip at +y
+        dimples.append(dimple((0.0, r_, z_), "+x"))
+    master = master - m3d.Manifold.batch_boolean(dimples, m3d.OpType.Add)
     drv = design["print"]["driver"]
     rr = 0.5 * drv["bolt_circle"]
-    rj = m3d.Manifold.cylinder(jt, rr + 15, rr + 15, 128).translate((0, 0, z_b - jt))
-    rj = rj + m3d.Manifold.cylinder(14, r0 - 0.15, r0 - 0.15, 64).translate((0, 0, z_b - 0.01))
     angs = [math.radians(drv["angle_deg"] + 360 * i / drv["bolt_count"]) for i in range(drv["bolt_count"])]
-    rj = rj + m3d.Manifold.batch_boolean([m3d.Manifold.cylinder(10, 6, 6, 32).translate((rr * math.cos(t), rr * math.sin(t), z_b - jt - 10)) for t in angs], m3d.OpType.Add)
-    rj = rj - m3d.Manifold.batch_boolean([m3d.Manifold.cylinder(40, 2.15, 2.15, 32).translate((rr * math.cos(t), rr * math.sin(t), z_b - 30)) for t in angs], m3d.OpType.Add)
-    # Seam notches at 0/90/180/270 so the jig sits square to the seams.
-    rj = rj - m3d.Manifold.batch_boolean([m3d.Manifold.cube((6, 6, 20), True).translate(((rr + 15) * math.cos(k * math.pi / 2), (rr + 15) * math.sin(k * math.pi / 2), z_b)) for k in range(4)], m3d.OpType.Add)
-    rj = rj - m3d.Manifold.cylinder(40, 4, 4, 32).translate((0, 0, z_b - 30))  # sight hole
 
     # ---- adapter plate (driver side down; countersinks face the horn)
     pr, pt = 80.0, 6.0
@@ -254,24 +239,52 @@ def build(design: dict, out: Path) -> dict:
         dxf.append((x2, y2, 2.75))
     plate_m = plate_m - m3d.Manifold.batch_boolean(holes, m3d.OpType.Add)
 
+    pieces = divider.decompose()
     files = {
         "master-quadrant.stl": master,
         "box-a.stl": box_a,
-        "jacket-base.stl": base,
         "jacket-frame.stl": frame,
-        "jig-seam.stl": seam_jig,
-        "jig-faceplate.stl": fj,
-        "jig-rear.stl": rj,
         "adapter-plate.stl": plate_m,
         "silicone-a.stl": a,
         "silicone-b1.stl": b1,
         "silicone-b2.stl": b2,
     }
-    for i, piece in enumerate(divider.decompose(), 1):
+    for i, piece in enumerate(pieces, 1):
         files[f"divider-{i}.stl"] = piece
     (out / "preview").mkdir(exist_ok=True)
-    watertight = {name: stl(out / ("preview" if name.startswith("silicone-") else ".") / name, solid) for name, solid in files.items()}
+    (out / "parts").mkdir(exist_ok=True)
+    watertight = {name: stl(out / ("preview" if name.startswith("silicone-") else "parts") / name, solid) for name, solid in files.items()}
     write_dxf(out / "adapter-plate.dxf", dxf)
+
+    # Print jobs: everything printed fits on two plates of the design's bed.
+    bed = design["print"].get("bed", [256, 256, 256])
+    on_bed = lambda m, x=0.0, y=0.0: m.translate((x - m.bounding_box()[0], y - m.bounding_box()[1], -m.bounding_box()[2]))
+    flat = [on_bed(pc.rotate((0, 0, 45)).rotate((0, -90, 0))) for pc in pieces]  # keys up
+    m_bed = on_bed(master)
+    mx = m_bed.bounding_box()[3]
+    big, small = sorted(flat, key=lambda m: -m.volume())[:2] if len(flat) > 1 else (flat[0], None)
+    # The big divider beside the master; the small one in front of it.
+    bw, bl = big.bounding_box()[3], big.bounding_box()[4]
+    if bw > bl:
+        big = on_bed(big.rotate((0, 0, 90)))
+    job1 = [m_bed, on_bed(big, mx + 6, 0)]
+    if small is not None:
+        sw, sl = small.bounding_box()[3], small.bounding_box()[4]
+        if sw > sl:
+            small = on_bed(small.rotate((0, 0, 90)))
+        job1.append(on_bed(small, 0, m_bed.bounding_box()[4] + 6))
+    # box-a nests inside the frame (6.7 mm clear all round).
+    job2 = [frame.translate((0, 0, -frame.bounding_box()[2])), box_a.translate((0, 0, -box_a.bounding_box()[2]))]
+    lo = min(m.bounding_box()[0] for m in job2), min(m.bounding_box()[1] for m in job2)
+    job2 = [m.translate((-lo[0], -lo[1], 0)) for m in job2]
+    jobs = {}
+    for name, parts in (("job-1-master-and-dividers.stl", job1), ("job-2-frame-with-box-a-inside.stl", job2)):
+        allm = m3d.Manifold.batch_boolean(parts, m3d.OpType.Add)
+        bb = allm.bounding_box()
+        size = [bb[3] - bb[0], bb[4] - bb[1], bb[5] - bb[2]]
+        overlap = sum(p.volume() for p in parts) - allm.volume()
+        jobs[name] = {"size_mm": [round(v, 1) for v in size], "fits_bed": all(a_ <= b_ for a_, b_ in zip(size, bed)), "parts_overlap_cm3": round(overlap / 1000, 3)}
+        stl(out / name, allm)
 
     thick = max_thickness(sec)
     rep = {
@@ -288,6 +301,7 @@ def build(design: dict, out: Path) -> dict:
         "dowels": [{"r": p["center"][0], "z": p["center"][2]} for p in seam_pins],
         "dowel": {"diameter": 6.0, "depth_each_side": 12.0},
         "faceplate_holes_q1": [h["center"] for h in fp_holes],
+        "jobs": jobs,
         "plate_screws": {"circle": drv["bolt_circle"], "angles_deg": [math.degrees(t) for t in angs]},
         "z": {"rear": z_b, "ledge": z_l, "front": z_t},
     }
