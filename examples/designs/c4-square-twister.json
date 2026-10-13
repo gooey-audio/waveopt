@@ -1,0 +1,82 @@
+{
+  "throat": {
+    "diameter": 25.4,
+    "angle_deg": 0
+  },
+  "rim": {
+    "shape": "superellipse",
+    "width": 211.01,
+    "height": 211.01,
+    "corner_radius": 0,
+    "exponent": 12
+  },
+  "depth": 66.637,
+  "profile": {
+    "coverage_mode": "auto",
+    "coverage_h_deg": 100,
+    "coverage_v_deg": 100,
+    "guide_fraction": 0.862,
+    "os_k": 0.209,
+    "term_s": 0.746,
+    "term_s_hv": 0.0,
+    "term_n": 5.994,
+    "term_q": 0.995
+  },
+  "creases": [
+    {
+      "kind": "signed",
+      "harmonic": 4,
+      "amplitude_deg": -3.01,
+      "sharpness": 8.032,
+      "phase_deg": 21
+    }
+  ],
+  "crease_twist_deg": 47.98,
+  "morph": {
+    "fixed_part": 0,
+    "rate": 2.049
+  },
+  "flutes": {
+    "count": 16,
+    "depth": 3.011,
+    "sharpness": 2,
+    "start": 0,
+    "end": 0.92,
+    "phase_deg": 0
+  },
+  "faceplate": {
+    "margin": 18,
+    "thickness": 12,
+    "corner_radius": 12,
+    "hole_count": 8,
+    "hole_diameter": 5.5,
+    "hole_inset": 9,
+    "countersink": true
+  },
+  "mount": {
+    "mode": "baffle",
+    "baffle_width": 288,
+    "baffle_height": 318,
+    "box_depth": 240,
+    "edge_radius": 12,
+    "axis_offset_y": 0
+  },
+  "print": {
+    "wall": 12,
+    "rear_thickness": 20,
+    "ledge": "flat",
+    "driver": {
+      "bolt_count": 4,
+      "bolt_circle": 76.0,
+      "hole_diameter": 8,
+      "hole_depth": 14,
+      "angle_deg": 45
+    },
+    "bed": [
+      256,
+      256,
+      256
+    ]
+  },
+  "name": "C4 \u00b7 Square Twister"
+}

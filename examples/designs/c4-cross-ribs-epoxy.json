@@ -1,0 +1,82 @@
+{
+  "throat": {
+    "diameter": 25.4,
+    "angle_deg": 0
+  },
+  "rim": {
+    "shape": "rectangle",
+    "width": 230.629,
+    "height": 230.629,
+    "corner_radius": 9.684,
+    "exponent": 12
+  },
+  "depth": 91.267,
+  "profile": {
+    "coverage_mode": "auto",
+    "coverage_h_deg": 100,
+    "coverage_v_deg": 100,
+    "guide_fraction": 0.953,
+    "os_k": 0.2,
+    "term_s": 0.353,
+    "term_s_hv": 0.0,
+    "term_n": 2.936,
+    "term_q": 0.995
+  },
+  "creases": [
+    {
+      "kind": "peaks",
+      "harmonic": 4,
+      "amplitude_deg": -5.468,
+      "sharpness": 6.337,
+      "phase_deg": 0
+    }
+  ],
+  "crease_twist_deg": 0,
+  "morph": {
+    "fixed_part": 0,
+    "rate": 3.345
+  },
+  "flutes": {
+    "count": 8,
+    "depth": 4.331,
+    "sharpness": 1.5,
+    "start": 0,
+    "end": 0.92,
+    "phase_deg": 22.5
+  },
+  "faceplate": {
+    "margin": 18,
+    "thickness": 12,
+    "corner_radius": 12,
+    "hole_count": 12,
+    "hole_diameter": 5.5,
+    "hole_inset": 9,
+    "countersink": true
+  },
+  "mount": {
+    "mode": "baffle",
+    "baffle_width": 296.629,
+    "baffle_height": 318,
+    "box_depth": 240,
+    "edge_radius": 12,
+    "axis_offset_y": 0
+  },
+  "print": {
+    "wall": 12,
+    "rear_thickness": 14,
+    "ledge": "flat",
+    "driver": {
+      "bolt_count": 4,
+      "bolt_circle": 140,
+      "hole_diameter": 6.4,
+      "hole_depth": 16,
+      "angle_deg": 45
+    },
+    "bed": [
+      256,
+      256,
+      256
+    ]
+  },
+  "name": "C4 \u00b7 Cross Ribs (epoxy, DE250 plate)"
+}

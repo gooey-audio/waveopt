@@ -204,6 +204,20 @@ The holes are cut with `manifold3d` booleans at export. The export report covers
 - overhang area, split into the horn surface and everything else
 - watertightness and genus
 
+### Split kits and identical quadrants
+
+`export --split 2|4|kit` cuts the body on the x = 0 and y = 0 planes, with matching dowel holes across each seam. Each seam gets its own dowel positions, so the parts differ.
+
+A design that is unchanged by a 90° turn about the axis (C4) has four identical quadrants: print one master, make one mold, cast it four times (for example, in concrete). A design is C4 when it has:
+
+- a square rim (width = height)
+- `term_s_hv` = 0, and equal H/V angles in manual coverage
+- crease periods of a quarter turn: `signed` harmonics divisible by 4, `peaks` harmonics divisible by 2. Crease twist is allowed.
+- a flute count divisible by 4
+- faceplate holes and driver bolts in multiples of 4, all off the seams. Use 12 holes on rounded-rectangle plates, because 8 puts four of them on the seams.
+
+`export --split kit --c4` places the dowels on one half-seam and copies them by quarter turns. The report adds two checks: `quadrant_mismatch` (quarters 2–4 turned back onto quarter 1) and `seam_mismatch` (the two cut faces of a quarter). Both are relative and about 0.005 for a C4 body; the remainder is mesh faceting. `scripts/dev/c4_search.py` searches C4 design families, and `scripts/dev/c4_gallery.py` and `c4_shots.mjs` build a gallery and screenshots from the results.
+
 ## RunPod GPU
 
 `python -m waveopt_studio cloud start` (or **Start GPU** in the UI) does three things:
