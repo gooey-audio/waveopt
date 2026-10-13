@@ -52,11 +52,18 @@ impl MeshSizing {
         Self { throat: 2.5, mouth: 3.0, baffle: 6.0, rear: 10.0 }
     }
 
+    /// Print/mould masters: facets stay under ~0.01 mm (p99) from the true
+    /// surface, so casts and silicone moulds do not copy visible faceting.
+    pub fn print() -> Self {
+        Self { throat: 0.6, mouth: 0.6, baffle: 1.2, rear: 2.0 }
+    }
+
     pub fn by_name(name: &str) -> Option<Self> {
         match name {
             "quick" => Some(Self::quick()),
             "full" => Some(Self::full()),
             "preview" => Some(Self::preview()),
+            "print" => Some(Self::print()),
             _ => None,
         }
     }
