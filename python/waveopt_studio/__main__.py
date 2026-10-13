@@ -82,7 +82,7 @@ def cmd_export(args) -> None:
         return
     from . import split
 
-    parts, report = split.print_kit(_load_design(args.design))
+    parts, report = split.print_kit(_load_design(args.design), c4=args.c4)
     keep = {"2": ("half",), "4": ("quarter",), "kit": ("full", "half", "quarter")}[args.split]
     out = Path(args.output)
     stem = out.with_suffix("") if out.suffix.lower() == ".stl" else out
@@ -91,7 +91,7 @@ def cmd_export(args) -> None:
             path = stem.parent / f"{stem.name}-{name}.stl"
             path.write_bytes(export.stl_bytes(solid))
             print("wrote", path)
-    print(json.dumps({k: report[k] for k in ("pins", "parts")}, indent=2, default=float))
+    print(json.dumps({k: report[k] for k in ("pins", "parts", "quadrant_mismatch", "seam_mismatch") if k in report}, indent=2, default=float))
 
 
 def cmd_cloud(args) -> None:
@@ -125,6 +125,7 @@ def main(argv: list[str] | None = None) -> None:
         choices=["1", "2", "4", "kit"],
         help="cut into halves/quarters with dowel holes for small beds; kit writes full, halves and quarters",
     )
+    s.add_argument("--c4", action="store_true", help="rotationally symmetric design: dowels by quarter turns, identical quarters")
     s.set_defaults(fn=cmd_export)
     from .matrix import add_parser as add_matrix
     from .report import cli_add as add_report

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<style>
+.viz-root {
+  color-scheme: light;
+  --page: #f9f9f7; --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e;
+  --muted: #898781; --grid: #e1e0d9; --axis: #c3c2b7; --border: rgba(11,11,11,0.10);
+  --series-1: #2a78d6; --series-2: #eb6834; --concrete: #b4b1a9; --master: #86aee3;
+  --good: #0ca30c; --warning: #fab219; --serious: #ec835a; --critical: #d03b3b;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) .viz-root {
+    color-scheme: dark;
+    --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+    --muted: #898781; --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+    --series-1: #3987e5; --series-2: #d95926; --concrete: #8f8c85; --master: #5f8fd0;
+  }
+}
+:root[data-theme="dark"] .viz-root {
+  color-scheme: dark;
+  --page: #0d0d0d; --surface-1: #1a1a19; --text-primary: #ffffff; --text-secondary: #c3c2b7;
+  --muted: #898781; --grid: #2c2c2a; --axis: #383835; --border: rgba(255,255,255,0.10);
+  --series-1: #3987e5; --series-2: #d95926; --concrete: #8f8c85; --master: #5f8fd0;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.viz-root { background: var(--page); color: var(--text-primary); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; min-height: 100vh; }
+header { background: var(--page); border-bottom: 1px solid var(--border); padding: 18px 24px 14px; }
+header .wrap { max-width: 1320px; margin: 0 auto; }
+header h1 { font-size: 19px; margin: 0 0 4px; font-weight: 600; }
+header p { margin: 4px 0; color: var(--text-secondary); max-width: 980px; font-size: 13px; }
+.overview { display: grid; grid-template-columns: repeat(auto-fill, minmax(118px, 1fr)); gap: 8px; margin-top: 12px; }
+.overview a { text-decoration: none; color: inherit; background: var(--surface-1); border: 1px solid var(--border); border-radius: 8px; padding: 6px 9px; }
+.overview a b { display: block; font-size: 20px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.overview a span { font-size: 11px; color: var(--text-secondary); }
+main { max-width: 1320px; margin: 0 auto; padding: 16px 24px 64px; display: flex; flex-direction: column; gap: 18px; }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; display: grid; grid-template-columns: minmax(380px, 1.05fr) minmax(420px, 1.2fr); overflow: hidden; }
+.view { position: relative; min-height: 560px; border-right: 1px solid var(--border); }
+.view canvas { position: absolute; inset: 0; width: 100% !important; height: 100% !important; display: block; cursor: grab; }
+.view .hint { position: absolute; left: 12px; bottom: 10px; color: var(--muted); font-size: 11px; pointer-events: none; }
+.view .rank { position: absolute; left: 12px; top: 10px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; }
+.view .inset-label { position: absolute; right: 12px; top: 10px; color: var(--muted); font-size: 11px; }
+.view .keys { position: absolute; left: 12px; top: 30px; display: flex; flex-direction: column; gap: 3px; font-size: 11px; color: var(--text-secondary); }
+.view .keys span { display: inline-flex; gap: 6px; align-items: center; }
+.view .keys i { width: 10px; height: 10px; border-radius: 2px; display: inline-block; }
+.view .ctrls { position: absolute; right: 12px; bottom: 10px; display: flex; gap: 6px; }
+.view button { font: inherit; font-size: 11px; padding: 3px 9px; border-radius: 6px; border: 1px solid var(--border); background: var(--surface-1); color: var(--text-secondary); cursor: pointer; }
+.view button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--text-secondary); }
+.info { padding: 16px 20px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.title { display: flex; align-items: flex-start; gap: 12px; }
+.title h2 { font-size: 18px; margin: 0; font-weight: 600; }
+.title .blurb { color: var(--text-secondary); font-size: 13px; margin-top: 2px; }
+.title > div:first-child { flex: 1; }
+.score { text-align: right; white-space: nowrap; }
+.score .num { font-size: 36px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.score .verdict { font-size: 12px; color: var(--text-secondary); display: inline-flex; gap: 5px; align-items: center; margin-top: 4px; }
+.score .verdict i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+.score .tier { font-size: 11px; color: var(--muted); }
+.cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+h3 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); margin: 0 0 5px; }
+table.kv { border-collapse: collapse; font-size: 12px; width: 100%; }
+table.kv td { padding: 2px 0; vertical-align: top; border-top: 1px solid var(--grid); }
+table.kv td:first-child { color: var(--text-secondary); padding-right: 10px; white-space: nowrap; }
+table.kv td:last-child { font-variant-numeric: tabular-nums; }
+.bars { display: flex; flex-direction: column; gap: 5px; font-size: 12px; }
+.bar { display: grid; grid-template-columns: 118px 1fr 52px; align-items: center; gap: 8px; }
+.bar .lab { color: var(--text-secondary); }
+.bar .track { height: 8px; background: var(--grid); border-radius: 4px; overflow: hidden; }
+.bar .fill { height: 100%; background: var(--series-1); border-radius: 0 4px 4px 0; }
+.bar .val { text-align: right; font-variant-numeric: tabular-nums; }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; height: auto; overflow: visible; }
+.legend { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); flex-wrap: wrap; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend b { width: 14px; height: 2px; display: inline-block; border-radius: 1px; }
+.tip { position: absolute; pointer-events: none; background: var(--surface-1); border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; font-size: 12px; box-shadow: 0 2px 8px rgba(0,0,0,.12); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.tip .row { display: flex; gap: 8px; align-items: center; }
+.tip .row b { font-weight: 600; min-width: 34px; text-align: right; }
+.tip .sw { width: 10px; height: 2px; display: inline-block; }
+.notes { font-size: 12px; color: var(--text-secondary); margin: 0; padding-left: 16px; }
+.dl { font-size: 12px; display: flex; gap: 12px; flex-wrap: wrap; }
+.dl a { color: var(--series-1); }
+details { font-size: 12px; color: var(--text-secondary); }
+details table { border-collapse: collapse; font-variant-numeric: tabular-nums; margin-top: 6px; }
+details td, details th { padding: 1px 8px; text-align: right; }
+@media (max-width: 960px) { .card, .cols { grid-template-columns: 1fr; } .view { border-right: 0; border-bottom: 1px solid var(--border); } }
+</style>
+<script type="importmap">{"imports": {"three": "__THREE__/build/three.module.js", "three/addons/": "__THREE__/examples/jsm/"}}</script>
+</head>
+<body>
+<div class="viz-root">
+<header><div class="wrap">
+  <h1>Concrete waveguides with four identical quadrants</h1>
+  <p id="lede"></p>
+  <p id="method"></p>
+  <nav class="overview" id="overview" aria-label="Designs"></nav>
+</div></header>
+<main id="cards"></main>
+</div>
+<script type="application/json" id="data">__DATA__</script>
+<script type="module">
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { toCreasedNormals } from "three/addons/utils/BufferGeometryUtils.js";
+
+const { meta, items } = JSON.parse(document.getElementById("data").textContent);
+const css = (name) => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(name).trim();
+const el = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) k === "class" ? (e.className = v) : e.setAttribute(k, v);
+  for (const k of kids) e.append(k);
+  return e;
+};
+const SVG = "http://www.w3.org/2000/svg";
+const svg = (tag, attrs = {}) => {
+  const e = document.createElementNS(SVG, tag);
+  for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+  return e;
+};
+const STATUS = { Excellent: ["--good", "✓"], Good: ["--good", "✓"], Fair: ["--warning", "!"], Problematic: ["--critical", "×"] };
+const interp = (f, y, at) => {
+  const lx = f.map(Math.log), a = Math.log(at);
+  if (a <= lx[0]) return y[0];
+  for (let i = 1; i < lx.length; i++) if (a <= lx[i]) return y[i - 1] + ((a - lx[i - 1]) / (lx[i] - lx[i - 1])) * (y[i] - y[i - 1]);
+  return y[y.length - 1];
+};
+const kg = (cm3) => (cm3 * meta.density / 1000).toFixed(1);
+
+const ref = meta.reference;
+document.getElementById("lede").textContent =
+  `${items.length} designs, each invariant under a 90° turn about the horn axis, so the four quadrants cut on the horizontal and vertical planes are the same part: print one quadrant master, make one mold, cast it four times.` +
+  (ref ? ` For comparison, Mr Twister scores ${ref.full} (Full tier), but its quadrants are all different (seam faces differ by ${(100 * ref.seam_mismatch).toFixed(0)}%).` : "");
+document.getElementById("method").textContent =
+  `Rules: square mouth, auto coverage with no H/V termination bias, crease periods of a quarter turn (crease twist allowed), flute counts divisible by 4, faceplate holes and 4 driver inserts placed by quarter turns, ${meta.pin[0]} mm dowels on every seam at the same spots. Scores are the WaveOpt 0–100 screening score on the Full tier (32 freqs, 250 Hz–20 kHz, horn-bem), flush in a 288×318 mm box. Concrete walls: 12 mm, 20 mm rear, 12 mm faceplate. Masses at ${meta.density} g/cm³. Generated ${meta.generated}.`;
+
+// ------------------------------------------------------------- beamwidth chart
+const YMAX = 200;
+function chart(it) {
+  const W = 400, H = 170, m = { l: 34, r: 50, t: 8, b: 24 };
+  const f0 = Math.log(it.freqs[0]), f1 = Math.log(it.freqs[it.freqs.length - 1]);
+  const x = (f) => m.l + ((Math.log(f) - f0) / (f1 - f0)) * (W - m.l - m.r);
+  const y = (v) => m.t + (1 - Math.min(v, YMAX) / YMAX) * (H - m.t - m.b);
+  const root = el("div", { class: "chart" });
+  const s = svg("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `${it.name}: −6 dB beamwidth versus frequency, horizontal and vertical` });
+  for (const v of [0, 45, 90, 135, 180]) {
+    s.append(svg("line", { x1: m.l, x2: W - m.r, y1: y(v), y2: y(v), stroke: v === 0 ? "var(--axis)" : "var(--grid)", "stroke-width": 1 }));
+    const t = svg("text", { x: m.l - 6, y: y(v) + 4, "text-anchor": "end", "font-size": 11, fill: "var(--muted)" });
+    t.textContent = v + "°";
+    s.append(t);
+  }
+  for (const f of [500, 1000, 2000, 4000, 8000, 16000]) {
+    const t = svg("text", { x: x(f), y: H - 8, "text-anchor": "middle", "font-size": 11, fill: "var(--muted)" });
+    t.textContent = f >= 1000 ? f / 1000 + "k" : f;
+    s.append(t);
+  }
+  const series = [["H", it.beamwidth_h, "var(--series-1)"], ["V", it.beamwidth_v, "var(--series-2)"]];
+  const lastH = it.beamwidth_h.at(-1), lastV = it.beamwidth_v.at(-1);
+  for (const [name, ys, color] of series) {
+    const d = it.freqs.map((f, i) => `${i ? "L" : "M"}${x(f).toFixed(1)},${y(ys[i]).toFixed(1)}`).join("");
+    s.append(svg("path", { d, fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }));
+    const last = ys[ys.length - 1];
+    const above = name === "H" ? lastH >= lastV : lastV > lastH;
+    const lab = svg("text", { x: W - m.r + 6, y: y(last) + (above ? -3 : 11), "font-size": 11, fill: "var(--text-secondary)" });
+    lab.textContent = `${name} ${Math.round(last)}°`;
+    s.append(lab);
+  }
+  const cross = svg("line", { y1: m.t, y2: H - m.b, stroke: "var(--axis)", "stroke-width": 1, visibility: "hidden" });
+  const dots = series.map(([, , color]) => svg("circle", { r: 4, fill: color, stroke: "var(--surface-1)", "stroke-width": 2, visibility: "hidden" }));
+  s.append(cross, ...dots);
+  const hit = svg("rect", { x: m.l, y: 0, width: W - m.l - m.r, height: H - m.b, fill: "transparent" });
+  s.append(hit);
+  const tip = el("div", { class: "tip", hidden: "" });
+  hit.addEventListener("pointermove", (ev) => {
+    const r = s.getBoundingClientRect();
+    const px = ((ev.clientX - r.left) / r.width) * W;
+    let i = 0;
+    it.freqs.forEach((f, j) => { if (Math.abs(x(f) - px) < Math.abs(x(it.freqs[i]) - px)) i = j; });
+    const fx = x(it.freqs[i]);
+    cross.setAttribute("x1", fx); cross.setAttribute("x2", fx); cross.setAttribute("visibility", "visible");
+    series.forEach(([, ys], k) => { dots[k].setAttribute("cx", fx); dots[k].setAttribute("cy", y(ys[i])); dots[k].setAttribute("visibility", "visible"); });
+    tip.replaceChildren(el("div", { style: "color:var(--text-secondary)" }, `${Math.round(it.freqs[i])} Hz`));
+    for (const [name, ys, color] of series) {
+      const sw = el("span", { class: "sw" }); sw.style.background = color;
+      tip.append(el("div", { class: "row" }, sw, el("b", {}, ys[i] >= 359 ? "—" : `${Math.round(ys[i])}°`), name === "H" ? "horizontal" : "vertical"));
+    }
+    tip.hidden = false;
+    tip.style.left = Math.min((fx / W) * r.width + 12, r.width - 150) + "px";
+    tip.style.top = "26px";
+  });
+  hit.addEventListener("pointerleave", () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); dots.forEach((d) => d.setAttribute("visibility", "hidden")); });
+  const legend = el("div", { class: "legend" });
+  for (const [name, , color] of series) {
+    const b = el("b"); b.style.background = color;
+    legend.append(el("span", {}, b, name === "H" ? "Horizontal" : "Vertical"));
+  }
+  legend.append(el("span", {}, "−6 dB beamwidth"));
+  root.append(legend, s, tip);
+  return root;
+}
+
+function dataTable(it) {
+  const d = el("details", {}, el("summary", {}, "Beamwidth data table"));
+  const t = el("table", {}, el("tr", {}, el("th", {}, "Hz"), el("th", {}, "H °"), el("th", {}, "V °"), el("th", {}, "DI dB")));
+  it.freqs.forEach((f, i) => t.append(el("tr", {}, el("td", {}, String(Math.round(f))), el("td", {}, String(Math.round(it.beamwidth_h[i]))), el("td", {}, String(Math.round(it.beamwidth_v[i]))), el("td", {}, it.di[i].toFixed(1)))));
+  d.append(t);
+  return d;
+}
+
+const SUB = { pattern_control: "Pattern control", constant_directivity: "Constant beamwidth", lobing: "Clean polars", di_smoothness: "Smooth DI", impedance: "Smooth throat load" };
+function bars(it) {
+  const b = el("div", { class: "bars" });
+  for (const [k, lab] of Object.entries(SUB)) {
+    const w = it.weights[k], v = it.subscores[k] * w;
+    const fill = el("div", { class: "fill" }); fill.style.width = (100 * it.subscores[k]).toFixed(1) + "%";
+    b.append(el("div", { class: "bar", title: `${lab}: ${v.toFixed(1)} of ${w}` }, el("span", { class: "lab" }, lab), el("div", { class: "track" }, fill), el("span", { class: "val" }, `${v.toFixed(1)}/${w}`)));
+  }
+  return b;
+}
+
+const kv = (rows) => {
+  const t = el("table", { class: "kv" });
+  for (const [k, v] of rows) t.append(el("tr", {}, el("td", {}, k), el("td", {}, v)));
+  return t;
+};
+
+// ------------------------------------------------------------- 3D viewers
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0)).buffer;
+function geometries(mesh) {
+  return mesh.parts.map((p) => {
+    const q = new Uint16Array(b64(p.pos));
+    const pos = new Float32Array(q.length);
+    for (let i = 0; i < q.length; i++) {
+      const a = i % 3;
+      pos[i] = mesh.lo[a] + (q[i] / 65535) * (mesh.hi[a] - mesh.lo[a]);
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setIndex(new THREE.BufferAttribute(new Uint32Array(b64(p.idx)), 1));
+    return toCreasedNormals(g, THREE.MathUtils.degToRad(35));
+  });
+}
+// Quadrant k (counter-clockwise from +x+y) is exploded along its diagonal.
+const DIAG = [[1, 1], [-1, 1], [-1, -1], [1, -1]];
+
+const live = new Map();
+function startViewer(card, it) {
+  const host = card.querySelector(".view");
+  const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+  renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+  renderer.setScissorTest(true);
+  host.prepend(renderer.domElement);
+  const scene = new THREE.Scene();
+  const bg = new THREE.Color(css("--surface-1"));
+  const gs = it._geoms || (it._geoms = geometries(it.mesh));
+  const group = new THREE.Group();
+  const mats = [];
+  const meshes = gs.map((g, k) => {
+    const mat = new THREE.MeshStandardMaterial({ color: new THREE.Color(css(k === 0 ? "--master" : "--concrete")), roughness: 0.6, metalness: 0.0 });
+    mats.push(mat);
+    const o = new THREE.Mesh(g, mat);
+    group.add(o);
+    return o;
+  });
+  const z0 = (it.mesh.lo[2] + it.mesh.hi[2]) / 2;
+  group.position.z = -z0;
+  scene.add(group);
+  // Low hemisphere fill plus grazing keys, so shallow flutes read.
+  scene.add(new THREE.HemisphereLight(0xffffff, 0x2a2a28, 0.55));
+  const key = new THREE.DirectionalLight(0xffffff, 3.2);
+  key.position.set(-1.0, 0.75, 0.45);
+  scene.add(key);
+  const fill = new THREE.DirectionalLight(0xfff4e8, 1.1);
+  fill.position.set(0.8, -0.9, 0.6);
+  scene.add(fill);
+  const front = new THREE.DirectionalLight(0xffffff, 0.5);
+  front.position.set(0, 0, 1);
+  scene.add(front);
+  const R = Math.hypot(it.mesh.hi[0] - it.mesh.lo[0], it.mesh.hi[1] - it.mesh.lo[1], it.mesh.hi[2] - it.mesh.lo[2]) / 2 * 1.12;
+  let gap = 0;
+  const setGap = (g) => { gap = g; meshes.forEach((o, k) => o.position.set(DIAG[k][0] * g, DIAG[k][1] * g, 0)); };
+  setGap(card.dataset.exploded === "0" ? 0 : 0.02 * R);
+  const camera = new THREE.PerspectiveCamera(32, 1, R / 100, R * 20);
+  const dist = R / Math.sin(THREE.MathUtils.degToRad(32 / 2));
+  camera.position.set(0.42, 0.36, 1).normalize().multiplyScalar(0.92 * dist);
+  const frontCam = new THREE.OrthographicCamera(-R, R, R, -R, R / 100, R * 20);
+  frontCam.position.set(0, 0, dist);
+  const controls = new OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  const size = () => {
+    const w = host.clientWidth, h = host.clientHeight;
+    renderer.setSize(w, h, false);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  };
+  size();
+  const ro = new ResizeObserver(size);
+  ro.observe(host);
+  let raf = 0;
+  const tick = () => {
+    controls.update();
+    const w = host.clientWidth, h = host.clientHeight;
+    renderer.setViewport(0, 0, w, h); renderer.setScissor(0, 0, w, h);
+    scene.background = bg;
+    renderer.render(scene, camera);
+    // Inset: straight into the mouth, assembled.
+    const s = Math.round(Math.min(w, h) * 0.36);
+    const g0 = gap; setGap(0);
+    renderer.setViewport(w - s - 10, h - s - 28, s, s); renderer.setScissor(w - s - 10, h - s - 28, s, s);
+    renderer.render(scene, frontCam);
+    setGap(g0);
+    raf = requestAnimationFrame(tick);
+  };
+  tick();
+  card.querySelector("[data-act=explode]").onclick = (e) => {
+    const on = e.target.getAttribute("aria-pressed") !== "true";
+    e.target.setAttribute("aria-pressed", String(on));
+    card.dataset.exploded = on ? "1" : "0";
+    setGap(on ? 0.02 * R : 0);
+  };
+  live.set(card, () => {
+    cancelAnimationFrame(raf); ro.disconnect(); controls.dispose(); mats.forEach((m) => m.dispose());
+    renderer.dispose(); renderer.forceContextLoss(); renderer.domElement.remove();
+  });
+}
+const io = new IntersectionObserver((entries) => {
+  for (const e of entries) {
+    const card = e.target, it = items[+card.dataset.i];
+    if (e.isIntersecting && !live.has(card)) startViewer(card, it);
+    else if (!e.isIntersecting && live.has(card)) { live.get(card)(); live.delete(card); }
+  }
+}, { rootMargin: "300px 0px" });
+
+// ------------------------------------------------------------- cards
+const nav = document.getElementById("overview");
+const main = document.getElementById("cards");
+items.forEach((it, i) => {
+  nav.append(el("a", { href: `#${it.slug}` }, el("b", {}, it.score.toFixed(1)), el("span", {}, it.name)));
+  const [statusVar, icon] = STATUS[it.verdict] || ["--muted", "·"];
+  const dot = el("i"); dot.style.background = `var(${statusVar})`;
+  const score = el("div", { class: "score" },
+    el("div", { class: "num" }, it.score.toFixed(1)),
+    el("div", { class: "verdict" }, dot, `${icon} ${it.verdict}`),
+    el("div", { class: "tier" }, `Full tier · Quick ${it.quick.toFixed(1)}`));
+  const title = el("div", { class: "title" }, el("div", {}, el("h2", {}, it.name), el("div", { class: "blurb" }, it.blurb)), score);
+  const [q0, q1, q2] = it.quarter_mm.map((v) => Math.round(v));
+  const cast = kv([
+    ["Quadrant", `${q0} × ${q1} × ${q2} mm · ${it.quarter_cm3.toFixed(0)} cm³ · ≈ ${kg(it.quarter_cm3)} kg`],
+    ["Assembled", `${it.plate_mm.map(Math.round).join(" × ")} mm plate · ≈ ${kg(it.full_cm3)} kg`],
+    ["Identical parts", `quadrants 2–4 turned onto 1: ${(100 * it.quadrant_mismatch).toFixed(2)}% volume mismatch (mesh facets)`],
+    ["Seam faces", `${(100 * it.seam_mismatch).toFixed(2)}% area mismatch · ${it.pins / 4} dowels per seam half`],
+    ["Mold release", `min draft ${it.draft_deg.toFixed(1)}° (mouth-up pull) · min crease radius ${it.crease_r.toFixed(1)} mm`],
+    ["Acoustic model", it.symmetry === "xy" ? "mirror-symmetric too (quarter BEM model)" : "chiral: C4 only (full BEM model)"],
+  ]);
+  const ac = el("div", {}, el("h3", {}, "Score breakdown"), bars(it));
+  const spec = el("div", {}, el("h3", {}, "Shape"), kv(it.spec));
+  const bwRows = kv([
+    ["Median beamwidth", `${Math.round(it.median_bw[0])}° H × ${Math.round(it.median_bw[1])}° V`],
+    ["Constant from", `${Math.round(it.pc_hz[0])} Hz H · ${Math.round(it.pc_hz[1])} Hz V`],
+    ["Lobing", `${it.lobing_db.toFixed(2)} dB`],
+  ]);
+  const notes = el("ul", { class: "notes" }, ...it.notes_bad.map((n) => el("li", {}, n)));
+  const dl = el("div", { class: "dl" },
+    el("a", { href: `${it.slug}/quarter-master.stl`, download: "" }, "quarter-master.stl (mold master)"),
+    el("a", { href: `${it.slug}/full.stl`, download: "" }, "full.stl"),
+    el("a", { href: `${it.slug}/design.json`, download: "" }, "design.json (open in Studio)"));
+  const info = el("div", { class: "info" }, title,
+    el("div", { class: "cols" }, spec, ac),
+    el("div", { class: "cols" }, el("div", {}, el("h3", {}, "Directivity"), chart(it)), el("div", {}, el("h3", {}, "Beamwidth"), bwRows, it.notes_bad.length ? notes : "")),
+    el("div", {}, el("h3", {}, "Casting"), cast),
+    dl, dataTable(it));
+  const mk = (v, t) => { const b = el("i"); b.style.background = `var(${v})`; return el("span", {}, b, t); };
+  const view = el("div", { class: "view" },
+    el("div", { class: "rank" }, `#${i + 1} · ${it.key}`),
+    el("div", { class: "keys" }, mk("--master", "Quadrant 1: the mold master"), mk("--concrete", "Quadrants 2–4: same casting, turned")),
+    el("div", { class: "inset-label" }, "Into the mouth"),
+    el("div", { class: "ctrls" }, el("button", { "data-act": "explode", "aria-pressed": "true" }, "Exploded")),
+    el("div", { class: "hint" }, "Drag to orbit · scroll to zoom"));
+  const card = el("section", { class: "card", id: it.slug, "data-i": i }, view, info);
+  main.append(card);
+  io.observe(card);
+});
+window.__ready = true;
+</script>
+</body>
+</html>

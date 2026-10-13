@@ -1,0 +1,74 @@
+{
+  "throat": {
+    "diameter": 25.4,
+    "angle_deg": 0
+  },
+  "rim": {
+    "shape": "rectangle",
+    "width": 200.484,
+    "height": 200.484,
+    "corner_radius": 37.04,
+    "exponent": 12
+  },
+  "depth": 70.719,
+  "profile": {
+    "coverage_mode": "auto",
+    "coverage_h_deg": 100,
+    "coverage_v_deg": 100,
+    "guide_fraction": 0.948,
+    "os_k": 0.2,
+    "term_s": 0.515,
+    "term_s_hv": 0.0,
+    "term_n": 3.571,
+    "term_q": 0.995
+  },
+  "creases": [],
+  "crease_twist_deg": 0,
+  "morph": {
+    "fixed_part": 0,
+    "rate": 2.6
+  },
+  "flutes": {
+    "count": 20,
+    "depth": 1.8,
+    "sharpness": 2.483,
+    "start": 0,
+    "end": 0.809,
+    "phase_deg": 9
+  },
+  "faceplate": {
+    "margin": 18,
+    "thickness": 12,
+    "corner_radius": 12,
+    "hole_count": 12,
+    "hole_diameter": 5.5,
+    "hole_inset": 9,
+    "countersink": true
+  },
+  "mount": {
+    "mode": "baffle",
+    "baffle_width": 288,
+    "baffle_height": 318,
+    "box_depth": 240,
+    "edge_radius": 12,
+    "axis_offset_y": 0
+  },
+  "print": {
+    "wall": 12,
+    "rear_thickness": 20,
+    "ledge": "flat",
+    "driver": {
+      "bolt_count": 4,
+      "bolt_circle": 76.0,
+      "hole_diameter": 8,
+      "hole_depth": 14,
+      "angle_deg": 45
+    },
+    "bed": [
+      256,
+      256,
+      256
+    ]
+  },
+  "name": "C4 \u00b7 Fluted Box"
+}

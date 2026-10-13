@@ -122,6 +122,55 @@ def place_pins(
     return pins
 
 
+def _rot_z(quarter_turns: int) -> np.ndarray:
+    c, s = [(1, 0), (0, 1), (-1, 0), (0, -1)][quarter_turns % 4]
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]], float)
+
+
+def place_pins_c4(solid, diameter: float = 3.2, depth: float = 8.0, per_side: int = 3, **kw) -> dict[str, list[dict]]:
+    """Dowel positions for a body with 90-degree rotational symmetry (C4).
+
+    Pins are picked on the +x half of the y seam and copied by quarter
+    turns onto the other three half-seams, so every quadrant carries the
+    same sockets on both of its cut faces: one mold makes all four parts.
+    """
+    base = [p for p in place_pins(solid, "y", diameter, depth, per_side, **kw) if p["center"][0] > 0]
+    out: dict[str, list[dict]] = {"x": [], "y": []}
+    for k in range(4):
+        for p in base:
+            c = _rot_z(k) @ np.asarray(p["center"])
+            seam = "y" if k % 2 == 0 else "x"
+            out[seam].append({**p, "seam": seam, "center": [float(v) for v in c]})
+    return out
+
+
+def quadrant_mismatch(parts: dict) -> list[float]:
+    """Relative volume mismatch of quarters 2-4 rotated back onto quarter 1.
+
+    Quarters are numbered counter-clockwise, so quarter k is quarter 1 turned
+    by (k - 1) quarter turns when the body is C4. ~0 means identical parts.
+    """
+    q1 = parts["quarter-1"]
+    out = []
+    for k in (2, 3, 4):
+        back = parts[f"quarter-{k}"].transform(_affine(_rot_z(-(k - 1))))
+        diff = (back - q1).volume() + (q1 - back).volume()
+        out.append(float(diff / q1.volume()))
+    return out
+
+
+def seam_mismatch(solid) -> float:
+    """Area mismatch of the +x half of the y = 0 section against the +y half
+    of the x = 0 section, both in (distance from axis, z). For identical
+    quarters to mate, these faces must coincide; ~0 for a C4 body."""
+    from shapely.geometry import box
+
+    half = box(0.0, -1e5, 1e5, 1e5)
+    a = _section(solid, "y").intersection(half)
+    b = _section(solid, "x").intersection(half)
+    return float(a.symmetric_difference(b).area / max(a.area, 1e-9))
+
+
 def _pin_cutters(pins: list[dict]):
     import manifold3d as m3d
 
@@ -171,8 +220,12 @@ def part_report(solid, bed: list[float] | None = None) -> dict:
     return rep
 
 
-def print_kit(design: dict, tier: str = "preview", pin_diameter: float = 3.2, pin_depth: float = 8.0):
+def print_kit(design: dict, tier: str = "preview", pin_diameter: float = 3.2, pin_depth: float = 8.0, c4: bool = False):
     """Full body, halves and quarters with dowel holes, plus a report.
+
+    `c4` places the dowels by quarter turns (`place_pins_c4`) and reports
+    `quadrant_mismatch`; use it for rotationally symmetric designs that are
+    cast or printed from one quadrant.
 
     Returns ({name: manifold}, report).
     """
@@ -180,7 +233,10 @@ def print_kit(design: dict, tier: str = "preview", pin_diameter: float = 3.2, pi
 
     solid, pb = build_solid(design, tier)
     bed = (design.get("print") or {}).get("bed") or pb["report"].get("bed") or [256, 256, 256]
-    pins = {s: place_pins(solid, s, pin_diameter, pin_depth) for s in ("x", "y")}
+    if c4:
+        pins = place_pins_c4(solid, pin_diameter, pin_depth)
+    else:
+        pins = {s: place_pins(solid, s, pin_diameter, pin_depth) for s in ("x", "y")}
     parts = {"full": solid}
     for n in (2, 4):
         parts.update(dict(split(solid, n, pins)))
@@ -190,4 +246,7 @@ def print_kit(design: dict, tier: str = "preview", pin_diameter: float = 3.2, pi
         "pins": pins["x"] + pins["y"],
         "parts": {name: part_report(m, bed) for name, m in parts.items()},
     }
+    if c4:
+        report["quadrant_mismatch"] = quadrant_mismatch(parts)
+        report["seam_mismatch"] = seam_mismatch(solid)
     return parts, report
