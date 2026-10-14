@@ -34,6 +34,7 @@ pub enum WgCommand {
     /// Printable solid (no holes) + hole specs + printability report
     Print {
         design: String,
+        /// Sizing preset: preview | print (fine, for print/mould masters)
         #[arg(long, default_value = "preview")]
         tier: String,
         /// Write the solid (without holes) as binary STL

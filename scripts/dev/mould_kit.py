@@ -35,6 +35,7 @@ import argparse
 import json
 import math
 from pathlib import Path
+from types import SimpleNamespace
 
 import manifold3d as m3d
 import numpy as np
@@ -118,10 +119,11 @@ def rot_z(m: m3d.Manifold, quarter_turns: int) -> m3d.Manifold:
 
 
 # ----------------------------------------------------------------- the kit
-def build(design: dict, out: Path) -> dict:
-    out.mkdir(parents=True, exist_ok=True)
-    pb = geometry.print_body(design, "preview")
-    body = export._manifold_from(pb["mesh"])  # no holes: they are drilled after casting
+def master_quadrant(design: dict, tier: str = "print") -> SimpleNamespace:
+    """The cast part: print body (no holes: they are drilled after casting)
+    plus the faceplate gusset, as the full C4 body and its x, y >= 0 quarter."""
+    pb = geometry.print_body(design, tier)
+    body = export._manifold_from(pb["mesh"])
     z_b = -design["print"]["rear_thickness"]
     z_t = design["depth"]
     z_l = z_t - design["faceplate"]["thickness"]
@@ -144,10 +146,22 @@ def build(design: dict, out: Path) -> dict:
     inset = plate.buffer(-0.5)
     cavity = component_at(prism(inset, z_b, z_t + 1) - body, (0.0, 0.0, z_t - 1))
     # Gusset: hull of the plate outline at the ledge and an apex on the axis.
-    pts = [(x, y, z_l) for x, y in np.asarray(plate.exterior.coords)[:-1]]
+    # Inset 0.05 mm: on the plate's own rim edge the two solids would only
+    # touch along that edge, which leaves non-manifold edges in the STL.
+    rim = plate.buffer(-0.05, join_style="mitre")
+    pts = [(x, y, z_l) for x, y in np.asarray(rim.exterior.coords)[:-1]]
     pts.append((0.0, 0.0, z_l - math.tan(math.radians(GUSSET_DEG)) * hw))
     master_full = body + (m3d.Manifold.hull_points(pts) - cavity)
     master = master_full ^ q_box
+    return SimpleNamespace(pb=pb, body=body, q=q, master_full=master_full, master=master, plate=plate, hw=hw, qpoly=qpoly, q_box=q_box, inset=inset, z_b=z_b, z_t=z_t, z_l=z_l, r0=r0)
+
+
+def build(design: dict, out: Path, tier: str = "print") -> dict:
+    out.mkdir(parents=True, exist_ok=True)
+    mq = master_quadrant(design, tier)
+    pb, q, master_full, master = mq.pb, mq.q, mq.master_full, mq.master
+    plate, hw, qpoly, q_box, inset = mq.plate, mq.hw, mq.qpoly, mq.q_box, mq.inset
+    z_b, z_t, z_l, r0 = mq.z_b, mq.z_t, mq.z_l, mq.r0
 
     # Silicone A: bowl + bore + slab over the faceplate front, inside the quarter prism.
     a = (component_at(prism(inset, z_b, z_t + 1) - master_full, (0.0, 0.0, z_t - 1)) + prism(plate, z_t, z_t + SLAB)) ^ q_box
@@ -319,8 +333,9 @@ def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("design")
     ap.add_argument("-o", "--out", required=True)
+    ap.add_argument("--tier", default="print", help="mesh tier for the master: print (fine) or preview (fast)")
     a = ap.parse_args()
-    rep = build(json.loads(Path(a.design).read_text()), Path(a.out))
+    rep = build(json.loads(Path(a.design).read_text()), Path(a.out), a.tier)
     print(json.dumps({k: rep[k] for k in ("quadrant_cm3", "quadrant_epoxy_g", "gusset_cm3", "thickest_section_mm", "silicone_g", "sizes_mm")}, indent=1, default=float))
 
 

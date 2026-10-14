@@ -218,6 +218,12 @@ A design that is unchanged by a 90° turn about the axis (C4) has four identical
 
 `export --split kit --c4` places the dowels on one half-seam and copies them by quarter turns. The report adds two checks: `quadrant_mismatch` (quarters 2–4 turned back onto quarter 1) and `seam_mismatch` (the two cut faces of a quarter). Both are relative and about 0.005 for a C4 body; the remainder is mesh faceting. `scripts/dev/c4_search.py` searches C4 design families, and `scripts/dev/c4_gallery.py` and `c4_shots.mjs` build a gallery and screenshots from the results.
 
+### Simple silicone mould for a C4 quadrant
+
+`scripts/dev/simple_mould.py design.json -o out/` builds a quadrant mould from three printed files: `master-quadrant.stl`, `frame.stl` and `fin.stl` (print the fin twice). One silicone pour makes two pieces. The fins sit on the two cut planes, from the part's outer edge out to the frame wall. The core fills the bowl and moulds both cut faces, and slides off diagonally towards the axis. The jacket moulds the outside and slides off diagonally away from the axis. Both pours use a flat sheet as the floor. The silicone is poured rear-down and the epoxy front-down, through the open rear face. The master is 1 mm thicker at the rear so the cast can be sanded flat. `mould.json` reports silicone and epoxy grams, the release check (overlap when each piece slides off), and ceiling area by slope.
+
+The master uses the `print` mesh tier (0.6–2 mm edges, ~150k triangles per quadrant). Silicone copies every facet: the `preview` tier is ~0.07 mm off the true surface at p95 and 0.18 mm at p99, with 7° creases between facets. `scripts/dev/mould_kit.py` (the three-piece kit) also defaults to `print`. Pass `--tier preview` for quick iterations.
+
 ## RunPod GPU
 
 `python -m waveopt_studio cloud start` (or **Start GPU** in the UI) does three things:
