@@ -12,17 +12,24 @@ planes split one pour into two silicone pieces:
   jacket  the outer body, the faceplate back (gusset) and the faceplate rim
 
 The frame is open at both ends and stands on any flat, smooth sheet (glass,
-acrylic, melamine):
+acrylic, melamine). Its rear opening is smaller than the faceplate, so it
+goes on the sheet before the master:
 
-  1. Silicone: tape the master's rear face to the sheet, drop the fins into
-     the frame grooves (the master's cut faces rest on their inner edges),
-     fill to the brim (= faceplate front plane).
-  2. Epoxy: flip frame + silicone over onto the sheet (front plane down) and
-     fill the open rear face to the brim; the master is 1 mm proud at the rear
-     (ALLOW) so the cast is sanded back to the true, flat driver face.
+  1. Silicone: frame on the sheet (seal its edge), fins into the grooves,
+     then lower the master in from the top, rear face first, on double-sided
+     tape, with its cut faces against the fins. The fins and the master split
+     the frame into two cavities: fill the bowl (core) and the 10 mm gap
+     round the faceplate (jacket) to the brim (= faceplate front plane).
+  2. Epoxy: flip, lift the frame off, slide both pieces off the master, put
+     them and the fins back, front plane down, and drop the frame over them.
+     Fill the open rear face to the brim; the master is 1 mm proud at the
+     rear (ALLOW) so the cast is sanded back to the true, flat driver face.
+     The epoxy under the gusset pushes the jacket (and so the frame) up, so
+     weight the frame (`epoxy_pour` in `mould.json`).
 
 Both pours share the same ceilings (faces with n_z < 0: the 15 degree gusset
-and the outer flare), reported in `mould.json`.
+and the outer flare), reported in `mould.json`. docs/mould.md walks through
+the steps with diagrams (scripts/dev/mould_diagrams.py).
 
     python/.venv/bin/python scripts/dev/simple_mould.py design.json -o out/
 """
@@ -36,12 +43,14 @@ from pathlib import Path
 import manifold3d as m3d
 import numpy as np
 from mould_kit import EPOXY_G_CM3, SILICONE_G_CM3, cs, master_quadrant, prism, stl, to_poly
-from shapely import affinity
+from scipy import ndimage
+from shapely import affinity, contains_xy
 from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
 from waveopt_studio import split
 
+G = 9.81
 T = 10.0  # silicone around the part and behind the cut faces
 WALL = 4.0  # frame wall
 FIN_T = 1.6  # fin plate thickness
@@ -139,6 +148,58 @@ def ceilings(master: m3d.Manifold, z_floor: float) -> dict:
     return {f"{a:g}-{b:g} deg": round(float(x), 1) for a, b, x in zip(bins[:-1], bins[1:], h)}
 
 
+def voxels(solid: m3d.Manifold, lo, hi, pitch: float = 0.5):
+    """Occupancy of `solid` on a grid of cell centres lo + i * pitch (from slices)."""
+    axes = [np.arange(a, b, pitch) for a, b in zip(lo, hi)]
+    xx, yy = np.meshgrid(axes[0], axes[1], indexing="ij")
+    occ = np.zeros([len(a) for a in axes], bool)
+    for k, z in enumerate(axes[2]):
+        sec = to_poly(solid.slice(float(z)))
+        if not sec.is_empty:
+            occ[:, :, k] = contains_xy(sec, xx, yy)
+    return occ
+
+
+def pour_loads(master: m3d.Manifold, jacket: m3d.Manifold, zb: float, z_t: float, pitch: float = 0.5) -> dict:
+    """Hydrostatic loads in the two pours and the thickest epoxy section.
+
+    Epoxy pour (front down, free surface at the rear plane): the gusset and the
+    outer flare are ceilings, and the epoxy under them pushes the jacket up.
+    The jacket can only rise by lifting the frame (it narrows upwards), so the
+    frame needs weighting by at least the net uplift."""
+    mesh = master.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3]
+    t = np.asarray(mesh.tri_verts)
+    n = np.cross(v[t[:, 1]] - v[t[:, 0]], v[t[:, 2]] - v[t[:, 0]])
+    area = 0.5 * np.linalg.norm(n, axis=1)
+    n = n / np.maximum(2 * area, 1e-12)[:, None]
+    c = v[t].mean(axis=1)
+    lo = np.minimum(v.min(axis=0), np.asarray(jacket.bounding_box()[:3])) - 2
+    hi = np.maximum(v.max(axis=0), np.asarray(jacket.bounding_box()[3:])) + 2
+    occ = voxels(jacket, lo, hi, pitch)
+    ijk = np.clip(np.round((c + 0.6 * n - lo) / pitch).astype(int), 0, np.array(occ.shape) - 1)
+    on_jacket = occ[ijk[:, 0], ijk[:, 1], ijk[:, 2]]
+    p = EPOXY_G_CM3 * 1000 * G * (c[:, 2] - zb) * 1e-3  # Pa, depth below the rear plane
+    uplift = float((p * -n[:, 2] * area)[on_jacket].sum() * 1e-6)  # pushes the jacket along +n; up = -z
+    weight = jacket.volume() * 1e-9 * SILICONE_G_CM3 * 1000 * G
+    dist = ndimage.distance_transform_edt(voxels(master, v.min(axis=0) - 2, v.max(axis=0) + 2, pitch)) * pitch
+    return {
+        "epoxy_pour": {
+            "jacket_uplift_N": round(uplift, 2),
+            "jacket_weight_N": round(weight, 2),
+            "net_uplift_N": round(uplift - weight, 2),
+            "frame_weight_kg_min": round(max(0.0, uplift - weight) / G, 2),
+        },
+        "silicone_pour": {
+            # with the rear face sealed to the sheet the silicone presses the
+            # master down; if silicone gets under it, it lifts with this force
+            # minus the printed master's own weight
+            "master_buoyancy_if_rear_leaks_N": round(master.volume() * 1e-9 * SILICONE_G_CM3 * 1000 * G, 2),
+        },
+        "thickest_section_mm": round(float(2 * dist.max()), 1),
+    }
+
+
 def build(design: dict, out: Path, tier: str = "print", master_stl: Path | None = None) -> dict:
     out.mkdir(parents=True, exist_ok=True)
     mq = master_quadrant(design, tier)
@@ -222,6 +283,7 @@ def build(design: dict, out: Path, tier: str = "print", master_stl: Path | None 
         "sizes_mm": {k: [round(b - a, 1) for a, b in zip(v.bounding_box()[:3], v.bounding_box()[3:])] for k, v in files.items()},
         "release": release_check(master, core, jacket, zb, z_t),
         "ceiling_area_mm2_by_slope": ceilings(master, zb),
+        **pour_loads(master, jacket, zb, z_t),
         "z": {"rear_with_allowance": zb, "rear": z_b, "front": z_t},
     }
     (out / "mould.json").write_text(json.dumps(rep, indent=1, default=float))
@@ -236,7 +298,7 @@ def main() -> None:
     ap.add_argument("--master", type=Path, help="use this quadrant STL as the master instead of building it")
     a = ap.parse_args()
     rep = build(json.loads(Path(a.design).read_text()), Path(a.out), a.tier, a.master)
-    print(json.dumps({k: rep[k] for k in ("pieces", "stray_silicone_cm3", "fin_x_vs_y_mismatch_mm2", "master_triangles", "quadrant_epoxy_g", "silicone_g", "min_silicone_around_part_mm", "release", "ceiling_area_mm2_by_slope")}, indent=1, default=float))
+    print(json.dumps({k: rep[k] for k in ("pieces", "stray_silicone_cm3", "fin_x_vs_y_mismatch_mm2", "master_triangles", "quadrant_epoxy_g", "silicone_g", "min_silicone_around_part_mm", "release", "ceiling_area_mm2_by_slope", "epoxy_pour", "silicone_pour", "thickest_section_mm")}, indent=1, default=float))
 
 
 if __name__ == "__main__":
