@@ -59,6 +59,41 @@ const stlPath = `${out}/export.stl`;
 await dl.saveAs(stlPath);
 console.log("STL bytes:", fs.statSync(stlPath).size);
 
+// Finishes (view only) on the print part.
+const finishes = await page.$$eval("#finish option", (os) => os.map((o) => o.value));
+for (const f of finishes) {
+  await page.selectOption("#finish", f);
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: `${out}/finish-${f}.png` });
+}
+await page.selectOption("#finish", "studio");
+
+// Dome tweeter mount: pocket and screw holes on the back, dome in the sim mesh.
+await page.selectOption("#preset", { label: "Dome tweeter round 150" });
+await page.waitForTimeout(800);
+const kind = await page.evaluate(() => window.__studio.design.print.driver.kind);
+if (kind !== "dome_tweeter") errors.push(`dome preset driver kind is ${kind}`);
+await page.evaluate(() => {
+  const v = window.__studio.viewer;
+  v.camera.position.set(170, -120, -260);
+  v.controls.update();
+  v.refresh();
+});
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/dome-rear.png` });
+await page.click('#view-mode button[data-mode="bem"]');
+await page.waitForTimeout(800);
+await page.evaluate(() => {
+  const v = window.__studio.viewer;
+  v.controls.target.set(10, 10, 0);
+  v.camera.position.set(-55, 35, 40);
+  v.controls.update();
+  v.refresh();
+});
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/dome-sim-throat.png` });
+await page.click('#view-mode button[data-mode="print"]');
+
 if (simulate) {
   if (backend) {
     await page.waitForFunction((b) => [...document.querySelectorAll(".run-row select option")].some((o) => o.value === b), backend, { timeout: 30000 });

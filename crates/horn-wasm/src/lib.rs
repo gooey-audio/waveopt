@@ -87,6 +87,13 @@ pub fn check_json(design_json: &str) -> Result<String, JsValue> {
     serde_json::to_string(&checks::instant_report(&d)).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
+/// The design re-serialised with defaults for missing fields (JSON).
+#[wasm_bindgen]
+pub fn normalize_json(design_json: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    serde_json::to_string(&d).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
 /// Validation errors (JSON array of strings, empty when valid).
 #[wasm_bindgen]
 pub fn validate_json(design_json: &str) -> String {

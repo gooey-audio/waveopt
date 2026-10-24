@@ -1,9 +1,10 @@
 import "./styles.css";
 
-import init, { bem_mesh, check_json, presets_json, print_mesh, profile_json, validate_json } from "./pkg/horn_wasm.js";
+import init, { bem_mesh, check_json, normalize_json, presets_json, print_mesh, profile_json, validate_json } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
 import { CREASE_FIELDS, GROUPS, getPath, setPath, type Design, type Field } from "./params";
+import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
 import { Viewer, type ViewMode } from "./viewer";
@@ -70,6 +71,16 @@ function designFromHash(): Design | null {
     return JSON.parse(decodeURIComponent(escape(atob(m[1]))));
   } catch {
     return null;
+  }
+}
+
+/** Fill fields added since a design was saved with their defaults. */
+function normalized(d: Design): Design {
+  if (typeof d.reference === "string") return d;
+  try {
+    return JSON.parse(normalize_json(JSON.stringify(d)));
+  } catch {
+    return d;
   }
 }
 
@@ -141,7 +152,7 @@ function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) =>
 
 function onParam(path: string, v: any, final: boolean) {
   setPath(design, path, v);
-  if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode") syncInputs();
+  if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -415,7 +426,8 @@ async function loadSavedList() {
 async function main() {
   await init();
   presets = JSON.parse(presets_json());
-  design = designFromHash() ?? structuredClone(presets[0]);
+  const fromHash = designFromHash();
+  design = fromHash ? normalized(fromHash) : structuredClone(presets[0]);
   lastCommitted = JSON.stringify(design);
   viewer = new Viewer($("viewport"));
   profile = new ProfileEditor($("profile"), (path, v, fin) => {
@@ -425,7 +437,7 @@ async function main() {
     if (fin) commit();
   });
   results = new ResultsPanel($("results"), () => design, (d) => {
-    design = d;
+    design = normalized(d);
     buildCreases();
     syncInputs();
     update(true);
@@ -512,7 +524,7 @@ async function main() {
     const sel = e.target as HTMLSelectElement;
     const opt = sel.selectedOptions[0] as any;
     if (opt?._design) {
-      design = structuredClone(opt._design);
+      design = normalized(structuredClone(opt._design));
       buildCreases();
       syncInputs();
       viewer.resetFrame();
@@ -558,6 +570,7 @@ async function main() {
       viewMode = b.dataset.mode as ViewMode;
       viewer.mode = viewMode;
       document.querySelectorAll("#view-mode button").forEach((x) => x.classList.toggle("on", x === b));
+      document.querySelector(".finish")!.classList.toggle("off", viewMode !== "print");
       viewer.resetFrame();
       update(true);
     });
@@ -568,6 +581,7 @@ async function main() {
       viewer.refresh();
     });
   }
+  setupFinish();
   window.addEventListener("pointerup", () => {
     if (dragging) {
       dragging = false;
@@ -578,6 +592,32 @@ async function main() {
   update(true);
   loadSavedList();
   (window as any).__studio = { get design() { return design; }, viewer, results };
+}
+
+function setupFinish() {
+  const sel = $("finish") as HTMLSelectElement;
+  const pick = $("finish-color") as HTMLInputElement;
+  for (const f of FINISHES) sel.append(Object.assign(document.createElement("option"), { value: f.id, textContent: f.label }));
+  for (const c of PLA_COLORS) $("finish-swatches").append(Object.assign(document.createElement("option"), { value: c }));
+  const st = viewer.opts.finish;
+  const sync = () => {
+    sel.value = st.id;
+    const c = finishColor(st);
+    pick.hidden = c === null;
+    if (c) pick.value = c;
+  };
+  sel.addEventListener("change", () => {
+    st.id = sel.value;
+    sync();
+    saveFinish(st);
+    viewer.refresh();
+  });
+  pick.addEventListener("input", () => {
+    st.colors[st.id] = pick.value;
+    saveFinish(st);
+    viewer.refresh();
+  });
+  sync();
 }
 
 main().catch((e) => {
