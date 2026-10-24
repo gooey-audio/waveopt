@@ -15,6 +15,8 @@ python/waveopt_studio (FastAPI)                   jobs, metrics, STL export, clo
 
 The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates/horn-mesh/src/waveguide_mesh.rs`). It is compiled to WASM for the instant browser preview, and the server runs the same code through `horn-cli`. The mesh you see is the mesh that gets simulated and printed.
 
+The finish menu in the viewer toolbar shows the print part as matte or silk PLA, translucent PETG/resin, cast concrete or cast epoxy, with a colour picker. It is view-only: the choice is kept in the browser (localStorage), not in the design. The sim mesh always keeps its per-surface colours.
+
 ## Quick start
 
 ```bash
@@ -69,7 +71,7 @@ The UI shows a cost badge.
 
 **Body.** The BEM body is closed:
 
-- a flat throat piston (tag 2, unit normal velocity)
+- a flat throat piston (tag 2, unit normal velocity), or for a dome tweeter mount a spherical-cap dome recessed below the tweeter face (see Dome tweeter mount)
 - the horn wall (tag 1)
 - a rigid enclosure (tag 3). This is either a box with rounded edges and the waveguide flush in its baffle, or the printed part alone.
 
@@ -197,7 +199,20 @@ The printable solid prints with the rear plate on the bed and the mouth up:
 - A driver boss carries blind holes for heat-set inserts (default 2 × M6 on a 76.2 mm circle).
 - The flat ledge under the faceplate is the only overhang, and it is non-acoustic. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.
 
-The holes are cut with `manifold3d` booleans at export. The export report covers:
+The holes are cut with `manifold3d` booleans at export.
+
+### Dome tweeter mount
+
+Set **Printing → Driver** to *Dome tweeter* to mount an ordinary dome tweeter instead of a compression driver. This is the interface most tweeter waveguides use (SB Acoustics, Soma Sonus and similar). There is no bolt flange. Instead:
+
+- The tweeter's round faceplate nests in a pocket in the back of the guide, which centres it. Set `print.tweeter.faceplate_diameter` and `pocket_depth` (the faceplate thickness); `clearance` is added to the pocket radius.
+- Blind holes on `screw_circle` match the tweeter's own faceplate holes. 2.5 mm suits the tweeter's self-tapping screws; use about 4 mm for M3 heat-set inserts or studs (SB's own guides swap the faceplate screws for studs).
+- The horn throat starts `land` above the tweeter face, so it replaces `rear_thickness`. Set the throat diameter to the tweeter's faceplate opening.
+- The pocket ceiling is a bridge when the part is printed rear-down. It is not acoustic; most printers bridge it, or add supports there.
+
+The defaults (104 mm faceplate, 3 screws on 92 mm) are typical for a 1" dome, not a standard. Measure your tweeter. The *Dome tweeter round 150* preset is a starting point for a 6.5" two-way.
+
+In the simulation the source becomes a spherical-cap dome (`dome_diameter` including the surround, `dome_height`), its base `dome_recess` below the tweeter face, with the rigid face out to the throat and a short bore of length `land`. The dome is driven with uniform normal velocity, because BEAT's ideal velocity source only supports that. A rigid dome moving along the axis would have v_n = n_z, so treat the top octave as approximate. The throat impedance is normalised by the dome's base area. The export report covers:
 
 - size and bed fit
 - estimated grams

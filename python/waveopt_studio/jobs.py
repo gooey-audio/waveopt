@@ -239,7 +239,8 @@ class JobManager:
             job.emit("status", stage="warming", message=f"Solver is starting: {st.get('message', '')}")
             backend.start()
         job.emit("status", stage="solving", message=f"Solving {len(freqs)} frequencies on {backend.label}…")
-        throat_area = np.pi * (bem["throat_radius"] / 1000.0) ** 2
+        # Impedance is normalised by the driven area: the throat piston, or the dome base.
+        throat_area = np.pi * (bem.get("source_radius", bem["throat_radius"]) / 1000.0) ** 2
         angles = None
 
         def on_result(r: dict) -> None:

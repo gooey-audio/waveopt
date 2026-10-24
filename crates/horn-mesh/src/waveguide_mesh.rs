@@ -196,7 +196,8 @@ pub struct OuterBody {
     table: Vec<f64>,
     pub z_top: f64,
     pub z_bottom: f64,
-    /// Driver boss radius and top height (None without driver holes).
+    /// Driver boss radius and top height (None without driver holes). For a
+    /// dome tweeter the boss carries the faceplate pocket and screw holes.
     pub mount: Option<(f64, f64)>,
 }
 
@@ -204,7 +205,7 @@ impl OuterBody {
     pub fn new(d: &WaveguideDesign, surface: &HornSurface, n_theta: usize, n_z: usize) -> Self {
         let l = d.depth;
         let tp = d.faceplate.thickness;
-        let tb = d.print.rear_thickness;
+        let tb = d.rear_thickness();
         let wall = d.print.wall;
         let plate = plate_outline(d);
         let z_bottom = -tb;
@@ -214,7 +215,14 @@ impl OuterBody {
         };
         let zs: Vec<f64> = (0..n_z).map(|i| z_bottom + (z_top - z_bottom) * i as f64 / (n_z - 1) as f64).collect();
         let drv = &d.print.driver;
-        let mount = if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
+        let mount = if d.is_dome() {
+            // The boss holds the tweeter pocket and the screw holes above it.
+            let tw = &d.print.tweeter;
+            let screws = if tw.screw_count > 0 && tw.screw_diameter > 0.0 { tw.screw_depth } else { 0.0 };
+            let z_mount = (z_bottom + tw.pocket_depth + screws + wall).min(z_top - 1.0);
+            let r_screws = 0.5 * tw.screw_circle + 0.5 * tw.screw_diameter + wall;
+            Some(((d.pocket_radius() + wall).max(r_screws), z_mount))
+        } else if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
             let z_mount = (z_bottom + drv.hole_depth + wall).min(z_top - 1.0);
             Some((0.5 * drv.bolt_circle + 0.5 * drv.hole_diameter + wall, z_mount))
         } else {
@@ -272,8 +280,12 @@ impl OuterBody {
     }
 }
 
-/// Throat source disk plus horn wall. Returns the rim station.
-fn source_and_horn(m: &mut LoftMesh, s: &HornSurface, range: ThetaRange, sz: &MeshSizing, min_seg: usize) -> Station {
+/// Throat source plus horn wall. Returns the rim station.
+fn source_and_horn(m: &mut LoftMesh, d: &WaveguideDesign, s: &HornSurface, range: ThetaRange, sz: &MeshSizing, min_seg: usize) -> Station {
+    if d.is_dome() {
+        let throat = dome_source(m, d, s, range, sz, min_seg);
+        return horn_from(m, s, range, sz, min_seg, throat);
+    }
     let r0 = s.r0;
     let pole = m.pole([0.0, 0.0, 0.0]);
     let n_disk = ((r0 / sz.throat).round() as usize).max(1);
@@ -287,6 +299,63 @@ fn source_and_horn(m: &mut LoftMesh, s: &HornSurface, range: ThetaRange, sz: &Me
     let throat = m.ring(range, sz.throat, min_seg, |t| s.point(0.0, t));
     m.stitch(&prev, &throat, range, TAG_SOURCE);
     horn_from(m, s, range, sz, min_seg, throat)
+}
+
+/// Dome tweeter seen from the throat: a spherical-cap dome (the source)
+/// recessed below the tweeter's front face, the rigid face out to the
+/// throat radius, and a short rigid bore up to z = 0. Returns the throat ring.
+fn dome_source(m: &mut LoftMesh, d: &WaveguideDesign, s: &HornSurface, range: ThetaRange, sz: &MeshSizing, min_seg: usize) -> Station {
+    let tw = &d.print.tweeter;
+    let r0 = s.r0;
+    let a = d.source_radius();
+    let h = tw.dome_height;
+    let z_face = -tw.land;
+    let z_base = z_face - tw.dome_recess;
+    // Cap of base radius a and height h on a sphere of radius rs.
+    let rs = (a * a + h * h) / (2.0 * h);
+    let zc = z_base + h - rs;
+    let phi_max = (a / rs).clamp(-1.0, 1.0).asin();
+    let phi_max = if h > rs { PI - phi_max } else { phi_max };
+    let n_cap = ((rs * phi_max / sz.throat).round() as usize).max(2);
+    let mut prev = m.pole([0.0, 0.0, zc + rs]);
+    for i in 1..=n_cap {
+        let phi = phi_max * i as f64 / n_cap as f64;
+        let (rho, z) = if i == n_cap { (a, z_base) } else { (rs * phi.sin(), zc + rs * phi.cos()) };
+        let ring = m.ring(range, sz.throat, min_seg, |t| polar(rho, t, z));
+        m.stitch(&prev, &ring, range, TAG_SOURCE);
+        prev = ring;
+    }
+    // Rigid wall from the dome base up to the face, the face out to the
+    // throat radius, then the bore.
+    let mut segs: Vec<(f64, f64)> = vec![(a, z_base)];
+    let mut push = |r: f64, z: f64| {
+        let (lr, lz) = *segs.last().unwrap();
+        if (r - lr).hypot(z - lz) > 1e-6 {
+            segs.push((r, z));
+        }
+    };
+    push(a, z_face);
+    push(r0, z_face);
+    push(r0, 0.0);
+    for w in segs.windows(2) {
+        let ((r1, z1), (r2, z2)) = (w[0], w[1]);
+        let len = (r2 - r1).hypot(z2 - z1);
+        let st = uniform_stations(len, sz.throat);
+        for (k, &u) in st.iter().enumerate().skip(1) {
+            let (r, z) = (lerp(r1, r2, u), lerp(z1, z2, u));
+            let last = k == st.len() - 1 && z2 == 0.0 && r2 == r0;
+            let ring = if last {
+                m.ring(range, sz.throat, min_seg, |t| s.point(0.0, t))
+            } else if len < 0.75 * sz.throat {
+                m.ring_like(&prev, range, sz.throat, min_seg, |t| polar(r, t, z))
+            } else {
+                m.ring(range, sz.throat, min_seg, |t| polar(r, t, z))
+            };
+            m.stitch(&prev, &ring, range, TAG_HORN);
+            prev = ring;
+        }
+    }
+    prev
 }
 
 fn horn_from(m: &mut LoftMesh, s: &HornSurface, range: ThetaRange, sz: &MeshSizing, min_seg: usize, throat: Station) -> Station {
@@ -348,7 +417,7 @@ pub fn bem_body(d: &WaveguideDesign, sizing: &MeshSizing) -> TaggedMesh {
     let min_seg = if symmetry.is_closed_loop() { 8 } else { 8 / symmetry.factor().max(1) * 2 };
     let s = HornSurface::new(d);
     let mut m = LoftMesh::new();
-    let rim = source_and_horn(&mut m, &s, range, sizing, min_seg);
+    let rim = source_and_horn(&mut m, d, &s, range, sizing, min_seg);
     let l = d.depth;
     match d.mount.mode {
         MountMode::Baffle => {
@@ -419,7 +488,8 @@ pub fn bem_body(d: &WaveguideDesign, sizing: &MeshSizing) -> TaggedMesh {
         MountMode::Free => {
             let outer = OuterBody::new(d, &s, 192, 110);
             let prev = plate_and_outer(&mut m, d, &s, &outer, rim, range, sizing, min_seg, TAG_ENCLOSURE, TAG_ENCLOSURE);
-            // Rear face closes to a pole: the driver body fills the bore.
+            // Rear face closes to a pole: the driver body fills the bore
+            // (and the tweeter fills its pocket).
             let zb = outer.z_bottom;
             let rmax = (0..32).map(|i| outer.radius(zb, i as f64 * PI / 16.0)).fold(0.0, f64::max);
             let rear = uniform_stations(rmax, sizing.rear.min(sizing.baffle));
@@ -544,13 +614,22 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let min_seg = 16;
     let outer = OuterBody::new(d, &s, 192, 110);
     let mut m = LoftMesh::new();
-    let tb = d.print.rear_thickness;
+    let tb = d.rear_thickness();
     let r0 = s.r0;
-    let bore_bottom = m.ring(range, sizing.throat, min_seg, |t| polar(r0, t, -tb));
+    // A dome tweeter's faceplate nests in a pocket; the bore starts at its
+    // front face (the pocket ceiling).
+    let pocket = if d.is_dome() { Some((d.pocket_radius(), -d.print.tweeter.land)) } else { None };
+    let z_bore = pocket.map(|(_, zc)| zc).unwrap_or(-tb);
+    let flush = z_bore > -1e-6;
+    let bore_bottom = if flush {
+        m.ring(range, sizing.throat, min_seg, |t| s.point(0.0, t))
+    } else {
+        m.ring(range, sizing.throat, min_seg, |t| polar(r0, t, z_bore))
+    };
     let mut prev = bore_bottom.clone();
-    let bore = uniform_stations(tb, sizing.throat);
+    let bore = if flush { vec![0.0] } else { uniform_stations(-z_bore, sizing.throat) };
     for (k, &u) in bore.iter().enumerate().skip(1) {
-        let z = -tb + u * tb;
+        let z = z_bore - u * z_bore;
         let ring = if k == bore.len() - 1 {
             m.ring(range, sizing.throat, min_seg, |t| s.point(0.0, t))
         } else {
@@ -561,15 +640,32 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     }
     let rim = horn_from(&mut m, &s, range, sizing, min_seg, prev);
     let last = plate_and_outer(&mut m, d, &s, &outer, rim, range, sizing, min_seg, TAG_FRONT, TAG_OUTER);
-    // Rear face back to the bore.
+    // Rear face back to the bore (via the tweeter pocket, if any).
     let zb = outer.z_bottom;
     let rmax = (0..32).map(|i| outer.radius(zb, i as f64 * PI / 16.0)).fold(0.0, f64::max);
-    let rear = uniform_stations(rmax - r0, sizing.baffle);
     let mut prev = last;
-    for &u in rear.iter().skip(1).take(rear.len().saturating_sub(2)) {
-        let ring = m.ring(range, sizing.baffle, min_seg, |t| polar(lerp(outer.radius(zb, t), r0, u), t, zb));
+    let r_in = pocket.map(|(rp, _)| rp).unwrap_or(r0);
+    let rear = uniform_stations(rmax - r_in, sizing.baffle);
+    let n_rear = if pocket.is_some() { rear.len() } else { rear.len().saturating_sub(1) };
+    for &u in rear.iter().take(n_rear).skip(1) {
+        // The pocket edge is sampled finely: it locates the tweeter.
+        let h = if u == 1.0 { sizing.throat } else { sizing.baffle };
+        let ring = m.ring(range, h, min_seg, |t| polar(lerp(outer.radius(zb, t), r_in, u), t, zb));
         m.stitch(&prev, &ring, range, TAG_OUTER);
         prev = ring;
+    }
+    if let Some((rp, zc)) = pocket {
+        for &u in uniform_stations(zc - zb, sizing.throat).iter().skip(1) {
+            let ring = m.ring_like(&prev, range, sizing.throat, min_seg, |t| polar(rp, t, lerp(zb, zc, u)));
+            m.stitch(&prev, &ring, range, TAG_OUTER);
+            prev = ring;
+        }
+        let ceiling = uniform_stations(rp - r0, sizing.throat);
+        for &u in ceiling.iter().take(ceiling.len() - 1).skip(1) {
+            let ring = m.ring(range, sizing.throat, min_seg, |t| polar(lerp(rp, r0, u), t, zc));
+            m.stitch(&prev, &ring, range, TAG_OUTER);
+            prev = ring;
+        }
     }
     m.stitch(&prev, &bore_bottom, range, TAG_OUTER);
     m.orient_outward();
@@ -580,7 +676,7 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     PrintBody { mesh, holes, report }
 }
 
-/// Faceplate screw holes and driver insert holes.
+/// Faceplate screw holes plus driver insert holes or tweeter screw holes.
 pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
     let mut holes = Vec::new();
     let l = d.depth;
@@ -592,7 +688,7 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
             holes.push(HoleSpec {
                 kind: "faceplate".into(),
                 center: c,
-                z0: -d.print.rear_thickness - 1.0,
+                z0: -d.rear_thickness() - 1.0,
                 z1: l + 1.0,
                 diameter: fp.hole_diameter,
                 countersink: if fp.countersink { Some([2.0 * fp.hole_diameter, fp.hole_diameter]) } else { None },
@@ -600,15 +696,32 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
         }
     }
     let drv = &d.print.driver;
-    if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
+    if d.is_dome() {
+        let tw = &d.print.tweeter;
+        let zc = -tw.land;
+        if tw.screw_count > 0 && tw.screw_diameter > 0.0 {
+            for i in 0..tw.screw_count {
+                let a = tw.screw_angle_deg.to_radians() + 2.0 * PI * i as f64 / tw.screw_count as f64;
+                let r = 0.5 * tw.screw_circle;
+                holes.push(HoleSpec {
+                    kind: "tweeter".into(),
+                    center: [r * a.cos(), r * a.sin()],
+                    z0: zc - 1.0,
+                    z1: zc + tw.screw_depth,
+                    diameter: tw.screw_diameter,
+                    countersink: None,
+                });
+            }
+        }
+    } else if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
         for i in 0..drv.bolt_count {
             let a = drv.angle_deg.to_radians() + 2.0 * PI * i as f64 / drv.bolt_count as f64;
             let r = 0.5 * drv.bolt_circle;
             holes.push(HoleSpec {
                 kind: "driver".into(),
                 center: [r * a.cos(), r * a.sin()],
-                z0: -d.print.rear_thickness - 1.0,
-                z1: -d.print.rear_thickness + drv.hole_depth,
+                z0: -d.rear_thickness() - 1.0,
+                z1: -d.rear_thickness() + drv.hole_depth,
                 diameter: drv.hole_diameter,
                 countersink: None,
             });
@@ -718,7 +831,26 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
     }
     let r0 = d.throat_radius();
     let drv = &d.print.driver;
-    if drv.bolt_count > 0 && 0.5 * drv.bolt_circle - 0.5 * drv.hole_diameter < r0 + 1.0 {
+    if d.is_dome() {
+        let tw = &d.print.tweeter;
+        let rp = d.pocket_radius();
+        if tw.screw_count > 0 {
+            let (r_in, r_out) = (0.5 * tw.screw_circle - 0.5 * tw.screw_diameter, 0.5 * tw.screw_circle + 0.5 * tw.screw_diameter);
+            if r_in < r0 + 1.0 {
+                notes.push("Tweeter screw holes cut into the throat bore. Check the screw circle.".into());
+            }
+            if r_out > rp {
+                notes.push("Tweeter screw holes lie outside the faceplate pocket. Check the screw circle and faceplate diameter.".into());
+            }
+        }
+        if 2.0 * rp > size[0].min(size[1]) - 2.0 {
+            notes.push("The tweeter pocket is wider than the part. Increase the flange or check the faceplate diameter.".into());
+        }
+        notes.push(format!(
+            "The tweeter pocket ceiling is a {:.0} mm bridge when printed rear-down. It is not acoustic; most printers bridge it cleanly, or add supports.",
+            rp - r0
+        ));
+    } else if drv.bolt_count > 0 && 0.5 * drv.bolt_circle - 0.5 * drv.hole_diameter < r0 + 1.0 {
         notes.push("Driver bolt holes cut into the throat bore. Increase the bolt circle.".into());
     }
     if holes.iter().any(|h| h.kind == "faceplate") && d.faceplate.margin < d.faceplate.hole_inset + 0.5 * d.faceplate.hole_diameter + 1.0 {
@@ -855,5 +987,75 @@ mod tests {
         assert!((p.report.size_mm[0] - 208.0).abs() < 0.5, "{:?}", p.report.size_mm);
         assert!((p.report.size_mm[2] - (d.depth + d.print.rear_thickness)).abs() < 1e-6);
         assert!(p.report.horn_overhang_area_cm2 < 0.5, "{:?}", p.report);
+    }
+
+    fn as_dome(d: &WaveguideDesign) -> WaveguideDesign {
+        let mut d = d.clone();
+        d.print.driver.kind = horn_geometry::waveguide::design::DriverKind::DomeTweeter;
+        d
+    }
+
+    #[test]
+    fn dome_mount_on_every_preset_is_closed_and_watertight() {
+        for d in presets::all() {
+            for land in [0.0, 2.0] {
+                let mut d = as_dome(&d);
+                d.print.tweeter.land = land;
+                d.validate().unwrap_or_else(|e| panic!("{}: {:?}", d.name, e));
+                for mode in [MountMode::Baffle, MountMode::Free] {
+                    d.mount.mode = mode;
+                    let m = bem_body(&d, &MeshSizing::quick());
+                    assert!(m.edge_report().is_closed(), "{} {:?} land {land}: {:?}", d.name, mode, m.edge_report());
+                    assert!(m.signed_volume() > 0.0, "{}", d.name);
+                    assert_eq!(m.size_stats().slivers, 0, "{} {:?} land {land} slivers", d.name, mode);
+                }
+                let p = print_body(&d, &MeshSizing::quick());
+                assert!(p.report.watertight, "{} land {land}: {:?}", d.name, p.mesh.edge_report());
+                assert_eq!(p.mesh.size_stats().slivers, 0, "{} land {land} print slivers", d.name);
+            }
+        }
+    }
+
+    #[test]
+    fn dome_source_is_a_recessed_cap() {
+        let d = presets::dome_tweeter_round();
+        let tw = &d.print.tweeter;
+        let m = bem_body(&d, &MeshSizing::quick());
+        let mut z_src = (f64::INFINITY, f64::NEG_INFINITY);
+        let mut area = 0.0;
+        for (t, &tag) in m.triangles.iter().zip(&m.tags) {
+            if tag != TAG_SOURCE {
+                continue;
+            }
+            let [a, b, c] = t.map(|i| m.vertices[i as usize]);
+            let n = cross(sub(b, a), sub(c, a));
+            assert!(n[2] > 0.0, "dome normal {n:?}");
+            area += 0.5 * norm(n);
+            for v in [a, b, c] {
+                z_src = (z_src.0.min(v[2]), z_src.1.max(v[2]));
+            }
+        }
+        let z_base = -tw.land - tw.dome_recess;
+        assert!((z_src.0 - z_base).abs() < 1e-9, "{z_src:?}");
+        assert!((z_src.1 - (z_base + tw.dome_height)).abs() < 1e-9, "{z_src:?}");
+        // Quarter model of a cap: π(a² + h²) / 4, within faceting.
+        let a = 0.5 * tw.dome_diameter;
+        let cap = PI * (a * a + tw.dome_height * tw.dome_height) / 4.0;
+        assert!((area / cap - 1.0).abs() < 0.03, "area {area} vs {cap}");
+    }
+
+    #[test]
+    fn dome_print_has_pocket_and_tweeter_holes() {
+        let d = presets::dome_tweeter_round();
+        let tw = &d.print.tweeter;
+        let p = print_body(&d, &MeshSizing::quick());
+        assert_eq!(p.holes.iter().filter(|h| h.kind == "tweeter").count(), tw.screw_count as usize);
+        assert_eq!(p.holes.iter().filter(|h| h.kind == "driver").count(), 0);
+        assert!((p.report.size_mm[2] - (d.depth + tw.pocket_depth + tw.land)).abs() < 1e-6, "{:?}", p.report.size_mm);
+        // The pocket ceiling (tweeter face) is at z = -land, out to the pocket radius.
+        let rp = d.pocket_radius();
+        let ceiling = p.mesh.vertices.iter().filter(|v| (v[2] + tw.land).abs() < 1e-9 && (v[0].hypot(v[1]) - rp).abs() < 1e-6).count();
+        assert!(ceiling > 16, "pocket edge vertices: {ceiling}");
+        assert!(p.report.notes.iter().any(|n| n.contains("bridge")), "{:?}", p.report.notes);
     }
 }

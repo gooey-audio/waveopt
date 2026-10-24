@@ -197,9 +197,21 @@ pub enum Ledge {
     Chamfer,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DriverKind {
+    /// Compression driver bolted to a boss on the flat rear plate.
+    #[default]
+    Compression,
+    /// Dome tweeter nested in a rear pocket and screwed on through its own
+    /// faceplate holes (`Print::tweeter`). The BEM source is a recessed dome.
+    DomeTweeter,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DriverMount {
+    pub kind: DriverKind,
     pub bolt_count: u32,
     pub bolt_circle: f64,
     /// Hole diameter (sized for heat-set inserts by default).
@@ -217,8 +229,42 @@ pub struct Print {
     pub rear_thickness: f64,
     pub ledge: Ledge,
     pub driver: DriverMount,
+    /// Rear pocket, screws and dome for `DriverKind::DomeTweeter`.
+    pub tweeter: Tweeter,
     /// Printer build volume (mm).
     pub bed: [f64; 3],
+}
+
+/// Dome tweeter mount: the round tweeter faceplate nests in a pocket in the
+/// rear of the waveguide (self-centring) and is screwed on through its own
+/// faceplate holes. The pocket ceiling is the tweeter's front face and the
+/// horn throat starts `land` above it; this replaces `Print::rear_thickness`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Tweeter {
+    /// Tweeter faceplate diameter (mm); the pocket adds `clearance`.
+    pub faceplate_diameter: f64,
+    /// Pocket depth = tweeter faceplate thickness (mm).
+    pub pocket_depth: f64,
+    /// Radial fit allowance on the pocket (mm).
+    pub clearance: f64,
+    /// Straight bore between the tweeter face and the horn throat (mm).
+    pub land: f64,
+    /// Blind holes matching the tweeter's faceplate holes.
+    pub screw_count: u32,
+    /// Pitch circle diameter of the faceplate holes (mm).
+    pub screw_circle: f64,
+    /// Hole diameter: a pilot for the tweeter's own screws by default (mm).
+    pub screw_diameter: f64,
+    /// Hole depth above the pocket ceiling (mm).
+    pub screw_depth: f64,
+    pub screw_angle_deg: f64,
+    /// Radiating diameter, dome plus surround (mm).
+    pub dome_diameter: f64,
+    /// Dome height above its base (mm).
+    pub dome_height: f64,
+    /// Dome base below the tweeter's front face (mm).
+    pub dome_recess: f64,
 }
 
 impl Default for WaveguideDesign {
@@ -304,19 +350,67 @@ impl Default for DriverMount {
     fn default() -> Self {
         // Common 1" two-bolt compression drivers: M6 on a 76.2 mm circle,
         // here as 8 mm holes for M6 heat-set inserts.
-        Self { bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 0.0 }
+        Self { kind: DriverKind::Compression, bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 0.0 }
+    }
+}
+
+impl Default for Tweeter {
+    fn default() -> Self {
+        // A typical 1" dome with a round 104 mm faceplate and three screws.
+        // Measure your tweeter: faceplates and hole circles vary by model.
+        Self {
+            faceplate_diameter: 104.0,
+            pocket_depth: 4.0,
+            clearance: 0.3,
+            land: 2.0,
+            screw_count: 3,
+            screw_circle: 92.0,
+            screw_diameter: 2.5,
+            screw_depth: 8.0,
+            screw_angle_deg: 90.0,
+            dome_diameter: 30.0,
+            dome_height: 6.0,
+            dome_recess: 1.5,
+        }
     }
 }
 
 impl Default for Print {
     fn default() -> Self {
-        Self { wall: 4.0, rear_thickness: 14.0, ledge: Ledge::Flat, driver: DriverMount::default(), bed: [256.0, 256.0, 256.0] }
+        Self {
+            wall: 4.0,
+            rear_thickness: 14.0,
+            ledge: Ledge::Flat,
+            driver: DriverMount::default(),
+            tweeter: Tweeter::default(),
+            bed: [256.0, 256.0, 256.0],
+        }
     }
 }
 
 impl WaveguideDesign {
     pub fn throat_radius(&self) -> f64 {
         0.5 * self.throat.diameter
+    }
+
+    pub fn is_dome(&self) -> bool {
+        self.print.driver.kind == DriverKind::DomeTweeter
+    }
+
+    /// Radius of the driven surface: the throat piston, or the dome base.
+    pub fn source_radius(&self) -> f64 {
+        if self.is_dome() { 0.5 * self.print.tweeter.dome_diameter } else { self.throat_radius() }
+    }
+
+    /// Material behind the throat plane (mm): the rear plate, or the tweeter
+    /// pocket plus land.
+    pub fn rear_thickness(&self) -> f64 {
+        if self.is_dome() { self.print.tweeter.pocket_depth + self.print.tweeter.land } else { self.print.rear_thickness }
+    }
+
+    /// Tweeter pocket radius including clearance (mm).
+    pub fn pocket_radius(&self) -> f64 {
+        0.5 * self.print.tweeter.faceplate_diameter + self.print.tweeter.clearance
     }
 
     /// Validate parameter ranges; returns human-readable problems.
@@ -400,6 +494,30 @@ impl WaveguideDesign {
         }
         if self.print.rear_thickness <= 0.0 {
             errs.push("print.rear_thickness must be positive".into());
+        }
+        if self.is_dome() {
+            let t = &self.print.tweeter;
+            if t.pocket_depth <= 0.0 {
+                errs.push("print.tweeter.pocket_depth must be positive".into());
+            }
+            if t.land < 0.0 {
+                errs.push("print.tweeter.land must be >= 0".into());
+            }
+            if self.pocket_radius() < r0 + 2.0 {
+                errs.push("the tweeter faceplate must be at least 4 mm wider than the throat".into());
+            }
+            if t.clearance < 0.0 {
+                errs.push("print.tweeter.clearance must be >= 0".into());
+            }
+            if t.dome_diameter <= 0.0 || t.dome_diameter >= t.faceplate_diameter {
+                errs.push("print.tweeter.dome_diameter must be within (0, faceplate diameter)".into());
+            }
+            if t.dome_height <= 0.0 || t.dome_height > 0.5 * t.dome_diameter {
+                errs.push("print.tweeter.dome_height must be within (0, dome radius]".into());
+            }
+            if t.dome_recess < 0.0 {
+                errs.push("print.tweeter.dome_recess must be >= 0".into());
+            }
         }
         let m = &self.mount;
         if m.mode == MountMode::Baffle {

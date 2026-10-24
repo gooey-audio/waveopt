@@ -97,6 +97,8 @@ pub fn run(cmd: WgCommand) -> Result<()> {
                 "units": "mm",
                 "depth": d.depth,
                 "throat_radius": d.throat_radius(),
+                // Radius of the driven surface (the dome base for a tweeter).
+                "source_radius": d.source_radius(),
                 "sizing": sz,
                 "summary": bem_summary(&m),
                 "mesh": m,
