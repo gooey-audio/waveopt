@@ -344,6 +344,7 @@ input:focus-visible {
   border-radius: 0;
   background: transparent;
   padding: 3px 10px;
+  white-space: nowrap;
 }
 
 .seg button.on {
@@ -357,6 +358,7 @@ input:focus-visible {
   align-items: center;
   color: var(--text-secondary);
   cursor: pointer;
+  white-space: nowrap;
 }
 
 .finish {
