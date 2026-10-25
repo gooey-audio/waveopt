@@ -25,7 +25,7 @@ The finish menu in the viewer toolbar shows the print part as matte or silk PLA,
 
 ```bash
 scripts/setup-local.sh            # Julia 1.12.6, Python venv, BEAT Engine (CPU), wasm toolchain, npm deps
-scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765
+scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765 (/studio)
 # In a Conductor cloud workspace: conductor preview set --port 8765
 ```
 
@@ -37,6 +37,24 @@ python/.venv/bin/python -m waveopt_studio export my_design.json -o horn.stl
 python/.venv/bin/python -m waveopt_studio cloud start|status|stop|teardown
 target/release/horn-cli wg check "preset:Six-petal flower"
 target/release/horn-cli wg bem design.json --tier full --stl bem.stl
+```
+
+### Hosted build (Vercel)
+
+`vercel.json` deploys `web/` as a static site: the modeller picker at `/` and the studio at
+`/studio`. The build command is `scripts/vercel-build.sh`, which installs Rust when the build
+image has none, adds the `wasm32-unknown-unknown` target, downloads the wasm-bindgen CLI that
+matches `Cargo.lock`, compiles `horn-wasm`, and runs `npm run build` in `web/`. The result is
+`web/dist`.
+
+The hosted site runs the geometry engine, the enclosure lumped model, the 3D viewer, the
+instant checks, the profile editor and design links entirely in the browser. Anything that
+calls `/api` needs the local studio server: BEM solves, STL export, saved designs, reference
+horns and uploaded cabinets. The UI marks the static build **Preview only** and keeps those
+actions disabled instead of failing silently.
+
+```bash
+npx vercel --prod        # from the repo root; the Cargo workspace must stay in the deployment root
 ```
 
 ## The waveguide family

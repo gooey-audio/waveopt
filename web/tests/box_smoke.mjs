@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
-const url = args.find((a) => a.startsWith("http")) ?? "http://127.0.0.1:8765/";
+const url = args.find((a) => a.startsWith("http")) ?? "http://127.0.0.1:8765/studio";
 const simulate = args.includes("--simulate");
 const doUpload = args.includes("--upload");
 const beIdx = args.indexOf("--backend");

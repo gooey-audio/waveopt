@@ -1,0 +1,14 @@
+# Never upload build outputs or local state to Vercel.
+target/
+web/node_modules/
+web/dist/
+web/src/pkg/
+runs/
+designs/
+references/
+python/.venv/
+.venv/
+**/__pycache__/
+*.stl
+*.obj
+.DS_Store

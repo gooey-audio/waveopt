@@ -1,7 +1,7 @@
 import { chromium } from "playwright-core";
 const browser = await chromium.launch({ executablePath: "/usr/bin/google-chrome", args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox"] });
 const page = await browser.newPage({ viewport: { width: 1680, height: 1000 } });
-await page.goto("http://127.0.0.1:8765/");
+await page.goto("http://127.0.0.1:8765/studio");
 await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
 await page.selectOption("#preset", { label: "Tritonia formula (Ath) 180×156" });
 await page.waitForFunction(() => [...document.querySelectorAll(".run-row select option")].some((o) => o.value === "beat-cloud"), null, { timeout: 30000 });

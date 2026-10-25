@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WaveOpt Studio</title>
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
+  </head>
+  <body>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="/" title="Back to the modeller picker"><span class="logo"></span>WaveOpt Studio</a>
+        <div class="seg" id="kind-mode" title="Design family">
+          <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
+          <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
+        </div>
+        <select id="preset" title="Start from a preset"></select>
+        <input id="design-name" class="name" spellcheck="false" title="Design name" />
+        <div class="spacer"></div>
+        <span id="server-note" class="server-note" hidden></span>
+        <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button id="save" title="Save the design on the server">Save</button>
+        <select id="load" title="Load a saved design"><option value="">Load…</option></select>
+        <button id="share" title="Copy a link that encodes this design">Copy link</button>
+        <select id="export-split" title="Cut on the x = 0 / y = 0 planes through the horn axis for small print beds. Each seam gets matching 3.2 mm × 8 mm dowel sockets; parts download as a zip">
+          <option value="1">Whole</option>
+          <option value="2">Halves</option>
+          <option value="4">Quarters</option>
+        </select>
+        <button id="export" class="primary" title="Download a printable STL with mounting holes">Export STL</button>
+      </header>
+      <aside id="params" class="params"></aside>
+      <main class="center">
+        <div class="viewport-wrap">
+          <div id="viewport"></div>
+          <div class="view-toolbar">
+            <div class="seg" id="view-mode">
+              <button data-mode="print" class="on" title="The part you will print (enclosure: the cabinet preview)">Print part</button>
+              <button data-mode="bem" title="The closed body the BEM solver sees (symmetry-reduced)">Sim mesh</button>
+            </div>
+            <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
+            <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
+            <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
+            <span class="finish" title="How the printed or cast part would look (view only)">
+              <select id="finish"></select>
+              <input type="color" id="finish-color" list="finish-swatches" title="Colour" />
+              <datalist id="finish-swatches"></datalist>
+            </span>
+            <span id="mesh-info" class="muted"></span>
+          </div>
+          <div id="view-error" class="view-error" hidden></div>
+        </div>
+        <div id="profile" class="profile"></div>
+      </main>
+      <section id="results" class="results"></section>
+      <section id="box-results" class="results" hidden></section>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

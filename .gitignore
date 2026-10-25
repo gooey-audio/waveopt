@@ -35,5 +35,9 @@ python/.venv/
 .pytest_cache/
 references/
 
+# Vercel
+.vercel/
+.env*
+
 # Test fixtures
 !web/tests/fixtures/*.stl

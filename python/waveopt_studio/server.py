@@ -363,7 +363,8 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             f = WEB_DIST / path
             if path and f.is_file():
                 return FileResponse(f)
-            return FileResponse(WEB_DIST / "index.html")
+            page = "studio.html" if path.rstrip("/") == "studio" else "index.html"
+            return FileResponse(WEB_DIST / page)
     else:
 
         @app.get("/")
