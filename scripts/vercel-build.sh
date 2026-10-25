@@ -72,6 +72,13 @@ wasm-bindgen --target web --out-dir web/src/pkg \
 wasm-bindgen --target web --out-dir web/src/pkg-bem \
   "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/horn_bem_wasm.wasm"
 
+# The same horn-wasm build for the Node export function (api/export/stl.ts).
+# wasm-bindgen emits CommonJS here; call it .cjs so the root package's
+# "type": "module" does not make Node parse it as ESM.
+wasm-bindgen --target nodejs --out-dir api/_lib/wasm \
+  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/horn_wasm.wasm"
+mv api/_lib/wasm/horn_wasm.js api/_lib/wasm/horn_wasm.cjs
+
 cd web
 if [ ! -d node_modules ]; then
   npm ci

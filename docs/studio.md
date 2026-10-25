@@ -51,17 +51,24 @@ command, `scripts/vercel-build.sh`, does the following:
 
 Two other pieces deploy alongside the static site:
 
-- `api/`: Vercel Functions for saved designs, plus `/api/health`, which tells the UI what the
-  deployment can do.
+- `api/`: Vercel Functions for saved designs and whole-body STL export, plus `/api/health`,
+  which tells the UI what the deployment can do.
 - `middleware.ts`: an admin password gate in front of every path.
 
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
-| Geometry, 3D view, instant checks, profile editor, design links | STL export (holes, splits) |
-| **Simulate** (waveguides, Quick and Full) in the browser | Cabinet BEM, uploaded cabinets |
-| **Suggest tweaks** in the browser | Reference horns |
-| Enclosure lumped model | BEAT CPU and the RunPod GPU |
+| Geometry, 3D view, instant checks, profile editor, design links | STL halves and quarters (splits, zip) |
+| **Export STL**, whole body with mounting holes cut | Cabinet BEM, uploaded cabinets |
+| **Simulate** (waveguides, Quick and Full) in the browser | Reference horns |
+| **Suggest tweaks** in the browser | BEAT CPU and the RunPod GPU |
+| Enclosure lumped model | |
 | Saved designs (Blob store) | |
+
+**Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
+from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime) and the
+mounting holes cut with `manifold3d`. For a given design the STL is byte-for-byte what
+`python -m waveopt_studio export` writes. Splits stay local because `split.py` (seam cuts and
+dowel sockets) is not part of the hosted function.
 
 **Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web

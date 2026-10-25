@@ -350,6 +350,11 @@ function ensureKindUi() {
   updateServerUi();
 }
 
+/** Whole-body STL works on the hosted build (api/export/stl.ts); splits do not. */
+function canExportStl(): boolean {
+  return isServerAvailable() || hasFeature("export");
+}
+
 /** Without the local studio server: say what runs here and what still needs it. */
 function updateServerUi() {
   const note = $("server-note");
@@ -358,16 +363,21 @@ function updateServerUi() {
   note.title = [
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
     hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
-    "STL export, cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
+    canExportStl() ? "Whole-body STL export runs on this deployment." : `STL export: ${featureNote("export")}.`,
+    "Halves/quarters, cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
   const btn = $("export") as HTMLButtonElement;
-  if (!isServerAvailable()) {
-    btn.disabled = true;
-    ($("export-split") as HTMLSelectElement).disabled = true;
+  const splitSel = $("export-split") as HTMLSelectElement;
+  btn.disabled = !canExportStl();
+  splitSel.disabled = !isServerAvailable();
+  if (!canExportStl()) {
     btn.title = "STL export needs the local studio server (scripts/studio.sh)";
   } else {
     btn.title =
       kind() === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : "Download a printable STL with mounting holes";
+  }
+  if (!isServerAvailable()) {
+    splitSel.title = "Halves and quarters need the local studio server (scripts/studio.sh). This build exports the whole body.";
   }
 }
 
@@ -928,12 +938,13 @@ async function main() {
     }
   });
   $("export").addEventListener("click", async () => {
-    if (!isServerAvailable()) {
+    if (!canExportStl()) {
       toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
       return;
     }
     const btn = $("export") as HTMLButtonElement;
-    const split = splitSel.value;
+    // Splitting is server-only; the hosted function exports the whole body.
+    const split = isServerAvailable() ? splitSel.value : "1";
     btn.disabled = true;
     btn.textContent = "Exporting…";
     try {

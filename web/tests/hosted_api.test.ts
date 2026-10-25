@@ -2,6 +2,7 @@
 // store, /api/health and the admin-password middleware.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { existsSync } from "node:fs";
 import { GET as list } from "../../api/designs/index";
 import { DELETE as del, PUT as put } from "../../api/designs/[name]";
 import { GET as health } from "../../api/health";
@@ -76,12 +77,48 @@ describe("/api/designs on Blob", () => {
     expect(r.status).toBe(503);
     expect((await r.json()).detail).toMatch(/BLOB_READ_WRITE_TOKEN/);
     const h = await health().json();
-    expect(h).toMatchObject({ ok: true, hosted: true, features: [] });
+    expect(h).toMatchObject({ ok: true, hosted: true, features: ["export"] });
     expect(h.notes.designs).toMatch(/Blob store/);
   });
 
   it("health lists designs with a token", async () => {
-    expect(await health().json()).toMatchObject({ hosted: true, features: ["designs"] });
+    expect(await health().json()).toMatchObject({ hosted: true, features: ["export", "designs"] });
+  });
+});
+
+// Needs the Node wasm glue that scripts/vercel-build.sh generates; skipped
+// until it has been built.
+const exportWasm = new URL("../../api/_lib/wasm/horn_wasm.cjs", import.meta.url);
+const duringExport = existsSync(exportWasm) ? describe : describe.skip;
+
+duringExport("/api/export/stl", () => {
+  it("writes a binary STL with the mounting holes cut", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const design = JSON.parse(wasm.presets_json())[0];
+
+    const r = await POST(req("/api/export/stl?split=1", { method: "POST", body: JSON.stringify(design) }));
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("model/stl");
+    expect(r.headers.get("content-disposition")).toMatch(/^attachment; filename=".+\.stl"$/);
+
+    const report = JSON.parse(r.headers.get("x-print-report")!);
+    expect(report.holes).toBeGreaterThan(0);
+    expect(report.watertight).toBe(true);
+
+    const stl = new Uint8Array(await r.arrayBuffer());
+    const triangles = new DataView(stl.buffer).getUint32(80, true);
+    expect(stl.length).toBe(84 + 50 * triangles);
+    expect(triangles).toBe(report.triangles);
+    expect(new TextDecoder().decode(stl.slice(0, 80)).trimEnd()).toBe("WaveOpt Studio waveguide (mm)");
+  }, 60_000);
+
+  it("refuses enclosures and splits", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const body = (design: unknown, split = 1) => POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(design) }));
+    expect((await body({ kind: "enclosure" })).status).toBe(400);
+    expect((await body({ name: "x" }, 2)).status).toBe(422);
   });
 });
 
