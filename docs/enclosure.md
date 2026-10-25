@@ -1,0 +1,243 @@
+# Enclosure modelling
+
+The studio's second design family is the loudspeaker enclosure: a driver in a closed,
+vented or passive-radiator box. It works the way VituixCAD's Enclosure tool does: a lumped
+Thiele/Small model with Qa/Ql/Qp losses that updates as you drag. On top of that, the
+studio can model how the real cabinet radiates, in the style of Boundary Lab. The cabinet
+exterior is solved with BEM, and those results feed back into the lumped circuit.
+
+Switch with **Waveguide | Enclosure** in the top bar. Undo, the link in the address bar,
+and save/load all work in both modes, because every enclosure design carries
+`"kind": "enclosure"`.
+
+## What you get
+
+| Instant (wasm, as you drag)                             | Simulate (BEM, server)                               |
+| ------------------------------------------------------- | ---------------------------------------------------- |
+| SPL: total, cone, port (2π or 4π, at your voltage)      | On-axis SPL of the real cabinet in free space         |
+| Impedance magnitude and phase                           | Baffle step (BEM − lumped) and its frequency         |
+| Cone excursion with Xmax, passive-radiator excursion    | Low-frequency polars and DI from the H/V orbits       |
+| Port air velocity with 10 / 17 m/s guides               | Radiation impedance of the cone and port, including mutual coupling |
+| Group delay, input power and current                    | Free-space F3 relative to the 4π bass level           |
+| Max SPL (Xmax, thermal and PR-Xmax limits)              | Max SPL including the baffle step                     |
+| Fb, Fc/Qtc, port length, F3/F6/F10, η0, sensitivity     |                                                      |
+
+After a BEM run, the radiation load stays attached to the design. Edits to the driver or
+box (Vb, Fb, losses, driver parameters) re-solve the BEM curve instantly in the browser.
+Edits to the cabinet, the radiator positions or sizes, or the listening distance need a new
+**Simulate**. The job cache is keyed on those inputs only, so going back to an earlier
+cabinet costs nothing.
+
+## Design JSON
+
+Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
+
+```json
+{
+  "kind": "enclosure",
+  "name": "Vented 20 L",
+  "driver": {"preset": "Dayton Audio RS180-8", "re": 6.4, "le": 0.73,
+             "fs": 35.7, "qms": 1.22, "qes": 0.42, "vas": 24.4,
+             "sd": 124.7, "xmax": 6.0, "pe": 60},
+  "box": {"type": "vented", "vb": 20, "fill": "none", "qa": 100, "ql": 7, "qp": 100,
+          "fb": 40, "port": {"count": 1, "shape": {"kind": "round", "diameter": 50},
+          "length": null, "ends": "one_flanged", "position": "front"}},
+  "cabinet": {"source": "parametric", "width": 220, "height": 380, "depth": 320,
+              "edge_radius": 12, "wall": 18, "driver_y": 70, "port_y": -120},
+  "sim": {"voltage": 2.83, "space": "half", "distance": 1.0, "f_lo": 10, "f_hi": 2000, "n": 200}
+}
+```
+
+- **Driver**: give set A (`fs, qms, qes, vas`) or set B (`bl`, `mms` or `mmd`, `cms`, `rms`).
+  If both are complete, set B is used and any difference over 5 % is listed under *Checks*.
+  `semi_inductance: {k, n}` adds Leach's K(jω)ⁿ. `use_lumped` only selects which set the
+  side panel shows.
+- **Box types**: `closed`, `vented`, `passive_radiator`, `infinite_baffle`. Filling scales the
+  effective volume by 1.00 / 1.08 / 1.18. `ql: 0` turns leakage off.
+- **Vented**: give `fb` (the port length is derived) or `port.length` (Fb is derived). The
+  end correction is ΔL = k·r with k = 1.70 / 1.46 / 1.22 for both ends flanged, one end
+  flanged, or neither. Several ports use the radius of one port.
+- **Passive radiator**: give the mechanical set (`mmp`, `cmp`, optionally `rmp`) or the
+  acoustic set (`fp`, `vap`), plus `qmp`. `count` radiators act in parallel.
+- **Cabinet**: the external size of a rounded box, and the driver and port positions relative
+  to the panel centre. `source: "upload"` uses an uploaded model instead (see below).
+
+## Lumped model (`crates/horn-lem`)
+
+`exp(+jωt)` phasors, rms voltage, ρ = 1.21 kg/m³, c = 343 m/s, p_ref = 20 µPa:
+
+- Ze = Re + Rg + jωLe + K(jω)ⁿ and Zm = Rms + jωMms + 1/(jωCms).
+- Box node: compliance Cab = Vb_eff/(ρc²) with Rab = 1/(ωCab·Qa) in series. It is in
+  parallel with leakage Ral = Ql/(ωCab) and the port (Rap + jωMap, where Map = ρ(L+ΔL)/Sp and
+  Rap = ω_b·Map/Qp). For a passive radiator the port branch also gets the compliance
+  1/(jωCap). Rab and Ral are evaluated at Fc (closed) or Fb.
+- The cone and port volume velocities are solved together, so mutual radiation coupling
+  from the BEM fits in. Radiated pressure is p = jωρ(U_d + U_p + U_leak)·e^{−jkr}/(Ω r), with
+  Ω = 2π (half space) or 4π.
+- **Max SPL** = SPL + 20 log10(min(Xmax/x, √(Pe·Re)/e_g, PR-Xmax/x_PR)).
+- **Sensitivity** comes from η0 = 4π²Fs³Vas/(c³Qes). The passband of the curve must agree
+  with it, and a unit test checks this.
+
+Radiation-load modes:
+
+| Mode | Front load on the cone | Moving mass |
+| --- | --- | --- |
+| `lumped` (default, in the browser) | none (the air load is already in Mms, as in VituixCAD and WinISD) | Mms |
+| `piston` (`horn-cli box solve --piston`) | baffled piston, R1(2ka) + jX1(2ka) | Mmd + back air load |
+| `tabulated` (after a BEM run) | BEM Za of the cabinet, interpolated in log f | Mmd + back air load |
+
+In tabulated mode the outer (flanged) end correction of the port is replaced by the BEM
+port impedance.
+
+CLI:
+
+```sh
+target/release/horn-cli box presets | drivers
+target/release/horn-cli box check  design.json
+target/release/horn-cli box solve  "preset:Vented 20 L"
+target/release/horn-cli box solve  design.json --radiation-load load.json
+target/release/horn-cli box preview design.json --stl cabinet.stl
+python/.venv/bin/python -m waveopt_studio box-solve "preset:PR sub"
+```
+
+### Driver presets
+
+The values are transcribed from manufacturer datasheets (the `source` field names the sheet):
+
+- Dayton Audio RS180-8
+- SB Acoustics SB17NRX2C35-8
+- Scan-Speak 18W/8531G00
+- Peerless SDS-P830657
+- Dayton Audio DC160-8
+- Dayton Audio RSS265HF-4
+- Dayton Audio RSS265-PR (passive radiator; its published Rms disagrees with Fs, Mms and
+  Qms, so Qmp is used instead)
+
+## Cabinet radiation (BEM)
+
+`python/waveopt_studio/cabinet.py` builds the BEM body with manifold3d and pymeshlab. The
+steps are:
+
+1. Build a rounded box (or load the uploaded body).
+2. Cut a 1 mm deep recess for each radiator. The recess floors are the radiating
+   surfaces: cones get tags 10+i, ports and passive radiators get tags 20+j. Everything
+   else is rigid (tag 3). Parametric cabinets drive all their ports through one tag.
+3. Cut on the x = 0 symmetry plane when the radiators are mirror-symmetric.
+4. Remesh isotropically. Elements stay fine around the radiators (at least 28 per
+   circumference) and coarsen to 28 mm (`lf-quick`) or 18 mm (`lf-full`) elsewhere.
+
+The job runs one solve per radiator group at unit velocity:
+
+- cone: `velocities = {10: 1}`
+- port: `velocities = {20: 1}`
+
+Each solve also evaluates an extra point on the cone axis at the listening distance. From
+these solves the job computes:
+
+- `Za_kl = F_l / (A_k A_l)`, from horn-bem's per-tag forces. By reciprocity Za_cp = Za_pc,
+  so the two estimates are averaged. The BEAT backends give only the self impedance.
+- `H_k = p_axis / A_k`, and the same for the H/V orbits (pressure per unit volume velocity).
+
+These are passed to the lumped solve as a radiation load. The real-cabinet response is
+`p = U_d H_cone + U_p H_port`, and the polars and DI use the same superposition on the orbits.
+
+Tiers: `lf-quick` (24 frequencies, 20 Hz to 2 kHz, 10° orbits) and `lf-full` (48 frequencies,
+20 Hz to 3 kHz).
+
+Sanity checks you can repeat:
+
+- **Vented 20 L preset** (220 × 380 mm baffle), `lf-quick` on horn-bem, about 20 s:
+  - The baffle step is about 6 dB, plus about 1.5 dB of edge-diffraction hump, centred
+    near 370 Hz.
+  - The rule of thumb 115/W puts it at about 520 Hz for the width alone. The tall baffle
+    and the high driver position pull it lower.
+  - Expect about 440 Hz for a 260 mm baffle.
+- **Re(Za_cone) → ρc/S_d at high ka**: it reaches 0.98 to 1.10 near 2 kHz for a 7" cone.
+- **Im(Za)/ω at low frequency**: about 0.93 of the baffled-piston air mass (8/3)ρa³. The
+  finite box lies between 2π and 4π loading.
+- **A point monopole in place of the BEM** (the test backend) gives a step of exactly
+  −6.02 dB against the 2π lumped curve and zero DI.
+
+## Uploading a cabinet model
+
+In the **Cabinet** group, set *Model* to *Upload a model* and drop an STL, OBJ, 3MF or PLY
+file (up to 50 MB). `meshfix.py`:
+
+- merges and cleans the mesh, and reads the units as millimetres, or as metres if the
+  model is under 5 units across;
+- closes the radiator openings and turns them into suggested radiators. Planar open
+  boundary loops get flat caps. On a walled model with holes through the baffle, the
+  holes are plugged flush, 2 mm deep;
+- measures the inside volume from the inner shell of walled models. For solid models it
+  estimates the volume as V_outer − wall × area;
+- turns the model so the baffle (the face with the openings, else +Z, else the largest flat
+  face) is at z = 0 facing +Z, centres it in x/y, and checks mirror symmetry.
+
+Place the radiators by clicking a suggestion chip (*cone* / *port*), or with *+ Cone* or
+*+ Port* followed by a click on the model. A click only counts if the camera did not move,
+so orbiting stays possible. **Use as Vb** copies the measured or estimated volume into the
+box. Several cones on one model are driven together as one driver; a note says so.
+
+Uploads are stored under `runs/uploads/<id>/` on the server. A design or link that
+references an upload only works on the server that holds the file.
+
+## Validating against your own exports
+
+1. Put pairs into `python/tests/fixtures/enclosure/`:
+   - `<name>.json`: the enclosure design for the same driver and box.
+   - `<name>.csv` (or `.txt` / `.tsv`): exported from VituixCAD or WinISD.
+2. Run:
+
+   ```sh
+   python/.venv/bin/pytest python/tests/test_enclosure_fixtures.py
+   ```
+
+   It is skipped while the folder is empty.
+
+The export needs a header row. Recognised columns (case-insensitive, units in brackets
+are ignored):
+
+| Role       | Header names                                                   |
+| ---------- | -------------------------------------------------------------- |
+| frequency  | `freq`, `frequency`, `f`, `hz` (otherwise the first column)    |
+| SPL (dB)   | `spl`, `magnitude`, `transfer function magnitude`              |
+| \|Z\| (Ω)  | `z`, `impedance`, `\|z\|`, `z_mag`                              |
+| excursion  | `excursion`, `x`, `cone excursion` (mm)                        |
+
+Comma, semicolon (with decimal commas), tab and space separators all work. By default the
+test checks SPL within 0.3 dB, |Z| within 2 % and excursion within 3 %, between the export's
+lowest frequency and 500 Hz. To change that, add a `_fixture` block to the JSON:
+
+```json
+"_fixture": {"f_lo": 15, "f_hi": 300, "spl_tol_db": 0.3, "z_tol": 0.02,
+             "spl_offset_db": 0.0, "normalize_spl": false, "check_excursion": true}
+```
+
+Match the conditions of the export:
+
+- Use the same drive voltage and distance.
+- Use `"space": "half"` for 2π. VituixCAD's enclosure tool is 2π at 2.83 V by default.
+- Use the same Ql, Qa and Qp.
+- Use the same end-correction setting (`ends`).
+
+## Phase 4 (not built): coupled interior and transducer
+
+These parts of the plan are deliberately left out:
+
+- **Coupled interior FEM with an electrodynamic transducer**: BEAT Engine ≥ 0.4.0 (contract
+  v3) offers `electrodynamic_transducer` components and `radiation_impedance_matrix`
+  outputs. It would replace the lumped box with an interior acoustic FEM coupled to the
+  exterior BEM. That needs gmsh tetrahedral meshes of the cavity, and Julia, so it is
+  cloud-only here.
+- **Cheaper interim step: a 1-D transmission line for the interior**. Add a
+  `box.interior: lumped | tline` switch. The box branch would become a lossy line,
+  Za_b = −j(ρc/S)·cot(kL), damped with Qa. That captures the standing waves along the
+  depth of tall or deep cabinets that a lumped Cab cannot show.
+
+## Tests
+
+| Command | What it checks |
+| --- | --- |
+| `cargo test -p horn-lem` | set A ↔ B round trip; closed box against a second-order high-pass (0.05 dB) and its group delay (2 %); the impedance peak at Fs√(1+α); η0 against the passband; the excursion asymptote; vented Fb ↔ L_p; the impedance minimum at Fb; B4 ripple and the 24 dB/oct slope; port/cone cancellation; passive-radiator acoustic and mechanical sets agree; piston small-ka limits; tabulated piston = piston mode |
+| `python/.venv/bin/pytest python/tests/test_enclosure*.py python/tests/test_cabinet_mesh.py python/tests/test_uploads.py` | CLI, server, cabinet tags and areas, enclosure jobs and caching with a monopole backend, uploads |
+| `node web/tests/box_smoke.mjs http://127.0.0.1:8765/ [--simulate] [--upload] [--backend rust]` | the browser flow, with screenshots in `.context/shots` |

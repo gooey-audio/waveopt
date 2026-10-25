@@ -1,0 +1,89 @@
+//! Built-in starting enclosures.
+
+use super::design::*;
+use super::drivers;
+
+/// All presets, in UI order.
+pub fn all() -> Vec<EnclosureDesign> {
+    vec![vented_20l(), closed_10l(), pr_sub(), infinite_baffle()]
+}
+
+/// Look up a preset by name.
+pub fn by_name(name: &str) -> Option<EnclosureDesign> {
+    all().into_iter().find(|d| d.name == name)
+}
+
+fn driver(name: &str) -> Driver {
+    drivers::by_name(name).expect("built-in driver").driver
+}
+
+fn base(name: &str, drv: &str, box_: BoxSpec, cabinet: Cabinet) -> EnclosureDesign {
+    EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver: driver(drv), box_, cabinet, sim: SimSpec::default() }
+}
+
+/// 7" woofer, 20 L tuned to 40 Hz with one front 50 mm port.
+pub fn vented_20l() -> EnclosureDesign {
+    base(
+        "Vented 20 L",
+        "Dayton Audio RS180-8",
+        BoxSpec { box_type: BoxType::Vented, vb: 20.0, ql: 7.0, fb: Some(40.0), ..BoxSpec::default() },
+        Cabinet { width: 220.0, height: 380.0, depth: 320.0, driver_y: 70.0, port_y: -120.0, ..Cabinet::default() },
+    )
+}
+
+/// 6.5" woofer, 10 L sealed (Qtc ≈ 0.8).
+pub fn closed_10l() -> EnclosureDesign {
+    base(
+        "Closed 10 L",
+        "SB Acoustics SB17NRX2C35-8",
+        BoxSpec { box_type: BoxType::Closed, vb: 10.0, fill: Fill::Light, qa: 20.0, ..BoxSpec::default() },
+        Cabinet { width: 200.0, height: 320.0, depth: 240.0, driver_y: 30.0, ..Cabinet::default() },
+    )
+}
+
+/// 10" subwoofer with a 10" passive radiator in 40 L.
+pub fn pr_sub() -> EnclosureDesign {
+    let pr = drivers::radiators().into_iter().next().expect("built-in radiator").pr;
+    let mut d = base(
+        "PR sub",
+        "Dayton Audio RSS265HF-4",
+        BoxSpec { box_type: BoxType::PassiveRadiator, vb: 40.0, fill: Fill::Light, qa: 30.0, pr, ..BoxSpec::default() },
+        Cabinet { width: 380.0, height: 420.0, depth: 380.0, edge_radius: 15.0, driver_y: 0.0, port_y: 0.0, ..Cabinet::default() },
+    );
+    d.box_.port.position = PortPosition::Rear;
+    d.sim.f_hi = 1000.0;
+    d
+}
+
+/// 7" Revelator on a large baffle with no box loading (free-air Q).
+pub fn infinite_baffle() -> EnclosureDesign {
+    base(
+        "Infinite baffle",
+        "Scan-Speak 18W/8531G00",
+        BoxSpec { box_type: BoxType::InfiniteBaffle, vb: 0.0, ..BoxSpec::default() },
+        Cabinet { width: 600.0, height: 900.0, depth: 300.0, edge_radius: 20.0, driver_y: 100.0, ..Cabinet::default() },
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn presets_validate_and_round_trip() {
+        for p in all() {
+            p.validate().unwrap_or_else(|e| panic!("{}: {e:?}", p.name));
+            let s = serde_json::to_string(&p).unwrap();
+            assert!(s.contains("\"box\":{\"type\""), "{s}");
+            let q: EnclosureDesign = serde_json::from_str(&s).unwrap();
+            assert_eq!(p, q);
+        }
+    }
+
+    #[test]
+    fn partial_json_uses_defaults() {
+        let d: EnclosureDesign = serde_json::from_str(r#"{"kind":"enclosure","box":{"type":"vented","vb":25,"fb":35}}"#).unwrap();
+        assert_eq!(d.box_.box_type, BoxType::Vented);
+        assert!(d.validate().is_ok(), "{:?}", d.validate());
+    }
+}

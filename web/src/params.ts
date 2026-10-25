@@ -2,8 +2,14 @@
 
 export type Design = Record<string, any>;
 
+/** Optional accessors for fields that are not a plain JSON path. */
+interface Access {
+  get?: (d: Design) => any;
+  set?: (d: Design, v: any) => void;
+}
+
 export type Field =
-  | {
+  | ({
       kind: "range";
       path: string;
       label: string;
@@ -14,9 +20,11 @@ export type Field =
       hint: string;
       when?: (d: Design) => boolean;
       int?: boolean;
-    }
-  | { kind: "select"; path: string; label: string; options: [string, string][]; hint: string; when?: (d: Design) => boolean; numeric?: boolean }
-  | { kind: "toggle"; path: string; label: string; hint: string; when?: (d: Design) => boolean };
+      /** Logarithmic slider (min must be > 0). */
+      log?: boolean;
+    } & Access)
+  | ({ kind: "select"; path: string; label: string; options: [string, string][]; hint: string; when?: (d: Design) => boolean; numeric?: boolean } & Access)
+  | ({ kind: "toggle"; path: string; label: string; hint: string; when?: (d: Design) => boolean } & Access);
 
 export interface Group {
   id: string;
@@ -24,7 +32,17 @@ export interface Group {
   hint?: string;
   open?: boolean;
   fields: Field[];
-  custom?: "creases";
+  custom?: "creases" | "cabinet";
+  when?: (d: Design) => boolean;
+}
+
+export function getField(d: Design, f: Field, path = f.path): any {
+  return f.get ? f.get(d) : getPath(d, path);
+}
+
+export function setField(d: Design, f: Field, v: any, path = f.path): void {
+  if (f.set) f.set(d, v);
+  else setPath(d, path, v);
 }
 
 export function getPath(obj: Design, path: string): any {

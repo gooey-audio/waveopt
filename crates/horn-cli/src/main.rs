@@ -8,6 +8,7 @@
 
 use clap::{Parser, Subcommand};
 
+mod enclosure;
 mod wg;
 
 #[derive(Parser)]
@@ -69,6 +70,10 @@ enum Commands {
     /// Baffle-mounted waveguide designs (JSON in mm/deg)
     #[command(subcommand)]
     Wg(wg::WgCommand),
+
+    /// Loudspeaker enclosures: driver + box lumped model (JSON, catalogue units)
+    #[command(subcommand, name = "box")]
+    Box(enclosure::BoxCommand),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -97,6 +102,9 @@ fn main() -> anyhow::Result<()> {
         }
         Commands::Wg(cmd) => {
             wg::run(cmd)?;
+        }
+        Commands::Box(cmd) => {
+            enclosure::run(cmd)?;
         }
     }
 

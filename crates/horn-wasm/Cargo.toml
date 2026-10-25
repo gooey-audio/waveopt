@@ -10,6 +10,7 @@ crate-type = ["cdylib", "rlib"]
 [dependencies]
 horn-geometry = { path = "../horn-geometry" }
 horn-mesh = { path = "../horn-mesh" }
+horn-lem = { path = "../horn-lem" }
 serde.workspace = true
 serde_json.workspace = true
 wasm-bindgen = "0.2"

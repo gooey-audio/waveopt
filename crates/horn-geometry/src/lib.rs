@@ -5,6 +5,7 @@
 //! freeform profiles.
 
 pub mod axisymmetric;
+pub mod enclosure;
 pub mod error;
 pub mod params;
 pub mod profile;

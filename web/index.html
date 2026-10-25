@@ -10,6 +10,10 @@
     <div id="app">
       <header class="topbar">
         <div class="brand"><span class="logo"></span>WaveOpt Studio</div>
+        <div class="seg" id="kind-mode" title="Design family">
+          <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
+          <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
+        </div>
         <select id="preset" title="Start from a preset"></select>
         <input id="design-name" class="name" spellcheck="false" title="Design name" />
         <div class="spacer"></div>
@@ -26,7 +30,7 @@
           <div id="viewport"></div>
           <div class="view-toolbar">
             <div class="seg" id="view-mode">
-              <button data-mode="print" class="on" title="The part you will print">Print part</button>
+              <button data-mode="print" class="on" title="The part you will print (enclosure: the cabinet preview)">Print part</button>
               <button data-mode="bem" title="The closed body the BEM solver sees (symmetry-reduced)">Sim mesh</button>
             </div>
             <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
@@ -44,6 +48,7 @@
         <div id="profile" class="profile"></div>
       </main>
       <section id="results" class="results"></section>
+      <section id="box-results" class="results" hidden></section>
     </div>
     <div id="toast" class="toast" hidden></div>
     <script type="module" src="/src/main.ts"></script>

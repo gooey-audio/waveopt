@@ -3,6 +3,13 @@
 Jobs stream progress events (one per solved frequency) so the UI can fill
 in plots while the solve runs. Results are cached on disk by a hash of the
 design, tier and solver.
+
+Enclosure designs run one BEM solve per radiator group (cone, then port or
+passive radiator) on the cabinet mesh, turn the results into a radiation
+load (acoustic impedances and on-axis transfers) for the lumped model and
+superpose the radiators with the lumped volume velocities. Their cache key
+covers only what the radiation depends on (cabinet, radiators, distance),
+so driver and box edits reuse the BEM solve.
 """
 
 from __future__ import annotations
@@ -19,14 +26,14 @@ from typing import Protocol
 
 import numpy as np
 
-from . import geometry, metrics
-from .beat.request import C, TAG_NAMES, SolveSpec
+from . import enclosure_metrics, geometry, metrics
+from .beat.request import C, SolveSpec, tag_name
 from .config import RUNS_DIR
 
 log = logging.getLogger(__name__)
 
-METRICS_VERSION = 5
-MESH_VERSION = 3  # symmetry detection and actual per-tag edge diagnostics
+METRICS_VERSION = 6  # enclosure jobs (radiation load + lumped superposition)
+MESH_VERSION = 4  # cabinet meshes with imprinted radiators
 
 
 def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:
@@ -34,8 +41,10 @@ def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:
 
 
 TIERS: dict[str, dict] = {
-    "quick": {"mesh": "quick", "freqs": tier_frequencies(400, 16000, 16), "step": 5.0, "label": "Quick (16 freqs to 16 kHz)"},
-    "full": {"mesh": "full", "freqs": tier_frequencies(250, 20000, 32), "step": 5.0, "label": "Full (32 freqs to 20 kHz)"},
+    "quick": {"kind": "waveguide", "mesh": "quick", "freqs": tier_frequencies(400, 16000, 16), "step": 5.0, "label": "Quick (16 freqs to 16 kHz)"},
+    "full": {"kind": "waveguide", "mesh": "full", "freqs": tier_frequencies(250, 20000, 32), "step": 5.0, "label": "Full (32 freqs to 20 kHz)"},
+    "lf-quick": {"kind": "enclosure", "mesh": "lf-quick", "freqs": tier_frequencies(20, 2000, 24), "step": 10.0, "label": "LF quick · 24 freqs to 2 kHz"},
+    "lf-full": {"kind": "enclosure", "mesh": "lf-full", "freqs": tier_frequencies(20, 3000, 48), "step": 10.0, "label": "LF full · 48 freqs to 3 kHz"},
 }
 
 
@@ -47,7 +56,7 @@ def mesh_resolution(summary: dict, max_frequency_hz: float) -> dict:
         guideline_hz = C / (6 * edge_m)
         tags.append({
             "tag": int(tag),
-            "name": TAG_NAMES.get(int(tag), f"tag{tag}"),
+            "name": tag_name(int(tag)),
             "max_edge_mm": edge_mm,
             "elements_per_wavelength": C / (max_frequency_hz * edge_m),
             "kh": 2 * np.pi * max_frequency_hz * edge_m / C,
@@ -171,8 +180,12 @@ class JobManager:
             raise ValueError(f"unknown tier {tier}")
         if backend not in self.backends:
             raise ValueError(f"unknown backend {backend}")
+        kind = geometry.kind_of(design)
+        if TIERS[tier].get("kind", "waveguide") != kind:
+            raise ValueError(f"tier {tier} is for {TIERS[tier].get('kind')} designs, not {kind}")
         family = getattr(self.backends[backend], "family", backend)
-        key = geometry.design_hash(design, tier, family, METRICS_VERSION, MESH_VERSION, TIERS[tier])
+        what = radiation_key(design) if kind == "enclosure" else design
+        key = geometry.design_hash(what, tier, family, METRICS_VERSION, MESH_VERSION, TIERS[tier])
         job = Job(id=uuid.uuid4().hex[:12], design=design, tier=tier, backend=backend, key=key)
         with self._lock:
             if supersede:
@@ -223,6 +236,12 @@ class JobManager:
             job.state = "cancelled"
             job.emit("cancelled")
             return
+        if geometry.is_enclosure(job.design):
+            self._run_enclosure(job)
+        else:
+            self._run_waveguide(job)
+
+    def _run_waveguide(self, job: Job) -> None:
         tier = TIERS[job.tier]
         job.state = "meshing"
         job.emit("status", stage="meshing", message="Meshing BEM body…")
@@ -295,6 +314,129 @@ class JobManager:
             analysis["notes_bad"].insert(0, resolution["warning"])
         return analysis
 
+    # -- enclosures ------------------------------------------------------
+    def _run_enclosure(self, job: Job) -> None:
+        tier = TIERS[job.tier]
+        job.state = "meshing"
+        job.emit("status", stage="meshing", message="Meshing the cabinet…")
+        bem = geometry.bem_mesh(job.design, tier["mesh"])
+        bem["summary"]["resolution"] = mesh_resolution(bem["summary"], max(tier["freqs"]))
+        job.emit("mesh", summary=bem["summary"], sizing=bem["sizing"], radiators=bem["radiators"])
+        backend = self.backends[job.backend]
+        st = backend.status()
+        if st.get("state") != "ready":
+            job.emit("status", stage="warming", message=f"Solver is starting: {st.get('message', '')}")
+            backend.start()
+        freqs = tier["freqs"]
+        ordered = [freqs[i] for i in progressive_order(len(freqs))]
+        groups = _radiator_groups(bem["radiators"])
+        distance = float(job.design.get("sim", {}).get("distance", 1.0))
+        axis = _axis_point(bem["radiators"], distance)
+        total = len(freqs) * len(groups)
+        job.state = "solving"
+        raw: dict[str, list[dict]] = {}
+        t_solve = 0.0
+        for role, g in groups.items():
+            job.emit("status", stage="solving", message=f"Solving the {role} ({len(freqs)} frequencies) on {backend.label}…")
+            spec = SolveSpec(
+                frequencies_hz=ordered,
+                symmetry=bem["mesh"]["symmetry"],
+                step_deg=tier["step"],
+                distance_m=distance,
+                velocities={t: 1.0 for t in g["tags"]},
+                extra_points_m=[axis],
+            )
+            rows: list[dict] = []
+            raw[role] = rows
+
+            def on_result(r: dict, role=role, g=g, rows=rows) -> None:
+                row = _stage_row(r, g, groups)
+                rows.append(row)
+                job.results.append(row)
+                job.emit(
+                    "freq",
+                    freq=row["freq"],
+                    stage=role,
+                    h_axis_db=round(float(20 * np.log10(max(abs(row["h_axis"]), 1e-12) / 20e-6)), 2),
+                    za_self=[row["za"][role].real, row["za"][role].imag],
+                    done=len(job.results),
+                    total=total,
+                    elapsed_s=round(r.get("elapsed_s", 0.0), 2),
+                )
+
+            try:
+                summary = backend.solve(bem, spec, on_result, job.cancel)
+            except Exception:
+                if job.cancel.is_set():
+                    job.state = "cancelled"
+                    job.emit("cancelled")
+                    return
+                raise
+            if job.cancel.is_set() and len(rows) < len(freqs):
+                job.state = "cancelled"
+                job.emit("cancelled")
+                return
+            t_solve += summary["elapsed_s"]
+            angles = np.asarray(summary["layout"]["angles_deg"], float)
+        data = {
+            "kind": "enclosure",
+            "design": job.design,
+            "tier": job.tier,
+            "backend": job.backend,
+            "angles": angles.tolist(),
+            "radiators": bem["radiators"],
+            "mesh": bem["summary"],
+            "distance_m": distance,
+            "solve_s": t_solve,
+            "stages": {role: [_encode_row(r) for r in sorted(rows, key=lambda r: r["freq"])] for role, rows in raw.items()},
+        }
+        job.analysis = self._analyze_enclosure(job.design, data)
+        try:
+            self._cache_path(job.key).write_text(json.dumps(data))
+        except OSError:  # pragma: no cover
+            log.warning("could not write cache")
+        job.emit("analysis", analysis=job.analysis, solve_s=round(t_solve, 1))
+        job.state = "done"
+        job.emit("done")
+
+    @staticmethod
+    def _analyze_enclosure(design: dict, data: dict) -> dict:
+        stages = {role: [_decode_row(r) for r in rows] for role, rows in data["stages"].items()}
+        load = _radiation_load(stages, data["distance_m"])
+        lem = geometry.lem_solve(design, load)
+        freqs = np.asarray(load["frequencies"])
+        # Lumped volume velocities on the BEM grid for the orbit superposition.
+        grid = {**design, "sim": {**design.get("sim", {}), "f_lo": float(freqs[0]), "f_hi": float(freqs[-1]), "n": len(freqs)}}
+        at = geometry.lem_solve(grid) if len(freqs) >= 8 else None
+        angles = np.asarray(data["angles"], float)
+        if at is not None:
+            ud = _decode_complex(at["ud"])
+            up = _decode_complex(at["up"])
+            cone = stages["cone"]
+            ph = ud[:, None] * np.array([r["h"] for r in cone]) / cone[0]["area"]
+            pv = ud[:, None] * np.array([r["v"] for r in cone]) / cone[0]["area"]
+            if "port" in stages:
+                port = stages["port"]
+                ph = ph + up[:, None] * np.array([r["h"] for r in port]) / port[0]["area"]
+                pv = pv + up[:, None] * np.array([r["v"] for r in port]) / port[0]["area"]
+        else:
+            ph = pv = np.zeros((0, len(angles)), complex)
+            freqs = np.zeros(0)
+        analysis = enclosure_metrics.analyze(lem, freqs, angles, ph, pv, design.get("sim", {}).get("space", "half"))
+        analysis["load"] = load
+        analysis["lem"] = lem
+        analysis["radiators"] = data["radiators"]
+        analysis["mesh_resolution"] = data["mesh"].get("resolution")
+        res = data["mesh"].get("resolution") or {}
+        if res.get("warning"):
+            analysis["notes_bad"].insert(0, res["warning"])
+        for w in data["mesh"].get("warnings", []):
+            analysis["notes_bad"].insert(0, w)
+        cones = [r for r in data["radiators"] if r["role"] == "cone"]
+        if len(cones) > 1 or (cones and cones[0].get("count", 1) > 1):
+            analysis["notes_bad"].append("Several cones are placed: they are driven together as one driver whose Sd is the driver's; the BEM spreads its output over all cone areas.")
+        return analysis
+
     def _cache_path(self, key: str) -> Path:
         return self.cache_dir / f"{key}.json"
 
@@ -326,6 +468,24 @@ class JobManager:
         except (OSError, json.JSONDecodeError):
             return False
         job.cached = True
+        if data.get("kind") == "enclosure":
+            job.emit("mesh", summary=data.get("mesh"), sizing=None, radiators=data.get("radiators"))
+            n = sum(len(v) for v in data["stages"].values())
+            for role, rows in data["stages"].items():
+                for r in rows:
+                    job.results.append(r)
+                    job.emit("freq", freq=r["freq"], stage=role, done=len(job.results), total=n, elapsed_s=0.0)
+            try:
+                job.analysis = self._analyze_enclosure(job.design, data)
+            except geometry.GeometryError as exc:
+                job.state = "error"
+                job.error = str(exc)
+                job.emit("error", message=str(exc))
+                return True
+            job.emit("analysis", analysis=job.analysis, solve_s=data.get("solve_s"), cached=True)
+            job.state = "done"
+            job.emit("done")
+            return True
         job.emit("mesh", summary=data.get("mesh"), sizing=None)
         throat_area = data["throat_area"]
         for r in data["results"]:
@@ -346,3 +506,93 @@ class JobManager:
         job.state = "done"
         job.emit("done")
         return True
+
+
+# ---------------------------------------------------------------- enclosures
+def radiation_key(design: dict) -> dict:
+    """The parts of an enclosure design the BEM radiation depends on."""
+    from . import cabinet
+
+    c = design.get("cabinet", {})
+    geo = {k: c.get(k) for k in ("source", "width", "height", "depth", "edge_radius", "upload")}
+    return {"cabinet": geo, "radiators": cabinet.radiators(design), "distance": design.get("sim", {}).get("distance", 1.0)}
+
+
+def _radiator_groups(radiators: list[dict]) -> dict[str, dict]:
+    """Radiators driven together per solve: all cones, then all ports."""
+    out: dict[str, dict] = {}
+    for role in ("cone", "port"):
+        rs = [r for r in radiators if r["role"] == role]
+        if rs:
+            out[role] = {"tags": [r["tag"] for r in rs], "area": float(sum(r["area_m2"] for r in rs))}
+    return out
+
+
+def _axis_point(radiators: list[dict], distance: float) -> list[float]:
+    """Listening point on the axis of the (first) cone."""
+    cone = next(r for r in radiators if r["role"] == "cone")
+    c = np.asarray(cone["centre_m"], float)
+    n = np.asarray(cone["normal"], float)
+    return (c + distance * n / np.linalg.norm(n)).tolist()
+
+
+def _stage_row(r: dict, g: dict, groups: dict[str, dict]) -> dict:
+    """Per-frequency result of one radiator group driven at unit velocity:
+    pressures per unit volume velocity and acoustic impedances
+    Za_lk = F_l / (A_l A_k) for every group l."""
+    area = g["area"]
+    force = r.get("force_by_tag") or {}
+    za = {}
+    for role, gl in groups.items():
+        f_l = sum(force.get(t, 0j) for t in gl["tags"]) if force else None
+        if f_l is not None and any(t in force for t in gl["tags"]):
+            za[role] = complex(f_l) / (gl["area"] * area)
+    own = next(k for k, v in groups.items() if v is g)
+    if own not in za:  # backends without per-tag forces: mechanical impedance F/v
+        za[own] = complex(r.get("z", np.nan)) / (area * area)
+    extra = r.get("extra")
+    h_axis = complex(extra[0]) / area if extra is not None and len(extra) else complex("nan")
+    return {"freq": float(r["freq"]), "h": np.asarray(r["h"]), "v": np.asarray(r["v"]), "h_axis": h_axis, "za": za, "area": area}
+
+
+def _encode_row(r: dict) -> dict:
+    return {
+        "freq": r["freq"],
+        "area": r["area"],
+        "h": _encode_complex(r["h"]),
+        "v": _encode_complex(r["v"]),
+        "h_axis": [r["h_axis"].real, r["h_axis"].imag],
+        "za": {k: [v.real, v.imag] for k, v in r["za"].items()},
+    }
+
+
+def _decode_row(r: dict) -> dict:
+    return {
+        "freq": r["freq"],
+        "area": r["area"],
+        "h": _decode_complex(r["h"]),
+        "v": _decode_complex(r["v"]),
+        "h_axis": complex(*r["h_axis"]),
+        "za": {k: complex(*v) for k, v in r["za"].items()},
+    }
+
+
+def _radiation_load(stages: dict[str, list[dict]], distance: float) -> dict:
+    """Radiation table for `horn-cli box solve --radiation-load`."""
+    cone = sorted(stages["cone"], key=lambda r: r["freq"])
+    port = sorted(stages.get("port", []), key=lambda r: r["freq"])
+    c2 = lambda z: [float(np.real(z)), float(np.imag(z))]
+    load = {
+        "frequencies": [r["freq"] for r in cone],
+        "za": {"cone": [c2(r["za"]["cone"]) for r in cone]},
+        "h_axis": {"cone": [c2(r["h_axis"]) for r in cone]},
+        "distance_m": distance,
+    }
+    if port:
+        load["za"]["port"] = [c2(r["za"]["port"]) for r in port]
+        load["h_axis"]["port"] = [c2(r["h_axis"]) for r in port]
+        if all("port" in r["za"] for r in cone):
+            # Reciprocity: Za_cp = Za_pc; average the two estimates.
+            pc = [0.5 * (a["za"]["port"] + (b["za"].get("cone", a["za"]["port"]))) for a, b in zip(cone, port)]
+            load["za"]["cone_port"] = [c2(z) for z in pc]
+    return load

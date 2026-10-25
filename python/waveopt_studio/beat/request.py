@@ -3,6 +3,8 @@
 Mesh conventions (from horn-cli `wg bem`): millimetres, triangles wound
 counter-clockwise seen from the air (normals out of the solid), tag 2 is
 the throat source disk (unit normal velocity), every other tag is rigid.
+Cabinet meshes (enclosures) drive one radiator tag per solve instead:
+cones are tags 10+i, ports / passive radiators 20+j (`SolveSpec.velocities`).
 """
 
 from __future__ import annotations
@@ -13,7 +15,19 @@ from dataclasses import dataclass, field
 import numpy as np
 
 SOURCE_TAG = 2
-TAG_NAMES = {1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer"}
+TAG_NAMES = {1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port"}
+TAG_CONE, TAG_PORT = 10, 20
+
+
+def tag_name(tag: int) -> str:
+    """Physical name of a mesh tag (cabinet radiators: cone, cone2, port, port2, ...)."""
+    tag = int(tag)
+    if tag in TAG_NAMES:
+        return TAG_NAMES[tag]
+    for base, name in ((TAG_CONE, "cone"), (TAG_PORT, "port")):
+        if base <= tag < base + 10:
+            return name if tag == base else f"{name}{tag - base + 1}"
+    return f"tag{tag}"
 RHO = 1.21
 C = 343.0
 PHASOR = "exp(+i omega t)"
@@ -34,7 +48,7 @@ def pack_mesh(vertices, triangles, tags) -> dict:
     t = np.asarray(triangles, dtype=np.int64).reshape(-1, 3)
     g = np.asarray(tags, dtype=np.int64).reshape(-1)
     used = sorted(set(int(x) for x in np.unique(g)))
-    names = {TAG_NAMES.get(tag, f"tag{tag}"): [tag, 2] for tag in used}
+    names = {tag_name(tag): [tag, 2] for tag in used}
     return {
         "schema_version": 1,
         "points": _pack(v, "<f8"),
@@ -67,6 +81,17 @@ class SolveSpec:
     translation_m: tuple[float, float, float] = (0.0, 0.0, 0.0)
     extra_points_m: list[list[float]] = field(default_factory=list)
     extra_options: dict = field(default_factory=dict)
+    #: Normal velocity (m/s) per driven tag; every other tag is rigid.
+    velocities: dict[int, complex] = field(default_factory=lambda: {SOURCE_TAG: 1.0})
+
+    def driven_tag(self) -> int:
+        """The single driven tag (BEAT requests support one moving boundary)."""
+        if len(self.velocities) != 1:
+            raise ValueError("BEAT requests drive exactly one tag per solve")
+        tag, v = next(iter(self.velocities.items()))
+        if abs(complex(v) - 1.0) > 1e-12:
+            raise ValueError("BEAT requests drive the source at unit velocity")
+        return int(tag)
 
 
 def build_request(vertices, triangles, tags, spec: SolveSpec, *, cancel_path: str | None = None) -> tuple[dict, dict]:
@@ -74,8 +99,9 @@ def build_request(vertices, triangles, tags, spec: SolveSpec, *, cancel_path: st
     angles, horizontal, vertical = arc_points(spec.distance_m, spec.step_deg)
     points = np.vstack([horizontal, vertical] + ([np.asarray(spec.extra_points_m, float)] if spec.extra_points_m else []))
     tags_arr = np.asarray(tags)
-    if not np.any(tags_arr == SOURCE_TAG):
-        raise ValueError("mesh has no source (tag 2) triangles")
+    source = spec.driven_tag()
+    if not np.any(tags_arr == source):
+        raise ValueError(f"mesh has no source (tag {source}) triangles")
     compiled = {
         "id": "system:waveopt",
         "name": "WaveOpt waveguide",
@@ -109,7 +135,7 @@ def build_request(vertices, triangles, tags, spec: SolveSpec, *, cancel_path: st
                 "name": "Throat source",
                 "kind": "moving",
                 "region_id": "region:air",
-                "group": {"mesh_id": "mesh:body", "dimension": 2, "tag": SOURCE_TAG, "name": "source"},
+                "group": {"mesh_id": "mesh:body", "dimension": 2, "tag": source, "name": tag_name(source)},
                 "parameters": {},
             }
         ],

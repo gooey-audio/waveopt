@@ -1,18 +1,47 @@
 import "./styles.css";
 
-import init, { bem_mesh, check_json, normalize_json, presets_json, print_mesh, profile_json, validate_json } from "./pkg/horn_wasm.js";
+import init, {
+  bem_mesh,
+  cabinet_preview,
+  check_json,
+  driver_presets_json,
+  enclosure_presets_json,
+  lem_solve,
+  lem_solve_with_load,
+  lem_validate_json,
+  normalize_json,
+  presets_json,
+  print_mesh,
+  profile_json,
+  validate_json,
+} from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { CREASE_FIELDS, GROUPS, getPath, setPath, type Design, type Field } from "./params";
+import { boxGroups, type DriverPreset, type RadiatorPreset } from "./box_params";
+import { BoxResultsPanel } from "./box_results";
+import { BoxSketch } from "./box_sketch";
+import { CabinetUpload } from "./cabinet_upload";
+import type { LemResponse } from "./lem";
+import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type Field, type Group } from "./params";
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
 import { Viewer, type ViewMode } from "./viewer";
 
+type Kind = "waveguide" | "enclosure";
+
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let presets: Design[] = [];
+let boxPresets: Design[] = [];
+let drivers: DriverPreset[] = [];
+let radiators: RadiatorPreset[] = [];
 let design: Design;
+let lem: LemResponse | null = null;
+let builtKind: Kind | null = null;
+const lastByKind: Partial<Record<Kind, Design>> = {};
+const kindOf = (d: Design | undefined): Kind => (d?.kind === "enclosure" ? "enclosure" : "waveguide");
+const kind = () => kindOf(design);
 const undoStack: string[] = [];
 const redoStack: string[] = [];
 let lastCommitted = "";
@@ -44,6 +73,7 @@ function commit() {
 function restore(s: string) {
   design = JSON.parse(s);
   lastCommitted = s;
+  ensureKindUi();
   syncInputs();
   update(true);
   updateUndoButtons();
@@ -76,7 +106,7 @@ function designFromHash(): Design | null {
 
 /** Fill fields added since a design was saved with their defaults. */
 function normalized(d: Design): Design {
-  if (typeof d.reference === "string") return d;
+  if (typeof d.reference === "string" || kindOf(d) === "enclosure") return d;
   try {
     return JSON.parse(normalize_json(JSON.stringify(d)));
   } catch {
@@ -103,6 +133,7 @@ function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) =>
   row.appendChild(lab);
   const b: Bound = { field, path, row, inputs: [] };
   if (field.kind === "range") {
+    const log = !!field.log && field.min > 0;
     const num = document.createElement("input");
     num.type = "number";
     num.min = String(field.min);
@@ -111,16 +142,22 @@ function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) =>
     num.title = field.hint + (field.unit ? ` (${field.unit})` : "");
     const rng = document.createElement("input");
     rng.type = "range";
-    rng.min = String(field.min);
-    rng.max = String(field.max);
-    rng.step = String(field.step);
+    rng.min = log ? "0" : String(field.min);
+    rng.max = log ? String(LOG_STEPS) : String(field.max);
+    rng.step = log ? "1" : String(field.step);
     rng.title = field.hint;
     const parse = (s: string) => (field.int ? Math.round(+s) : +s);
+    const fromSlider = (s: string) => {
+      if (!log) return parse(s);
+      const v = field.min * (field.max / field.min) ** (+s / LOG_STEPS);
+      return +(Math.round(v / field.step) * field.step).toFixed(6);
+    };
     rng.addEventListener("input", () => {
-      num.value = rng.value;
-      onSet(parse(rng.value), false);
+      const v = fromSlider(rng.value);
+      num.value = String(v);
+      onSet(v, false);
     });
-    rng.addEventListener("change", () => onSet(parse(rng.value), true));
+    rng.addEventListener("change", () => onSet(fromSlider(rng.value), true));
     num.addEventListener("change", () => {
       const v = parse(num.value);
       if (Number.isFinite(v)) onSet(v, true);
@@ -150,24 +187,41 @@ function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) =>
   return b;
 }
 
-function onParam(path: string, v: any, final: boolean) {
-  setPath(design, path, v);
-  if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
+const LOG_STEPS = 1000;
+
+function onParam(field: Field, path: string, v: any, final: boolean) {
+  setField(design, field, v, path);
+  if (kind() === "enclosure") {
+    // Editing a datasheet value turns the driver into a custom one.
+    if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
+    if (field.kind !== "range" || final || path.startsWith("driver.")) syncInputs();
+  } else if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
 }
 
 let creaseHost: HTMLElement | null = null;
+let cabinetHost: HTMLElement | null = null;
+const groupEls: { group: Group; el: HTMLElement }[] = [];
+
+function schema(): Group[] {
+  return kind() === "enclosure" ? boxGroups(drivers, radiators, () => lem) : GROUPS;
+}
 
 function buildParams() {
   const host = $("params");
   host.replaceChildren();
   bound.length = 0;
-  for (const g of GROUPS) {
+  groupEls.length = 0;
+  creaseHost = null;
+  cabinetHost = null;
+  builtKind = kind();
+  for (const g of schema()) {
     const det = document.createElement("details");
     det.className = "group";
     det.open = !!g.open;
+    groupEls.push({ group: g, el: det });
     const sum = document.createElement("summary");
     sum.textContent = g.title;
     if (g.hint) {
@@ -184,9 +238,14 @@ function buildParams() {
       body.appendChild(creaseHost);
     }
     for (const f of g.fields) {
-      const b = fieldRow(f, f.path, (v, fin) => onParam(f.path, v, fin));
+      const b = fieldRow(f, f.path, (v, fin) => onParam(f, f.path, v, fin));
       body.appendChild(b.row);
       bound.push(b);
+      // Upload controls sit right under the cabinet source selector.
+      if (g.custom === "cabinet" && f.path === "cabinet.source") {
+        cabinetHost = document.createElement("div");
+        body.appendChild(cabinetHost);
+      }
     }
     if (g.id === "mount") {
       const btns = document.createElement("div");
@@ -210,11 +269,46 @@ function buildParams() {
     host.appendChild(det);
   }
   buildCreases();
+  if (cabinetHost) upload.mount(cabinetHost);
   syncInputs();
 }
 
+/** Rebuild the panel and mode switch when the design family changed. */
+function ensureKindUi() {
+  const k = kind();
+  document.querySelectorAll<HTMLButtonElement>("#kind-mode button").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
+  document.body.dataset.kind = k;
+  if (builtKind !== k) {
+    lem = null;
+    buildParams();
+    fillPresets();
+    viewer.resetFrame();
+  }
+  ($("results") as HTMLElement).hidden = k !== "waveguide";
+  const printBtn = document.querySelector<HTMLButtonElement>('#view-mode button[data-mode="print"]')!;
+  printBtn.textContent = k === "enclosure" ? "Cabinet" : "Print part";
+  ($("overhang").parentElement as HTMLElement).hidden = k === "enclosure";
+  ($("export") as HTMLButtonElement).title = k === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : "Download a printable STL with mounting holes";
+  if (k !== "enclosure") viewer.onPick(null);
+  ($("box-results") as HTMLElement).hidden = k !== "enclosure";
+}
+
+function switchKind(k: Kind) {
+  if (k === kind()) return;
+  lastByKind[kind()] = design;
+  design = lastByKind[k] ?? structuredClone(k === "enclosure" ? boxPresets[0] : presets[0]);
+  ensureKindUi();
+  buildCreases();
+  syncInputs();
+  update(true);
+  commit();
+}
+
 function buildCreases() {
-  if (!creaseHost) return;
+  if (!creaseHost) {
+    for (let i = bound.length - 1; i >= 0; i--) if (bound[i].path.startsWith("creases.")) bound.splice(i, 1);
+    return;
+  }
   creaseHost.replaceChildren();
   // Remove old crease bindings.
   for (let i = bound.length - 1; i >= 0; i--) if (bound[i].path.startsWith("creases.")) bound.splice(i, 1);
@@ -238,7 +332,7 @@ function buildCreases() {
     box.appendChild(head);
     for (const f of CREASE_FIELDS) {
       const path = `creases.${i}.${f.path}`;
-      const b = fieldRow(f, path, (v, fin) => onParam(path, v, fin));
+      const b = fieldRow(f, path, (v, fin) => onParam(f, path, v, fin));
       box.appendChild(b.row);
       bound.push(b);
     }
@@ -268,15 +362,20 @@ function buildCreases() {
 }
 
 function syncInputs() {
+  for (const { group, el } of groupEls) el.hidden = group.when ? !group.when(design) : false;
   for (const b of bound) {
-    const v = getPath(design, b.path);
     const f = b.field;
+    const v = getField(design, f, b.path);
     b.row.hidden = f.when ? !f.when(design) : false;
     if (f.kind === "range") {
-      const s = v === undefined ? "" : String(+(+v).toFixed(4));
-      for (const inp of b.inputs) if (document.activeElement !== inp || inp.type === "range") inp.value = s;
+      const s = v == null ? "" : String(+(+v).toFixed(4));
+      const log = !!f.log && f.min > 0;
+      for (const inp of b.inputs) {
+        if (inp.type === "range" && log) inp.value = v == null ? "0" : String(Math.round((LOG_STEPS * Math.log(Math.max(f.min, Math.min(f.max, +v)) / f.min)) / Math.log(f.max / f.min)));
+        else if (document.activeElement !== inp || inp.type === "range") inp.value = s;
+      }
     } else if (f.kind === "select" && b.select) {
-      b.select.value = String(v);
+      b.select.value = String(v ?? "");
     } else if (f.kind === "toggle") {
       b.inputs[0].checked = !!v;
     }
@@ -288,6 +387,9 @@ function syncInputs() {
 let viewer: Viewer;
 let profile: ProfileEditor;
 let results: ResultsPanel;
+let boxResults: BoxResultsPanel;
+let sketch: BoxSketch;
+let upload: CabinetUpload;
 
 function update(fine: boolean) {
   if (frameQueued) {
@@ -345,17 +447,95 @@ async function renderReference() {
     errBox.textContent = `Reference unavailable: ${e?.message ?? e}`;
   }
   $("profile").replaceChildren(Object.assign(document.createElement("div"), { className: "empty", textContent: "Profile editing is not available for reference horns." }));
+  $("profile").dataset.view = "message";
   results.renderChecks(null, "Reference horn: no parametric checks.");
   results.renderPrint(null);
 }
 
+/** Enclosure "Sim mesh" view: the cabinet BEM body comes from the server. */
+const boxMeshCache = new Map<string, any>();
+let boxMeshSeq = 0;
+async function renderBoxBem(json: string) {
+  const seq = ++boxMeshSeq;
+  const errBox = $("view-error");
+  const key = JSON.stringify([design.cabinet, design.driver.sd, design.box.type, design.box.port, design.box.pr]);
+  try {
+    let mesh = boxMeshCache.get(key);
+    if (!mesh) {
+      $("mesh-info").textContent = "meshing cabinet on the server…";
+      const b = await api<any>("/api/bem-mesh", { json: { design: JSON.parse(json), tier: "lf-quick" } });
+      mesh = { positions: b.mesh.vertices.flat(), indices: b.mesh.triangles.flat(), tags: b.mesh.tags, symmetry: b.mesh.symmetry, n: b.summary.triangles, radiators: b.radiators };
+      boxMeshCache.set(key, mesh);
+    }
+    if (seq !== boxMeshSeq || viewMode !== "bem" || kind() !== "enclosure") return;
+    viewer.setOverlays([]);
+    viewer.show({ positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices), tags: new Uint8Array(mesh.tags) }, [], mesh.symmetry ?? "off");
+    $("mesh-info").textContent = `cabinet BEM: ${mesh.n} tris (${mesh.symmetry === "x" ? "half" : mesh.symmetry === "xy" ? "quarter" : "full"} model) · ${mesh.radiators.map((r: any) => r.name).join(" + ")}`;
+    errBox.hidden = true;
+  } catch (e: any) {
+    errBox.hidden = false;
+    errBox.textContent = `Cabinet BEM mesh unavailable: ${e?.message ?? e}`;
+  }
+}
+
+function renderBox(fine: boolean) {
+  setLocked(false);
+  ($("export") as HTMLButtonElement).disabled = true;
+  const json = JSON.stringify(design);
+  const errs: string[] = JSON.parse(lem_validate_json(json));
+  const errBox = $("view-error");
+  if (errs.length) {
+    errBox.hidden = false;
+    errBox.textContent = errs.join(" · ");
+    boxResults.render(null, errs.join(" · "));
+    return;
+  }
+  errBox.hidden = true;
+  const isUpload = design.cabinet?.source === "upload";
+  try {
+    if (viewMode === "bem") renderBoxBem(json);
+    else if (isUpload) upload.showMesh(viewer);
+    else {
+      const t0 = performance.now();
+      const m = cabinet_preview(json, fine && !dragging ? 1 : 2);
+      viewer.setOverlays([]);
+      viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, []);
+      $("mesh-info").textContent = `cabinet · ${(m.indices.length / 3).toLocaleString()} tris · ${(performance.now() - t0).toFixed(0)} ms · cone blue, port orange`;
+      m.free();
+    }
+  } catch (e: any) {
+    errBox.hidden = false;
+    errBox.textContent = String(e?.message ?? e);
+  }
+  try {
+    boxResults.render(JSON.parse(lem_solve(json)));
+    lem = boxResults.response;
+  } catch (e: any) {
+    lem = null;
+    errBox.hidden = false;
+    errBox.textContent = String(e?.message ?? e);
+    boxResults.render(null, String(e?.message ?? e));
+  }
+  const host = $("profile");
+  host.dataset.view = "sketch";
+  if (isUpload) upload.renderSketch(host);
+  else sketch.render(host, design, lem);
+}
+
 function render(fine: boolean) {
+  if (kind() === "enclosure") {
+    renderBox(fine);
+    return;
+  }
   if (isReference()) {
     renderReference();
     return;
   }
   setLocked(false);
-  if (!$("profile").querySelector("svg") && !profile.isDragging()) profile.remount($("profile"));
+  if ($("profile").dataset.view !== "profile" && !profile.isDragging()) {
+    profile.remount($("profile"));
+    $("profile").dataset.view = "profile";
+  }
   const json = JSON.stringify(design);
   const errs: string[] = JSON.parse(validate_json(json));
   const errBox = $("view-error");
@@ -402,6 +582,36 @@ function render(fine: boolean) {
 }
 
 // -------------------------------------------------------------------- boot
+let references: { id: string; name: string; available: boolean; description: string; author?: string; license?: string }[] = [];
+
+/** Preset dropdown for the current design family. */
+function fillPresets() {
+  const presetSel = $("preset") as HTMLSelectElement;
+  presetSel.replaceChildren();
+  const o0 = document.createElement("option");
+  o0.textContent = "Presets…";
+  o0.value = "";
+  presetSel.appendChild(o0);
+  const list = kind() === "enclosure" ? boxPresets : presets;
+  list.forEach((p, i) => {
+    const o = document.createElement("option");
+    o.value = String(i);
+    o.textContent = p.name;
+    presetSel.appendChild(o);
+  });
+  if (kind() === "waveguide" && references.length) {
+    const g = document.createElement("optgroup");
+    g.label = "References (compare)";
+    for (const r of references) {
+      const o = document.createElement("option");
+      o.value = `ref:${r.id}`;
+      o.textContent = r.name;
+      o.title = [r.description, r.author && `by ${r.author}`, r.license && `license: ${r.license}`].filter(Boolean).join("\n");
+      g.appendChild(o);
+    }
+    presetSel.appendChild(g);
+  }
+}
 async function loadSavedList() {
   const sel = $("load") as HTMLSelectElement;
   try {
@@ -426,10 +636,37 @@ async function loadSavedList() {
 async function main() {
   await init();
   presets = JSON.parse(presets_json());
+  boxPresets = JSON.parse(enclosure_presets_json());
+  ({ drivers, radiators } = JSON.parse(driver_presets_json()));
   const fromHash = designFromHash();
   design = fromHash ? normalized(fromHash) : structuredClone(presets[0]);
   lastCommitted = JSON.stringify(design);
   viewer = new Viewer($("viewport"));
+  boxResults = new BoxResultsPanel($("box-results"), () => design, (load) => {
+    try {
+      return JSON.parse(lem_solve_with_load(JSON.stringify(design), JSON.stringify(load)));
+    } catch {
+      return null;
+    }
+  });
+  sketch = new BoxSketch((path, v, fin) => {
+    setPath(design, path, v);
+    syncInputs();
+    dragging = !fin;
+    update(fin);
+    if (fin) commit();
+  });
+  upload = new CabinetUpload({
+    design: () => design,
+    changed: (final: boolean) => {
+      syncInputs();
+      update(final);
+      if (final) commit();
+    },
+    viewer: () => viewer,
+    toast,
+    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((design.driver.sd * 100) / Math.PI)),
+  });
   profile = new ProfileEditor($("profile"), (path, v, fin) => {
     setPath(design, path, v);
     syncInputs();
@@ -443,44 +680,27 @@ async function main() {
     update(true);
     commit();
   });
-  buildParams();
+  ensureKindUi();
 
   const presetSel = $("preset") as HTMLSelectElement;
-  const o0 = document.createElement("option");
-  o0.textContent = "Presets…";
-  o0.value = "";
-  presetSel.appendChild(o0);
-  presets.forEach((p, i) => {
-    const o = document.createElement("option");
-    o.value = String(i);
-    o.textContent = p.name;
-    presetSel.appendChild(o);
-  });
   try {
     const refs = await api<{ id: string; name: string; available: boolean; description: string; author?: string; license?: string }[]>("/api/references");
-    const avail = refs.filter((r) => r.available);
-    if (avail.length) {
-      const g = document.createElement("optgroup");
-      g.label = "References (compare)";
-      for (const r of avail) {
-        const o = document.createElement("option");
-        o.value = `ref:${r.id}`;
-        o.textContent = r.name;
-        o.title = [r.description, r.author && `by ${r.author}`, r.license && `license: ${r.license}`].filter(Boolean).join("\n");
-        g.appendChild(o);
-      }
-      presetSel.appendChild(g);
-    }
+    references = refs.filter((r) => r.available);
   } catch {
     /* server optional */
+  }
+  fillPresets();
+  for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#kind-mode button"))) {
+    b.addEventListener("click", () => switchKind(b.dataset.kind as Kind));
   }
   presetSel.addEventListener("change", () => {
     if (presetSel.value === "") return;
     if (presetSel.value.startsWith("ref:")) {
       const id = presetSel.value.slice(4);
       design = { reference: id, name: presetSel.selectedOptions[0].textContent };
-    } else design = structuredClone(presets[+presetSel.value]);
+    } else design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[+presetSel.value]);
     presetSel.value = "";
+    ensureKindUi();
     buildCreases();
     syncInputs();
     viewer.resetFrame();
@@ -525,6 +745,7 @@ async function main() {
     const opt = sel.selectedOptions[0] as any;
     if (opt?._design) {
       design = normalized(structuredClone(opt._design));
+      ensureKindUi();
       buildCreases();
       syncInputs();
       viewer.resetFrame();
@@ -591,7 +812,7 @@ async function main() {
   updateUndoButtons();
   update(true);
   loadSavedList();
-  (window as any).__studio = { get design() { return design; }, viewer, results };
+  (window as any).__studio = { get design() { return design; }, get lem() { return kind() === "enclosure" ? boxResults.response ?? lem : null; }, viewer, results, boxResults, switchKind };
 }
 
 function setupFinish() {

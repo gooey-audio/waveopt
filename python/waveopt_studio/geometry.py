@@ -1,4 +1,5 @@
-"""Thin wrapper around `horn-cli wg ...` (the Rust geometry core)."""
+"""Thin wrapper around `horn-cli wg|box ...` (the Rust geometry core and
+the enclosure lumped model)."""
 
 from __future__ import annotations
 
@@ -14,9 +15,9 @@ class GeometryError(RuntimeError):
     pass
 
 
-def _run(args: list[str], design: dict | None = None, timeout: float = 120.0) -> dict | list:
+def _run(args: list[str], design: dict | None = None, timeout: float = 120.0, family: str = "wg") -> dict | list:
     proc = subprocess.run(
-        [horn_cli(), "wg", *args],
+        [horn_cli(), family, *args],
         input=json.dumps(design) if design is not None else None,
         capture_output=True,
         text=True,
@@ -28,14 +29,52 @@ def _run(args: list[str], design: dict | None = None, timeout: float = 120.0) ->
     return json.loads(proc.stdout)
 
 
+def kind_of(design: dict) -> str:
+    """Design family: "waveguide" (default) or "enclosure"."""
+    return design.get("kind", "waveguide") if isinstance(design, dict) else "waveguide"
+
+
+def is_enclosure(design: dict) -> bool:
+    return kind_of(design) == "enclosure"
+
+
 @lru_cache(maxsize=1)
 def presets() -> list[dict]:
     return _run(["presets"])  # type: ignore[return-value]
 
 
+@lru_cache(maxsize=1)
+def _enclosure_presets() -> str:
+    return json.dumps(_run(["presets"], family="box"))
+
+
+def enclosure_presets() -> list[dict]:
+    """Built-in enclosure presets (fresh copies: callers may edit them)."""
+    return json.loads(_enclosure_presets())
+
+
+@lru_cache(maxsize=1)
+def drivers() -> dict:
+    return _run(["drivers"], family="box")  # type: ignore[return-value]
+
+
+def lem_solve(design: dict, load: dict | None = None) -> dict:
+    """Lumped-element solve; with a BEM radiation `load` the response gains
+    `spl_bem` and `baffle_step_db`."""
+    if load is None:
+        return _run(["solve", "-"], design, family="box")  # type: ignore[return-value]
+    return _run(["solve", "-", "--radiation-load", "-"], {"design": design, "load": load}, family="box")  # type: ignore[return-value]
+
+
+def enclosure_check(design: dict) -> list[str]:
+    return _run(["check", "-"], design, family="box")  # type: ignore[return-value]
+
+
 def check(design: dict) -> dict:
     from . import references
 
+    if is_enclosure(design):
+        raise GeometryError("enclosure designs have no waveguide checks; use /api/box/solve")
     if references.is_reference(design):
         raise GeometryError("reference horns have no parametric checks")
     return _run(["check", "-"], design)  # type: ignore[return-value]
@@ -44,6 +83,10 @@ def check(design: dict) -> dict:
 def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None) -> dict:
     from . import references
 
+    if is_enclosure(design):
+        from . import cabinet
+
+        return cabinet.bem_mesh(design, tier)
     if references.is_reference(design):
         return references.bem_mesh(design["reference"], tier)
     args = ["bem", "-", "--tier", tier]
@@ -55,6 +98,8 @@ def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None
 def print_body(design: dict, tier: str = "preview") -> dict:
     from . import references
 
+    if is_enclosure(design):
+        raise GeometryError("enclosure designs cannot be exported as a printable part")
     if references.is_reference(design):
         raise GeometryError("reference horns are third-party designs and cannot be exported")
     return _run(["print", "-", "--tier", tier], design)  # type: ignore[return-value]

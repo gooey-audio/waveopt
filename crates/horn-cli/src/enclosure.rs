@@ -1,0 +1,118 @@
+//! `box` subcommands: JSON interface to the enclosure family (lumped
+//! driver/box model), used by the studio server. Designs are read from a
+//! file path, `preset:<name>` or `-` (stdin).
+
+use std::io::{Read, Write};
+
+use anyhow::{Context, Result};
+use clap::Subcommand;
+use horn_geometry::enclosure::{drivers, presets, EnclosureDesign};
+use horn_lem::{Load, RadiationTable};
+use serde_json::json;
+
+#[derive(Subcommand)]
+pub enum BoxCommand {
+    /// Print all built-in enclosure presets as a JSON array
+    Presets,
+    /// Print the built-in drivers and passive radiators
+    Drivers,
+    /// Validate a design (JSON array of problems, empty when valid)
+    Check {
+        /// Design JSON path, `preset:<name>` or `-`
+        design: String,
+    },
+    /// Lumped-element solve: SPL, impedance, excursion, port velocity, ...
+    Solve {
+        design: String,
+        /// BEM radiation load JSON path. With `-` for both the design and the
+        /// load, stdin holds `{"design": ..., "load": ...}`.
+        #[arg(long)]
+        radiation_load: Option<String>,
+        /// Use the baffled-piston radiation impedance instead of the lumped air mass
+        #[arg(long)]
+        piston: bool,
+    },
+    /// Cabinet preview mesh (mm): rounded box plus cone/port disks
+    Preview {
+        design: String,
+        /// Element size scale (1 = default)
+        #[arg(long, default_value_t = 1.0)]
+        detail: f64,
+        /// Write the mesh as STL
+        #[arg(long)]
+        stl: Option<String>,
+    },
+}
+
+fn read_text(path: &str) -> Result<String> {
+    let mut text = String::new();
+    if path == "-" {
+        std::io::stdin().read_to_string(&mut text)?;
+    } else {
+        text = std::fs::read_to_string(path).with_context(|| format!("reading {path}"))?;
+    }
+    Ok(text)
+}
+
+fn read_design(path: &str) -> Result<EnclosureDesign> {
+    if let Some(name) = path.strip_prefix("preset:") {
+        return presets::by_name(name).with_context(|| format!("unknown preset {name}"));
+    }
+    let text = read_text(path)?;
+    let d: EnclosureDesign = serde_json::from_str(&text).context("parsing enclosure JSON")?;
+    Ok(d)
+}
+
+fn emit(v: serde_json::Value) -> Result<()> {
+    let out = std::io::stdout();
+    let mut lock = out.lock();
+    serde_json::to_writer(&mut lock, &v)?;
+    lock.write_all(b"\n")?;
+    Ok(())
+}
+
+pub fn run(cmd: BoxCommand) -> Result<()> {
+    match cmd {
+        BoxCommand::Presets => emit(serde_json::to_value(presets::all())?),
+        BoxCommand::Drivers => emit(json!({ "drivers": drivers::all(), "radiators": drivers::radiators() })),
+        BoxCommand::Check { design } => {
+            let d = read_design(&design)?;
+            emit(json!(d.validate().err().unwrap_or_default()))
+        }
+        BoxCommand::Solve { design, radiation_load, piston } => {
+            let (d, load) = if design == "-" && radiation_load.as_deref() == Some("-") {
+                #[derive(serde::Deserialize)]
+                struct Both {
+                    design: EnclosureDesign,
+                    load: RadiationTable,
+                }
+                let b: Both = serde_json::from_str(&read_text("-")?).context("parsing {design, load} JSON")?;
+                (b.design, Load::Tabulated(b.load))
+            } else {
+                (read_design(&design)?, Load::Lumped)
+            };
+            let load = match radiation_load {
+                _ if matches!(load, Load::Tabulated(_)) => load,
+                Some(path) => {
+                    let t: RadiationTable = serde_json::from_str(&read_text(&path)?).context("parsing radiation load JSON")?;
+                    Load::Tabulated(t)
+                }
+                None if piston => Load::Piston2pi,
+                None => Load::Lumped,
+            };
+            let r = horn_lem::solve(&d, load).map_err(|e| anyhow::anyhow!("{e}"))?;
+            emit(serde_json::to_value(r)?)
+        }
+        BoxCommand::Preview { design, detail, stl } => {
+            let d = read_design(&design)?;
+            if let Err(e) = d.validate() {
+                anyhow::bail!("invalid design: {}", e.join("; "));
+            }
+            let p = horn_mesh::cabinet_mesh::cabinet_preview(&d, detail);
+            if let Some(path) = stl {
+                horn_mesh::write_stl_file(&p.mesh.to_horn_mesh(), &path).map_err(|e| anyhow::anyhow!("{e}"))?;
+            }
+            emit(json!({ "units": "mm", "mesh": p.mesh, "radiators": p.radiators }))
+        }
+    }
+}

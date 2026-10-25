@@ -2,7 +2,8 @@
 
 Collocation Burton–Miller with constant elements (see crates/horn-bem).
 Same conventions as the BEAT backend: exp(+iωt), normals into the air,
-throat tag 2 driven at 1 m/s, mouth plane at z = 0.
+the tags in `SolveSpec.velocities` driven (default: throat tag 2 at 1 m/s),
+mouth plane at z = 0.
 """
 
 from __future__ import annotations
@@ -55,11 +56,13 @@ class RustBem:
         depth_m = bem["depth"] / 1000.0
         verts = (np.asarray(mesh["vertices"], float) * 1e-3 - np.array([0.0, 0.0, depth_m])).tolist()
         angles, hpts, vpts = arc_points(spec.distance_m, spec.step_deg)
-        points = np.vstack([hpts, vpts]).tolist()
+        extra = np.asarray(spec.extra_points_m, float).reshape(-1, 3)
+        points = np.vstack([hpts, vpts, extra]).tolist()
+        velocities = {str(int(t)): [complex(v).real, complex(v).imag] for t, v in spec.velocities.items()}
         sym = {"off": "Off", "x": "X", "xy": "XY"}[mesh["symmetry"]]
         problem = {
             "mesh": {"vertices": verts, "triangles": mesh["triangles"], "tags": mesh["tags"]},
-            "velocities": {"2": [1.0, 0.0]},
+            "velocities": velocities,
             "observation_points": points,
             "frequencies": list(spec.frequencies_hz),
             "options": {"symmetry": sym, "precision": self.precision},
@@ -92,21 +95,26 @@ class RustBem:
                 raise RuntimeError(f"horn-bem: {msg['error']}")
             p = np.asarray(msg["pressure_at_points"], float)
             p = p[:, 0] + 1j * p[:, 1]
-            z = msg["impedance_by_tag"].get("2")
+            imp = {int(k): complex(v[0], v[1]) for k, v in msg.get("impedance_by_tag", {}).items()}
+            force = {int(k): complex(v[0], v[1]) for k, v in msg.get("force_by_tag", {}).items()}
+            z = imp.get(2) if 2 in imp else next(iter(imp.values()), None)
             n += 1
-            on_result(
-                {
-                    "freq": float(msg["frequency_hz"]),
-                    "h": p[:n_arc],
-                    "v": p[n_arc : 2 * n_arc],
-                    "z": complex(z[0], z[1]) if z else complex("nan"),
-                    "elapsed_s": time.time() - t0,
-                    "timings": msg.get("timings", {}),
-                }
-            )
+            r = {
+                "freq": float(msg["frequency_hz"]),
+                "h": p[:n_arc],
+                "v": p[n_arc : 2 * n_arc],
+                "z": z if z is not None else complex("nan"),
+                "impedance_by_tag": imp,
+                "force_by_tag": force,
+                "elapsed_s": time.time() - t0,
+                "timings": msg.get("timings", {}),
+            }
+            if len(extra):
+                r["extra"] = p[2 * n_arc :]
+            on_result(r)
         rc = proc.wait()
         if cancel is not None and cancel.is_set():
             raise Cancelled("cancelled")
         if rc != 0:
             raise RuntimeError(f"horn-bem exited {rc}: {proc.stderr.read()[-500:] if proc.stderr else ''}")
-        return {"solved": n, "elapsed_s": time.time() - t0, "layout": {"angles_deg": angles.tolist(), "n_arc": n_arc}}
+        return {"solved": n, "elapsed_s": time.time() - t0, "layout": {"angles_deg": angles.tolist(), "n_arc": n_arc, "n_extra": len(extra)}}

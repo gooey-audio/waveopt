@@ -26,6 +26,9 @@ pub const TAG_ENCLOSURE: u32 = 3;
 /// Extra tags used by the print/preview body.
 pub const TAG_FRONT: u32 = 4;
 pub const TAG_OUTER: u32 = 5;
+/// Enclosure preview tags (cabinet BEM meshes use 10+i / 20+j instead).
+pub const TAG_CONE: u32 = 6;
+pub const TAG_PORT: u32 = 7;
 
 /// Target element sizes (mm) along the body.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]

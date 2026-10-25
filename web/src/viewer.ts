@@ -28,7 +28,29 @@ const TAG_COLORS: Record<number, number> = {
   3: 0x8a8d91, // enclosure
   4: 0xc9ccd1, // faceplate front
   5: 0xa9adb2, // outer body
+  6: 0x2f6fbf, // cone (enclosure preview)
+  7: 0xd95926, // port / passive radiator (enclosure preview)
 };
+
+/** Colour for a tag; cabinet BEM meshes use 10+i for cones, 20+j for ports. */
+function tagColor(tag: number): number {
+  if (tag >= 10 && tag < 20) return TAG_COLORS[6];
+  if (tag >= 20 && tag < 30) return TAG_COLORS[7];
+  return TAG_COLORS[tag] ?? 0xcccccc;
+}
+
+export interface Pick {
+  point: [number, number, number];
+  normal: [number, number, number];
+}
+
+/** Radiator overlay disk (mm, centre + normal). */
+export interface Overlay {
+  centre: [number, number, number];
+  normal: [number, number, number];
+  diameter: number;
+  color: number;
+}
 
 export type ViewMode = "print" | "bem";
 
@@ -44,6 +66,9 @@ export class Viewer {
   opts: { clip: boolean; overhang: boolean; wire: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, finish: loadFinish() };
   mode: ViewMode = "print";
   private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
+  private overlays: Overlay[] = [];
+  private pickCb: ((p: Pick) => void) | null = null;
+  private raycaster = new THREE.Raycaster();
 
   constructor(private el: HTMLElement) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
@@ -64,6 +89,15 @@ export class Viewer {
     this.controls.enableDamping = true;
     this.controls.addEventListener("change", () => (this.needsRender = true));
     this.scene.add(this.group);
+    // Click picking: ignore pointer-ups after the camera moved (orbit drags).
+    let down: { x: number; y: number } | null = null;
+    this.renderer.domElement.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
+    this.renderer.domElement.addEventListener("pointerup", (e) => {
+      if (!down || !this.pickCb) return;
+      const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
+      down = null;
+      if (!moved) this.pick(e.clientX, e.clientY);
+    });
     new ResizeObserver(() => this.resize()).observe(el);
     this.resize();
     const loop = () => {
@@ -98,6 +132,32 @@ export class Viewer {
     if (this.last) this.rebuild();
   }
 
+  /** Call `cb` with the surface point and normal under a click (null to stop). */
+  onPick(cb: ((p: Pick) => void) | null) {
+    this.pickCb = cb;
+    this.renderer.domElement.style.cursor = cb ? "crosshair" : "";
+  }
+
+  /** Translucent disks marking placed radiators. */
+  setOverlays(o: Overlay[]) {
+    this.overlays = o;
+    this.refresh();
+  }
+
+  private pick(cx: number, cy: number) {
+    const r = this.renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const target = this.group.children.find((c) => (c as any).userData?.pickable);
+    if (!target) return;
+    const hit = this.raycaster.intersectObject(target, false)[0];
+    if (!hit || !hit.face) return;
+    const n = hit.face.normal.clone().transformDirection(target.matrixWorld);
+    // Faces are double-sided: make the normal face the camera.
+    if (n.dot(this.raycaster.ray.direction) > 0) n.negate();
+    this.pickCb?.({ point: [hit.point.x, hit.point.y, hit.point.z], normal: [n.x, n.y, n.z] });
+  }
+
   private rebuild() {
     const { mesh, holes, mirror } = this.last!;
     for (const c of [...this.group.children]) {
@@ -125,8 +185,9 @@ export class Viewer {
     const tint = hex === null ? null : new THREE.Color(hex);
     const mottle = finish.mottle ?? 0;
     for (let f = 0; f < nFaces; f++) {
-      if (tint) c.copy(tint);
-      else c.setHex(TAG_COLORS[mesh.tags[f]] ?? 0xcccccc);
+      // The finish tints the part; enclosure cone/port tags keep their colours.
+      if (tint && mesh.tags[f] < 6) c.copy(tint);
+      else c.setHex(tagColor(mesh.tags[f]));
       if (this.opts.overhang && this.mode === "print") {
         a.fromBufferAttribute(pos, 3 * f);
         b.fromBufferAttribute(pos, 3 * f + 1).sub(a);
@@ -159,7 +220,18 @@ export class Viewer {
       polygonOffsetUnits: 1,
     });
     const main = new THREE.Mesh(geo, mat);
+    main.userData.pickable = true;
     this.group.add(main);
+    for (const o of this.overlays) {
+      const disk = new THREE.Mesh(
+        new THREE.CircleGeometry(o.diameter / 2, 48),
+        new THREE.MeshBasicMaterial({ color: o.color, transparent: true, opacity: 0.55, side: THREE.DoubleSide, depthWrite: false }),
+      );
+      const n = new THREE.Vector3(...o.normal).normalize();
+      disk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
+      disk.position.set(...o.centre).addScaledVector(n, 0.8);
+      this.group.add(disk);
+    }
     if (this.opts.wire || this.mode === "bem") {
       const wire = new THREE.LineSegments(
         new THREE.WireframeGeometry(geo),

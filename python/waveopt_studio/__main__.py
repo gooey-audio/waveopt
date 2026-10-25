@@ -1,4 +1,4 @@
-"""Command line: `python -m waveopt_studio serve|solve|export|matrix|cloud ...`."""
+"""Command line: `python -m waveopt_studio serve|solve|box-solve|export|matrix|cloud ...`."""
 
 from __future__ import annotations
 
@@ -72,6 +72,36 @@ def cmd_solve(args) -> None:
         getattr(b, "terminate", lambda: None)()
 
 
+def cmd_box_solve(args) -> None:
+    from . import geometry
+
+    arg = args.design
+    design = None
+    if arg.startswith("preset:"):
+        name = arg[len("preset:") :]
+        design = next((p for p in geometry.enclosure_presets() if p["name"] == name or p["name"].startswith(name)), None)
+        if design is None:
+            raise SystemExit(f"unknown enclosure preset {name}")
+    else:
+        design = json.loads(Path(arg).read_text())
+    r = geometry.lem_solve(design)
+    d = r["derived"]
+
+    def fmt(v, unit="", digits=1):
+        return "-" if v is None else f"{v:.{digits}f}{unit}"
+
+    print(f"{design.get('name', 'enclosure')}: {design['box']['type']}, Vb {design['box'].get('vb', 0):g} L")
+    print(f"  Fs {fmt(d['fs'], ' Hz')}  Qts {fmt(d['qts'], '', 3)}  Vas {fmt(d['vas'], ' L')}  Bl {fmt(d['bl'], ' Tm', 2)}  Mms {fmt(d['mms'], ' g')}")
+    print(f"  Fc {fmt(d.get('fc'), ' Hz')}  Qtc {fmt(d.get('qtc'), '', 3)}  Fb {fmt(d.get('fb'), ' Hz')}  port {fmt(d.get('port_length'), ' mm', 0)}")
+    print(f"  F3 {fmt(d.get('f3'), ' Hz')}  F10 {fmt(d.get('f10'), ' Hz')}  sensitivity {fmt(d['sensitivity_2v83_db'], ' dB/2.83V')}  max SPL {fmt(d['max_spl_passband_db'], ' dB')}")
+    print("  " + d["alignment_hint"])
+    for w in r["warnings"] + r["notes"]:
+        print("  -", w)
+    if args.output:
+        Path(args.output).write_text(json.dumps(r))
+        print("wrote", args.output)
+
+
 def cmd_export(args) -> None:
     from . import export
 
@@ -116,6 +146,10 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--backend", default="rust", choices=["rust", "beat-cpu", "beat-cloud"])
     s.add_argument("-o", "--output")
     s.set_defaults(fn=cmd_solve)
+    s = sub.add_parser("box-solve", help="lumped-element enclosure solve (driver + box)")
+    s.add_argument("design", help="enclosure JSON path or preset:<name>")
+    s.add_argument("-o", "--output", help="write the full response JSON")
+    s.set_defaults(fn=cmd_box_solve)
     s = sub.add_parser("export", help="export a printable STL with holes")
     s.add_argument("design")
     s.add_argument("-o", "--output", default="waveguide.stl", help="STL path, or file prefix with --split")

@@ -7,6 +7,7 @@ license.workspace = true
 [dependencies]
 horn-geometry = { path = "../horn-geometry" }
 horn-mesh = { path = "../horn-mesh" }
+horn-lem = { path = "../horn-lem" }
 horn-optimize = { path = "../horn-optimize" }
 clap.workspace = true
 serde.workspace = true
