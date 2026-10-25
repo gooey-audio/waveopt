@@ -6,19 +6,22 @@ import init, {
   check_json,
   driver_presets_json,
   enclosure_presets_json,
+  enclosure_sync_json,
   lem_solve,
   lem_solve_with_load,
   lem_validate_json,
   normalize_json,
+  port_length_for_fb,
   presets_json,
   print_mesh,
   profile_json,
   validate_json,
+  vented_fb,
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
 import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
-import { boxGroups, type DriverPreset, type RadiatorPreset } from "./box_params";
+import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
@@ -113,15 +116,45 @@ function designFromHash(): Design | null {
   }
 }
 
-/** Fill fields added since a design was saved with their defaults. */
+/** Fill fields added since a design was saved with their defaults; for
+ * enclosures also derive the net volume, port length and positions. */
 function normalized(d: Design): Design {
-  if (typeof d.reference === "string" || kindOf(d) === "enclosure") return d;
+  if (typeof d.reference === "string") return d;
+  if (kindOf(d) === "enclosure") return synced(d);
   try {
     return JSON.parse(normalize_json(JSON.stringify(d)));
   } catch {
     return d;
   }
 }
+
+/** Enclosure with its dependent values brought in line with the cabinet. */
+function synced(d: Design): Design {
+  try {
+    return JSON.parse(enclosure_sync_json(JSON.stringify(d)));
+  } catch {
+    return d;
+  }
+}
+
+const tuning: Tuning = {
+  fb: (d) => {
+    try {
+      const f = vented_fb(JSON.stringify(d));
+      return Number.isFinite(f) ? f : null;
+    } catch {
+      return null;
+    }
+  },
+  lengthFor: (d, fb) => {
+    try {
+      return port_length_for_fb(JSON.stringify(d), fb);
+    } catch (e: any) {
+      toast(String(e?.message ?? e));
+      return null;
+    }
+  },
+};
 
 // ------------------------------------------------------------- param panel
 interface Bound {
@@ -130,6 +163,7 @@ interface Bound {
   row: HTMLElement;
   inputs: HTMLInputElement[];
   select?: HTMLSelectElement;
+  output?: HTMLOutputElement;
 }
 const bound: Bound[] = [];
 
@@ -185,6 +219,11 @@ function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) =>
     sel.addEventListener("change", () => onSet(field.numeric ? +sel.value : sel.value, true));
     row.appendChild(sel);
     b.select = sel;
+  } else if (field.kind === "readout") {
+    const out = document.createElement("output");
+    out.title = field.hint;
+    row.appendChild(out);
+    b.output = out;
   } else {
     const cb = document.createElement("input");
     cb.type = "checkbox";
@@ -203,7 +242,9 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
   if (kind() === "enclosure") {
     // Editing a datasheet value turns the driver into a custom one.
     if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
-    if (field.kind !== "range" || final || path.startsWith("driver.")) syncInputs();
+    // Net volume, Fb and clamped positions follow every edit.
+    design = synced(design);
+    syncInputs();
   } else if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
   dragging = !final;
   update(final);
@@ -215,7 +256,7 @@ let cabinetHost: HTMLElement | null = null;
 const groupEls: { group: Group; el: HTMLElement }[] = [];
 
 function schema(): Group[] {
-  return kind() === "enclosure" ? boxGroups(drivers, radiators, () => lem) : GROUPS;
+  return kind() === "enclosure" ? boxGroups(drivers, radiators, () => lem, tuning) : GROUPS;
 }
 
 function buildParams() {
@@ -404,7 +445,7 @@ function syncInputs() {
     const v = getField(design, f, b.path);
     b.row.hidden = f.when ? !f.when(design) : false;
     if (f.kind === "range") {
-      const s = v == null ? "" : String(+(+v).toFixed(4));
+      const s = v == null ? "" : String(+(+v).toFixed(f.digits ?? 4));
       const log = !!f.log && f.min > 0;
       for (const inp of b.inputs) {
         if (inp.type === "range" && log) inp.value = v == null ? "0" : String(Math.round((LOG_STEPS * Math.log(Math.max(f.min, Math.min(f.max, +v)) / f.min)) / Math.log(f.max / f.min)));
@@ -414,6 +455,8 @@ function syncInputs() {
       b.select.value = String(v ?? "");
     } else if (f.kind === "toggle") {
       b.inputs[0].checked = !!v;
+    } else if (f.kind === "readout" && b.output) {
+      b.output.textContent = v == null || !Number.isFinite(+v) ? "–" : `${(+v).toFixed(f.digits ?? 1)}${f.unit ? ` ${f.unit}` : ""}`;
     }
   }
   ($("design-name") as HTMLInputElement).value = design.name ?? "";
@@ -531,6 +574,8 @@ function renderBox(fine: boolean) {
     errBox.hidden = false;
     errBox.textContent = errs.join(" · ");
     boxResults.render(null, errs.join(" · "));
+    // Still draw the sketch so ports that do not fit show where they land.
+    if (design.cabinet?.source !== "upload") sketch.render($("profile"), design, null);
     return;
   }
   errBox.hidden = true;
@@ -716,6 +761,9 @@ async function main() {
   lastCommitted = JSON.stringify(design);
   loadSavedList();
   viewer = new Viewer($("viewport"));
+  // The status text is clipped in narrow viewports; keep it in the tooltip.
+  const info = $("mesh-info");
+  new MutationObserver(() => (info.title = info.textContent ?? "")).observe(info, { childList: true, characterData: true, subtree: true });
   boxResults = new BoxResultsPanel($("box-results"), () => design, (load) => {
     try {
       return JSON.parse(lem_solve_with_load(JSON.stringify(design), JSON.stringify(load)));
@@ -725,14 +773,17 @@ async function main() {
   });
   sketch = new BoxSketch((path, v, fin) => {
     setPath(design, path, v);
+    design = synced(design);
     syncInputs();
     dragging = !fin;
     update(fin);
     if (fin) commit();
+    return design;
   });
   upload = new CabinetUpload({
     design: () => design,
     changed: (final: boolean) => {
+      design = synced(design);
       syncInputs();
       update(final);
       if (final) commit();
