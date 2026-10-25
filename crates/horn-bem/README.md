@@ -528,6 +528,12 @@ Input:
 
 - `velocities`, `element_velocities`, `observation_points` and `options` are
   optional.
+- `element_velocities_by_frequency` optionally supplies one complex velocity
+  vector per frequency, in original mesh triangle order: shape
+  `[frequency][triangle][real, imaginary]`. It overrides tag velocities and
+  cannot be combined with constant `element_velocities`. Rows are validated
+  before solving. This enables structural FEM wall-velocity sweeps with a
+  single prepared mesh; results are emitted in input frequency order.
 - Every field of `options` (and `options.quadrature`) has a default, and
   unknown fields are rejected at every level, so typos fail loudly.
 - Symmetry and precision accept `"Off"`/`"off"`/`"none"`, `"X"`/`"x"`,

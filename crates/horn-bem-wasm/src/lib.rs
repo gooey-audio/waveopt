@@ -25,6 +25,9 @@ impl Solver {
     pub fn new(problem_json: &str) -> Result<Solver, JsValue> {
         let input: JsonInput = serde_json::from_str(problem_json)
             .map_err(|e| err(format!("invalid JSON input: {e}")))?;
+        if input.element_velocities_by_frequency.is_some() {
+            return Err(err("frequency-dependent element velocities require the native horn-bem CLI"));
+        }
         let (problem, _frequencies, options) = input.into_parts();
         Ok(Solver {
             prep: PreparedProblem::new(problem, options).map_err(err)?,

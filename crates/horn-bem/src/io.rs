@@ -13,6 +13,9 @@ pub struct JsonInput {
     pub velocities: HashMap<u32, Complex64>,
     #[serde(default)]
     pub element_velocities: Option<Vec<Complex64>>,
+    /// Native CLI only: one normal velocity vector per frequency, in mesh triangle order.
+    #[serde(default)]
+    pub element_velocities_by_frequency: Option<Vec<Vec<Complex64>>>,
     #[serde(default)]
     pub observation_points: Vec<[f64; 3]>,
     /// Required by the CLI; the wasm solver takes frequencies one call at a time.

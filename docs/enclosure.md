@@ -1,5 +1,9 @@
 # Enclosure modelling
 
+For panel flex, brace comparisons and coupled internal pressure, see
+[Cabinet vibration](vibroacoustics.md). This is a separate structural analysis;
+the radiation workflow below continues to use rigid cabinet walls.
+
 The studio's second design family is the loudspeaker enclosure: a driver in a closed,
 vented or passive-radiator box. It works the way VituixCAD's Enclosure tool does: a lumped
 Thiele/Small model with Qa/Ql/Qp losses that updates as you drag. On top of that, the

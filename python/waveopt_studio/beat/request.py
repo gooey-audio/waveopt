@@ -83,9 +83,13 @@ class SolveSpec:
     extra_options: dict = field(default_factory=dict)
     #: Normal velocity (m/s) per driven tag; every other tag is rigid.
     velocities: dict[int, complex] = field(default_factory=lambda: {SOURCE_TAG: 1.0})
+    #: Native Rust backend only: frequency × triangle normal velocities.
+    element_velocities_by_frequency: np.ndarray | None = None
 
     def driven_tag(self) -> int:
         """The single driven tag (BEAT requests support one moving boundary)."""
+        if self.element_velocities_by_frequency is not None:
+            raise ValueError("per-element frequency velocities require horn-bem")
         if len(self.velocities) != 1:
             raise ValueError("BEAT requests drive exactly one tag per solve")
         tag, v = next(iter(self.velocities.items()))

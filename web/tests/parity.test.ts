@@ -39,6 +39,10 @@ describe("browser solver parity", () => {
     const bem = JSON.parse(bem_problem(JSON.stringify(fx.design), tier.mesh));
     expect(bem.summary.triangles).toBe(fx.mesh.triangles);
     const solver = new Solver(bemProblem(bem, tier.step));
+    // Native structural sweeps must not silently become rigid-wall browser solves.
+    expect(() => new Solver(JSON.stringify({
+      ...JSON.parse(bemProblem(bem, tier.step)), element_velocities_by_frequency: [],
+    }))).toThrow(/native horn-bem CLI/);
     const nArc = arcAngles(tier.step).length;
     // Endpoints plus one mid-band frequency keep the test quick.
     for (const want of [rows[0], rows[1], rows[Math.floor(rows.length / 2)]]) {

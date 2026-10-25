@@ -11,7 +11,7 @@
 //! stderr and the exit code is 1 (2 for usage errors).
 
 use horn_bem::io::JsonInput;
-use horn_bem::{solve_sweep, PreparedProblem};
+use horn_bem::{solve_frequency_with_velocities, solve_sweep, PreparedProblem};
 use serde::Serialize;
 use std::io::{Read, Write};
 
@@ -70,13 +70,22 @@ fn main() {
     if let Err(e) = read {
         fail(&format!("cannot read input: {e}"), 1);
     }
-    let input: JsonInput = serde_json::from_str(&text)
+    let mut input: JsonInput = serde_json::from_str(&text)
         .unwrap_or_else(|e| fail(&format!("invalid JSON input: {e}"), 1));
     drop(text);
 
+    let frequency_velocities = input.element_velocities_by_frequency.take();
     let (problem, frequencies, options) = input.into_parts();
     let frequencies =
         frequencies.unwrap_or_else(|| fail("invalid JSON input: missing field `frequencies`", 1));
+    if let Some(rows) = &frequency_velocities {
+        if problem.element_velocities.is_some() || rows.len() != frequencies.len() {
+            fail("frequency velocities require one row per frequency and no element_velocities", 1);
+        }
+        if rows.iter().any(|row| row.len() != problem.mesh.triangles.len() || row.iter().any(|v| !v.re.is_finite() || !v.im.is_finite())) {
+            fail("frequency velocities must contain one finite complex velocity per triangle", 1);
+        }
+    }
     let prep = PreparedProblem::new(problem, options).unwrap_or_else(|e| fail(&e.to_string(), 1));
     eprintln!(
         "horn-bem: {} unknowns, {} frequencies, setup {:.3} s, {} threads",
@@ -87,14 +96,23 @@ fn main() {
     );
 
     let stdout = std::io::stdout();
-    let res = solve_sweep(&prep, &frequencies, |r| {
+    let mut emit = |r: &horn_bem::FrequencyResult| {
         let mut out = stdout.lock();
         let line = serde_json::to_string(r).expect("serialise result");
         // A closed pipe means the consumer went away: stop quietly.
         if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
             std::process::exit(0);
         }
-    });
+    };
+    let res: Result<(), horn_bem::BemError> = if let Some(rows) = frequency_velocities {
+        frequencies.iter().zip(rows).try_for_each(|(&f, v)| {
+            let result = solve_frequency_with_velocities(&prep, f, &v)?;
+            emit(&result);
+            Ok(())
+        })
+    } else {
+        solve_sweep(&prep, &frequencies, &mut emit).map(|_| ())
+    };
     if let Err(e) = res {
         fail(&e.to_string(), 1);
     }

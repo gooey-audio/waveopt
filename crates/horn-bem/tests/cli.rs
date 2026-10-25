@@ -87,3 +87,44 @@ fn cli_reports_mesh_errors_as_json() {
         .unwrap()
         .contains("normals point into the solid"));
 }
+
+#[test]
+fn cli_frequency_velocities_preserve_complex_phase_and_validate_shape() {
+    let mesh = octasphere(0.1, 2, 7);
+    let n = mesh.triangles.len();
+    let mut input = serde_json::json!({
+        "mesh": mesh,
+        "observation_points": [[0.0, 0.0, 2.0]],
+        "frequencies": [500.0, 500.0, 500.0],
+        "element_velocities_by_frequency": [vec![[1.0, 0.0]; n], vec![[0.0, 2.0]; n], vec![[0.0, 0.0]; n]],
+        "options": { "precision": "f64" }
+    });
+    let run = |value: &serde_json::Value| {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_horn-bem"))
+            .stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped())
+            .spawn().unwrap();
+        child.stdin.take().unwrap().write_all(value.to_string().as_bytes()).unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let out = run(&input);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let results: Vec<horn_bem::FrequencyResult> = String::from_utf8(out.stdout).unwrap()
+        .lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(results.len(), 3);
+    let p = results[0].pressure_at_points[0];
+    assert!(p.norm() > 0.0);
+    assert!((results[1].pressure_at_points[0] / p - horn_bem::Complex64::new(0.0, 2.0)).norm() < 1e-10);
+    assert!(results[2].pressure_at_points[0].norm() < 1e-20);
+
+    input["element_velocities_by_frequency"] = serde_json::json!([[[1.0, 0.0]]]);
+    let bad = run(&input);
+    assert!(!bad.status.success());
+    let message: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert!(message["error"].as_str().unwrap().contains("one row per frequency"));
+
+    input["element_velocities_by_frequency"] = serde_json::json!([[[1.0, 0.0]], [[1.0, 0.0]], [[1.0, 0.0]]]);
+    let bad = run(&input);
+    assert!(!bad.status.success());
+    let message: serde_json::Value = serde_json::from_slice(&bad.stdout).unwrap();
+    assert!(message["error"].as_str().unwrap().contains("per triangle"));
+}

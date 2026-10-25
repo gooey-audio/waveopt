@@ -146,7 +146,7 @@ if (simulate) {
     await page.selectOption("#box-results .run-row select:nth-of-type(2)", backend);
   }
   const t0 = Date.now();
-  await page.click("#box-results .run-row button.primary");
+  await page.getByRole("button", { name: "Simulate", exact: true }).click();
   await page.waitForFunction(() => window.__studio.lem?.spl_bem, null, { timeout: 900000 });
   await page.waitForTimeout(600);
   const step = await page.evaluate(() => window.__studio.boxResults.bemRun.analysis.baffle_step_db);
@@ -173,7 +173,7 @@ if (doUpload) {
   await page.locator("#params").evaluate((e) => (e.scrollTop = e.scrollHeight));
   await page.screenshot({ path: `${out}/box-06-upload.png` });
   if (simulate) {
-    await page.click("#box-results .run-row button.primary");
+    await page.getByRole("button", { name: "Simulate", exact: true }).click();
     await page.waitForFunction(() => window.__studio.boxResults.bemRun?.analysis && window.__studio.lem?.spl_bem, null, { timeout: 900000 });
     await page.waitForTimeout(600);
     await page.screenshot({ path: `${out}/box-07-upload-bem.png` });

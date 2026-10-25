@@ -131,7 +131,8 @@ function normalized(d: Design): Design {
 /** Enclosure with its dependent values brought in line with the cabinet. */
 function synced(d: Design): Design {
   try {
-    return JSON.parse(enclosure_sync_json(JSON.stringify(d)));
+    // Preserve structural settings, which are not part of the geometry schema.
+    return { ...d, ...JSON.parse(enclosure_sync_json(JSON.stringify(d))) };
   } catch {
     return d;
   }
@@ -770,7 +771,7 @@ async function main() {
     } catch {
       return null;
     }
-  });
+  }, () => { commit(); update(true); });
   sketch = new BoxSketch((path, v, fin) => {
     setPath(design, path, v);
     design = synced(design);
