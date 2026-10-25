@@ -7,7 +7,7 @@ use crate::types::*;
 use num_complex::{Complex32, Complex64 as C};
 use rayon::prelude::*;
 use std::collections::{BTreeMap, HashMap};
-use std::time::Instant;
+use web_time::Instant;
 
 /// A validated problem with all frequency-independent geometry precomputed
 /// (element centroids, normals, areas, diameters, quadrature points,
@@ -304,7 +304,15 @@ pub fn solve_frequency_with_velocities(
     f_hz: f64,
     element_velocities: &[C],
 ) -> Result<FrequencyResult, BemError> {
-    solve_impl(prep, f_hz, element_velocities, faer::Par::rayon(0))
+    solve_impl(prep, f_hz, element_velocities, default_par())
+}
+
+/// All threads for the LU; sequential where threads are unavailable (wasm32).
+fn default_par() -> faer::Par {
+    #[cfg(not(target_arch = "wasm32"))]
+    return faer::Par::rayon(0);
+    #[cfg(target_arch = "wasm32")]
+    return faer::Par::Seq;
 }
 
 fn solve_impl(
@@ -430,6 +438,8 @@ pub fn solve_sweep<F: FnMut(&FrequencyResult)>(
         && threads > 1
         && n <= prep.options.parallel_frequencies_max_n
         && matrix_bytes.saturating_mul(threads) <= PARALLEL_SWEEP_MEMORY;
+    // wasm32 has no threads: always one frequency at a time.
+    let parallel = parallel && !cfg!(target_arch = "wasm32");
     let mut out = Vec::with_capacity(frequencies.len());
     if !parallel {
         for &f in frequencies {
@@ -439,6 +449,19 @@ pub fn solve_sweep<F: FnMut(&FrequencyResult)>(
         }
         return Ok(out);
     }
+    #[cfg(target_arch = "wasm32")]
+    unreachable!();
+    #[cfg(not(target_arch = "wasm32"))]
+    return sweep_concurrent(prep, frequencies, callback, out);
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn sweep_concurrent<F: FnMut(&FrequencyResult)>(
+    prep: &PreparedProblem,
+    frequencies: &[f64],
+    mut callback: F,
+    mut out: Vec<FrequencyResult>,
+) -> Result<Vec<FrequencyResult>, BemError> {
     use std::sync::atomic::{AtomicBool, Ordering};
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {

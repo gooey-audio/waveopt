@@ -125,10 +125,13 @@ def test_job_runs_and_caches(tmp_path):
 
 
 def test_server_endpoints(tmp_path, monkeypatch):
-    monkeypatch.setattr("waveopt_studio.server.DESIGNS_DIR", tmp_path / "designs")
+    monkeypatch.setattr("waveopt_studio.designs.DESIGNS_DIR", tmp_path / "designs")
+    monkeypatch.delenv("WAVEOPT_BLOB_TOKEN", raising=False)
+    monkeypatch.delenv("BLOB_READ_WRITE_TOKEN", raising=False)
     app = create_app(start_solver=False, backends={"fake": FakeBackend()}, cloud=False)
     with TestClient(app) as c:
-        assert c.get("/api/health").json()["ok"]
+        health = c.get("/api/health").json()
+        assert health["ok"] and not health["hosted"] and "solve" in health["features"]
         assert len(c.get("/api/presets").json()) >= 6
         d = preset()
         assert c.post("/api/check", json=d).json()["symmetry"] == "xy"
@@ -159,6 +162,9 @@ def test_server_endpoints(tmp_path, monkeypatch):
         assert events[-1] == "done" and "analysis" in events
         assert c.put("/api/designs/test one", json=d).json()["ok"]
         assert c.get("/api/designs").json()[0]["name"] == "test one"
+        assert c.delete("/api/designs/test one").json()["ok"]
+        assert c.get("/api/designs").json() == []
+        assert c.put("/api/designs/%21%21", json=d).status_code == 400
         bad = dict(d, depth=-1)
         assert c.post("/api/export/stl", json=bad).status_code == 422
 

@@ -41,20 +41,72 @@ target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 
 ### Hosted build (Vercel)
 
-`vercel.json` deploys `web/` as a static site: the modeller picker at `/` and the studio at
-`/studio`. The build command is `scripts/vercel-build.sh`, which installs Rust when the build
-image has none, adds the `wasm32-unknown-unknown` target, downloads the wasm-bindgen CLI that
-matches `Cargo.lock`, compiles `horn-wasm`, and runs `npm run build` in `web/`. The result is
-`web/dist`.
+`vercel.json` deploys the modeller picker at `/` and the studio at `/studio`. The build
+command, `scripts/vercel-build.sh`, does the following:
 
-The hosted site runs the geometry engine, the enclosure lumped model, the 3D viewer, the
-instant checks, the profile editor and design links entirely in the browser. Anything that
-calls `/api` needs the local studio server: BEM solves, STL export, saved designs, reference
-horns and uploaded cabinets. The UI marks the static build **Preview only** and keeps those
-actions disabled instead of failing silently.
+- installs Rust when the build image has none and adds the `wasm32-unknown-unknown` target
+- downloads the wasm-bindgen CLI that matches `Cargo.lock`
+- compiles `horn-wasm` (geometry, checks, lumped model) and `horn-bem-wasm` (the BEM solver)
+- runs `npm run build` in `web/`, which writes `web/dist`
+
+Two other pieces deploy alongside the static site:
+
+- `api/`: Vercel Functions for saved designs, plus `/api/health`, which tells the UI what the
+  deployment can do.
+- `middleware.ts`: an admin password gate in front of every path.
+
+| Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
+| --- | --- |
+| Geometry, 3D view, instant checks, profile editor, design links | STL export (holes, splits) |
+| **Simulate** (waveguides, Quick and Full) in the browser | Cabinet BEM, uploaded cabinets |
+| **Suggest tweaks** in the browser | Reference horns |
+| Enclosure lumped model | BEAT CPU and the RunPod GPU |
+| Saved designs (Blob store) | |
+
+**Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
+faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
+Workers, up to six, each holding its own solver, and the workers share out the frequencies.
+That code is a TypeScript port of the job pipeline, `metrics.py` and `explore.py`. It emits the
+same events as the server, so the results panel works the same way for both.
+
+`web/tests/parity.test.ts` checks the port against the native path:
+
+- SPL within 0.05 dB of native horn-bem
+- `analyze` matches `metrics.py`, notes included
+
+Regenerate its fixture with `scripts/dev/browser_parity_fixture.py`.
+
+Measured timings on a 12-core Apple-silicon Mac (6 workers). Expect them to scale with core
+count on other machines.
+
+| Run | Time |
+| --- | --- |
+| Quick sweep | about 2 s |
+| Full sweep | about 12 s |
+| Suggest tweaks (37 solves) | about 100 s, against about 35 s natively |
+
+The tab must stay open while a run is going. Results are cached in memory for the session.
+
+**Environment variables** (Vercel project settings):
+
+| Variable | Purpose |
+| --- | --- |
+| `WAVEOPT_ADMIN_PASSWORD` | Required. The site answers 503 until it is set. Signing in sets a 30-day `HttpOnly` cookie, an HMAC of the password, so changing the password signs everyone out. `POST /api/logout` clears it. |
+| `BLOB_READ_WRITE_TOKEN` | Set by Vercel when a Blob store is connected to the project; `WAVEOPT_BLOB_TOKEN` also works. The store must be **private**, the same store the reference horns use. Without it, Save and Load say why instead of doing nothing. |
+| `WAVEOPT_DESIGNS_PREFIX` | Optional. Defaults to `waveopt/designs/`. |
+
+**Saved designs** live in the store as `waveopt/designs/<name>.json`, one file per design.
+Names keep only `A–Z a–z 0–9 space _ . -`.
+
+The local studio uses the same store whenever a Blob token is set (`designs.py`), so local and
+hosted designs form one library. Without a token, the local studio writes to `designs/`
+(`WAVEOPT_DESIGNS`).
+
+The header's **Delete** button removes the saved design whose name matches the current one.
 
 ```bash
 npx vercel --prod        # from the repo root; the Cargo workspace must stay in the deployment root
+npm run typecheck        # api/ and middleware.ts (root package.json)
 ```
 
 ## The waveguide family
@@ -210,7 +262,12 @@ Horns whose mesh changed are marked ⚠, so a geometry change isn't read as a so
 
 Everything visual stays fixed: the rim, crease harmonics and sharpness, flutes and faceplate. Each candidate is a Quick-tier BEM job. The best three are then re-scored on the Full tier, and the list is ranked by that. Results are cached, so re-runs are cheap.
 
-The throat exit angle is varied only when you opt in, because it must match your driver. Typical cost is about 40 evaluations: about 1 minute on the GPU, or about 2–3 minutes with horn-bem.
+The throat exit angle is varied only when you opt in, because it must match your driver.
+Typical cost is about 40 evaluations: about 1 minute on the GPU, about 2–3 minutes with
+horn-bem, or about 1.5–3 minutes in the browser.
+
+With the in-browser backend, `web/src/bem/explore.ts` runs the same search. It returns the
+same candidates as the native explorer.
 
 ## Printing
 
@@ -296,4 +353,6 @@ waveopt is MIT. BEAT Engine and Boundary Lab are GPL-3.0. BEAT is installed at r
 cargo test --workspace --release                     # geometry, meshing, watertightness, symmetry
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
+(cd web && npm test)                                 # browser solver parity, hosted api/ and middleware
+(cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```

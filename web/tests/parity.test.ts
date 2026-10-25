@@ -1,0 +1,52 @@
+// The in-browser solver path (horn-wasm mesh → horn-bem-wasm → TS metrics)
+// against the native studio pipeline (horn-cli → horn-bem → metrics.py).
+// Regenerate the fixture with scripts/dev/browser_parity_fixture.py.
+
+import { readFileSync } from "node:fs";
+import { describe, expect, it } from "vitest";
+import initGeom, { bem_problem } from "../src/pkg/horn_wasm";
+import initBem, { Solver } from "../src/pkg-bem/horn_bem_wasm";
+import { TIERS, analyzeSweep, arcAngles, bemProblem, meshResolution, parseResult, throatArea, type SolvedFreq } from "../src/bem/pipeline";
+
+const fx = JSON.parse(readFileSync(new URL("./fixtures/parity_quick.json", import.meta.url), "utf8"));
+const tier = TIERS[fx.tier];
+const rows: SolvedFreq[] = fx.rows.map((r: any) => ({ freq: r.freq, splH: r.spl_h, splV: r.spl_v, z: r.z }));
+
+function expectClose(a: any, b: any, tol: number, path = "analysis"): void {
+  if (typeof b === "number") {
+    if (!Number.isFinite(b)) expect(a, path).toEqual(b);
+    else expect(Math.abs(a - b), `${path}: ${a} vs ${b}`).toBeLessThanOrEqual(tol * Math.max(1, Math.abs(b)));
+  } else if (Array.isArray(b)) {
+    expect(a.length, path).toBe(b.length);
+    b.forEach((x, i) => expectClose(a[i], x, tol, `${path}[${i}]`));
+  } else if (b && typeof b === "object") {
+    for (const k of Object.keys(b)) expectClose(a[k], b[k], tol, `${path}.${k}`);
+  } else {
+    expect(a, path).toEqual(b);
+  }
+}
+
+describe("browser solver parity", () => {
+  it("metrics.ts reproduces metrics.py on the same polars", () => {
+    const res = meshResolution(fx.mesh, Math.max(...tier.freqs));
+    const a = analyzeSweep(rows, tier.step, fx.throat_area_m2, res);
+    expectClose(a, fx.analysis, 1e-5);
+  });
+
+  it("horn-bem-wasm matches native horn-bem", async () => {
+    await initGeom({ module_or_path: readFileSync(new URL("../src/pkg/horn_wasm_bg.wasm", import.meta.url)) });
+    await initBem({ module_or_path: readFileSync(new URL("../src/pkg-bem/horn_bem_wasm_bg.wasm", import.meta.url)) });
+    const bem = JSON.parse(bem_problem(JSON.stringify(fx.design), tier.mesh));
+    expect(bem.summary.triangles).toBe(fx.mesh.triangles);
+    const solver = new Solver(bemProblem(bem, tier.step));
+    const nArc = arcAngles(tier.step).length;
+    // Endpoints plus one mid-band frequency keep the test quick.
+    for (const want of [rows[0], rows[1], rows[Math.floor(rows.length / 2)]]) {
+      const got = parseResult(solver.solve(want.freq), nArc);
+      got.splH.forEach((x, i) => expect(Math.abs(x - want.splH[i])).toBeLessThan(0.05));
+      got.splV.forEach((x, i) => expect(Math.abs(x - want.splV[i])).toBeLessThan(0.05));
+      expect(Math.hypot(got.z[0] - want.z[0], got.z[1] - want.z[1]) / Math.hypot(...want.z)).toBeLessThan(1e-3);
+    }
+    expect(throatArea(bem)).toBeCloseTo(fx.throat_area_m2, 12);
+  }, 120_000);
+});

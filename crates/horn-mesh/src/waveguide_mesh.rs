@@ -875,6 +875,21 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
     }
 }
 
+/// The BEM body plus what a solve needs around it (mm): the JSON the studio
+/// gets from `horn-cli wg bem` and, in the browser, from horn-wasm.
+pub fn bem_payload(d: &WaveguideDesign, sizing: &MeshSizing, mesh: &TaggedMesh) -> serde_json::Value {
+    serde_json::json!({
+        "units": "mm",
+        "depth": d.depth,
+        "throat_radius": d.throat_radius(),
+        // Radius of the driven surface (the dome base for a tweeter).
+        "source_radius": d.source_radius(),
+        "sizing": sizing,
+        "summary": bem_summary(mesh),
+        "mesh": mesh,
+    })
+}
+
 /// Mesh statistics for a BEM body at a sizing, cheap to show in the UI.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BemSummary {

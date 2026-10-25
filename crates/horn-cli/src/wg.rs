@@ -6,7 +6,7 @@ use std::io::{Read, Write};
 use anyhow::{Context, Result};
 use clap::Subcommand;
 use horn_geometry::waveguide::{checks, presets, WaveguideDesign};
-use horn_mesh::waveguide_mesh::{bem_body, bem_summary, print_body, MeshSizing};
+use horn_mesh::waveguide_mesh::{bem_body, bem_payload, print_body, MeshSizing};
 use serde_json::json;
 
 #[derive(Subcommand)]
@@ -93,16 +93,7 @@ pub fn run(cmd: WgCommand) -> Result<()> {
             if let Some(path) = stl {
                 horn_mesh::write_stl_file(&m.to_horn_mesh(), &path).map_err(|e| anyhow::anyhow!("{e}"))?;
             }
-            emit(json!({
-                "units": "mm",
-                "depth": d.depth,
-                "throat_radius": d.throat_radius(),
-                // Radius of the driven surface (the dome base for a tweeter).
-                "source_radius": d.source_radius(),
-                "sizing": sz,
-                "summary": bem_summary(&m),
-                "mesh": m,
-            }))
+            emit(bem_payload(&d, &sz, &m))
         }
         WgCommand::Print { design, tier, stl, no_mesh } => {
             let d = read_design(&design)?;

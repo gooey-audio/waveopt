@@ -1,0 +1,194 @@
+// Waveguide solve pipeline for the in-browser solver: ports of the pieces of
+// python/waveopt_studio/jobs.py, rust_bem.py and beat/request.py that turn a
+// BEM body (horn-wasm `bem_problem`) into a horn-bem problem and the solver
+// output into the studio's job events. Pure functions (no wasm, no DOM).
+
+import { RHO_C, analyze, splOf, type Cx } from "./metrics";
+
+export const C_SOUND = 343.0;
+
+const geomspace = (lo: number, hi: number, n: number) =>
+  Array.from({ length: n }, (_, i) => (i === 0 ? lo : i === n - 1 ? hi : lo * (hi / lo) ** (i / (n - 1))));
+
+export const TIERS: Record<string, { mesh: string; freqs: number[]; step: number; label: string }> = {
+  quick: { mesh: "quick", freqs: geomspace(400, 16000, 16), step: 5.0, label: "Quick (16 freqs to 16 kHz)" },
+  full: { mesh: "full", freqs: geomspace(250, 20000, 32), step: 5.0, label: "Full (32 freqs to 20 kHz)" },
+};
+
+/** horn-cli `wg bem` / horn-wasm `bem_problem` output (mm). */
+export interface BemBody {
+  depth: number;
+  throat_radius: number;
+  source_radius?: number;
+  sizing: any;
+  summary: any;
+  mesh: { vertices: number[][]; triangles: number[][]; tags: number[]; symmetry: "off" | "x" | "xy" };
+}
+
+const TAG_NAMES: Record<number, string> = { 1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port" };
+
+export function tagName(tag: number): string {
+  if (TAG_NAMES[tag]) return TAG_NAMES[tag];
+  for (const [base, name] of [[10, "cone"], [20, "port"]] as const) {
+    if (tag >= base && tag < base + 10) return tag === base ? name : `${name}${tag - base + 1}`;
+  }
+  return `tag${tag}`;
+}
+
+/** Conservative longest-edge guideline (6 elements per wavelength). */
+export function meshResolution(summary: any, maxFrequencyHz: number): any {
+  const tags = Object.entries(summary.max_edge_mm_by_tag as Record<string, number>)
+    .sort((a, b) => +a[0] - +b[0])
+    .map(([tag, edgeMm]) => {
+      const edgeM = edgeMm / 1000;
+      const guideline = C_SOUND / (6 * edgeM);
+      return {
+        tag: +tag,
+        name: tagName(+tag),
+        max_edge_mm: edgeMm,
+        elements_per_wavelength: C_SOUND / (maxFrequencyHz * edgeM),
+        kh: (2 * Math.PI * maxFrequencyHz * edgeM) / C_SOUND,
+        guideline_frequency_hz: guideline,
+        underresolved: maxFrequencyHz > guideline,
+      };
+    });
+  const coarse = tags.filter((t) => t.underresolved).map((t) => t.name);
+  const warning = coarse.length
+    ? `Mesh underresolved at ${fmtG(maxFrequencyHz)} Hz on ${coarse.join(", ")} ` +
+      "relative to the conservative 6 elements/wavelength guideline (actual longest triangle edges). " +
+      "This is a guideline, not a validated accuracy ceiling. " +
+      "Accurate quadrature does not ensure discretization accuracy; plots and scores need " +
+      "mesh-convergence checks. Requested frequencies are unchanged."
+    : null;
+  return {
+    max_frequency_hz: maxFrequencyHz,
+    sound_speed_m_s: C_SOUND,
+    guideline_elements_per_wavelength: 6,
+    tags,
+    underresolved: coarse.length > 0,
+    warning,
+  };
+}
+
+/** Python's `f"{x:g}"` for the magnitudes used here. */
+export function fmtG(x: number): string {
+  return String(Number(x.toPrecision(6)));
+}
+
+/** Endpoints first, then a van der Corput refinement of the interior. */
+export function progressiveOrder(n: number): number[] {
+  if (n <= 2) return Array.from({ length: n }, (_, i) => i);
+  const order = [0, n - 1];
+  const seen = new Set(order);
+  let k = 1;
+  while (order.length < n) {
+    let x = 0;
+    let denom = 1;
+    let kk = k;
+    while (kk) {
+      denom *= 2;
+      x += (kk & 1) / denom;
+      kk >>= 1;
+    }
+    const i = Math.round(x * (n - 1));
+    if (!seen.has(i)) {
+      seen.add(i);
+      order.push(i);
+    }
+    k++;
+    if (k > 64 * n) {
+      for (let j = 0; j < n; j++) if (!seen.has(j)) order.push(j);
+      break;
+    }
+  }
+  return order;
+}
+
+/** Observation arc angles, −180..180 in `step` increments (np.arange semantics). */
+export function arcAngles(step: number): number[] {
+  const n = Math.ceil((360 + 0.5 * step) / step);
+  return Array.from({ length: n }, (_, i) => -180 + i * step);
+}
+
+/** Horizontal (XZ) then vertical (YZ) arc points at `distance` (m). */
+export function arcPoints(distance: number, step: number): number[][] {
+  const angles = arcAngles(step);
+  const rad = angles.map((a) => (a * Math.PI) / 180);
+  return [
+    ...rad.map((r) => [distance * Math.sin(r), 0, distance * Math.cos(r)]),
+    ...rad.map((r) => [0, distance * Math.sin(r), distance * Math.cos(r)]),
+  ];
+}
+
+/** horn-bem JSON problem for a waveguide body: mm → m, mouth plane at z = 0, throat (tag 2) driven at 1 m/s. */
+export function bemProblem(bem: BemBody, step: number, distance = 2.0): string {
+  const d = bem.depth / 1000;
+  const sym = { off: "Off", x: "X", xy: "XY" }[bem.mesh.symmetry];
+  return JSON.stringify({
+    mesh: {
+      vertices: bem.mesh.vertices.map((v) => [v[0] * 1e-3, v[1] * 1e-3, v[2] * 1e-3 - d]),
+      triangles: bem.mesh.triangles,
+      tags: bem.mesh.tags,
+    },
+    velocities: { "2": [1, 0] },
+    observation_points: arcPoints(distance, step),
+    options: { symmetry: sym, precision: "F32" },
+  });
+}
+
+/** Driven area (m²): the throat piston, or the dome base. */
+export function throatArea(bem: BemBody): number {
+  return Math.PI * ((bem.source_radius ?? bem.throat_radius) / 1000) ** 2;
+}
+
+/** One solved frequency: SPL on both arcs and the throat impedance. */
+export interface SolvedFreq {
+  freq: number;
+  splH: number[];
+  splV: number[];
+  z: Cx;
+}
+
+/** horn-bem per-frequency JSON → SPL rows and the throat (tag 2) impedance. */
+export function parseResult(json: string, nArc: number): SolvedFreq {
+  const r = JSON.parse(json);
+  const p: Cx[] = r.pressure_at_points;
+  const imp: Record<string, Cx> = r.impedance_by_tag ?? {};
+  const z = imp["2"] ?? Object.values(imp)[0] ?? [NaN, NaN];
+  return {
+    freq: r.frequency_hz,
+    splH: p.slice(0, nArc).map(splOf),
+    splV: p.slice(nArc, 2 * nArc).map(splOf),
+    z,
+  };
+}
+
+const r2 = (x: number) => Math.round(x * 100) / 100;
+
+/** The studio's `freq` event for a solved frequency. */
+export function freqEvent(s: SolvedFreq, area: number, done: number, total: number, elapsedS: number) {
+  return {
+    freq: s.freq,
+    spl_h: s.splH.map(r2),
+    spl_v: s.splV.map(r2),
+    z_norm: Number.isFinite(s.z[0]) ? [s.z[0] / (RHO_C * area), s.z[1] / (RHO_C * area)] : null,
+    done,
+    total,
+    elapsed_s: r2(elapsedS),
+  };
+}
+
+/** Score the sweep (jobs.py `_analyze`). */
+export function analyzeSweep(results: SolvedFreq[], step: number, area: number, resolution: any): any {
+  const analysis = analyze({
+    freqs: results.map((r) => r.freq),
+    angles: arcAngles(step),
+    splH: results.map((r) => r.splH),
+    splV: results.map((r) => r.splV),
+    z: results.map((r) => r.z),
+    throatAreaM2: area,
+  });
+  analysis.mesh_resolution = resolution;
+  if (resolution.warning) analysis.notes_bad.unshift(resolution.warning);
+  return analysis;
+}

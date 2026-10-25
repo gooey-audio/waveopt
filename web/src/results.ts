@@ -2,6 +2,8 @@
 
 import { api, followJob, type JobEvent } from "./api";
 import { isServerAvailable } from "./server";
+import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
+import { LocalExploration } from "./bem/explore";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
 
@@ -95,6 +97,7 @@ export class ResultsPanel {
   private meshNote!: HTMLSpanElement;
   private meshResolution = h("div", "mesh-resolution");
   private exploreId: string | null = null;
+  private localExplore: LocalExploration | null = null;
   private varyThroat = h("input");
   private exploreTimer = 0;
   private applyDesign: (d: Design) => void;
@@ -163,6 +166,8 @@ export class ResultsPanel {
     } catch {
       this.backends = [];
     }
+    // The in-browser solver is always there; first choice when no studio server runs.
+    this.backends = isServerAvailable() ? [...this.backends, BROWSER_BACKEND] : [BROWSER_BACKEND];
     const cur = this.backendSel.value;
     this.backendSel.replaceChildren();
     for (const b of this.backends) {
@@ -227,14 +232,25 @@ export class ResultsPanel {
     this.autoTimer = window.setTimeout(() => this.submit("quick"), 1500);
   }
 
+  private isBrowser() {
+    return this.backendSel.value === BROWSER_BACKEND.name;
+  }
+
   async submit(tier?: string) {
     const design = structuredClone(this.getDesign());
     this.stop?.();
+    this.stop = null;
     this.run = { rows: [], analysis: null, angles: [], design, meshSummary: null };
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
     this.cancelBtn.disabled = false;
+    if (this.isBrowser()) {
+      this.jobId = null;
+      this.stop = runLocalJob(design, tier ?? this.tierSel.value, (e) => this.onEvent(e));
+      this.renderAll();
+      return;
+    }
     try {
       const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value } });
       this.jobId = job.id;
@@ -248,6 +264,11 @@ export class ResultsPanel {
 
   async cancel() {
     if (this.jobId) await api(`/api/jobs/${this.jobId}`, { method: "DELETE" }).catch(() => {});
+    else if (this.stop) {
+      this.stop();
+      this.stop = null;
+      this.onEvent({ type: "cancelled", seq: -1 });
+    }
   }
 
   private onEvent(e: JobEvent) {
@@ -379,6 +400,23 @@ export class ResultsPanel {
       return;
     }
     const backend = this.backendSel.value;
+    if (this.isBrowser()) {
+      this.localExplore?.cancel();
+      this.exploreId = null;
+      clearInterval(this.exploreTimer);
+      try {
+        const ex: LocalExploration = new LocalExploration(structuredClone(this.getDesign()), 2, this.varyThroat.checked, () => {
+          if (this.localExplore === ex) this.renderExplore(ex.summary());
+        });
+        this.localExplore = ex;
+        ex.start();
+      } catch (e: any) {
+        this.toast(e.message);
+      }
+      return;
+    }
+    this.localExplore?.cancel();
+    this.localExplore = null;
     try {
       const r = await api<any>("/api/explore", { json: { design: structuredClone(this.getDesign()), backend, rounds: 2, vary_throat: this.varyThroat.checked } });
       this.exploreId = r.id;
@@ -408,15 +446,16 @@ export class ResultsPanel {
     const go = h("button", "", r?.state === "running" ? "Searching…" : "Suggest tweaks");
     go.disabled = r?.state === "running";
     const be = this.backends.find((x) => x.name === this.backendSel.value);
-    go.title = "Runs about 25 Quick simulations around this design and lists better-scoring variants. Seconds each on the GPU, about 20 s each on CPU.";
+    go.title = "Runs about 25 Quick simulations around this design and lists better-scoring variants. Seconds each on the GPU, tens of seconds each on CPU or in the browser.";
     go.addEventListener("click", () => this.startExplore());
     row.appendChild(go);
     if (r?.state === "running") {
       const stop = h("button", "", "Stop");
-      stop.addEventListener("click", () => api(`/api/explore/${this.exploreId}`, { method: "DELETE" }));
+      stop.addEventListener("click", () => (this.localExplore ? this.localExplore.cancel() : api(`/api/explore/${this.exploreId}`, { method: "DELETE" })));
       row.appendChild(stop);
     }
-    if (be && be.kind !== "cloud" && !r) row.appendChild(h("span", "muted", "Tip: on the RunPod GPU this takes about a minute."));
+    if (be && be.kind !== "cloud" && !r && isServerAvailable()) row.appendChild(h("span", "muted", "Tip: on the RunPod GPU this takes about a minute."));
+    else if (be?.name === BROWSER_BACKEND.name && !r) row.appendChild(h("span", "muted", "Runs in this browser; keep the tab open."));
     b.appendChild(row);
     const vt = h("label", "chk");
     this.varyThroat.type = "checkbox";
