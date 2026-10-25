@@ -107,8 +107,12 @@ impl Fill {
 pub struct BoxSpec {
     #[serde(rename = "type")]
     pub box_type: BoxType,
-    /// Net internal volume (L).
+    /// Net internal volume (L). Derived from the cabinet by
+    /// [`EnclosureDesign::sync`]; only set by hand for CLI designs.
     pub vb: f64,
+    /// Driver, bracing and other displacement taken off the cabinet's
+    /// internal volume (L).
+    pub displacement: f64,
     pub fill: Fill,
     /// Absorption loss Q (box filling).
     pub qa: f64,
@@ -162,7 +166,8 @@ pub enum PortPosition {
 pub struct Port {
     pub count: u32,
     pub shape: PortShape,
-    /// Physical port length (mm). When `box.fb` is set the length is derived.
+    /// Physical port length (mm). When `box.fb` is set the length is derived
+    /// (and [`EnclosureDesign::sync`] stores it here).
     pub length: Option<f64>,
     pub ends: PortEnds,
     pub position: PortPosition,
@@ -223,7 +228,7 @@ pub struct Cabinet {
     pub height: f64,
     pub depth: f64,
     pub edge_radius: f64,
-    /// Wall thickness (mm), used for the internal volume estimate.
+    /// Wall thickness (mm); sets the internal volume.
     pub wall: f64,
     /// Driver and port centres above the baffle centre (mm).
     pub driver_y: f64,
@@ -234,6 +239,8 @@ pub struct Cabinet {
     pub port_x: f64,
     /// Uploaded cabinet id (Phase 3).
     pub upload: Option<String>,
+    /// Internal volume of an uploaded cabinet (L), measured or estimated.
+    pub inner_volume: Option<f64>,
     pub radiators: Vec<Radiator>,
 }
 
@@ -283,6 +290,7 @@ impl Default for BoxSpec {
             ql: 0.0,
             qp: 100.0,
             fb: None,
+            displacement: 0.0,
             port: Port::default(),
             pr: PassiveRadiator::default(),
         }
@@ -315,6 +323,7 @@ impl Default for Cabinet {
             driver_x: 0.0,
             port_x: 0.0,
             upload: None,
+            inner_volume: None,
             radiators: vec![],
         }
     }
@@ -396,6 +405,9 @@ impl EnclosureDesign {
         if b.box_type != BoxType::InfiniteBaffle {
             pos("box.vb", b.vb, &mut errs);
             pos("box.qa", b.qa, &mut errs);
+            if !(b.displacement.is_finite() && b.displacement >= 0.0) {
+                errs.push("box.displacement must be >= 0".into());
+            }
         }
         if b.ql < 0.0 {
             errs.push("box.ql must be >= 0 (0 = no leakage)".into());
@@ -442,10 +454,7 @@ impl EnclosureDesign {
             if c.edge_radius < 0.0 || c.edge_radius > 0.45 * c.width.min(c.height).min(c.depth) {
                 errs.push("cabinet.edge_radius must be within 0..0.45 × the smallest side".into());
             }
-            let r = d.radius_mm();
-            if c.driver_x.abs() + r > 0.5 * c.width || c.driver_y.abs() + r > 0.5 * c.height {
-                errs.push("driver does not fit on the baffle".into());
-            }
+            errs.extend(self.fit_problems());
         }
         let s = &self.sim;
         pos("sim.voltage", s.voltage, &mut errs);
