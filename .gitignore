@@ -26,7 +26,7 @@ Thumbs.db
 
 # Studio
 runs/
-designs/
+/designs/
 node_modules/
 web/node_modules/
 web/dist/
