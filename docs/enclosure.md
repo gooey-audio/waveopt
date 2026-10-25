@@ -23,7 +23,7 @@ and save/load all work in both modes, because every enclosure design carries
 | Fb, Fc/Qtc, port length, F3/F6/F10, η0, sensitivity     |                                                      |
 
 After a BEM run, the radiation load stays attached to the design. Edits to the driver or
-box (Vb, Fb, losses, driver parameters) re-solve the BEM curve instantly in the browser.
+box (Fb, port, losses, driver parameters) re-solve the BEM curve instantly in the browser.
 Edits to the cabinet, the radiator positions or sizes, or the listening distance need a new
 **Simulate**. The job cache is keyed on those inputs only, so going back to an earlier
 cabinet costs nothing.
@@ -39,10 +39,10 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   "driver": {"preset": "Dayton Audio RS180-8", "re": 6.4, "le": 0.73,
              "fs": 35.7, "qms": 1.22, "qes": 0.42, "vas": 24.4,
              "sd": 124.7, "xmax": 6.0, "pe": 60},
-  "box": {"type": "vented", "vb": 20, "fill": "none", "qa": 100, "ql": 7, "qp": 100,
-          "fb": 40, "port": {"count": 1, "shape": {"kind": "round", "diameter": 50},
-          "length": null, "ends": "one_flanged", "position": "front"}},
-  "cabinet": {"source": "parametric", "width": 220, "height": 380, "depth": 320,
+  "box": {"type": "vented", "vb": 20.2, "displacement": 0, "fill": "none", "qa": 100, "ql": 7,
+          "qp": 100, "fb": null, "port": {"count": 1, "shape": {"kind": "round", "diameter": 50},
+          "length": 144.3, "ends": "one_flanged", "position": "front"}},
+  "cabinet": {"source": "parametric", "width": 220, "height": 380, "depth": 360,
               "edge_radius": 12, "wall": 18, "driver_y": 70, "port_y": -120},
   "sim": {"voltage": 2.83, "space": "half", "distance": 1.0, "f_lo": 10, "f_hi": 2000, "n": 200}
 }
@@ -54,13 +54,24 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   side panel shows.
 - **Box types**: `closed`, `vented`, `passive_radiator`, `infinite_baffle`. Filling scales the
   effective volume by 1.00 / 1.08 / 1.18. `ql: 0` turns leakage off.
-- **Vented**: give `fb` (the port length is derived) or `port.length` (Fb is derived). The
-  end correction is ΔL = k·r with k = 1.70 / 1.46 / 1.22 for both ends flanged, one end
-  flanged, or neither. Several ports use the radius of one port.
+- **Net volume**: `EnclosureDesign::sync` (the studio runs it after every edit) sets `vb` to the
+  cabinet's inside volume (outside size less 2 × `wall` per axis, or `cabinet.inner_volume` for
+  an upload) minus the port tubes and `box.displacement` (driver, bracing). In the studio Vb is
+  a read-only readout. Hand-written CLI designs can still give `vb` directly and skip the sync.
+- **Vented**: the studio stores `port.length` and derives Fb, so the port size, length and box
+  volume all move the tuning. Setting Fb solves for the length that gives that tuning, allowing
+  for the port's own displacement: (L + ΔL)(V0 − k·L) = c²Sp/(2πFb)². CLI designs may give
+  `fb` instead (the length is derived; `sync` converts it). The end correction is ΔL = k·r
+  with k = 1.70 / 1.46 / 1.22 for both ends flanged, one end flanged, or neither. Several
+  ports use the radius of one port. A port longer than the inside depth is a warning only
+  (fold it or use an elbow); the sketch and the 3D section draw it poking out of the back.
 - **Passive radiator**: give the mechanical set (`mmp`, `cmp`, optionally `rmp`) or the
   acoustic set (`fp`, `vap`), plus `qmp`. `count` radiators act in parallel.
 - **Cabinet**: the external size of a rounded box, and the driver and port positions relative
-  to the panel centre. `source: "upload"` uses an uploaded model instead (see below).
+  to the panel centre. Ports (or passive radiators) sit in a row centred on `port_x` with a
+  pitch of 1.25 × their width. The driver and the whole row must lie inside the walls, and
+  front ports must not overlap the driver; `sync` clamps the positions and validation rejects
+  rows that cannot fit. `source: "upload"` uses an uploaded model instead (see below).
 
 ## Lumped model (`crates/horn-lem`)
 
@@ -175,8 +186,8 @@ file (up to 50 MB). `meshfix.py`:
 
 Place the radiators by clicking a suggestion chip (*cone* / *port*), or with *+ Cone* or
 *+ Port* followed by a click on the model. A click only counts if the camera did not move,
-so orbiting stays possible. **Use as Vb** copies the measured or estimated volume into the
-box. Several cones on one model are driven together as one driver; a note says so.
+so orbiting stays possible. The measured or estimated volume is stored as
+`cabinet.inner_volume` and sets the net volume. Several cones on one model are driven together as one driver; a note says so.
 
 Uploads are stored under `runs/uploads/<id>/` on the server. A design or link that
 references an upload only works on the server that holds the file.

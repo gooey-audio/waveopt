@@ -17,17 +17,20 @@ fn driver(name: &str) -> Driver {
     drivers::by_name(name).expect("built-in driver").driver
 }
 
+/// A preset with its net volume and port length derived from the cabinet.
 fn base(name: &str, drv: &str, box_: BoxSpec, cabinet: Cabinet) -> EnclosureDesign {
-    EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver: driver(drv), box_, cabinet, sim: SimSpec::default() }
+    let mut d = EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver: driver(drv), box_, cabinet, sim: SimSpec::default() };
+    d.sync();
+    d
 }
 
-/// 7" woofer, 20 L tuned to 40 Hz with one front 50 mm port.
+/// 7" woofer, about 20 L net tuned to 40 Hz with one front 50 mm port.
 pub fn vented_20l() -> EnclosureDesign {
     base(
         "Vented 20 L",
         "Dayton Audio RS180-8",
         BoxSpec { box_type: BoxType::Vented, vb: 20.0, ql: 7.0, fb: Some(40.0), ..BoxSpec::default() },
-        Cabinet { width: 220.0, height: 380.0, depth: 320.0, driver_y: 70.0, port_y: -120.0, ..Cabinet::default() },
+        Cabinet { width: 220.0, height: 380.0, depth: 360.0, driver_y: 70.0, port_y: -120.0, ..Cabinet::default() },
     )
 }
 
@@ -37,7 +40,7 @@ pub fn closed_10l() -> EnclosureDesign {
         "Closed 10 L",
         "SB Acoustics SB17NRX2C35-8",
         BoxSpec { box_type: BoxType::Closed, vb: 10.0, fill: Fill::Light, qa: 20.0, ..BoxSpec::default() },
-        Cabinet { width: 200.0, height: 320.0, depth: 240.0, driver_y: 30.0, ..Cabinet::default() },
+        Cabinet { width: 200.0, height: 320.0, depth: 250.0, driver_y: 30.0, ..Cabinet::default() },
     )
 }
 
@@ -48,10 +51,11 @@ pub fn pr_sub() -> EnclosureDesign {
         "PR sub",
         "Dayton Audio RSS265HF-4",
         BoxSpec { box_type: BoxType::PassiveRadiator, vb: 40.0, fill: Fill::Light, qa: 30.0, pr, ..BoxSpec::default() },
-        Cabinet { width: 380.0, height: 420.0, depth: 380.0, edge_radius: 15.0, driver_y: 0.0, port_y: 0.0, ..Cabinet::default() },
+        Cabinet { width: 380.0, height: 420.0, depth: 340.0, edge_radius: 15.0, driver_y: 0.0, port_y: 0.0, ..Cabinet::default() },
     );
     d.box_.port.position = PortPosition::Rear;
     d.sim.f_hi = 1000.0;
+    d.sync();
     d
 }
 
@@ -78,6 +82,19 @@ mod tests {
             let q: EnclosureDesign = serde_json::from_str(&s).unwrap();
             assert_eq!(p, q);
         }
+    }
+
+    #[test]
+    fn presets_are_synced_near_their_nominal_volume() {
+        for (p, want) in [(vented_20l(), 20.0), (closed_10l(), 10.0), (pr_sub(), 40.0)] {
+            let mut q = p.clone();
+            q.sync();
+            assert_eq!(p, q, "{}", p.name);
+            assert!((p.box_.vb / want - 1.0).abs() < 0.03, "{}: {} L", p.name, p.box_.vb);
+        }
+        let v = vented_20l();
+        assert!(v.box_.fb.is_none() && v.box_.port.length.is_some());
+        assert!((v.vented_fb().unwrap() - 40.0).abs() < 1e-9);
     }
 
     #[test]

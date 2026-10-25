@@ -1,7 +1,8 @@
 // Headless smoke test of enclosure mode: switch mode, pick presets, drag
-// the box volume, optionally run the BEM cabinet model and upload a
-// cabinet, save screenshots.
-//   node tests/box_smoke.mjs [url] [--simulate] [--upload] [--backend rust] [--out dir]
+// the box size and check the linked volume / tuning / port fit,
+// optionally run the BEM cabinet model and upload a cabinet, save
+// screenshots. --no-server skips the server-side BEM mesh view (Vite dev).
+//   node tests/box_smoke.mjs [url] [--simulate] [--upload] [--no-server] [--backend rust] [--out dir]
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import path from "node:path";
@@ -12,6 +13,7 @@ const args = process.argv.slice(2);
 const url = args.find((a) => a.startsWith("http")) ?? "http://127.0.0.1:8765/studio";
 const simulate = args.includes("--simulate");
 const doUpload = args.includes("--upload");
+const server = !args.includes("--no-server");
 const beIdx = args.indexOf("--backend");
 const backend = beIdx >= 0 ? args[beIdx + 1] : null;
 const outIdx = args.indexOf("--out");
@@ -26,7 +28,8 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1680, height: 1000 } });
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
-page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+// Without the studio server the /api probes fail through the Vite proxy.
+page.on("console", (m) => m.type() === "error" && !(!server && m.text().startsWith("Failed to load resource")) && errors.push(m.text()));
 const check = (ok, msg) => {
   if (!ok) {
     console.error("FAIL:", msg);
@@ -48,25 +51,74 @@ check(await page.evaluate(() => window.__studio.lem.derived.qtc > 0.5), "closed 
 await page.selectOption("#preset", { label: "Vented 20 L" });
 await page.waitForTimeout(500);
 
-// Tune by port length, then drag the volume: Fb must follow.
-const row = (label) => page.locator(".param", { has: page.locator(`label:text-is("${label}")`) }).first();
-await row("Tune by").locator("select").selectOption("length");
-await page.waitForTimeout(300);
-const fb0 = await page.evaluate(() => window.__studio.lem.derived.fb);
-const slider = row("Net volume").locator("input[type=range]");
+// The net volume follows the cabinet: drag the depth up, Vb grows and Fb drops.
+const openGroups = () => page.evaluate(() => document.querySelectorAll("#params details").forEach((d) => (d.open = true)));
+await openGroups();
+const row = (label) => page.locator("#params .param:not([hidden])", { has: page.locator(`label:text-is("${label}")`) }).first();
+const studio = (f) => page.evaluate(f);
+const setNum = async (label, v) => {
+  await row(label).scrollIntoViewIfNeeded();
+  await row(label).locator("input[type=number]").fill(String(v));
+  await row(label).locator("input[type=number]").press("Enter");
+  await page.waitForTimeout(400);
+};
+check((await row("Net volume").locator("input").count()) === 0, "net volume is a read-only readout");
+const fb0 = await studio(() => window.__studio.lem.derived.fb);
+const vb0 = await studio(() => window.__studio.design.box.vb);
+const slider = row("Depth").locator("input[type=range]");
+await slider.scrollIntoViewIfNeeded();
 const box = await slider.boundingBox();
-await page.mouse.move(box.x + box.width * 0.55, box.y + box.height / 2);
+const x0 = box.x + box.width * ((360 - 100) / 900);
+await page.mouse.move(x0, box.y + box.height / 2);
 await page.mouse.down();
-for (let i = 0; i < 10; i++) await page.mouse.move(box.x + box.width * (0.55 + i * 0.008), box.y + box.height / 2);
+for (let i = 0; i < 10; i++) await page.mouse.move(x0 + i * 6, box.y + box.height / 2);
 await page.mouse.up();
 await page.waitForTimeout(500);
-const fb1 = await page.evaluate(() => window.__studio.lem.derived.fb);
-const vb1 = await page.evaluate(() => window.__studio.design.box.vb);
-console.log(`Vb → ${vb1} L: Fb ${fb0.toFixed(2)} → ${fb1.toFixed(2)} Hz`);
-check(Math.abs(fb1 - fb0) > 0.5 && fb1 < fb0, "dragging Vb up lowers Fb");
+const fb1 = await studio(() => window.__studio.lem.derived.fb);
+const vb1 = await studio(() => window.__studio.design.box.vb);
+console.log(`Vb ${vb0.toFixed(2)} → ${vb1.toFixed(2)} L: Fb ${fb0.toFixed(2)} → ${fb1.toFixed(2)} Hz`);
+check(vb1 > vb0 + 0.5, "a deeper cabinet raises the net volume");
+check(fb1 < fb0 - 0.5, "and lowers Fb");
+check((await row("Net volume").locator("output").textContent()).startsWith(vb1.toFixed(1)), "readout shows the new net volume");
+
+// Port size and tuning are linked.
+const len0 = await studio(() => window.__studio.design.box.port.length);
+await setNum("Diameter", 60);
+const fb2 = await studio(() => window.__studio.lem.derived.fb);
+check(fb2 > fb1 + 1 && (await studio(() => window.__studio.design.box.port.length)) === len0, `a wider port raises Fb (${fb1.toFixed(1)} → ${fb2.toFixed(1)} Hz)`);
+await setNum("Fb", 35);
+const fb3 = await studio(() => window.__studio.lem.derived.fb);
+const len3 = await studio(() => window.__studio.design.box.port.length);
+check(Math.abs(fb3 - 35) < 0.05 && len3 > len0, `setting Fb lengthens the port (${len0.toFixed(0)} → ${len3.toFixed(0)} mm, Fb ${fb3.toFixed(2)})`);
+
+// Ports must fit on the baffle.
+await setNum("Port height", -700);
+const py = await studio(() => window.__studio.design.cabinet.port_y);
+const pyMax = await studio(() => 0.5 * window.__studio.design.cabinet.height - window.__studio.design.cabinet.wall - 30);
+check(Math.abs(py + pyMax) < 1e-6, `port height is kept inside the walls (${py.toFixed(0)} mm)`);
+await setNum("Count", 6);
+const err = await page.locator("#view-error").textContent();
+check(!(await page.locator("#view-error").isHidden()) && err.includes("6 ports"), `six ports do not fit: "${err}"`);
+await page.screenshot({ path: `${out}/box-02-ports-dont-fit.png` });
+await setNum("Count", 1);
+check(await page.locator("#view-error").isHidden(), "one port fits again");
+await page.check("#clip");
+await page.waitForTimeout(500);
+await page.screenshot({ path: `${out}/box-02-section.png` });
+await page.uncheck("#clip");
+
 const paths = await page.locator("#box-results .card").nth(2).locator("svg path").count();
 check(paths >= 3, `SPL chart has ${paths} paths`);
 await page.screenshot({ path: `${out}/box-02-dragged.png` });
+
+// Narrow window: the toolbar stays inside the viewport.
+await page.setViewportSize({ width: 1150, height: 900 });
+await page.waitForTimeout(500);
+const [tb, vp] = await page.evaluate(() => [".view-toolbar", ".viewport-wrap"].map((s) => document.querySelector(s).getBoundingClientRect().right));
+check(tb <= vp + 0.5, `toolbar right edge ${tb.toFixed(0)} within the viewport ${vp.toFixed(0)}`);
+await page.screenshot({ path: `${out}/box-02-narrow.png` });
+await page.setViewportSize({ width: 1680, height: 1000 });
+await page.waitForTimeout(300);
 
 // Drag the driver in the sketch.
 const y0 = await page.evaluate(() => window.__studio.design.cabinet.driver_y);
@@ -80,11 +132,13 @@ await page.waitForTimeout(400);
 const y1 = await page.evaluate(() => window.__studio.design.cabinet.driver_y);
 check(y1 > y0, `sketch drag moved the driver up (${y0} → ${y1} mm)`);
 
-await page.click('#view-mode button[data-mode="bem"]');
-await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("cabinet BEM"), null, { timeout: 120000 });
-await page.waitForTimeout(500);
-await page.screenshot({ path: `${out}/box-03-bem-mesh.png` });
-await page.click('#view-mode button[data-mode="print"]');
+if (server) {
+  await page.click('#view-mode button[data-mode="bem"]');
+  await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("cabinet BEM"), null, { timeout: 120000 });
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${out}/box-03-bem-mesh.png` });
+  await page.click('#view-mode button[data-mode="print"]');
+}
 
 if (simulate) {
   if (backend) {
@@ -106,7 +160,7 @@ if (simulate) {
 }
 
 if (doUpload) {
-  await page.locator("summary", { hasText: "Cabinet" }).click();
+  await openGroups();
   await page.locator('#params select:has(option[value="upload"])').selectOption("upload");
   await page.setInputFiles(".dropzone input[type=file]", path.join(here, "fixtures", "box.stl"));
   await page.waitForFunction(() => document.querySelectorAll(".chip").length >= 2, null, { timeout: 120000 });

@@ -253,6 +253,14 @@ input:focus-visible {
   padding: 3px 6px;
 }
 
+.param output {
+  text-align: right;
+  padding: 2px 7px;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .param.select {
   grid-template-columns: 1fr 140px;
 }
@@ -311,6 +319,7 @@ input:focus-visible {
 .viewport-wrap {
   position: relative;
   min-height: 0;
+  overflow: hidden;
 }
 
 #viewport {
@@ -330,6 +339,18 @@ input:focus-visible {
   border-radius: 8px;
   padding: 5px 8px;
   backdrop-filter: blur(6px);
+  /* Stay inside the viewport: wrap, and clip the status text last. */
+  max-width: calc(100% - 20px);
+  box-sizing: border-box;
+  flex-wrap: wrap;
+}
+
+#mesh-info {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .seg {

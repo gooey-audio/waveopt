@@ -22,9 +22,13 @@ export type Field =
       int?: boolean;
       /** Logarithmic slider (min must be > 0). */
       log?: boolean;
+      /** Decimals shown in the number box (derived values). */
+      digits?: number;
     } & Access)
   | ({ kind: "select"; path: string; label: string; options: [string, string][]; hint: string; when?: (d: Design) => boolean; numeric?: boolean } & Access)
-  | ({ kind: "toggle"; path: string; label: string; hint: string; when?: (d: Design) => boolean } & Access);
+  | ({ kind: "toggle"; path: string; label: string; hint: string; when?: (d: Design) => boolean } & Access)
+  /** Read-only value derived from other parameters. */
+  | ({ kind: "readout"; path: string; label: string; hint: string; unit?: string; digits?: number; when?: (d: Design) => boolean } & Access);
 
 export interface Group {
   id: string;
