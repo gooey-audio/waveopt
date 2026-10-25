@@ -26,7 +26,21 @@ const json = (res, data, status = 200) => {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://x");
   if (url.pathname === "/api/health") {
-    return json(res, withDesigns ? { ok: true, hosted: true, features: ["designs"] } : { ok: true, hosted: true, features: [], notes: { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" } });
+    return json(
+      res,
+      withDesigns
+        ? { ok: true, hosted: true, features: ["export", "designs"] }
+        : { ok: true, hosted: true, features: ["export"], notes: { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" } },
+    );
+  }
+  // Stand-in for api/export/stl.ts: one degenerate triangle plus a report.
+  if (url.pathname === "/api/export/stl" && req.method === "POST") {
+    const stl = Buffer.alloc(84 + 50);
+    stl.fill(0x20, 0, 80);
+    stl.write("WaveOpt Studio waveguide (mm)", 0);
+    stl.writeUInt32LE(1, 80);
+    res.writeHead(200, { "content-type": "model/stl", "x-print-report": JSON.stringify({ size_mm: [10, 8, 6], holes: 2, est_grams: 12, fits_bed: true }) });
+    return res.end(stl);
   }
   if (url.pathname === "/api/designs" && withDesigns) return json(res, [...saved].sort().map(([name, design]) => ({ name, design })));
   const m = url.pathname.match(/^\/api\/designs\/(.+)$/);
@@ -77,6 +91,13 @@ await page.screenshot({ path: `${out}/01-quick-result.png` });
 await page.click(".card .run-row button.primary");
 await page.waitForFunction(() => document.querySelector("#results .progress + .muted")?.textContent?.includes("cached"), null, { timeout: 30000 });
 
+// Export STL: whole body works on the hosted build, splits do not.
+check(!(await page.isDisabled("#export")), "export button disabled although /api/health advertises export");
+check(await page.isDisabled("#export-split"), "split selector enabled without the studio server");
+await page.click("#export");
+await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("STL ready"), null, { timeout: 30000 });
+console.log("export toast:", await page.textContent("#toast"));
+
 // Suggest tweaks: wait for a few candidates, then stop.
 t0 = Date.now();
 await page.getByRole("button", { name: "Suggest tweaks" }).click();
@@ -124,6 +145,7 @@ await page.click('#kind-mode button[data-kind="enclosure"]');
 await page.waitForTimeout(800);
 console.log("box run note:", await page.evaluate(() => document.querySelector("#box-results .muted")?.textContent));
 await page.screenshot({ path: `${out}/04-enclosure.png` });
+check(await page.isDisabled("#export"), "export left enabled for an enclosure design");
 
 console.log("errors:", errors.length ? errors : "none");
 await browser.close();

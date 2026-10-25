@@ -500,7 +500,8 @@ const refMeshCache = new Map<string, any>();
 
 function setLocked(locked: boolean, note = "") {
   $("params").classList.toggle("locked", locked);
-  ($("export") as HTMLButtonElement).disabled = locked || !isServerAvailable();
+  // Whole-body export works hosted; the split selector does not.
+  ($("export") as HTMLButtonElement).disabled = locked || !canExportStl();
   ($("export-split") as HTMLSelectElement).disabled = locked || !isServerAvailable();
   let banner = document.getElementById("ref-banner");
   if (locked) {
