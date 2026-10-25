@@ -62,11 +62,15 @@ wasm-bindgen --version
 
 # ---------------------------------------------------------------- wasm + site
 echo "vercel-build: building horn-wasm and horn-bem-wasm"
+# Keep cargo's build directory outside the project tree: Vercel's builders sweep
+# the whole repo into serverless functions, so a few hundred MB of target/ would
+# blow the function size limit if one ever gets created.
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}/waveopt-cargo-target}"
 cargo build -p horn-wasm -p horn-bem-wasm --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir web/src/pkg \
-  target/wasm32-unknown-unknown/release/horn_wasm.wasm
+  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/horn_wasm.wasm"
 wasm-bindgen --target web --out-dir web/src/pkg-bem \
-  target/wasm32-unknown-unknown/release/horn_bem_wasm.wasm
+  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/horn_bem_wasm.wasm"
 
 cd web
 if [ ! -d node_modules ]; then

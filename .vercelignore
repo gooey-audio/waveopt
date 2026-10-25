@@ -1,11 +1,20 @@
 # Never upload build outputs or local state to Vercel.
 target/
+# Any .py under api/ makes Vercel build a Python function, and the Python
+# runtime bundles the *whole project* into it (cargo target/, runs/, .env.local).
+# api/vendor is a leftover local copy of python/waveopt_studio; nothing imports it.
+api/vendor/
+api/__pycache__/
+*.pyc
+.env*
 web/node_modules/
 web/dist/
 web/src/pkg/
-runs/
-designs/
-references/
+# Root-anchored: an unanchored `designs/` also matches api/designs/, which
+# silently dropped the design save/list functions from the deployment.
+/runs/
+/designs/
+/references/
 python/.venv/
 .venv/
 **/__pycache__/
