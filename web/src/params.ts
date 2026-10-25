@@ -65,6 +65,8 @@ const isAuto = (d: Design) => d.profile?.coverage_mode === "auto";
 const isManual = (d: Design) => d.profile?.coverage_mode === "manual";
 const hasFlutes = (d: Design) => (d.flutes?.count ?? 0) > 0;
 const isBaffle = (d: Design) => d.mount?.mode === "baffle";
+const isDome = (d: Design) => d.print?.driver?.kind === "dome_tweeter";
+const isCompression = (d: Design) => !isDome(d);
 
 export const GROUPS: Group[] = [
   {
@@ -83,10 +85,12 @@ export const GROUPS: Group[] = [
   },
   {
     id: "throat",
-    title: "Throat",
-    hint: "driver exit",
+    title: "Driver & throat",
+    hint: "compression or dome tweeter",
+    open: true,
     fields: [
-      { kind: "range", path: "throat.diameter", label: "Diameter", min: 12, max: 60, step: 0.1, unit: "mm", hint: "Driver exit diameter: 25.4 (1\"), 35.5 (1.4\"), 50.8 (2\")." },
+      { kind: "select", path: "print.driver.kind", label: "Driver", options: [["compression", "Compression driver (bolt flange)"], ["dome_tweeter", "Dome tweeter (faceplate pocket)"]], hint: "Compression driver: flat rear plate with blind holes for the driver bolts. Dome tweeter: the round tweeter faceplate nests in a pocket in the back (self-centring) and is screwed on through its own faceplate holes, like the SB Acoustics and Soma Sonus guides. The simulation then drives a recessed dome instead of a flat throat piston." },
+      { kind: "range", path: "throat.diameter", label: "Diameter", min: 12, max: 60, step: 0.1, unit: "mm", hint: "Driver exit diameter: 25.4 (1\"), 35.5 (1.4\"), 50.8 (2\"). For a dome tweeter, match the faceplate opening (about 30–36 mm for a 1\" dome)." },
       { kind: "range", path: "throat.angle_deg", label: "Exit angle", min: 0, max: 20, step: 0.5, unit: "°", hint: "Initial wall angle. Match your compression driver's exit angle to avoid a step in the wavefront." },
     ],
   },
@@ -170,13 +174,25 @@ export const GROUPS: Group[] = [
     hint: "mouth-up, no supports",
     fields: [
       { kind: "range", path: "print.wall", label: "Min wall", min: 1.2, max: 12, step: 0.1, unit: "mm", hint: "Minimum material around the horn cavity. The outer body grows at ≤45° so the print needs no supports." },
-      { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver: must exceed the insert hole depth." },
+      { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver: must exceed the insert hole depth.", when: isCompression },
       { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: support-free, but needs a 45° chamfered baffle cutout." },
-      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes (blind, for heat-set inserts). Common 1\" drivers use 2 × M6 on a 76.2 mm circle; 3-bolt and 4-bolt patterns also exist." },
-      { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange." },
-      { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4." },
-      { kind: "range", path: "print.driver.hole_depth", label: "Insert depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth." },
-      { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern." },
+      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes (blind, for heat-set inserts). Common 1\" drivers use 2 × M6 on a 76.2 mm circle; 3-bolt and 4-bolt patterns also exist.", when: isCompression },
+      { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange.", when: isCompression },
+      { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4.", when: isCompression },
+      { kind: "range", path: "print.driver.hole_depth", label: "Insert depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth.", when: isCompression },
+      { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
+      { kind: "range", path: "print.tweeter.faceplate_diameter", label: "Tweeter faceplate Ø", min: 40, max: 160, step: 0.1, unit: "mm", hint: "Outside diameter of the tweeter's round faceplate. Measure your tweeter: 1\" domes are often around 100–104 mm.", when: isDome },
+      { kind: "range", path: "print.tweeter.pocket_depth", label: "Pocket depth", min: 1, max: 12, step: 0.1, unit: "mm", hint: "Tweeter faceplate thickness: the pocket in the back of the guide that the faceplate nests in.", when: isDome },
+      { kind: "range", path: "print.tweeter.clearance", label: "Fit clearance", min: 0, max: 1.5, step: 0.05, unit: "mm", hint: "Radial clearance added to the pocket. 0.2–0.4 mm suits most FDM printers.", when: isDome },
+      { kind: "range", path: "print.tweeter.land", label: "Throat land", min: 0, max: 10, step: 0.1, unit: "mm", hint: "Straight bore between the tweeter face and the start of the horn. Keep it short so the flare starts right at the dome.", when: isDome },
+      { kind: "range", path: "print.tweeter.screw_count", label: "Tweeter screws", min: 0, max: 6, step: 1, int: true, hint: "Holes matching the tweeter's own faceplate screw holes (often 3 or 4).", when: isDome },
+      { kind: "range", path: "print.tweeter.screw_circle", label: "Screw circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Pitch circle diameter of the tweeter's faceplate holes.", when: isDome },
+      { kind: "range", path: "print.tweeter.screw_diameter", label: "Screw hole Ø", min: 1.5, max: 8, step: 0.1, unit: "mm", hint: "2.5 mm is a pilot for the tweeter's own self-tapping screws; use about 4 mm for M3 heat-set inserts or studs.", when: isDome },
+      { kind: "range", path: "print.tweeter.screw_depth", label: "Screw depth", min: 3, max: 20, step: 0.5, unit: "mm", hint: "Blind hole depth above the pocket.", when: isDome },
+      { kind: "range", path: "print.tweeter.screw_angle_deg", label: "Screw rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the screw pattern (and so the tweeter's terminals).", when: isDome },
+      { kind: "range", path: "print.tweeter.dome_diameter", label: "Dome Ø", min: 10, max: 60, step: 0.1, unit: "mm", hint: "Simulation only: radiating diameter, dome plus surround (about 30 mm for a 1\" dome).", when: isDome },
+      { kind: "range", path: "print.tweeter.dome_height", label: "Dome height", min: 0.5, max: 20, step: 0.1, unit: "mm", hint: "Simulation only: dome height above its base. The dome is driven with uniform normal velocity.", when: isDome },
+      { kind: "range", path: "print.tweeter.dome_recess", label: "Dome recess", min: 0, max: 10, step: 0.1, unit: "mm", hint: "Simulation only: how far the dome's base sits below the tweeter's front face.", when: isDome },
       { kind: "range", path: "print.bed.0", label: "Bed X", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, X." },
       { kind: "range", path: "print.bed.1", label: "Bed Y", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Y." },
       { kind: "range", path: "print.bed.2", label: "Bed Z", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Z." },

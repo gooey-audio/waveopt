@@ -36,6 +36,11 @@
             <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
             <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
             <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
+            <span class="finish" title="How the printed or cast part would look (view only)">
+              <select id="finish"></select>
+              <input type="color" id="finish-color" list="finish-swatches" title="Colour" />
+              <datalist id="finish-swatches"></datalist>
+            </span>
             <span id="mesh-info" class="muted"></span>
           </div>
           <div id="view-error" class="view-error" hidden></div>

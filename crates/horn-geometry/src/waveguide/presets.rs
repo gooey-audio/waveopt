@@ -14,6 +14,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         fluted_superellipse(),
         vortex(),
         compact_xs(),
+        dome_tweeter_round(),
         es800_approx(),
     ]
 }
@@ -197,6 +198,33 @@ pub fn compact_xs() -> WaveguideDesign {
     })
 }
 
+/// Round guide for a 1" dome tweeter next to a 6.5" woofer, in the style
+/// of the SB Acoustics / Soma Sonus guides: the tweeter faceplate nests in a
+/// rear pocket and is screwed on through its own holes.
+pub fn dome_tweeter_round() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Dome tweeter round 150".into(),
+        throat: Throat { diameter: 32.0, angle_deg: 0.0 },
+        rim: Rim { shape: RimShape::Oval, width: 150.0, height: 150.0, corner_radius: 0.0, exponent: 2.0 },
+        depth: 30.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            guide_fraction: 0.85,
+            os_k: 1.0,
+            term_s: 0.5,
+            term_s_hv: 0.0,
+            term_n: 4.0,
+            term_q: 0.996,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 3.0 },
+        faceplate: Faceplate { margin: 10.0, thickness: 6.0, hole_count: 4, hole_diameter: 3.5, hole_inset: 5.0, ..Faceplate::default() },
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, ..Print::default() },
+        ..base()
+    })
+}
+
 /// Parametric stand-in for the Joseph Crowe ES-800 bi-radial wood horn:
 /// published 300 W × 152 H mm outline, 1" throat, 4 × M6 on a 76 mm bolt
 /// circle, free-standing. The real horn (a slot between two rolled lips) is
@@ -225,7 +253,7 @@ pub fn es800_approx() -> WaveguideDesign {
         mount: Mount { mode: MountMode::Free, ..Mount::default() },
         print: Print {
             rear_thickness: 25.0,
-            driver: DriverMount { bolt_count: 4, bolt_circle: 76.0, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0 },
+            driver: DriverMount { bolt_count: 4, bolt_circle: 76.0, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0, ..DriverMount::default() },
             bed: [320.0, 320.0, 320.0],
             ..Print::default()
         },
@@ -258,5 +286,10 @@ mod tests {
         assert_eq!(d.depth, 80.0);
         assert_eq!(d.rim.width, 200.0);
         assert_eq!(d.rim.height, Rim::default().height);
+        // Designs saved before the dome mount stay compression-driver designs.
+        let d: WaveguideDesign = serde_json::from_str(r#"{"print": {"driver": {"bolt_count": 4}}}"#).unwrap();
+        assert_eq!(d.print.driver.kind, DriverKind::Compression);
+        assert_eq!(d.print.driver.bolt_count, 4);
+        assert_eq!(d.print.tweeter, Tweeter::default());
     }
 }

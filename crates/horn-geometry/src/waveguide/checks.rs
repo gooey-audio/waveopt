@@ -172,7 +172,7 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     }
 
     let (pw, ph) = plate_size(d);
-    let overall_depth_mm = d.depth + d.print.rear_thickness;
+    let overall_depth_mm = d.depth + d.rear_thickness();
     let bed = d.print.bed;
     let fits_bed = (pw <= bed[0] && ph <= bed[1] || pw <= bed[1] && ph <= bed[0]) && overall_depth_mm <= bed[2];
     if !fits_bed {

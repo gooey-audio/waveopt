@@ -9,6 +9,7 @@ import init, {
   lem_solve,
   lem_solve_with_load,
   lem_validate_json,
+  normalize_json,
   presets_json,
   print_mesh,
   profile_json,
@@ -22,6 +23,7 @@ import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
 import type { LemResponse } from "./lem";
 import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type Field, type Group } from "./params";
+import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
 import { Viewer, type ViewMode } from "./viewer";
@@ -99,6 +101,16 @@ function designFromHash(): Design | null {
     return JSON.parse(decodeURIComponent(escape(atob(m[1]))));
   } catch {
     return null;
+  }
+}
+
+/** Fill fields added since a design was saved with their defaults. */
+function normalized(d: Design): Design {
+  if (typeof d.reference === "string" || kindOf(d) === "enclosure") return d;
+  try {
+    return JSON.parse(normalize_json(JSON.stringify(d)));
+  } catch {
+    return d;
   }
 }
 
@@ -183,7 +195,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     // Editing a datasheet value turns the driver into a custom one.
     if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
     if (field.kind !== "range" || final || path.startsWith("driver.")) syncInputs();
-  } else if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode") syncInputs();
+  } else if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -626,7 +638,8 @@ async function main() {
   presets = JSON.parse(presets_json());
   boxPresets = JSON.parse(enclosure_presets_json());
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));
-  design = designFromHash() ?? structuredClone(presets[0]);
+  const fromHash = designFromHash();
+  design = fromHash ? normalized(fromHash) : structuredClone(presets[0]);
   lastCommitted = JSON.stringify(design);
   viewer = new Viewer($("viewport"));
   boxResults = new BoxResultsPanel($("box-results"), () => design, (load) => {
@@ -661,7 +674,7 @@ async function main() {
     if (fin) commit();
   });
   results = new ResultsPanel($("results"), () => design, (d) => {
-    design = d;
+    design = normalized(d);
     buildCreases();
     syncInputs();
     update(true);
@@ -731,7 +744,7 @@ async function main() {
     const sel = e.target as HTMLSelectElement;
     const opt = sel.selectedOptions[0] as any;
     if (opt?._design) {
-      design = structuredClone(opt._design);
+      design = normalized(structuredClone(opt._design));
       ensureKindUi();
       buildCreases();
       syncInputs();
@@ -778,6 +791,7 @@ async function main() {
       viewMode = b.dataset.mode as ViewMode;
       viewer.mode = viewMode;
       document.querySelectorAll("#view-mode button").forEach((x) => x.classList.toggle("on", x === b));
+      document.querySelector(".finish")!.classList.toggle("off", viewMode !== "print");
       viewer.resetFrame();
       update(true);
     });
@@ -788,6 +802,7 @@ async function main() {
       viewer.refresh();
     });
   }
+  setupFinish();
   window.addEventListener("pointerup", () => {
     if (dragging) {
       dragging = false;
@@ -798,6 +813,32 @@ async function main() {
   update(true);
   loadSavedList();
   (window as any).__studio = { get design() { return design; }, get lem() { return kind() === "enclosure" ? boxResults.response ?? lem : null; }, viewer, results, boxResults, switchKind };
+}
+
+function setupFinish() {
+  const sel = $("finish") as HTMLSelectElement;
+  const pick = $("finish-color") as HTMLInputElement;
+  for (const f of FINISHES) sel.append(Object.assign(document.createElement("option"), { value: f.id, textContent: f.label }));
+  for (const c of PLA_COLORS) $("finish-swatches").append(Object.assign(document.createElement("option"), { value: c }));
+  const st = viewer.opts.finish;
+  const sync = () => {
+    sel.value = st.id;
+    const c = finishColor(st);
+    pick.hidden = c === null;
+    if (c) pick.value = c;
+  };
+  sel.addEventListener("change", () => {
+    st.id = sel.value;
+    sync();
+    saveFinish(st);
+    viewer.refresh();
+  });
+  pick.addEventListener("input", () => {
+    st.colors[st.id] = pick.value;
+    saveFinish(st);
+    viewer.refresh();
+  });
+  sync();
 }
 
 main().catch((e) => {

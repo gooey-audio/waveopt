@@ -196,6 +196,10 @@ input:focus-visible {
   margin: 7px 0;
 }
 
+.param[hidden] {
+  display: none;
+}
+
 .param label {
   color: var(--text-secondary);
   cursor: help;
@@ -331,6 +335,31 @@ input:focus-visible {
   align-items: center;
   color: var(--text-secondary);
   cursor: pointer;
+}
+
+.finish {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+.finish select {
+  padding: 2px 4px;
+}
+
+.finish input[type="color"] {
+  width: 24px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: transparent;
+  cursor: pointer;
+}
+
+.finish input[type="color"][hidden],
+.finish.off {
+  display: none;
 }
 
 .muted {

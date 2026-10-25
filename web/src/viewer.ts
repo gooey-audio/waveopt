@@ -1,10 +1,12 @@
 // three.js viewport: the printable part or the BEM body, with section,
-// overhang and edge overlays.
+// overhang and edge overlays and a surface finish for the part.
 
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+
+import { finishById, finishColor, loadFinish, valueNoise, type FinishState } from "./finish";
 
 export interface MeshData {
   positions: Float32Array;
@@ -61,7 +63,7 @@ export class Viewer {
   private clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
   private framedSize = 0;
   private needsRender = true;
-  opts = { clip: false, overhang: false, wire: false };
+  opts: { clip: boolean; overhang: boolean; wire: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, finish: loadFinish() };
   mode: ViewMode = "print";
   private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
   private overlays: Overlay[] = [];
@@ -177,8 +179,15 @@ export class Viewer {
     const c = new THREE.Color();
     const a = new THREE.Vector3(), b = new THREE.Vector3(), d = new THREE.Vector3();
     const zFloor = this.zMin(mesh) + 1e-3;
+    // Sim mesh keeps the per-surface colours: they are diagnostic there.
+    const finish = finishById(this.mode === "print" ? this.opts.finish.id : "studio");
+    const hex = this.mode === "print" ? finishColor(this.opts.finish) : null;
+    const tint = hex === null ? null : new THREE.Color(hex);
+    const mottle = finish.mottle ?? 0;
     for (let f = 0; f < nFaces; f++) {
-      c.setHex(tagColor(mesh.tags[f]));
+      // The finish tints the part; enclosure cone/port tags keep their colours.
+      if (tint && mesh.tags[f] < 6) c.copy(tint);
+      else c.setHex(tagColor(mesh.tags[f]));
       if (this.opts.overhang && this.mode === "print") {
         a.fromBufferAttribute(pos, 3 * f);
         b.fromBufferAttribute(pos, 3 * f + 1).sub(a);
@@ -189,15 +198,21 @@ export class Viewer {
           if (zmin > zFloor) c.setHex(0xe34948);
         }
       }
-      for (let k = 0; k < 3; k++) colors.set([c.r, c.g, c.b], 9 * f + 3 * k);
+      for (let k = 0; k < 3; k++) {
+        if (mottle > 0 && c.equals(tint!)) {
+          // Cast-concrete look: broad blotches plus fine speckle.
+          a.fromBufferAttribute(pos, 3 * f + k);
+          const n = 0.7 * valueNoise(a.x / 18, a.y / 18, a.z / 18) + 0.3 * valueNoise(a.x / 2.5, a.y / 2.5, a.z / 2.5);
+          const m = 1 + mottle * (2 * n - 1);
+          colors.set([c.r * m, c.g * m, c.b * m], 9 * f + 3 * k);
+        } else colors.set([c.r, c.g, c.b], 9 * f + 3 * k);
+      }
     }
     geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
     const mat = new THREE.MeshPhysicalMaterial({
       vertexColors: true,
       metalness: 0.0,
-      roughness: 0.32,
-      clearcoat: 0.6,
-      clearcoatRoughness: 0.25,
+      ...finish.material(tint ?? new THREE.Color(0xffffff)),
       side: THREE.DoubleSide,
       clippingPlanes: this.opts.clip ? [this.clipPlane] : [],
       polygonOffset: true,
@@ -236,8 +251,9 @@ export class Viewer {
     if (this.mode === "print") {
       const holeMat = new THREE.MeshBasicMaterial({ color: 0x050505, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] });
       for (const h of holes) {
-        const len = h.kind === "driver" ? h.z1 - h.z0 : 1.2;
-        const z = h.kind === "driver" ? 0.5 * (h.z0 + h.z1) : h.z1 - 1 + 0.4;
+        const blind = h.kind === "driver" || h.kind === "tweeter";
+        const len = blind ? h.z1 - h.z0 : 1.2;
+        const z = blind ? 0.5 * (h.z0 + h.z1) : h.z1 - 1 + 0.4;
         const cyl = new THREE.Mesh(new THREE.CylinderGeometry(h.diameter / 2, h.diameter / 2, len, 24), holeMat);
         cyl.rotation.x = Math.PI / 2;
         cyl.position.set(h.center[0], h.center[1], z);

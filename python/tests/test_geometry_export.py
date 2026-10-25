@@ -17,7 +17,7 @@ def test_presets_and_check():
     assert rep["symmetry"] in ("xy", "x", "off")
 
 
-@pytest.mark.parametrize("name", ["Tritonia", "Round", "Six-petal", "Vortex"])
+@pytest.mark.parametrize("name", ["Tritonia", "Round", "Six-petal", "Vortex", "Dome tweeter"])
 def test_stl_export_is_watertight_with_holes(name):
     d = preset(name)
     data, rep = export.export_stl(d, tier="quick")
@@ -38,3 +38,16 @@ def test_bem_mesh_payload():
     assert bem["mesh"]["symmetry"] == "xy"
     tags = np.asarray(bem["mesh"]["tags"])
     assert (tags == 2).sum() > 0
+
+
+def test_dome_tweeter_mount_payloads():
+    d = preset("Dome tweeter")
+    tw = d["print"]["tweeter"]
+    bem = geometry.bem_mesh(d, "quick")
+    assert bem["summary"]["closed"]
+    assert bem["source_radius"] == pytest.approx(tw["dome_diameter"] / 2)
+    pb = geometry.print_body(d, "quick")
+    assert sum(1 for h in pb["holes"] if h["kind"] == "tweeter") == tw["screw_count"]
+    assert not any(h["kind"] == "driver" for h in pb["holes"])
+    rep = pb["report"]
+    assert rep["size_mm"][2] == pytest.approx(d["depth"] + tw["pocket_depth"] + tw["land"])
