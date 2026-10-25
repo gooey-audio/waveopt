@@ -46,6 +46,7 @@ const undoStack: string[] = [];
 const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
+const SPLIT_KEY = "waveopt.exportSplit";
 let fineTimer = 0;
 let frameQueued = false;
 let dragging = false;
@@ -411,6 +412,7 @@ const refMeshCache = new Map<string, any>();
 function setLocked(locked: boolean, note = "") {
   $("params").classList.toggle("locked", locked);
   ($("export") as HTMLButtonElement).disabled = locked;
+  ($("export-split") as HTMLSelectElement).disabled = locked;
   let banner = document.getElementById("ref-banner");
   if (locked) {
     if (!banner) {
@@ -481,6 +483,7 @@ async function renderBoxBem(json: string) {
 function renderBox(fine: boolean) {
   setLocked(false);
   ($("export") as HTMLButtonElement).disabled = true;
+  ($("export-split") as HTMLSelectElement).disabled = true;
   const json = JSON.stringify(design);
   const errs: string[] = JSON.parse(lem_validate_json(json));
   const errBox = $("view-error");
@@ -764,21 +767,47 @@ async function main() {
       toast("Copy failed; the URL in the address bar encodes the design");
     }
   });
+  const splitSel = $("export-split") as HTMLSelectElement;
+  try {
+    splitSel.value = localStorage.getItem(SPLIT_KEY) ?? "1";
+  } catch {
+    /* storage disabled */
+  }
+  if (!splitSel.value) splitSel.value = "1";
+  splitSel.addEventListener("change", () => {
+    try {
+      localStorage.setItem(SPLIT_KEY, splitSel.value);
+    } catch {
+      /* storage disabled */
+    }
+  });
   $("export").addEventListener("click", async () => {
     const btn = $("export") as HTMLButtonElement;
+    const split = splitSel.value;
     btn.disabled = true;
     btn.textContent = "Exporting…";
     try {
-      const r = await fetch("/api/export/stl", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
+      const r = await fetch(`/api/export/stl?split=${split}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
       if (!r.ok) throw new Error((await r.json()).detail ?? r.statusText);
       const rep = JSON.parse(r.headers.get("X-Print-Report") ?? "{}");
       const blob = await r.blob();
+      const stem = (design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = `${(design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-")}.stl`;
+      a.download = split === "1" ? `${stem}.stl` : `${stem}-${split === "2" ? "halves" : "quarters"}.zip`;
       a.click();
       URL.revokeObjectURL(a.href);
-      toast(`STL ready: ${rep.size_mm?.map((v: number) => v.toFixed(0)).join("×")} mm · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g`, 6000);
+      const mm = (s?: number[]) => s?.map((v) => v.toFixed(0)).join("×");
+      if (split === "1") {
+        const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
+        toast(`STL ready: ${mm(rep.size_mm)} mm · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}`, 6000);
+      } else {
+        const parts = Object.values(rep.parts ?? {}) as { size_mm: number[]; fits_bed?: boolean }[];
+        const largest = parts.reduce((a, p) => (p.size_mm[0] * p.size_mm[1] > a.size_mm[0] * a.size_mm[1] ? p : a));
+        const fit = parts.every((p) => p.fits_bed !== false) ? "all fit the bed" : "some parts are too big for the bed";
+        const same = rep.c4 ? " · identical quarters" : "";
+        toast(`${parts.length} parts ready (zip): largest ${mm(largest.size_mm)} mm · ${rep.pins?.count} dowels · ${fit}${same}`, 7000);
+      }
     } catch (e: any) {
       toast(`Export failed: ${e.message}`);
     } finally {

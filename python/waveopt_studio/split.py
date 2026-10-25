@@ -9,6 +9,9 @@ quarters at both planes (their x-seam pins are the same as the halves').
 
 from __future__ import annotations
 
+import io
+import zipfile
+
 import numpy as np
 
 # Seam planes, by the axis they are normal to. Each frame is a rotation to
@@ -220,6 +223,16 @@ def part_report(solid, bed: list[float] | None = None) -> dict:
     return rep
 
 
+def _bed(design: dict, pb: dict) -> list[float]:
+    return (design.get("print") or {}).get("bed") or pb["report"].get("bed") or [256, 256, 256]
+
+
+def _pins(solid, seams, diameter: float, depth: float, c4: bool) -> dict[str, list[dict]]:
+    if c4:
+        return place_pins_c4(solid, diameter, depth)
+    return {s: place_pins(solid, s, diameter, depth) for s in seams}
+
+
 def print_kit(design: dict, tier: str = "preview", pin_diameter: float = 3.2, pin_depth: float = 8.0, c4: bool = False):
     """Full body, halves and quarters with dowel holes, plus a report.
 
@@ -232,11 +245,8 @@ def print_kit(design: dict, tier: str = "preview", pin_diameter: float = 3.2, pi
     from .export import build_solid
 
     solid, pb = build_solid(design, tier)
-    bed = (design.get("print") or {}).get("bed") or pb["report"].get("bed") or [256, 256, 256]
-    if c4:
-        pins = place_pins_c4(solid, pin_diameter, pin_depth)
-    else:
-        pins = {s: place_pins(solid, s, pin_diameter, pin_depth) for s in ("x", "y")}
+    bed = _bed(design, pb)
+    pins = _pins(solid, ("x", "y"), pin_diameter, pin_depth, c4)
     parts = {"full": solid}
     for n in (2, 4):
         parts.update(dict(split(solid, n, pins)))
@@ -250,3 +260,41 @@ def print_kit(design: dict, tier: str = "preview", pin_diameter: float = 3.2, pi
         report["quadrant_mismatch"] = quadrant_mismatch(parts)
         report["seam_mismatch"] = seam_mismatch(solid)
     return parts, report
+
+
+def export_parts(
+    design: dict,
+    parts: int,
+    tier: str = "preview",
+    pin_diameter: float = 3.2,
+    pin_depth: float = 8.0,
+    stem: str = "waveguide",
+) -> tuple[bytes, dict]:
+    """Halves (2) or quarters (4) with dowel holes, as a zip of STLs, plus a report.
+
+    Quarters of a C4 body (`seam_mismatch` < 0.02) get dowels by quarter turns,
+    so all four parts are identical and one print file serves for each.
+    """
+    from .export import build_solid, stl_bytes
+
+    if parts not in (2, 4):
+        raise ValueError("parts must be 2 or 4")
+    solid, pb = build_solid(design, tier)
+    c4 = parts == 4 and seam_mismatch(solid) < 0.02
+    seams = ("x",) if parts == 2 else ("x", "y")
+    pins = _pins(solid, seams, pin_diameter, pin_depth, c4)
+    pieces = split(solid, parts, pins)
+    bed = _bed(design, pb)
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for name, m in pieces:
+            zf.writestr(f"{stem}-{name}.stl", stl_bytes(m))
+    report = dict(pb["report"])
+    report.update({
+        "holes": len(pb["holes"]),
+        "split": parts,
+        "c4": c4,
+        "pins": {"count": sum(len(pins.get(s, [])) for s in seams), "diameter": pin_diameter, "depth_each_side": pin_depth},
+        "parts": {name: part_report(m, bed) for name, m in pieces},
+    })
+    return buf.getvalue(), report
