@@ -108,6 +108,13 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             for k, v in TIERS.items()
         }
 
+    @app.post("/api/box/vibration")
+    def box_vibration(payload: dict = Body(...)):
+        try:
+            return manager.submit_vibration(payload.get("design", payload)).summary()
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(422, str(exc))
+
     def _no_enclosure(design: dict, what: str) -> None:
         if geometry.is_enclosure(design):
             raise HTTPException(400, f"{what} is not available for enclosure designs")

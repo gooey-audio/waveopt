@@ -175,6 +175,27 @@ class JobManager:
         self._lock = threading.Lock()
 
     # -- public API ------------------------------------------------------
+    def submit_vibration(self, design: dict) -> Job:
+        from .vibroacoustics import VERSION, validate
+        from .rust_bem import RustBem
+        import copy
+
+        settings = validate(design)
+        if settings.radiation and not RustBem().available():
+            raise ValueError("wall radiation requires horn-bem; build with cargo build --release -p horn-bem")
+        design = copy.deepcopy(design)
+        design["structure"] = settings.model_dump()
+        key = geometry.design_hash(design, "vibration", VERSION)
+        job = Job(id=uuid.uuid4().hex[:12], design=design, tier="vibration", backend="vibration", key=key)
+        with self._lock:
+            for other in self.jobs.values():
+                if other.backend == "vibration" and other.state in ("queued", "meshing", "solving"):
+                    other.cancel.set()
+            self.jobs[job.id] = job
+        job.emit("status", stage="queued", message="Waiting for structural analysis…")
+        self._queue("vibration").put(job)
+        return job
+
     def submit(self, design: dict, tier: str, backend: str, supersede: bool = True) -> Job:
         if tier not in TIERS:
             raise ValueError(f"unknown tier {tier}")
@@ -235,6 +256,39 @@ class JobManager:
         if job.cancel.is_set():
             job.state = "cancelled"
             job.emit("cancelled")
+            return
+        if job.tier == "vibration":
+            from .vibroacoustics import run
+            from .rust_bem import RustBem
+            from .beat.worker import Cancelled
+            job.state = "solving"
+            try:
+                path = self._cache_path(job.key)
+                data = None
+                if path.exists():
+                    try:
+                        data = json.loads(path.read_text())
+                    except (OSError, ValueError):
+                        pass
+                if data and data.get("kind") == "vibroacoustic":
+                    job.analysis = data
+                    job.cached = True
+                else:
+                    job.analysis = run(job.design, job.emit, job.cancel, RustBem())
+                    # A read-only/full cache must not discard a successful solve.
+                    encoded = json.dumps(job.analysis, allow_nan=False)
+                    try:
+                        path.write_text(encoded)
+                    except OSError:
+                        log.warning("could not write vibration cache")
+                if job.cancel.is_set():
+                    raise Cancelled("cancelled")
+                job.emit("analysis", analysis=job.analysis, cached=job.cached)
+                job.state = "done"
+                job.emit("done")
+            except Cancelled:
+                job.state = "cancelled"
+                job.emit("cancelled")
             return
         if geometry.is_enclosure(job.design):
             self._run_enclosure(job)

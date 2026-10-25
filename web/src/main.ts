@@ -686,7 +686,7 @@ async function main() {
     } catch {
       return null;
     }
-  });
+  }, () => { commit(); update(true); });
   sketch = new BoxSketch((path, v, fin) => {
     setPath(design, path, v);
     syncInputs();

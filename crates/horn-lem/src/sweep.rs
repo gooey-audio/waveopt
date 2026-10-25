@@ -6,7 +6,7 @@ use horn_geometry::enclosure::design::{BoxType, EnclosureDesign, Space};
 use num_complex::Complex64;
 use serde::Serialize;
 
-use crate::circuit::{Network, Point};
+use crate::circuit::{BoxModel, Network, Point};
 use crate::load::Load;
 use crate::ts::{spl_1w, DriverSi};
 use crate::{C, P_REF};
@@ -88,11 +88,24 @@ pub struct LemResponse {
     /// the port / radiator plus leakage, for superposing BEM transfers.
     pub ud: Vec<[f64; 2]>,
     pub up: Vec<[f64; 2]>,
+    /// Complex RMS box pressure (Pa) and current (A), exp(+jωt).
+    pub box_pressure_pa: Vec<[f64; 2]>,
+    pub current_complex_a: Vec<[f64; 2]>,
+    /// Circuit coefficients for coupled structural/acoustic analysis.
+    pub coupling: Option<Coupling>,
     pub radiation: String,
     pub derived: Derived,
     pub driver_si: DriverSi,
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Coupling {
+    pub box_model: BoxModel,
+    pub moving_mass_kg: f64,
+    /// Electrical impedance including series resistance, at each sweep frequency.
+    pub ze: Vec<[f64; 2]>,
 }
 
 pub fn spl_db(p: Complex64) -> f64 {
@@ -150,6 +163,11 @@ pub fn solve(design: &EnclosureDesign, load: Load) -> Result<LemResponse, String
     let d = net.drv;
     let bx = &net.bx;
     let mut out = LemResponse { freqs: freqs.clone(), radiation, driver_si: d, notes, ..Default::default() };
+    out.coupling = Some(Coupling {
+        box_model: bx.clone(),
+        moving_mass_kg: net.moving_mass(),
+        ze: freqs.iter().map(|f| { let z = net.ze(2.0 * PI * f); [z.re, z.im] }).collect(),
+    });
     let undelayed = |p: &Point| p.p * Complex64::from_polar(1.0, 2.0 * PI * p.freq / C * net.distance);
     for p in &pts {
         let w = 2.0 * PI * p.freq;
@@ -168,6 +186,8 @@ pub fn solve(design: &EnclosureDesign, load: Load) -> Result<LemResponse, String
         out.current_a.push(p.i.norm());
         out.power_w.push(p.power);
         out.ud.push([p.ud.re, p.ud.im]);
+        out.box_pressure_pa.push([p.pb.re, p.pb.im]);
+        out.current_complex_a.push([p.i.re, p.i.im]);
         let q = p.up + p.ul;
         out.up.push([q.re, q.im]);
     }

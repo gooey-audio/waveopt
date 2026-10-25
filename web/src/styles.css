@@ -813,6 +813,20 @@ details.table-view > summary {
   font-size: 12px;
 }
 
+/* Cabinet panel vibration */
+.vibration-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
+.vibration-controls label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted, #898781); }
+.vibration-controls input, .vibration-controls select { width: 100%; min-width: 0; box-sizing: border-box; }
+.vibration-brace { border: 1px solid #383835; padding: 10px; margin: 10px 0; border-radius: 6px; }
+.vibration-brace .run-row { justify-content: space-between; }
+.vibration-check { display: flex; align-items: center; gap: 6px; margin: 12px 0; font-size: 12px; }
+.vibration-card details { margin: 12px 0; }
+.vibration-card summary { cursor: pointer; }
+.vibration-card h4 { margin: 18px 0 8px; }
+.vibration-card p { line-height: 1.5; }
+.vibration-mode-maps { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px 0; }
+.vibration-mode-maps > div { text-align: center; min-width: 0; font-size: 11px; }
+.vibration-mode-maps canvas { width: 100%; display: block; }
 /* ------------------------------------------------------------ enclosures */
 .topbar #kind-mode {
   margin-right: 6px;

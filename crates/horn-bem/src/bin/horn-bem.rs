@@ -10,7 +10,7 @@
 //! `{"error": "..."}` is written to stdout, the message is repeated on
 //! stderr and the exit code is 1 (2 for usage errors).
 
-use horn_bem::{solve_sweep, BemMesh, Complex64, PreparedProblem, Problem, SolveOptions};
+use horn_bem::{solve_sweep, solve_frequency_with_velocities, BemMesh, Complex64, PreparedProblem, Problem, SolveOptions};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -23,6 +23,9 @@ struct CliInput {
     velocities: HashMap<u32, Complex64>,
     #[serde(default)]
     element_velocities: Option<Vec<Complex64>>,
+    /// One velocity vector per frequency, in original mesh triangle order.
+    #[serde(default)]
+    element_velocities_by_frequency: Option<Vec<Vec<Complex64>>>,
     #[serde(default)]
     observation_points: Vec<[f64; 3]>,
     frequencies: Vec<f64>,
@@ -89,6 +92,15 @@ fn main() {
         .unwrap_or_else(|e| fail(&format!("invalid JSON input: {e}"), 1));
     drop(text);
 
+    if let Some(rows) = &input.element_velocities_by_frequency {
+        if input.element_velocities.is_some() || rows.len() != input.frequencies.len() {
+            fail("frequency velocities require one row per frequency and no element_velocities", 1);
+        }
+        if rows.iter().any(|row| row.len() != input.mesh.triangles.len() || row.iter().any(|v| !v.re.is_finite() || !v.im.is_finite())) {
+            fail("frequency velocities must contain one finite complex velocity per triangle", 1);
+        }
+    }
+
     let problem = Problem {
         mesh: input.mesh,
         velocities: input.velocities,
@@ -106,14 +118,23 @@ fn main() {
     );
 
     let stdout = std::io::stdout();
-    let res = solve_sweep(&prep, &input.frequencies, |r| {
+    let mut emit = |r: &horn_bem::FrequencyResult| {
         let mut out = stdout.lock();
         let line = serde_json::to_string(r).expect("serialise result");
         // A closed pipe means the consumer went away: stop quietly.
         if writeln!(out, "{line}").and_then(|_| out.flush()).is_err() {
             std::process::exit(0);
         }
-    });
+    };
+    let res: Result<(), horn_bem::BemError> = if let Some(rows) = input.element_velocities_by_frequency {
+        input.frequencies.iter().zip(rows).try_for_each(|(&f, v)| {
+            let result = solve_frequency_with_velocities(&prep, f, &v)?;
+            emit(&result);
+            Ok(())
+        })
+    } else {
+        solve_sweep(&prep, &input.frequencies, &mut emit).map(|_| ())
+    };
     if let Err(e) = res {
         fail(&e.to_string(), 1);
     }

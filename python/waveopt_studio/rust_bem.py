@@ -67,6 +67,11 @@ class RustBem:
             "frequencies": list(spec.frequencies_hz),
             "options": {"symmetry": sym, "precision": self.precision},
         }
+        if spec.element_velocities_by_frequency is not None:
+            ev = np.asarray(spec.element_velocities_by_frequency, complex)
+            if ev.shape != (len(spec.frequencies_hz), len(mesh["triangles"])) or not np.all(np.isfinite(ev)):
+                raise ValueError("frequency velocities must match frequencies × triangles and be finite")
+            problem["element_velocities_by_frequency"] = np.stack([ev.real, ev.imag], axis=-1).tolist()
         args = [exe, "-"]
         if self.threads:
             args += ["--threads", str(self.threads)]

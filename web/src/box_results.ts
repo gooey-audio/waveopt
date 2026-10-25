@@ -6,6 +6,7 @@ import { isServerAvailable } from "./server";
 import { fmtHz, lineChart, polarChart, type Series } from "./charts";
 import type { LemResponse } from "./lem";
 import type { Design } from "./params";
+import { VibrationPanel } from "./vibration";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
 
@@ -70,8 +71,10 @@ export class BoxResultsPanel {
   private stepBody!: HTMLDivElement;
   private polarBody!: HTMLDivElement;
   private bemCards: HTMLDivElement[] = [];
+  private vibration: VibrationPanel;
 
-  constructor(private el: HTMLElement, private getDesign: () => Design, private solveWithLoad: (load: any) => LemResponse | null) {
+  constructor(private el: HTMLElement, private getDesign: () => Design, private solveWithLoad: (load: any) => LemResponse | null, changed: () => void) {
+    this.vibration = new VibrationPanel(getDesign, changed);
     this.build();
     this.refreshBackends();
     setInterval(() => {
@@ -122,11 +125,12 @@ export class BoxResultsPanel {
     const [polarCard, plb] = card("LF directivity", "BEM, normalized");
     this.polarBody = plb;
     this.bemCards = [stepCard, polarCard];
-    this.el.append(sumCard, warnCard, splCard, runCard, stepCard, zCard, xCard, vCard, maxCard, gdCard, polarCard, pCard);
+    this.el.append(sumCard, warnCard, splCard, this.vibration.element, runCard, stepCard, zCard, xCard, vCard, maxCard, gdCard, polarCard, pCard);
   }
 
   // ------------------------------------------------------------- backends
   async refreshBackends() {
+    this.vibration.refresh();
     try {
       this.backends = isServerAvailable() ? await api<any[]>("/api/backends") : [];
       if (this.backends.length && !Object.keys(this.tiers).length) this.tiers = await api<Record<string, any>>("/api/tiers");
@@ -222,6 +226,7 @@ export class BoxResultsPanel {
   // --------------------------------------------------------------- render
   /** Render a lumped response; re-solves with the BEM load when it still applies. */
   render(lem: LemResponse | null, err?: string) {
+    this.vibration.refresh();
     if (err) {
       this.sumBody.replaceChildren(h("div", "", err));
       return;
