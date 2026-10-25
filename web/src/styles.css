@@ -78,6 +78,28 @@ input {
   font-weight: 600;
   letter-spacing: 0.01em;
   margin-right: 8px;
+  color: inherit;
+  text-decoration: none;
+}
+
+.brand:hover {
+  color: var(--text-primary);
+}
+
+.server-note {
+  font-size: 11px;
+  line-height: 1;
+  padding: 5px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 178, 25, 0.35);
+  background: rgba(250, 178, 25, 0.1);
+  color: #f5c96a;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.server-note[hidden] {
+  display: none;
 }
 
 .logo {

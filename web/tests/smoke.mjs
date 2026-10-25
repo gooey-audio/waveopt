@@ -5,7 +5,7 @@ import { chromium } from "playwright-core";
 import fs from "node:fs";
 
 const args = process.argv.slice(2);
-const url = args.find((a) => a.startsWith("http")) ?? "http://127.0.0.1:8765/";
+const url = args.find((a) => a.startsWith("http")) ?? "http://127.0.0.1:8765/studio";
 const simulate = args.includes("--simulate");
 const beIdx = args.indexOf("--backend");
 const backend = beIdx >= 0 ? args[beIdx + 1] : null;

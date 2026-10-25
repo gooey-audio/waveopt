@@ -17,6 +17,7 @@ import init, {
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
+import { isServerAvailable, probeServer } from "./server";
 import { boxGroups, type DriverPreset, type RadiatorPreset } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
@@ -49,6 +50,11 @@ let viewMode: ViewMode = "print";
 let fineTimer = 0;
 let frameQueued = false;
 let dragging = false;
+
+function kindFromUrl(): Kind | null {
+  const m = new URLSearchParams(location.search).get("mode");
+  return m === "enclosure" || m === "waveguide" ? m : null;
+}
 
 function toast(msg: string, ms = 3500) {
   const t = $("toast");
@@ -90,7 +96,7 @@ function scheduleHash() {
   clearTimeout(hashTimer);
   hashTimer = window.setTimeout(() => {
     const enc = btoa(unescape(encodeURIComponent(JSON.stringify(design))));
-    history.replaceState(null, "", `#d=${enc}`);
+    history.replaceState(null, "", `${location.pathname}?mode=${kind()}#d=${enc}`);
   }, 400);
 }
 
@@ -278,6 +284,12 @@ function ensureKindUi() {
   const k = kind();
   document.querySelectorAll<HTMLButtonElement>("#kind-mode button").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
   document.body.dataset.kind = k;
+  document.title = k === "enclosure" ? "WaveOpt Studio — Enclosure" : "WaveOpt Studio — Waveguide";
+  const url = new URL(location.href);
+  if (url.searchParams.get("mode") !== k) {
+    url.searchParams.set("mode", k);
+    history.replaceState(null, "", url);
+  }
   if (builtKind !== k) {
     lem = null;
     buildParams();
@@ -288,9 +300,26 @@ function ensureKindUi() {
   const printBtn = document.querySelector<HTMLButtonElement>('#view-mode button[data-mode="print"]')!;
   printBtn.textContent = k === "enclosure" ? "Cabinet" : "Print part";
   ($("overhang").parentElement as HTMLElement).hidden = k === "enclosure";
-  ($("export") as HTMLButtonElement).title = k === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : "Download a printable STL with mounting holes";
   if (k !== "enclosure") viewer.onPick(null);
   ($("box-results") as HTMLElement).hidden = k !== "enclosure";
+  updateServerUi();
+}
+
+/** The hosted build is static: say what still needs the local studio server. */
+function updateServerUi() {
+  const note = $("server-note");
+  note.hidden = isServerAvailable();
+  note.textContent = "Preview only";
+  note.title =
+    "The hosted studio runs the geometry engine in the browser. BEM solves, STL export, saved designs and reference horns need the local studio server: scripts/studio.sh";
+  const btn = $("export") as HTMLButtonElement;
+  if (!isServerAvailable()) {
+    btn.disabled = true;
+    btn.title = "STL export needs the local studio server (scripts/studio.sh)";
+  } else {
+    btn.title =
+      kind() === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : "Download a printable STL with mounting holes";
+  }
 }
 
 function switchKind(k: Kind) {
@@ -410,7 +439,7 @@ const refMeshCache = new Map<string, any>();
 
 function setLocked(locked: boolean, note = "") {
   $("params").classList.toggle("locked", locked);
-  ($("export") as HTMLButtonElement).disabled = locked;
+  ($("export") as HTMLButtonElement).disabled = locked || !isServerAvailable();
   let banner = document.getElementById("ref-banner");
   if (locked) {
     if (!banner) {
@@ -614,6 +643,7 @@ function fillPresets() {
 }
 async function loadSavedList() {
   const sel = $("load") as HTMLSelectElement;
+  if (!isServerAvailable()) return;
   try {
     const list = await api<{ name: string; design: Design }[]>("/api/designs");
     sel.replaceChildren();
@@ -638,8 +668,12 @@ async function main() {
   presets = JSON.parse(presets_json());
   boxPresets = JSON.parse(enclosure_presets_json());
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));
+  await probeServer();
   const fromHash = designFromHash();
-  design = fromHash ? normalized(fromHash) : structuredClone(presets[0]);
+  const wantKind = kindFromUrl();
+  design = fromHash
+    ? normalized(fromHash)
+    : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);
   lastCommitted = JSON.stringify(design);
   viewer = new Viewer($("viewport"));
   boxResults = new BoxResultsPanel($("box-results"), () => design, (load) => {
@@ -683,11 +717,13 @@ async function main() {
   ensureKindUi();
 
   const presetSel = $("preset") as HTMLSelectElement;
-  try {
-    const refs = await api<{ id: string; name: string; available: boolean; description: string; author?: string; license?: string }[]>("/api/references");
-    references = refs.filter((r) => r.available);
-  } catch {
-    /* server optional */
+  if (isServerAvailable()) {
+    try {
+      const refs = await api<{ id: string; name: string; available: boolean; description: string; author?: string; license?: string }[]>("/api/references");
+      references = refs.filter((r) => r.available);
+    } catch {
+      /* server optional */
+    }
   }
   fillPresets();
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#kind-mode button"))) {
@@ -732,6 +768,10 @@ async function main() {
     }
   });
   $("save").addEventListener("click", async () => {
+    if (!isServerAvailable()) {
+      toast("Saving designs needs the local studio server: use Copy link instead", 5000);
+      return;
+    }
     try {
       await api(`/api/designs/${encodeURIComponent(design.name || "untitled")}`, { method: "PUT", json: design });
       toast(`Saved “${design.name}”`);
@@ -765,6 +805,10 @@ async function main() {
     }
   });
   $("export").addEventListener("click", async () => {
+    if (!isServerAvailable()) {
+      toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
+      return;
+    }
     const btn = $("export") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "Exporting…";

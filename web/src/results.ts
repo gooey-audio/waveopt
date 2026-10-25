@@ -1,6 +1,7 @@
 // Results panel: run controls, instant checks, score card, plots, print report.
 
 import { api, followJob, type JobEvent } from "./api";
+import { isServerAvailable } from "./server";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
 
@@ -158,7 +159,7 @@ export class ResultsPanel {
   // ------------------------------------------------------------- backends
   async refreshBackends() {
     try {
-      this.backends = await api<any[]>("/api/backends");
+      this.backends = isServerAvailable() ? await api<any[]>("/api/backends") : [];
     } catch {
       this.backends = [];
     }

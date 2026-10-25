@@ -14,8 +14,12 @@ watertight, support-free STL with driver and faceplate holes.
 
 ```bash
 scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolchain, npm
-scripts/studio.sh          # http://127.0.0.1:8765
+scripts/studio.sh          # http://127.0.0.1:8765 — pick a modeller, or /studio directly
 ```
+
+The hosted build (Vercel) is a static site with a picker at `/` and the studio at `/studio`.
+The geometry engines run as WebAssembly in the browser; BEM solves, STL export and saved
+designs need the local studio server.
 
 The **Enclosure** mode models a driver in a closed, vented or passive-radiator box.
 A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL

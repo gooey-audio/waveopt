@@ -2,6 +2,7 @@
 // (instant, from wasm), plus the BEM cabinet radiation run (server).
 
 import { api, followJob, type JobEvent } from "./api";
+import { isServerAvailable } from "./server";
 import { fmtHz, lineChart, polarChart, type Series } from "./charts";
 import type { LemResponse } from "./lem";
 import type { Design } from "./params";
@@ -127,8 +128,8 @@ export class BoxResultsPanel {
   // ------------------------------------------------------------- backends
   async refreshBackends() {
     try {
-      this.backends = await api<any[]>("/api/backends");
-      if (!Object.keys(this.tiers).length) this.tiers = await api<Record<string, any>>("/api/tiers");
+      this.backends = isServerAvailable() ? await api<any[]>("/api/backends") : [];
+      if (this.backends.length && !Object.keys(this.tiers).length) this.tiers = await api<Record<string, any>>("/api/tiers");
     } catch {
       this.backends = [];
     }
