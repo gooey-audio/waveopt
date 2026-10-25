@@ -746,6 +746,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+ "web-time",
+]
+
+[[package]]
+name = "horn-bem-wasm"
+version = "0.1.0"
+dependencies = [
+ "horn-bem",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

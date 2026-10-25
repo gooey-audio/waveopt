@@ -1,0 +1,130 @@
+// The Vercel side of the hosted studio: /api/designs on a (fake) private Blob
+// store, /api/health and the admin-password middleware.
+
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { GET as list } from "../../api/designs/index";
+import { DELETE as del, PUT as put } from "../../api/designs/[name]";
+import { GET as health } from "../../api/health";
+import middleware from "../../middleware";
+
+const TOKEN = "vercel_blob_rw_StoreID123_secret";
+const STORE = "https://storeid123.private.blob.vercel-storage.com/";
+
+/** In-memory Blob REST API: put / list / get / delete. */
+function fakeBlob() {
+  const data = new Map<string, string>();
+  return {
+    data,
+    fetch: vi.fn(async (input: string | URL, init: RequestInit = {}) => {
+      const url = new URL(String(input));
+      const auth = new Headers(init.headers).get("authorization");
+      if (auth !== `Bearer ${TOKEN}`) return new Response("forbidden", { status: 403 });
+      if (url.origin === "https://blob.vercel-storage.com") {
+        if (init.method === "PUT") {
+          expect(new Headers(init.headers).get("x-vercel-blob-access")).toBe("private");
+          data.set(url.searchParams.get("pathname")!, String(init.body));
+          return Response.json({});
+        }
+        if (url.pathname === "/delete") {
+          for (const u of JSON.parse(String(init.body)).urls) data.delete(decodeURIComponent(u.slice(STORE.length)));
+          return Response.json({});
+        }
+        const prefix = url.searchParams.get("prefix") ?? "";
+        return Response.json({ blobs: [...data.keys()].filter((k) => k.startsWith(prefix)).map((pathname) => ({ pathname })), hasMore: false });
+      }
+      const path = decodeURIComponent(url.pathname.slice(1));
+      return data.has(path) ? new Response(data.get(path)) : new Response("not found", { status: 404 });
+    }),
+  };
+}
+
+const req = (path: string, init: RequestInit = {}) => new Request(`https://studio.example${path}`, init);
+
+describe("/api/designs on Blob", () => {
+  let blob: ReturnType<typeof fakeBlob>;
+  beforeEach(() => {
+    blob = fakeBlob();
+    vi.stubGlobal("fetch", blob.fetch);
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", TOKEN);
+    vi.stubEnv("WAVEOPT_BLOB_TOKEN", "");
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("saves, lists, loads and deletes", async () => {
+    blob.data.set("waveopt/designs/broken.json", "{");
+    blob.data.set("waveopt/references/manifest.json", "{}");
+    const r = await put(req("/api/designs/My%20horn%20(v2)!", { method: "PUT", body: JSON.stringify({ name: "My horn", depth: 80 }) }));
+    expect(await r.json()).toEqual({ ok: true, name: "My horn v2" });
+    expect(JSON.parse(blob.data.get("waveopt/designs/My horn v2.json")!)).toEqual({ name: "My horn", depth: 80 });
+    expect(await (await list()).json()).toEqual([{ name: "My horn v2", design: { name: "My horn", depth: 80 } }]);
+    expect((await del(req("/api/designs/My%20horn%20v2", { method: "DELETE" }))).status).toBe(200);
+    expect(await (await list()).json()).toEqual([]);
+  });
+
+  it("rejects bad names and bodies", async () => {
+    expect((await put(req("/api/designs/!!", { method: "PUT", body: "{}" }))).status).toBe(400);
+    expect((await put(req("/api/designs/a", { method: "PUT", body: "[1]" }))).status).toBe(400);
+    expect((await put(req("/api/designs/a", { method: "PUT", body: "nope" }))).status).toBe(400);
+  });
+
+  it("says why when no store is connected", async () => {
+    vi.stubEnv("BLOB_READ_WRITE_TOKEN", "");
+    const r = await list();
+    expect(r.status).toBe(503);
+    expect((await r.json()).detail).toMatch(/BLOB_READ_WRITE_TOKEN/);
+    const h = await health().json();
+    expect(h).toMatchObject({ ok: true, hosted: true, features: [] });
+    expect(h.notes.designs).toMatch(/Blob store/);
+  });
+
+  it("health lists designs with a token", async () => {
+    expect(await health().json()).toMatchObject({ hosted: true, features: ["designs"] });
+  });
+});
+
+describe("admin password middleware", () => {
+  afterEach(() => vi.unstubAllEnvs());
+  const html = { headers: { accept: "text/html" } };
+
+  it("fails closed without a configured password", async () => {
+    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "");
+    const r = await middleware(req("/studio", html));
+    expect(r?.status).toBe(503);
+  });
+
+  it("gates pages and the API until signed in", async () => {
+    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "hunter2");
+    const page = await middleware(req("/studio?x=1", html));
+    expect(page?.status).toBe(401);
+    expect(await page!.text()).toContain('value="/studio?x=1"');
+    expect((await middleware(req("/api/designs")))?.status).toBe(401);
+    expect((await middleware(req("/assets/app.js")))?.status).toBe(401);
+
+    const login = (password: string, next = "/studio") =>
+      middleware(req("/api/login", { method: "POST", body: new URLSearchParams({ password, next }) }));
+    const bad = await login("wrong");
+    expect(bad?.status).toBe(401);
+    expect(await bad!.text()).toContain("Wrong password");
+
+    const ok = await login("hunter2", "//evil.example");
+    expect(ok?.status).toBe(303);
+    expect(ok!.headers.get("location")).toBe("/");
+    const cookie = ok!.headers.get("set-cookie")!;
+    expect(cookie).toMatch(/HttpOnly; Secure; SameSite=Lax/);
+    const signedIn = { headers: { cookie: `other=1; ${cookie.split(";")[0]}` } };
+    expect(await middleware(req("/api/designs", signedIn))).toBeUndefined();
+    expect(await middleware(req("/studio", signedIn))).toBeUndefined();
+
+    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "changed");
+    expect((await middleware(req("/api/designs", signedIn)))?.status).toBe(401);
+  });
+
+  it("logs out", async () => {
+    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "hunter2");
+    const r = await middleware(req("/api/logout", { method: "POST" }));
+    expect(r?.headers.get("set-cookie")).toMatch(/Max-Age=0/);
+  });
+});

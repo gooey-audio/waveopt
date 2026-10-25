@@ -26,10 +26,12 @@ Thumbs.db
 
 # Studio
 runs/
-designs/
+/designs/
+node_modules/
 web/node_modules/
 web/dist/
 web/src/pkg/
+web/src/pkg-bem/
 python/.venv/
 *.egg-info/
 .pytest_cache/

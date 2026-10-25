@@ -83,6 +83,19 @@ pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
     Ok(buffers(&m, json!({ "summary": horn_mesh::waveguide_mesh::bem_summary(&m) })))
 }
 
+/// The BEM body with depth, throat/source radii and sizing (JSON, mm, f64
+/// vertices): the same payload as `horn-cli wg bem`, for the browser solver.
+#[wasm_bindgen]
+pub fn bem_problem(design_json: &str, tier: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    if let Err(e) = d.validate() {
+        return Err(JsValue::from_str(&format!("invalid design: {}", e.join("; "))));
+    }
+    let sizing = MeshSizing::by_name(tier).ok_or_else(|| JsValue::from_str(&format!("unknown tier {tier}")))?;
+    let m = bem_body(&d, &sizing);
+    Ok(horn_mesh::waveguide_mesh::bem_payload(&d, &sizing, &m).to_string())
+}
+
 /// Instant checks (JSON).
 #[wasm_bindgen]
 pub fn check_json(design_json: &str) -> Result<String, JsValue> {

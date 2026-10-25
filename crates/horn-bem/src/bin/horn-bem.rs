@@ -10,25 +10,10 @@
 //! `{"error": "..."}` is written to stdout, the message is repeated on
 //! stderr and the exit code is 1 (2 for usage errors).
 
-use horn_bem::{solve_sweep, BemMesh, Complex64, PreparedProblem, Problem, SolveOptions};
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use horn_bem::io::JsonInput;
+use horn_bem::{solve_sweep, PreparedProblem};
+use serde::Serialize;
 use std::io::{Read, Write};
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct CliInput {
-    mesh: BemMesh,
-    #[serde(default)]
-    velocities: HashMap<u32, Complex64>,
-    #[serde(default)]
-    element_velocities: Option<Vec<Complex64>>,
-    #[serde(default)]
-    observation_points: Vec<[f64; 3]>,
-    frequencies: Vec<f64>,
-    #[serde(default)]
-    options: SolveOptions,
-}
 
 #[derive(Serialize)]
 struct ErrorLine<'a> {
@@ -85,28 +70,24 @@ fn main() {
     if let Err(e) = read {
         fail(&format!("cannot read input: {e}"), 1);
     }
-    let input: CliInput = serde_json::from_str(&text)
+    let input: JsonInput = serde_json::from_str(&text)
         .unwrap_or_else(|e| fail(&format!("invalid JSON input: {e}"), 1));
     drop(text);
 
-    let problem = Problem {
-        mesh: input.mesh,
-        velocities: input.velocities,
-        element_velocities: input.element_velocities,
-        observation_points: input.observation_points,
-    };
-    let prep =
-        PreparedProblem::new(problem, input.options).unwrap_or_else(|e| fail(&e.to_string(), 1));
+    let (problem, frequencies, options) = input.into_parts();
+    let frequencies =
+        frequencies.unwrap_or_else(|| fail("invalid JSON input: missing field `frequencies`", 1));
+    let prep = PreparedProblem::new(problem, options).unwrap_or_else(|e| fail(&e.to_string(), 1));
     eprintln!(
         "horn-bem: {} unknowns, {} frequencies, setup {:.3} s, {} threads",
         prep.num_unknowns(),
-        input.frequencies.len(),
+        frequencies.len(),
         prep.setup_seconds(),
         rayon::current_num_threads()
     );
 
     let stdout = std::io::stdout();
-    let res = solve_sweep(&prep, &input.frequencies, |r| {
+    let res = solve_sweep(&prep, &frequencies, |r| {
         let mut out = stdout.lock();
         let line = serde_json::to_string(r).expect("serialise result");
         // A closed pipe means the consumer went away: stop quietly.

@@ -1,0 +1,131 @@
+// Headless smoke test of the hosted (Vercel) shape without Vercel: serves
+// web/dist with a stand-in for the hosted /api (health + in-memory saved
+// designs, the contract of api/), then runs a Quick simulation and a few
+// "Suggest tweaks" steps on the in-browser solver and saves / loads / deletes
+// a design.
+//   npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore] [--out dir]
+import { chromium } from "playwright-core";
+import fs from "node:fs";
+import http from "node:http";
+import path from "node:path";
+
+const args = process.argv.slice(2);
+const withDesigns = !args.includes("--no-designs");
+const fullExplore = args.includes("--full-explore");
+const outIdx = args.indexOf("--out");
+const out = outIdx >= 0 ? args[outIdx + 1] : "../.context/shots-hosted";
+fs.mkdirSync(out, { recursive: true });
+const dist = path.resolve("dist");
+const types = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".wasm": "application/wasm", ".svg": "image/svg+xml" };
+
+const saved = new Map();
+const json = (res, data, status = 200) => {
+  res.writeHead(status, { "content-type": "application/json" });
+  res.end(JSON.stringify(data));
+};
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, "http://x");
+  if (url.pathname === "/api/health") {
+    return json(res, withDesigns ? { ok: true, hosted: true, features: ["designs"] } : { ok: true, hosted: true, features: [], notes: { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" } });
+  }
+  if (url.pathname === "/api/designs" && withDesigns) return json(res, [...saved].sort().map(([name, design]) => ({ name, design })));
+  const m = url.pathname.match(/^\/api\/designs\/(.+)$/);
+  if (m && withDesigns) {
+    const name = decodeURIComponent(m[1]).replace(/[^A-Za-z0-9 _.-]+/g, "").trim();
+    if (req.method === "DELETE") saved.delete(name);
+    else {
+      let body = "";
+      for await (const c of req) body += c;
+      saved.set(name, JSON.parse(body));
+    }
+    return json(res, { ok: true, name });
+  }
+  if (url.pathname.startsWith("/api/")) return json(res, { detail: "not found" }, 404);
+  let file = path.join(dist, url.pathname === "/studio" ? "studio.html" : url.pathname);
+  if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, "index.html");
+  res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
+  fs.createReadStream(file).pipe(res);
+});
+await new Promise((r) => server.listen(0, "127.0.0.1", r));
+const base = `http://127.0.0.1:${server.address().port}`;
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME ?? "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+  args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox"],
+});
+const page = await browser.newPage({ viewport: { width: 1680, height: 1000 } });
+const errors = [];
+page.on("pageerror", (e) => errors.push(String(e.stack ?? e)));
+page.on("console", (m) => m.type() === "error" && !m.text().includes("404") && errors.push(m.text()));
+page.on("dialog", (d) => d.accept());
+const check = (ok, msg) => ok || errors.push(msg);
+
+await page.goto(`${base}/studio`);
+await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
+console.log("server note:", await page.textContent("#server-note"));
+const backends = await page.$$eval(".run-row select:nth-of-type(2) option", (os) => os.map((o) => o.value));
+check(backends.join() === "browser", `backends: ${backends}`);
+
+// Quick simulation in the browser.
+let t0 = Date.now();
+await page.click(".card .run-row button.primary");
+await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 300000 });
+console.log("quick score:", await page.textContent(".score .hero"), "· wall", ((Date.now() - t0) / 1000).toFixed(1), "s");
+await page.screenshot({ path: `${out}/01-quick-result.png` });
+
+// Second run of the same design comes from the in-memory cache.
+await page.click(".card .run-row button.primary");
+await page.waitForFunction(() => document.querySelector("#results .progress + .muted")?.textContent?.includes("cached"), null, { timeout: 30000 });
+
+// Suggest tweaks: wait for a few candidates, then stop.
+t0 = Date.now();
+await page.getByRole("button", { name: "Suggest tweaks" }).click();
+await page.waitForFunction(() => +(/· (\d+)\/\d+ ·/.exec(document.body.innerText)?.[1] ?? 0) >= 3, null, { timeout: 300000 });
+const exploreText = await page.evaluate(() => [...document.querySelectorAll(".card")].find((c) => c.textContent.includes("Suggest tweaks"))?.innerText);
+console.log("explore after", ((Date.now() - t0) / 1000).toFixed(1), "s:", exploreText?.split("\n").slice(0, 4).join(" | "));
+await page.screenshot({ path: `${out}/02-explore-running.png` });
+if (fullExplore) {
+  await page.waitForFunction(() => document.body.innerText.includes("Confirming") || /Best \d+ quick/.test(document.body.innerText), null, { timeout: 1800000 });
+  await page.waitForFunction(() => /Best \d+ quick/.test(document.body.innerText), null, { timeout: 1800000 });
+  console.log("explore done in", ((Date.now() - t0) / 1000).toFixed(1), "s:", (await page.evaluate(() => /Best \d+ quick[^\n]*/.exec(document.body.innerText)?.[0])));
+  await page.screenshot({ path: `${out}/02-explore-done.png` });
+} else {
+  await page.getByRole("button", { name: "Stop" }).click();
+  await page.waitForFunction(() => document.body.innerText.includes("Stopped"), null, { timeout: 120000 });
+}
+
+// Saved designs.
+await page.fill("#design-name", "Smoke test horn");
+await page.press("#design-name", "Enter");
+await page.click("#save");
+await page.waitForTimeout(500);
+const toast = await page.textContent("#toast");
+console.log("save toast:", toast);
+if (withDesigns) {
+  check(saved.has("Smoke test horn"), "design not saved");
+  const opts = await page.$$eval("#load option", (os) => os.map((o) => o.textContent));
+  check(opts.includes("Smoke test horn"), `load options: ${opts}`);
+  check(!(await page.isDisabled("#delete-design")), "delete disabled");
+  await page.selectOption("#preset", { index: 2 });
+  await page.waitForTimeout(400);
+  await page.selectOption("#load", "Smoke test horn");
+  await page.waitForTimeout(400);
+  check((await page.inputValue("#design-name")) === "Smoke test horn", "load did not apply");
+  await page.click("#delete-design");
+  await page.waitForTimeout(500);
+  check(!saved.has("Smoke test horn"), "design not deleted");
+} else {
+  check(/unavailable/.test(toast) && /BLOB_READ_WRITE_TOKEN/.test(toast), `no-designs toast: ${toast}`);
+}
+await page.screenshot({ path: `${out}/03-saved.png` });
+
+// Enclosure: cabinet BEM explains itself instead of failing.
+await page.click('#kind-mode button[data-kind="enclosure"]');
+await page.waitForTimeout(800);
+console.log("box run note:", await page.evaluate(() => document.querySelector("#box-results .muted")?.textContent));
+await page.screenshot({ path: `${out}/04-enclosure.png` });
+
+console.log("errors:", errors.length ? errors : "none");
+await browser.close();
+server.close();
+if (errors.length) process.exit(1);

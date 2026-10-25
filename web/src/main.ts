@@ -20,7 +20,7 @@ import init, {
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { isServerAvailable, probeServer } from "./server";
+import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
 import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
@@ -77,6 +77,7 @@ function commit() {
   redoStack.length = 0;
   lastCommitted = s;
   updateUndoButtons();
+  updateDeleteBtn();
   scheduleHash();
 }
 
@@ -87,6 +88,7 @@ function restore(s: string) {
   syncInputs();
   update(true);
   updateUndoButtons();
+  updateDeleteBtn();
   scheduleHash();
 }
 
@@ -347,13 +349,16 @@ function ensureKindUi() {
   updateServerUi();
 }
 
-/** The hosted build is static: say what still needs the local studio server. */
+/** Without the local studio server: say what runs here and what still needs it. */
 function updateServerUi() {
   const note = $("server-note");
   note.hidden = isServerAvailable();
-  note.textContent = "Preview only";
-  note.title =
-    "The hosted studio runs the geometry engine in the browser. BEM solves, STL export, saved designs and reference horns need the local studio server: scripts/studio.sh";
+  note.textContent = isHosted() ? "Hosted" : "Preview only";
+  note.title = [
+    "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
+    hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
+    "STL export, cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
+  ].join("\n");
   const btn = $("export") as HTMLButtonElement;
   if (!isServerAvailable()) {
     btn.disabled = true;
@@ -534,6 +539,11 @@ async function renderBoxBem(json: string) {
   const seq = ++boxMeshSeq;
   const errBox = $("view-error");
   const key = JSON.stringify([design.cabinet, design.driver.sd, design.box.type, design.box.port, design.box.pr]);
+  if (!hasFeature("cabinet-bem")) {
+    errBox.hidden = false;
+    errBox.textContent = `Cabinet BEM mesh: ${featureNote("cabinet-bem")}. The Cabinet view and the lumped model work here.`;
+    return;
+  }
   try {
     let mesh = boxMeshCache.get(key);
     if (!mesh) {
@@ -690,16 +700,27 @@ function fillPresets() {
     presetSel.appendChild(g);
   }
 }
+let savedNames = new Set<string>();
+
 async function loadSavedList() {
   const sel = $("load") as HTMLSelectElement;
-  if (!isServerAvailable()) return;
-  try {
-    const list = await api<{ name: string; design: Design }[]>("/api/designs");
-    sel.replaceChildren();
+  const head = (text: string) => {
     const o0 = document.createElement("option");
     o0.value = "";
-    o0.textContent = list.length ? "Load…" : "No saved designs";
-    sel.appendChild(o0);
+    o0.textContent = text;
+    return o0;
+  };
+  if (!hasFeature("designs")) {
+    sel.replaceChildren(head("Load…"));
+    sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
+    savedNames = new Set();
+    updateDeleteBtn();
+    return;
+  }
+  try {
+    const list = await api<{ name: string; design: Design }[]>("/api/designs");
+    sel.replaceChildren(head(list.length ? "Load…" : "No saved designs"));
+    sel.title = "Load a saved design";
     for (const it of list) {
       const o = document.createElement("option");
       o.value = it.name;
@@ -707,9 +728,23 @@ async function loadSavedList() {
       (o as any)._design = it.design;
       sel.appendChild(o);
     }
-  } catch {
-    /* server optional */
+    savedNames = new Set(list.map((it) => it.name));
+  } catch (e: any) {
+    sel.replaceChildren(head("Load…"));
+    sel.title = `Could not list saved designs: ${e.message}`;
+    toast(`Could not list saved designs: ${e.message}`, 6000);
   }
+  updateDeleteBtn();
+}
+
+/** Saved-design name for the current design (the server's naming rule). */
+const savedName = () => (design.name || "untitled").replace(/[^A-Za-z0-9 _.-]+/g, "").trim();
+
+function updateDeleteBtn() {
+  const btn = $("delete-design") as HTMLButtonElement;
+  const name = savedName();
+  btn.disabled = !hasFeature("designs") || !savedNames.has(name);
+  btn.title = btn.disabled ? "Delete the saved design with this name (none saved)" : `Delete the saved design “${name}”`;
 }
 
 async function main() {
@@ -724,6 +759,7 @@ async function main() {
     ? normalized(fromHash)
     : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);
   lastCommitted = JSON.stringify(design);
+  loadSavedList();
   viewer = new Viewer($("viewport"));
   // The status text is clipped in narrow viewports; keep it in the tooltip.
   const info = $("mesh-info");
@@ -823,23 +859,40 @@ async function main() {
     }
   });
   $("save").addEventListener("click", async () => {
-    if (!isServerAvailable()) {
-      toast("Saving designs needs the local studio server: use Copy link instead", 5000);
+    if (!hasFeature("designs")) {
+      toast(`Saving designs is unavailable: ${featureNote("designs")}. Use Copy link instead.`, 6000);
       return;
     }
     try {
-      await api(`/api/designs/${encodeURIComponent(design.name || "untitled")}`, { method: "PUT", json: design });
-      toast(`Saved “${design.name}”`);
+      const r = await api<{ name: string }>(`/api/designs/${encodeURIComponent(design.name || "untitled")}`, { method: "PUT", json: design });
+      toast(`Saved “${r.name}”`);
       loadSavedList();
     } catch (e: any) {
-      toast(`Save failed: ${e.message}`);
+      toast(`Save failed: ${e.message}`, 6000);
+    }
+  });
+  $("delete-design").addEventListener("click", async () => {
+    const name = savedName();
+    if (!savedNames.has(name) || !confirm(`Delete the saved design “${name}”? This cannot be undone.`)) return;
+    try {
+      await api(`/api/designs/${encodeURIComponent(name)}`, { method: "DELETE" });
+      toast(`Deleted “${name}”`);
+      loadSavedList();
+    } catch (e: any) {
+      toast(`Delete failed: ${e.message}`, 6000);
     }
   });
   ($("load") as HTMLSelectElement).addEventListener("change", (e) => {
     const sel = e.target as HTMLSelectElement;
     const opt = sel.selectedOptions[0] as any;
     if (opt?._design) {
-      design = normalized(structuredClone(opt._design));
+      try {
+        design = normalized(structuredClone(opt._design));
+      } catch (err: any) {
+        toast(`Could not load “${opt.value}”: ${err?.message ?? err}`, 6000);
+        sel.value = "";
+        return;
+      }
       ensureKindUi();
       buildCreases();
       syncInputs();

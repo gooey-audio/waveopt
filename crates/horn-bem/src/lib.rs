@@ -56,6 +56,7 @@
 
 mod geom;
 mod integrate;
+pub mod io;
 mod mesh;
 pub mod quadrature;
 mod solver;

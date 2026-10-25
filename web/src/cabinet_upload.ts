@@ -2,6 +2,7 @@
 // placement by clicking the baffle in the 3D view (enclosure mode).
 
 import { api, upload } from "./api";
+import { featureNote, hasFeature } from "./server";
 import type { Design } from "./params";
 import type { Overlay, Viewer } from "./viewer";
 
@@ -101,6 +102,10 @@ export class CabinetUpload {
         this.renderPanel();
         this.o.changed(false);
       });
+      return;
+    }
+    if (!hasFeature("uploads")) {
+      box.appendChild(h("div", "muted", `Uploading a cabinet model: ${featureNote("uploads")}.`));
       return;
     }
     // Drop zone

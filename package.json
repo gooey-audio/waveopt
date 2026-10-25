@@ -1,0 +1,13 @@
+{
+  "name": "waveopt-vercel",
+  "private": true,
+  "type": "module",
+  "description": "Vercel Functions (api/) and the password middleware for the hosted studio; the site itself is web/",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "typescript": "5.6"
+  }
+}
