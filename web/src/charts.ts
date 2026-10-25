@@ -14,6 +14,8 @@ export interface Series {
   color: string;
   points: [number, number][];
   emphasis?: "ref";
+  /** SVG stroke-dasharray, e.g. "4 3". */
+  dash?: string;
 }
 
 function svgEl<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, string | number> = {}, parent?: Element): SVGElementTagNameMap[K] {
@@ -34,7 +36,7 @@ export function fmtHz(f: number): string {
   return f.toFixed(0);
 }
 
-const LOG_TICKS = [100, 200, 500, 1000, 2000, 5000, 10000, 20000];
+const LOG_TICKS = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000];
 
 function niceTicks(lo: number, hi: number, n = 5): number[] {
   const span = hi - lo || 1;
@@ -80,16 +82,22 @@ export interface LineOpts {
   yDigits?: number;
   bands?: { from: number; to: number; label: string }[];
   table?: boolean;
+  /** Horizontal guide lines (limits such as Xmax), on the left axis. */
+  hlines?: { y: number; label: string; color?: string }[];
+  /** Secondary series on a right-hand axis (e.g. impedance phase). */
+  y2?: { series: Series[]; label?: string; domain?: [number, number]; unit?: string; digits?: number };
 }
 
 export function lineChart(host: HTMLElement, series: Series[], opts: LineOpts = {}) {
   host.replaceChildren();
   host.classList.add("chart");
-  legend(host, series);
+  const y2 = opts.y2;
+  legend(host, [...series, ...(y2?.series ?? [])]);
   const W = host.clientWidth || 460;
   const H = opts.height ?? 180;
-  const m = { l: 40, r: 10, t: opts.yLabel ? 20 : 8, b: 22 };
-  const pts = series.flatMap((s) => s.points).filter((p) => Number.isFinite(p[1]));
+  const m = { l: 40, r: y2 ? 40 : 10, t: opts.yLabel || y2?.label ? 20 : 8, b: 22 };
+  const finite = (ss: Series[]) => ss.flatMap((s) => s.points).filter((p) => Number.isFinite(p[1]));
+  const pts = finite(series);
   if (!pts.length) {
     const e = document.createElement("div");
     e.className = "empty";
@@ -97,22 +105,30 @@ export function lineChart(host: HTMLElement, series: Series[], opts: LineOpts = 
     host.appendChild(e);
     return;
   }
-  let xd = opts.xDomain ?? [Math.min(...pts.map((p) => p[0])), Math.max(...pts.map((p) => p[0]))];
+  const allPts = [...pts, ...(y2 ? finite(y2.series) : [])];
+  let xd = opts.xDomain ?? [Math.min(...allPts.map((p) => p[0])), Math.max(...allPts.map((p) => p[0]))];
   if (!(xd[1] > xd[0])) xd = [xd[0] / 1.5, xd[0] * 1.5];
-  let yd = opts.yDomain;
-  if (!yd) {
-    const ys = pts.map((p) => p[1]);
-    let lo = Math.min(...ys), hi = Math.max(...ys);
+  const domainOf = (ps: [number, number][], extra: number[] = []): [number, number] => {
+    const ys = [...ps.map((p) => p[1]), ...extra];
+    const lo = Math.min(...ys), hi = Math.max(...ys);
     const pad = (hi - lo) * 0.08 || 1;
-    yd = [lo - pad, hi + pad];
-  }
+    return [lo - pad, hi + pad];
+  };
+  const yd = opts.yDomain ?? domainOf(pts, (opts.hlines ?? []).map((g) => g.y));
+  const y2d = y2 ? y2.domain ?? domainOf(finite(y2.series)) : null;
   const lx = (x: number) => m.l + ((Math.log(x) - Math.log(xd[0])) / (Math.log(xd[1]) - Math.log(xd[0]))) * (W - m.l - m.r);
-  const ly = (y: number) => m.t + (1 - (y - yd![0]) / (yd![1] - yd![0])) * (H - m.t - m.b);
+  const lyOf = (d: [number, number]) => (y: number) => m.t + (1 - (y - d[0]) / (d[1] - d[0])) * (H - m.t - m.b);
+  const ly = lyOf(yd);
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, height: H, role: "img" });
   host.appendChild(svg);
   for (const t of niceTicks(yd[0], yd[1], 4)) {
     svgEl("line", { x1: m.l, x2: W - m.r, y1: ly(t), y2: ly(t), stroke: GRID, "stroke-width": 1 }, svg);
     text(svg, m.l - 6, ly(t) + 3.5, String(+t.toFixed(2)), { "text-anchor": "end", style: "font-variant-numeric: tabular-nums" });
+  }
+  if (y2d) {
+    const ly2 = lyOf(y2d);
+    for (const t of niceTicks(y2d[0], y2d[1], 4)) text(svg, W - m.r + 6, ly2(t) + 3.5, String(+t.toFixed(2)), { "text-anchor": "start", style: "font-variant-numeric: tabular-nums" });
+    if (y2?.label) text(svg, W - 4, 2, y2.label, { "dominant-baseline": "hanging", "text-anchor": "end", fill: MUTED });
   }
   for (const t of LOG_TICKS) {
     if (t < xd[0] * 0.999 || t > xd[1] * 1.001) continue;
@@ -125,17 +141,38 @@ export function lineChart(host: HTMLElement, series: Series[], opts: LineOpts = 
     const y0 = ly(Math.min(b.to, yd[1])), y1 = ly(Math.max(b.from, yd[0]));
     svgEl("rect", { x: m.l, width: W - m.l - m.r, y: y0, height: Math.max(0, y1 - y0), fill: "rgba(57,135,229,0.07)" }, svg);
   }
-  for (const s of series) {
-    const p = s.points.filter((q) => Number.isFinite(q[1])).sort((a, b) => a[0] - b[0]);
-    if (!p.length) continue;
-    const d = p.map((q, i) => `${i ? "L" : "M"}${lx(q[0]).toFixed(1)},${ly(Math.max(yd[0], Math.min(yd[1], q[1]))).toFixed(1)}`).join("");
-    svgEl("path", { d, fill: "none", stroke: s.color, "stroke-width": s.emphasis === "ref" ? 1.5 : 2, "stroke-linejoin": "round", "stroke-linecap": "round", opacity: s.emphasis === "ref" ? 0.8 : 1 }, svg);
-    if (p.length <= 40) for (const q of p) svgEl("circle", { cx: lx(q[0]), cy: ly(Math.max(yd[0], Math.min(yd[1], q[1]))), r: 2.2, fill: s.color }, svg);
+  for (const g of opts.hlines ?? []) {
+    if (g.y < yd[0] || g.y > yd[1]) continue;
+    svgEl("line", { x1: m.l, x2: W - m.r, y1: ly(g.y), y2: ly(g.y), stroke: g.color ?? INK2, "stroke-width": 1, "stroke-dasharray": "5 4", opacity: 0.8 }, svg);
+    text(svg, W - m.r - 4, ly(g.y) - 4, g.label, { "text-anchor": "end", fill: INK2, "font-size": 10 });
   }
+  const draw = (s: Series, yScale: (y: number) => number, d: [number, number]) => {
+    const p = s.points.filter((q) => Number.isFinite(q[1])).sort((a, b) => a[0] - b[0]);
+    if (!p.length) return;
+    // Break the line across gaps (non-finite values).
+    let path = "";
+    let pen = false;
+    const sorted = [...s.points].sort((a, b) => a[0] - b[0]);
+    for (const q of sorted) {
+      if (!Number.isFinite(q[1])) {
+        pen = false;
+        continue;
+      }
+      path += `${pen ? "L" : "M"}${lx(q[0]).toFixed(1)},${yScale(Math.max(d[0], Math.min(d[1], q[1]))).toFixed(1)}`;
+      pen = true;
+    }
+    const attrs: Record<string, string | number> = { d: path, fill: "none", stroke: s.color, "stroke-width": s.emphasis === "ref" ? 1.5 : 2, "stroke-linejoin": "round", "stroke-linecap": "round", opacity: s.emphasis === "ref" ? 0.8 : 1 };
+    if (s.dash) attrs["stroke-dasharray"] = s.dash;
+    svgEl("path", attrs, svg);
+    if (p.length <= 40) for (const q of p) svgEl("circle", { cx: lx(q[0]), cy: yScale(Math.max(d[0], Math.min(d[1], q[1]))), r: 2.2, fill: s.color }, svg);
+  };
+  for (const s of series) draw(s, ly, yd);
+  if (y2 && y2d) for (const s of y2.series) draw(s, lyOf(y2d), y2d);
   // Crosshair + tooltip
   const cross = svgEl("line", { y1: m.t, y2: H - m.b, stroke: INK2, "stroke-width": 1, visibility: "hidden" }, svg);
   const tt = tooltipEl(host);
-  const xs = [...new Set(series.flatMap((s) => s.points.map((p) => p[0])))].sort((a, b) => a - b);
+  const both = [...series.map((s) => ({ s, unit: opts.yUnit ?? "", digits: opts.yDigits ?? 1 })), ...(y2?.series ?? []).map((s) => ({ s, unit: y2!.unit ?? "", digits: y2!.digits ?? 1 }))];
+  const xs = [...new Set(both.flatMap((b) => b.s.points.map((p) => p[0])))].sort((a, b) => a - b);
   svg.addEventListener("pointermove", (ev) => {
     const r = svg.getBoundingClientRect();
     const px = ((ev.clientX - r.left) / r.width) * W;
@@ -152,15 +189,15 @@ export function lineChart(host: HTMLElement, series: Series[], opts: LineOpts = 
     head.className = "tt-head";
     head.textContent = `${fmtHz(best)} Hz`;
     tt.appendChild(head);
-    for (const s of series) {
+    for (const { s, unit, digits } of both) {
       const q = s.points.find((p) => p[0] === best);
-      if (!q) continue;
+      if (!q || !Number.isFinite(q[1])) continue;
       const row = document.createElement("div");
       row.className = "tt-row";
       const i = document.createElement("i");
       i.style.background = s.color;
       const b = document.createElement("b");
-      b.textContent = `${q[1].toFixed(opts.yDigits ?? 1)}${opts.yUnit ?? ""}`;
+      b.textContent = `${q[1].toFixed(digits)}${unit}`;
       row.append(i, b, document.createTextNode(s.name));
       tt.appendChild(row);
     }
@@ -173,7 +210,7 @@ export function lineChart(host: HTMLElement, series: Series[], opts: LineOpts = 
     cross.setAttribute("visibility", "hidden");
     tt.hidden = true;
   });
-  if (opts.table !== false) tableView(host, series, opts);
+  if (opts.table !== false) tableView(host, [...series, ...(y2?.series ?? [])], opts);
 }
 
 function tableView(host: HTMLElement, series: Series[], opts: LineOpts) {

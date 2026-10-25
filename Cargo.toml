@@ -7,6 +7,7 @@ members = [
     "crates/horn-cli",
     "crates/horn-bem",
     "crates/horn-wasm",
+    "crates/horn-lem",
 ]
 
 [workspace.package]

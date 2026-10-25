@@ -34,3 +34,6 @@ python/.venv/
 *.egg-info/
 .pytest_cache/
 references/
+
+# Test fixtures
+!web/tests/fixtures/*.stl

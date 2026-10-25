@@ -1,7 +1,9 @@
 //! horn-wasm: browser bindings for the waveguide geometry (live preview,
-//! instant checks, profile curves). The same Rust code generates the BEM
-//! and print meshes on the server, so what you see is what gets simulated.
+//! instant checks, profile curves) and the enclosure lumped model. The
+//! same Rust code generates the BEM and print meshes and solves the box on
+//! the server, so what you see is what gets simulated.
 
+use horn_geometry::enclosure::{drivers, presets as box_presets, EnclosureDesign};
 use horn_geometry::waveguide::{checks, presets, shapes, HornSurface, WaveguideDesign};
 use horn_mesh::waveguide_mesh::{bem_body, print_body, MeshSizing, TaggedMesh};
 use serde_json::json;
@@ -30,7 +32,8 @@ impl MeshBuffers {
     pub fn indices(&self) -> Vec<u32> {
         self.indices.clone()
     }
-    /// Per-triangle physical tag (1 horn, 2 source, 3 enclosure, 4 front, 5 outer).
+    /// Per-triangle physical tag (1 horn, 2 source, 3 enclosure, 4 front,
+    /// 5 outer, 6 cone, 7 port).
     #[wasm_bindgen(getter)]
     pub fn tags(&self) -> Vec<u8> {
         self.tags.clone()
@@ -146,4 +149,63 @@ pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
         "throat_radius": d.throat_radius(),
     })
     .to_string())
+}
+
+// ----------------------------------------------------------- enclosures
+
+fn parse_box(design_json: &str) -> Result<EnclosureDesign, JsValue> {
+    serde_json::from_str(design_json).map_err(|e| JsValue::from_str(&format!("enclosure JSON: {e}")))
+}
+
+/// Built-in enclosure presets (JSON array).
+#[wasm_bindgen]
+pub fn enclosure_presets_json() -> String {
+    serde_json::to_string(&box_presets::all()).unwrap_or_else(|_| "[]".into())
+}
+
+/// Built-in drivers and passive radiators (JSON `{drivers, radiators}`).
+#[wasm_bindgen]
+pub fn driver_presets_json() -> String {
+    json!({ "drivers": drivers::all(), "radiators": drivers::radiators() }).to_string()
+}
+
+/// Validation errors for an enclosure (JSON array of strings).
+#[wasm_bindgen]
+pub fn lem_validate_json(design_json: &str) -> String {
+    match parse_box(design_json) {
+        Ok(d) => match d.validate() {
+            Ok(()) => "[]".into(),
+            Err(e) => serde_json::to_string(&e).unwrap_or_default(),
+        },
+        Err(e) => serde_json::to_string(&vec![e.as_string().unwrap_or_default()]).unwrap_or_default(),
+    }
+}
+
+/// Lumped-element solve (JSON `LemResponse`).
+#[wasm_bindgen]
+pub fn lem_solve(design_json: &str) -> Result<String, JsValue> {
+    let d = parse_box(design_json)?;
+    let r = horn_lem::solve(&d, horn_lem::Load::Lumped).map_err(|e| JsValue::from_str(&e))?;
+    serde_json::to_string(&r).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Solve with a BEM radiation load (JSON `RadiationTable`): adds the
+/// on-axis BEM SPL and baffle step to the response.
+#[wasm_bindgen]
+pub fn lem_solve_with_load(design_json: &str, load_json: &str) -> Result<String, JsValue> {
+    let d = parse_box(design_json)?;
+    let t: horn_lem::RadiationTable = serde_json::from_str(load_json).map_err(|e| JsValue::from_str(&format!("radiation load JSON: {e}")))?;
+    let r = horn_lem::solve(&d, horn_lem::Load::Tabulated(t)).map_err(|e| JsValue::from_str(&e))?;
+    serde_json::to_string(&r).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Cabinet preview: rounded box plus cone (tag 6) and port (tag 7) disks.
+#[wasm_bindgen]
+pub fn cabinet_preview(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue> {
+    let d = parse_box(design_json)?;
+    if let Err(e) = d.validate() {
+        return Err(JsValue::from_str(&e.join("; ")));
+    }
+    let p = horn_mesh::cabinet_mesh::cabinet_preview(&d, detail);
+    Ok(buffers(&p.mesh, json!({ "radiators": p.radiators })))
 }

@@ -22,6 +22,14 @@ export async function api<T = any>(path: string, init?: RequestInit & { json?: u
   return (ct.includes("json") ? r.json() : (r as unknown)) as T;
 }
 
+/** POST a file as multipart form data (extra string fields allowed). */
+export async function upload<T = any>(path: string, file: File, fields: Record<string, string> = {}): Promise<T> {
+  const fd = new FormData();
+  fd.append("file", file, file.name);
+  for (const [k, v] of Object.entries(fields)) fd.append(k, v);
+  return api<T>(path, { method: "POST", body: fd });
+}
+
 export interface JobEvent {
   type: string;
   seq: number;

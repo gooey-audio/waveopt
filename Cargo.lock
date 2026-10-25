@@ -756,6 +756,7 @@ dependencies = [
  "clap",
  "env_logger",
  "horn-geometry",
+ "horn-lem",
  "horn-mesh",
  "horn-optimize",
  "log",
@@ -773,6 +774,16 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.18",
+]
+
+[[package]]
+name = "horn-lem"
+version = "0.1.0"
+dependencies = [
+ "horn-geometry",
+ "num-complex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -811,6 +822,7 @@ name = "horn-wasm"
 version = "0.1.0"
 dependencies = [
  "horn-geometry",
+ "horn-lem",
  "horn-mesh",
  "serde",
  "serde_json",

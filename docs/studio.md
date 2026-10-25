@@ -7,11 +7,15 @@ web/ (Vite + TypeScript + three.js + horn-wasm)   live 3D preview, sliders, prof
         │  HTTP / SSE
 python/waveopt_studio (FastAPI)                   jobs, metrics, STL export, cloud control
         ├─ horn-cli wg …          (Rust)            BEM body, print solid, instant checks
+        ├─ horn-cli box …         (Rust, horn-lem)  enclosure lumped model (also in wasm)
+        ├─ cabinet.py / uploads.py                  cabinet BEM meshes, uploaded cabinets
         ├─ horn-bem · Rust, local CPU  (default)    native Burton–Miller solver, no Julia
         ├─ BEAT Engine · local CPU (Julia)          reference solver, warm worker process
         ├─ BEAT Engine · RunPod GPU (CUDA)          pod worker over HTTPS
         └─ explore.py                               "Suggest tweaks" search
 ```
+
+The **Enclosure** mode (driver + box, with optional BEM of the cabinet) is described in [enclosure.md](enclosure.md).
 
 The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates/horn-mesh/src/waveguide_mesh.rs`). It is compiled to WASM for the instant browser preview, and the server runs the same code through `horn-cli`. The mesh you see is the mesh that gets simulated and printed.
 

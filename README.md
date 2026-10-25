@@ -17,6 +17,11 @@ scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolch
 scripts/studio.sh          # http://127.0.0.1:8765
 ```
 
+The **Enclosure** mode models a driver in a closed, vented or passive-radiator box.
+A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
+instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds
+the baffle step and the low-frequency directivity. See [docs/enclosure.md](docs/enclosure.md).
+
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
 See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,

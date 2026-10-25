@@ -9,11 +9,11 @@ import re
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, blob, export, geometry, references
+from . import __version__, blob, export, geometry, references, uploads
 from .config import DESIGNS_DIR, WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -80,15 +80,41 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         return {"ok": True, "version": __version__}
 
     @app.get("/api/presets")
-    def presets():
+    def presets(kind: str = "waveguide"):
+        if kind == "enclosure":
+            return geometry.enclosure_presets()
+        if kind != "waveguide":
+            raise HTTPException(400, f"unknown kind {kind}")
         return geometry.presets()
+
+    @app.get("/api/drivers")
+    def drivers():
+        return geometry.drivers()
+
+    @app.post("/api/box/solve")
+    def box_solve(payload: dict = Body(...)):
+        design = payload.get("design", payload)
+        if not geometry.is_enclosure(design):
+            raise HTTPException(400, "not an enclosure design (kind must be \"enclosure\")")
+        try:
+            return geometry.lem_solve(design, payload.get("load"))
+        except geometry.GeometryError as exc:
+            raise HTTPException(422, str(exc))
 
     @app.get("/api/tiers")
     def tiers():
-        return {k: {"label": v["label"], "n_freqs": len(v["freqs"]), "f_min": v["freqs"][0], "f_max": v["freqs"][-1]} for k, v in TIERS.items()}
+        return {
+            k: {"label": v["label"], "kind": v.get("kind", "waveguide"), "n_freqs": len(v["freqs"]), "f_min": v["freqs"][0], "f_max": v["freqs"][-1]}
+            for k, v in TIERS.items()
+        }
+
+    def _no_enclosure(design: dict, what: str) -> None:
+        if geometry.is_enclosure(design):
+            raise HTTPException(400, f"{what} is not available for enclosure designs")
 
     @app.post("/api/check")
     def check(design: dict = Body(...)):
+        _no_enclosure(design, "waveguide checks")
         try:
             return geometry.check(design)
         except geometry.GeometryError as exc:
@@ -96,14 +122,52 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
 
     @app.post("/api/bem-mesh")
     def bem_mesh(payload: dict = Body(...)):
+        design = payload["design"]
+        tier = payload.get("tier", "lf-quick" if geometry.is_enclosure(design) else "quick")
         try:
-            return geometry.bem_mesh(payload["design"], payload.get("tier", "quick"))
-        except geometry.GeometryError as exc:
+            return geometry.bem_mesh(design, tier)
+        except (geometry.GeometryError, ValueError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
         except FileNotFoundError as exc:
             raise HTTPException(404, str(exc))
         except blob.BlobError as exc:
             raise HTTPException(503, str(exc))
+
+    # ------------------------------------------------------------- uploads
+    @app.post("/api/uploads")
+    async def upload_model(file: UploadFile = File(...), wall: float = Form(18.0), units: str = Form("auto")):
+        data = await file.read(uploads.MAX_BYTES + 1)
+        try:
+            return await asyncio.to_thread(uploads.save, data, file.filename or "model.stl", wall, units)
+        except uploads.UploadError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.get("/api/uploads/{upload_id}")
+    def upload_meta(upload_id: str):
+        try:
+            return uploads.meta(upload_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+
+    @app.get("/api/uploads/{upload_id}/mesh")
+    def upload_mesh(upload_id: str):
+        try:
+            return uploads.preview_mesh(upload_id)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+
+    @app.put("/api/uploads/{upload_id}/radiators")
+    def upload_radiators(upload_id: str, radiators: list = Body(...)):
+        try:
+            return uploads.set_radiators(upload_id, radiators)
+        except FileNotFoundError as exc:
+            raise HTTPException(404, str(exc))
+
+    @app.delete("/api/uploads/{upload_id}")
+    def upload_delete(upload_id: str):
+        if not uploads.delete(upload_id):
+            raise HTTPException(404, "unknown upload")
+        return {"ok": True}
 
     # ---------------------------------------------------------- references
     @app.get("/api/references")
@@ -122,6 +186,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     # -------------------------------------------------------------- export
     @app.post("/api/export/stl")
     def export_stl(design: dict = Body(...)):
+        _no_enclosure(design, "STL export")
         try:
             data, report = export.export_stl(design, "preview")
         except (geometry.GeometryError, RuntimeError) as exc:
@@ -139,6 +204,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
 
     @app.post("/api/export/report")
     def export_report(design: dict = Body(...)):
+        _no_enclosure(design, "the print report")
         try:
             pb = geometry.print_body(design, "quick")
         except geometry.GeometryError as exc:
