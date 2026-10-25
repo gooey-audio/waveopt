@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build the static WaveOpt Studio site for Vercel (or locally):
-#   landing page + waveguide modeller + enclosure modeller, with horn-wasm compiled to WebAssembly.
+#   landing page + waveguide modeller + enclosure modeller, with horn-wasm (geometry, lumped model)
+#   and horn-bem-wasm (the BEM solver, run in Web Workers) compiled to WebAssembly.
 # Vercel runs this from the repo root; the output lands in web/dist.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -60,10 +61,12 @@ hash -r
 wasm-bindgen --version
 
 # ---------------------------------------------------------------- wasm + site
-echo "vercel-build: building horn-wasm"
-cargo build -p horn-wasm --release --target wasm32-unknown-unknown
+echo "vercel-build: building horn-wasm and horn-bem-wasm"
+cargo build -p horn-wasm -p horn-bem-wasm --release --target wasm32-unknown-unknown
 wasm-bindgen --target web --out-dir web/src/pkg \
   target/wasm32-unknown-unknown/release/horn_wasm.wasm
+wasm-bindgen --target web --out-dir web/src/pkg-bem \
+  target/wasm32-unknown-unknown/release/horn_bem_wasm.wasm
 
 cd web
 if [ ! -d node_modules ]; then

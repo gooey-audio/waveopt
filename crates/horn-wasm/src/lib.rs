@@ -83,6 +83,19 @@ pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
     Ok(buffers(&m, json!({ "summary": horn_mesh::waveguide_mesh::bem_summary(&m) })))
 }
 
+/// The BEM body with depth, throat/source radii and sizing (JSON, mm, f64
+/// vertices): the same payload as `horn-cli wg bem`, for the browser solver.
+#[wasm_bindgen]
+pub fn bem_problem(design_json: &str, tier: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    if let Err(e) = d.validate() {
+        return Err(JsValue::from_str(&format!("invalid design: {}", e.join("; "))));
+    }
+    let sizing = MeshSizing::by_name(tier).ok_or_else(|| JsValue::from_str(&format!("unknown tier {tier}")))?;
+    let m = bem_body(&d, &sizing);
+    Ok(horn_mesh::waveguide_mesh::bem_payload(&d, &sizing, &m).to_string())
+}
+
 /// Instant checks (JSON).
 #[wasm_bindgen]
 pub fn check_json(design_json: &str) -> Result<String, JsValue> {
@@ -188,6 +201,29 @@ pub fn lem_validate_json(design_json: &str) -> String {
     }
 }
 
+/// Derive the dependent values of an enclosure (net volume from the
+/// cabinet, port length from a target Fb, driver and ports kept on their
+/// panels) and return the updated design JSON.
+#[wasm_bindgen]
+pub fn enclosure_sync_json(design_json: &str) -> Result<String, JsValue> {
+    let mut d = parse_box(design_json)?;
+    d.sync();
+    serde_json::to_string(&d).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Helmholtz tuning of a vented box (Hz), or NaN for other box types.
+#[wasm_bindgen]
+pub fn vented_fb(design_json: &str) -> Result<f64, JsValue> {
+    Ok(parse_box(design_json)?.vented_fb().unwrap_or(f64::NAN))
+}
+
+/// Port length (mm) that tunes a vented box to `fb`, allowing for the
+/// port's own displacement of the net volume.
+#[wasm_bindgen]
+pub fn port_length_for_fb(design_json: &str, fb: f64) -> Result<f64, JsValue> {
+    parse_box(design_json)?.port_length_for_fb(fb).map_err(|e| JsValue::from_str(&e))
+}
+
 /// Lumped-element solve (JSON `LemResponse`).
 #[wasm_bindgen]
 pub fn lem_solve(design_json: &str) -> Result<String, JsValue> {
@@ -206,7 +242,8 @@ pub fn lem_solve_with_load(design_json: &str, load_json: &str) -> Result<String,
     serde_json::to_string(&r).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
-/// Cabinet preview: rounded box plus cone (tag 6) and port (tag 7) disks.
+/// Cabinet preview: rounded box plus cone (tag 6) and port (tag 7) disks,
+/// with the inner walls and port tubes inside for section views.
 #[wasm_bindgen]
 pub fn cabinet_preview(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue> {
     let d = parse_box(design_json)?;

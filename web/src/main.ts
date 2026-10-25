@@ -6,19 +6,22 @@ import init, {
   check_json,
   driver_presets_json,
   enclosure_presets_json,
+  enclosure_sync_json,
   lem_solve,
   lem_solve_with_load,
   lem_validate_json,
   normalize_json,
+  port_length_for_fb,
   presets_json,
   print_mesh,
   profile_json,
   validate_json,
+  vented_fb,
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { isServerAvailable, probeServer } from "./server";
-import { boxGroups, type DriverPreset, type RadiatorPreset } from "./box_params";
+import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
+import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
@@ -74,6 +77,7 @@ function commit() {
   redoStack.length = 0;
   lastCommitted = s;
   updateUndoButtons();
+  updateDeleteBtn();
   scheduleHash();
 }
 
@@ -84,6 +88,7 @@ function restore(s: string) {
   syncInputs();
   update(true);
   updateUndoButtons();
+  updateDeleteBtn();
   scheduleHash();
 }
 
@@ -111,15 +116,46 @@ function designFromHash(): Design | null {
   }
 }
 
-/** Fill fields added since a design was saved with their defaults. */
+/** Fill fields added since a design was saved with their defaults; for
+ * enclosures also derive the net volume, port length and positions. */
 function normalized(d: Design): Design {
-  if (typeof d.reference === "string" || kindOf(d) === "enclosure") return d;
+  if (typeof d.reference === "string") return d;
+  if (kindOf(d) === "enclosure") return synced(d);
   try {
     return JSON.parse(normalize_json(JSON.stringify(d)));
   } catch {
     return d;
   }
 }
+
+/** Enclosure with its dependent values brought in line with the cabinet. */
+function synced(d: Design): Design {
+  try {
+    // Preserve structural settings, which are not part of the geometry schema.
+    return { ...d, ...JSON.parse(enclosure_sync_json(JSON.stringify(d))) };
+  } catch {
+    return d;
+  }
+}
+
+const tuning: Tuning = {
+  fb: (d) => {
+    try {
+      const f = vented_fb(JSON.stringify(d));
+      return Number.isFinite(f) ? f : null;
+    } catch {
+      return null;
+    }
+  },
+  lengthFor: (d, fb) => {
+    try {
+      return port_length_for_fb(JSON.stringify(d), fb);
+    } catch (e: any) {
+      toast(String(e?.message ?? e));
+      return null;
+    }
+  },
+};
 
 // ------------------------------------------------------------- param panel
 interface Bound {
@@ -128,6 +164,7 @@ interface Bound {
   row: HTMLElement;
   inputs: HTMLInputElement[];
   select?: HTMLSelectElement;
+  output?: HTMLOutputElement;
 }
 const bound: Bound[] = [];
 
@@ -183,6 +220,11 @@ function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) =>
     sel.addEventListener("change", () => onSet(field.numeric ? +sel.value : sel.value, true));
     row.appendChild(sel);
     b.select = sel;
+  } else if (field.kind === "readout") {
+    const out = document.createElement("output");
+    out.title = field.hint;
+    row.appendChild(out);
+    b.output = out;
   } else {
     const cb = document.createElement("input");
     cb.type = "checkbox";
@@ -201,7 +243,9 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
   if (kind() === "enclosure") {
     // Editing a datasheet value turns the driver into a custom one.
     if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
-    if (field.kind !== "range" || final || path.startsWith("driver.")) syncInputs();
+    // Net volume, Fb and clamped positions follow every edit.
+    design = synced(design);
+    syncInputs();
   } else if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
   dragging = !final;
   update(final);
@@ -213,7 +257,7 @@ let cabinetHost: HTMLElement | null = null;
 const groupEls: { group: Group; el: HTMLElement }[] = [];
 
 function schema(): Group[] {
-  return kind() === "enclosure" ? boxGroups(drivers, radiators, () => lem) : GROUPS;
+  return kind() === "enclosure" ? boxGroups(drivers, radiators, () => lem, tuning) : GROUPS;
 }
 
 function buildParams() {
@@ -306,13 +350,16 @@ function ensureKindUi() {
   updateServerUi();
 }
 
-/** The hosted build is static: say what still needs the local studio server. */
+/** Without the local studio server: say what runs here and what still needs it. */
 function updateServerUi() {
   const note = $("server-note");
   note.hidden = isServerAvailable();
-  note.textContent = "Preview only";
-  note.title =
-    "The hosted studio runs the geometry engine in the browser. BEM solves, STL export, saved designs and reference horns need the local studio server: scripts/studio.sh";
+  note.textContent = isHosted() ? "Hosted" : "Preview only";
+  note.title = [
+    "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
+    hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
+    "STL export, cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
+  ].join("\n");
   const btn = $("export") as HTMLButtonElement;
   if (!isServerAvailable()) {
     btn.disabled = true;
@@ -399,7 +446,7 @@ function syncInputs() {
     const v = getField(design, f, b.path);
     b.row.hidden = f.when ? !f.when(design) : false;
     if (f.kind === "range") {
-      const s = v == null ? "" : String(+(+v).toFixed(4));
+      const s = v == null ? "" : String(+(+v).toFixed(f.digits ?? 4));
       const log = !!f.log && f.min > 0;
       for (const inp of b.inputs) {
         if (inp.type === "range" && log) inp.value = v == null ? "0" : String(Math.round((LOG_STEPS * Math.log(Math.max(f.min, Math.min(f.max, +v)) / f.min)) / Math.log(f.max / f.min)));
@@ -409,6 +456,8 @@ function syncInputs() {
       b.select.value = String(v ?? "");
     } else if (f.kind === "toggle") {
       b.inputs[0].checked = !!v;
+    } else if (f.kind === "readout" && b.output) {
+      b.output.textContent = v == null || !Number.isFinite(+v) ? "–" : `${(+v).toFixed(f.digits ?? 1)}${f.unit ? ` ${f.unit}` : ""}`;
     }
   }
   ($("design-name") as HTMLInputElement).value = design.name ?? "";
@@ -491,6 +540,11 @@ async function renderBoxBem(json: string) {
   const seq = ++boxMeshSeq;
   const errBox = $("view-error");
   const key = JSON.stringify([design.cabinet, design.driver.sd, design.box.type, design.box.port, design.box.pr]);
+  if (!hasFeature("cabinet-bem")) {
+    errBox.hidden = false;
+    errBox.textContent = `Cabinet BEM mesh: ${featureNote("cabinet-bem")}. The Cabinet view and the lumped model work here.`;
+    return;
+  }
   try {
     let mesh = boxMeshCache.get(key);
     if (!mesh) {
@@ -521,6 +575,8 @@ function renderBox(fine: boolean) {
     errBox.hidden = false;
     errBox.textContent = errs.join(" · ");
     boxResults.render(null, errs.join(" · "));
+    // Still draw the sketch so ports that do not fit show where they land.
+    if (design.cabinet?.source !== "upload") sketch.render($("profile"), design, null);
     return;
   }
   errBox.hidden = true;
@@ -645,16 +701,27 @@ function fillPresets() {
     presetSel.appendChild(g);
   }
 }
+let savedNames = new Set<string>();
+
 async function loadSavedList() {
   const sel = $("load") as HTMLSelectElement;
-  if (!isServerAvailable()) return;
-  try {
-    const list = await api<{ name: string; design: Design }[]>("/api/designs");
-    sel.replaceChildren();
+  const head = (text: string) => {
     const o0 = document.createElement("option");
     o0.value = "";
-    o0.textContent = list.length ? "Load…" : "No saved designs";
-    sel.appendChild(o0);
+    o0.textContent = text;
+    return o0;
+  };
+  if (!hasFeature("designs")) {
+    sel.replaceChildren(head("Load…"));
+    sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
+    savedNames = new Set();
+    updateDeleteBtn();
+    return;
+  }
+  try {
+    const list = await api<{ name: string; design: Design }[]>("/api/designs");
+    sel.replaceChildren(head(list.length ? "Load…" : "No saved designs"));
+    sel.title = "Load a saved design";
     for (const it of list) {
       const o = document.createElement("option");
       o.value = it.name;
@@ -662,9 +729,23 @@ async function loadSavedList() {
       (o as any)._design = it.design;
       sel.appendChild(o);
     }
-  } catch {
-    /* server optional */
+    savedNames = new Set(list.map((it) => it.name));
+  } catch (e: any) {
+    sel.replaceChildren(head("Load…"));
+    sel.title = `Could not list saved designs: ${e.message}`;
+    toast(`Could not list saved designs: ${e.message}`, 6000);
   }
+  updateDeleteBtn();
+}
+
+/** Saved-design name for the current design (the server's naming rule). */
+const savedName = () => (design.name || "untitled").replace(/[^A-Za-z0-9 _.-]+/g, "").trim();
+
+function updateDeleteBtn() {
+  const btn = $("delete-design") as HTMLButtonElement;
+  const name = savedName();
+  btn.disabled = !hasFeature("designs") || !savedNames.has(name);
+  btn.title = btn.disabled ? "Delete the saved design with this name (none saved)" : `Delete the saved design “${name}”`;
 }
 
 async function main() {
@@ -679,7 +760,11 @@ async function main() {
     ? normalized(fromHash)
     : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);
   lastCommitted = JSON.stringify(design);
+  loadSavedList();
   viewer = new Viewer($("viewport"));
+  // The status text is clipped in narrow viewports; keep it in the tooltip.
+  const info = $("mesh-info");
+  new MutationObserver(() => (info.title = info.textContent ?? "")).observe(info, { childList: true, characterData: true, subtree: true });
   boxResults = new BoxResultsPanel($("box-results"), () => design, (load) => {
     try {
       return JSON.parse(lem_solve_with_load(JSON.stringify(design), JSON.stringify(load)));
@@ -689,14 +774,17 @@ async function main() {
   }, () => { commit(); update(true); });
   sketch = new BoxSketch((path, v, fin) => {
     setPath(design, path, v);
+    design = synced(design);
     syncInputs();
     dragging = !fin;
     update(fin);
     if (fin) commit();
+    return design;
   });
   upload = new CabinetUpload({
     design: () => design,
     changed: (final: boolean) => {
+      design = synced(design);
       syncInputs();
       update(final);
       if (final) commit();
@@ -772,23 +860,40 @@ async function main() {
     }
   });
   $("save").addEventListener("click", async () => {
-    if (!isServerAvailable()) {
-      toast("Saving designs needs the local studio server: use Copy link instead", 5000);
+    if (!hasFeature("designs")) {
+      toast(`Saving designs is unavailable: ${featureNote("designs")}. Use Copy link instead.`, 6000);
       return;
     }
     try {
-      await api(`/api/designs/${encodeURIComponent(design.name || "untitled")}`, { method: "PUT", json: design });
-      toast(`Saved “${design.name}”`);
+      const r = await api<{ name: string }>(`/api/designs/${encodeURIComponent(design.name || "untitled")}`, { method: "PUT", json: design });
+      toast(`Saved “${r.name}”`);
       loadSavedList();
     } catch (e: any) {
-      toast(`Save failed: ${e.message}`);
+      toast(`Save failed: ${e.message}`, 6000);
+    }
+  });
+  $("delete-design").addEventListener("click", async () => {
+    const name = savedName();
+    if (!savedNames.has(name) || !confirm(`Delete the saved design “${name}”? This cannot be undone.`)) return;
+    try {
+      await api(`/api/designs/${encodeURIComponent(name)}`, { method: "DELETE" });
+      toast(`Deleted “${name}”`);
+      loadSavedList();
+    } catch (e: any) {
+      toast(`Delete failed: ${e.message}`, 6000);
     }
   });
   ($("load") as HTMLSelectElement).addEventListener("change", (e) => {
     const sel = e.target as HTMLSelectElement;
     const opt = sel.selectedOptions[0] as any;
     if (opt?._design) {
-      design = normalized(structuredClone(opt._design));
+      try {
+        design = normalized(structuredClone(opt._design));
+      } catch (err: any) {
+        toast(`Could not load “${opt.value}”: ${err?.message ?? err}`, 6000);
+        sel.value = "";
+        return;
+      }
       ensureKindUi();
       buildCreases();
       syncInputs();

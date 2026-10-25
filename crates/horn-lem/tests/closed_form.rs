@@ -92,6 +92,7 @@ fn b4() -> EnclosureDesign {
     let mut d = ideal(BoxType::Vented, 40.0 / 2f64.sqrt(), 0.3826);
     d.box_.fb = Some(30.0);
     d.box_.port = Port { count: 1, shape: PortShape::Round { diameter: 70.0 }, length: None, ends: PortEnds::OneFlanged, position: PortPosition::Front };
+    d.cabinet.port_y = -100.0;
     d
 }
 
@@ -230,5 +231,6 @@ fn vented_fb_too_high_for_port_is_an_error() {
     let mut d = presets::vented_20l();
     d.box_.fb = Some(400.0);
     d.box_.port.shape = PortShape::Round { diameter: 120.0 };
+    d.cabinet.port_y = -100.0;
     assert!(solve(&d, Load::Lumped).unwrap_err().contains("port too short"));
 }

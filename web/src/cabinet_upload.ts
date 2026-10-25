@@ -2,6 +2,7 @@
 // placement by clicking the baffle in the 3D view (enclosure mode).
 
 import { api, upload } from "./api";
+import { featureNote, hasFeature } from "./server";
 import type { Design } from "./params";
 import type { Overlay, Viewer } from "./viewer";
 
@@ -103,6 +104,10 @@ export class CabinetUpload {
       });
       return;
     }
+    if (!hasFeature("uploads")) {
+      box.appendChild(h("div", "muted", `Uploading a cabinet model: ${featureNote("uploads")}.`));
+      return;
+    }
     // Drop zone
     const drop = h("label", "dropzone");
     const input = h("input");
@@ -136,15 +141,12 @@ export class CabinetUpload {
     add(vol.measured ? "Inner volume (measured)" : "Inner volume (estimate)", `${vol.litres.toFixed(1)} L`, vol.measured ? "From the inner shell of the model" : "Outer volume minus wall thickness × surface area");
     add("Symmetry", m.symmetry === "x" ? "left/right" : m.symmetry === "xy" ? "quarter" : "none");
     box.appendChild(kv);
-    const useVb = h("button", "small-btn", "Use as Vb");
-    useVb.title = "Set the net box volume to this value";
-    useVb.addEventListener("click", () => {
-      this.d.box.vb = +vol.litres.toFixed(1);
-      this.o.changed(true);
-    });
-    const row0 = h("div", "row-btns");
-    row0.appendChild(useVb);
-    box.appendChild(row0);
+    // The net volume follows the model's inner volume.
+    const litres = +vol.litres.toFixed(2);
+    if (this.d.cabinet.inner_volume !== litres) {
+      this.d.cabinet.inner_volume = litres;
+      queueMicrotask(() => this.o.changed(true));
+    }
     for (const w of m.warnings) box.appendChild(h("p", "muted", `! ${w}`));
     // Radiators
     const list = h("div", "radiators");

@@ -1,0 +1,14 @@
+// Hosted (Vercel) health: what this deployment can do. The local studio
+// server answers the same route with the full feature list.
+import { token } from "./_lib/blob.js";
+import { json } from "./_lib/designs.js";
+
+export function GET(): Response {
+  const designs = token() !== null;
+  return json({
+    ok: true,
+    hosted: true,
+    features: designs ? ["designs"] : [],
+    notes: designs ? {} : { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" },
+  });
+}

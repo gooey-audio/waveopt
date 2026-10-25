@@ -1,14 +1,17 @@
 //! Preview mesh of a loudspeaker cabinet: a rounded box with the driver
 //! cone and the ports (or passive radiators) drawn as flat disks just in
 //! front of the walls. Preview only: the disks do not conform to the box
-//! (the BEM mesh is built on the server with real imprints).
+//! (the BEM mesh is built on the server with real imprints). Inside the
+//! shell sit the inner wall surface and the port tubes, seen in the
+//! viewer's section cut.
 //!
 //! Units are millimetres; the baffle is the z = 0 plane, the box extends
 //! to z = −depth, X is horizontal and Y vertical.
 
 use std::f64::consts::PI;
 
-use horn_geometry::enclosure::design::{BoxType, EnclosureDesign, PortPosition, PortShape};
+use horn_geometry::enclosure::design::{BoxType, EnclosureDesign, PortPosition};
+use horn_geometry::enclosure::PortSpot;
 use horn_geometry::waveguide::shapes::Outline;
 use horn_geometry::waveguide::Symmetry;
 use serde::Serialize;
@@ -144,26 +147,64 @@ pub fn radiator_spots(d: &EnclosureDesign) -> Vec<RadiatorSpot> {
         size: [2.0 * d.driver.radius_mm(), 2.0 * d.driver.radius_mm()],
         round: true,
     }];
-    let (rear, count, size, round) = match d.box_.box_type {
-        BoxType::Vented => {
-            let p = &d.box_.port;
-            let (w, h) = p.size_mm();
-            (p.position == PortPosition::Rear, p.count, [w, h], matches!(p.shape, PortShape::Round { .. }))
-        }
-        BoxType::PassiveRadiator => {
-            let pr = &d.box_.pr;
-            let dia = 2.0 * (pr.sp * 100.0 / PI).sqrt();
-            (d.box_.port.position == PortPosition::Rear, pr.count, [dia, dia], true)
-        }
-        _ => return out,
-    };
+    let rear = d.box_.port.position == PortPosition::Rear;
     let (z, nz) = if rear { (-c.depth - lift, -1.0) } else { (lift, 1.0) };
-    let pitch = size[0] * 1.25;
-    for k in 0..count {
-        let dx = (k as f64 - 0.5 * (count as f64 - 1.0)) * pitch;
-        out.push(RadiatorSpot { role: "port", centre: [c.port_x + dx, c.port_y, z], normal: [0.0, 0.0, nz], size, round });
+    for s in d.port_spots() {
+        out.push(RadiatorSpot { role: "port", centre: [s.x, s.y, z], normal: [0.0, 0.0, nz], size: [s.w, s.h], round: s.round });
     }
     out
+}
+
+/// Open duct along z from `z0` to `z1` through a port opening (inner
+/// surface of a port tube, or the cut-out of a passive radiator).
+fn duct(m: &mut LoftMesh, s: &PortSpot, z0: f64, z1: f64, tag: u32, h: f64) {
+    let rim: Vec<[f64; 2]> = if s.round {
+        let r = 0.5 * s.w;
+        let n = ((2.0 * PI * r / h).ceil() as usize).clamp(16, 64);
+        (0..n).map(|i| 2.0 * PI * i as f64 / n as f64).map(|t| [s.x + r * t.cos(), s.y + r * t.sin()]).collect()
+    } else {
+        let (w, hh) = (0.5 * s.w, 0.5 * s.h);
+        vec![[s.x - w, s.y - hh], [s.x + w, s.y - hh], [s.x + w, s.y + hh], [s.x - w, s.y + hh]]
+    };
+    let n = rim.len() as u32;
+    let base = m.vertices.len() as u32;
+    for z in [z0, z1] {
+        m.vertices.extend(rim.iter().map(|p| [p[0], p[1], z]));
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        m.triangles.push([base + i, base + j, base + n + j]);
+        m.triangles.push([base + i, base + n + j, base + n + i]);
+        m.tags.extend([tag, tag]);
+    }
+}
+
+/// Inner wall surface (facing into the box) and the port tubes, drawn to
+/// their real length so an over-long port shows through the back.
+fn interior(m: &mut LoftMesh, d: &EnclosureDesign, h: f64) {
+    let c = &d.cabinet;
+    let t = c.wall;
+    let (w, ht, dp) = (c.width - 2.0 * t, c.height - 2.0 * t, c.depth - 2.0 * t);
+    if t > 0.0 && w > 0.0 && ht > 0.0 && dp > 0.0 {
+        let mut inner = rounded_box(w, ht, dp, (c.edge_radius - t).max(0.0), h);
+        inner.translate([0.0, 0.0, -t]);
+        let base = m.vertices.len() as u32;
+        m.vertices.extend(inner.vertices);
+        m.triangles.extend(inner.triangles.iter().map(|&[a, b, c]| [base + a, base + c, base + b]));
+        m.tags.extend(inner.tags);
+    }
+    let rear = d.box_.port.position == PortPosition::Rear;
+    let len = match d.box_.box_type {
+        BoxType::Vented => d.box_.port.length.unwrap_or(0.0),
+        _ => t,
+    };
+    if len <= 0.0 {
+        return;
+    }
+    let (z0, z1) = if rear { (-c.depth, -c.depth + len) } else { (0.0, -len) };
+    for s in d.port_spots() {
+        duct(m, &s, z0, z1, TAG_PORT, h);
+    }
 }
 
 /// Preview body and radiator overlays. `detail` scales the element size.
@@ -171,6 +212,7 @@ pub fn cabinet_preview(d: &EnclosureDesign, detail: f64) -> CabinetPreview {
     let c = &d.cabinet;
     let h = (c.width.min(c.height).min(c.depth) / 14.0).clamp(6.0, 30.0) * detail.clamp(0.5, 6.0);
     let mut m = rounded_box(c.width, c.height, c.depth, c.edge_radius, h);
+    interior(&mut m, d, h);
     let spots = radiator_spots(d);
     for s in &spots {
         patch(&mut m, s, if s.role == "cone" { TAG_CONE } else { TAG_PORT }, 0.5 * h);
@@ -203,5 +245,19 @@ mod tests {
         assert_eq!(p.radiators.len(), 2);
         let ib = cabinet_preview(&presets::infinite_baffle(), 1.0);
         assert!(!ib.mesh.tags.contains(&TAG_PORT));
+    }
+
+    #[test]
+    fn preview_has_the_port_tube_inside_the_box() {
+        let d = presets::vented_20l();
+        let len = d.box_.port.length.unwrap();
+        let p = cabinet_preview(&d, 1.0);
+        let m = &p.mesh;
+        let zmin = (0..m.tags.len())
+            .filter(|&f| m.tags[f] == TAG_PORT)
+            .flat_map(|f| m.triangles[f])
+            .map(|i| m.vertices[i as usize][2])
+            .fold(f64::INFINITY, f64::min);
+        assert!((zmin + len).abs() < 1e-9, "{zmin} vs {len}");
     }
 }

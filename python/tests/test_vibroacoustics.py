@@ -168,7 +168,8 @@ def test_radiation_mesh_is_closed_and_mapping_preserves_wall_velocity():
     d = design()
     s = validate(d)
     a, _, _ = build(d, s)
-    mesh, mapping = radiation_mesh(a, np.array([0.22, 0.38, 0.32]))
+    dimensions = np.array([d["cabinet"][k] for k in ("width", "height", "depth")]) * 0.001
+    mesh, mapping = radiation_mesh(a, dimensions)
     import trimesh
 
     tm = trimesh.Trimesh(
@@ -177,7 +178,7 @@ def test_radiation_mesh_is_closed_and_mapping_preserves_wall_velocity():
         process=False,
     )
     assert tm.is_watertight and tm.is_winding_consistent
-    assert tm.volume == pytest.approx(0.22 * 0.38 * 0.32)
+    assert tm.volume == pytest.approx(np.prod(dimensions))
     velocity = mapping @ np.ones(a.ndof // 3)
     np.testing.assert_allclose(velocity, np.array(mesh["tags"]) == 3, atol=1e-12)
 
@@ -243,9 +244,9 @@ def test_job_api_cache_keys_and_cancellation(tmp_path, monkeypatch):
     flag.set()
     with pytest.raises(Cancelled):
         run(d, lambda *a, **k: None, flag)
-    from waveopt_studio import server
+    from waveopt_studio import designs
 
-    monkeypatch.setattr(server, "DESIGNS_DIR", tmp_path / "designs")
+    monkeypatch.setattr(designs, "DESIGNS_DIR", tmp_path / "designs")
     app = create_app(start_solver=False, backends={})
     app.state.manager.cache_dir = tmp_path
     with TestClient(app) as client:

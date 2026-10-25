@@ -13,13 +13,16 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, blob, export, geometry, references, uploads
-from .config import DESIGNS_DIR, WEB_DIST
+from . import __version__, blob, designs, export, geometry, references, uploads
+from .config import WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
 from .solvers import LocalBeat
 
 log = logging.getLogger(__name__)
+
+# What /api/health advertises; the hosted build lists only what it supports.
+FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "cabinet-bem"]
 
 
 def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
@@ -72,12 +75,12 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     explorer = Explorer(manager)
     app.state.manager = manager
     app.state.cloud = cloud
-    DESIGNS_DIR.mkdir(parents=True, exist_ok=True)
 
     # ---------------------------------------------------------------- info
     @app.get("/api/health")
     def health():
-        return {"ok": True, "version": __version__}
+        # The hosted (Vercel) build answers this route too, with only what it can do.
+        return {"ok": True, "version": __version__, "hosted": False, "features": FEATURES, "designs": designs.location()}
 
     @app.get("/api/presets")
     def presets(kind: str = "waveguide"):
@@ -331,34 +334,25 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         return {"ok": True}
 
     # ------------------------------------------------------------- designs
-    def _design_path(name: str):
-        slug = re.sub(r"[^A-Za-z0-9 _.-]+", "", name).strip()
-        if not slug:
-            raise HTTPException(400, "bad name")
-        return DESIGNS_DIR / f"{slug}.json"
+    def _designs(fn, *args):
+        try:
+            return fn(*args)
+        except designs.BadName as exc:
+            raise HTTPException(400, str(exc))
+        except blob.BlobError as exc:
+            raise HTTPException(503, str(exc))
 
     @app.get("/api/designs")
     def list_designs():
-        out = []
-        for p in sorted(DESIGNS_DIR.glob("*.json")):
-            try:
-                d = json.loads(p.read_text())
-                out.append({"name": p.stem, "design": d})
-            except (OSError, json.JSONDecodeError):
-                continue
-        return out
+        return _designs(designs.list_all)
 
     @app.put("/api/designs/{name}")
     def save_design(name: str, design: dict = Body(...)):
-        p = _design_path(name)
-        p.write_text(json.dumps(design, indent=2))
-        return {"ok": True, "name": p.stem}
+        return {"ok": True, "name": _designs(designs.save, name, design)}
 
     @app.delete("/api/designs/{name}")
     def delete_design(name: str):
-        p = _design_path(name)
-        if p.exists():
-            p.unlink()
+        _designs(designs.delete, name)
         return {"ok": True}
 
     # ---------------------------------------------------------------- web

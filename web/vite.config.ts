@@ -6,6 +6,8 @@ export default defineConfig({
     port: 5173,
     proxy: { "/api": "http://127.0.0.1:8765" },
   },
+  // The BEM solver worker loads its wasm via import.meta.url: keep it an ES module.
+  worker: { format: "es" },
   build: {
     target: "es2022",
     chunkSizeWarningLimit: 2000,

@@ -18,7 +18,8 @@ function el<K extends keyof SVGElementTagNameMap>(tag: K, attrs: Record<string, 
   return e;
 }
 
-type OnChange = (path: string, v: number, final: boolean) => void;
+/** Apply a value; returns the design after the driver and ports are kept on their panels. */
+type OnChange = (path: string, v: number, final: boolean) => Design;
 
 interface Spot {
   x: number;
@@ -86,6 +87,9 @@ export class BoxSketch {
     const { svg, scale, X, Y } = this.frame(host, "Front · drag driver and port", c.width, c.height);
     const r = Math.min(c.edge_radius ?? 0, 0.5 * Math.min(c.width, c.height)) * scale;
     el("rect", { x: X(-c.width / 2), y: Y(c.height / 2), width: c.width * scale, height: c.height * scale, rx: r, fill: "#1f1f1d", stroke: LINE, "stroke-width": 1.5 }, svg);
+    // Inside of the walls: the driver and ports must stay within it.
+    const wall = c.wall ?? 18;
+    el("rect", { x: X(-c.width / 2 + wall), y: Y(c.height / 2 - wall), width: Math.max(0, c.width - 2 * wall) * scale, height: Math.max(0, c.height - 2 * wall) * scale, fill: "none", stroke: "#33332f", "stroke-dasharray": "3 3" }, svg);
     const rad = Math.sqrt((d.driver.sd * 100) / Math.PI);
     const cone = el("circle", { cx: X(c.driver_x ?? 0), cy: Y(c.driver_y), r: rad * scale, fill: "rgba(57,135,229,0.25)", stroke: CONE, "stroke-width": 2, class: "handle" }, svg);
     el("circle", { cx: X(c.driver_x ?? 0), cy: Y(c.driver_y), r: rad * 0.35 * scale, fill: "none", stroke: CONE, "stroke-width": 1, "pointer-events": "none" }, svg);
@@ -151,8 +155,12 @@ export class BoxSketch {
     };
     const c = d.cabinet, t2 = 2 * (c.wall ?? 18);
     const inner = Math.max(0, ((c.width - t2) * (c.height - t2) * (c.depth - t2)) / 1e6);
-    add("Cabinet inside", `${inner.toFixed(1)} L`, "Internal volume from the outside size and wall thickness (before bracing and displacement)");
-    if (d.box.type !== "infinite_baffle") add("Net volume Vb", `${(+d.box.vb).toFixed(1)} L`);
+    add("Cabinet inside", `${inner.toFixed(1)} L`, "Internal volume from the outside size and wall thickness");
+    if (d.box.type !== "infinite_baffle") {
+      const disp = +(d.box.displacement ?? 0);
+      const port = Math.max(0, inner - disp - +d.box.vb);
+      add("Net volume Vb", `${(+d.box.vb).toFixed(1)} L`, `${inner.toFixed(2)} L inside − ${port.toFixed(2)} L port − ${disp.toFixed(2)} L displacement`);
+    }
     if (lem) {
       const r = lem.derived;
       if (r.fb != null) add(d.box.type === "passive_radiator" ? "Tuning Fb" : "Port tuning Fb", `${r.fb.toFixed(1)} Hz`);
@@ -178,9 +186,11 @@ export class BoxSketch {
         const snap = (v: number) => Math.round(v);
         // Hold Shift to move vertically only.
         if (!m.shiftKey) this.onChange(dg.path[0], snap(dg.v0[0] + dx), final);
-        this.onChange(dg.path[1], snap(dg.v0[1] + dy), final);
+        const d = this.onChange(dg.path[1], snap(dg.v0[1] + dy), final);
         if (!final) {
-          e.setAttribute("transform", `translate(${(m.shiftKey ? 0 : dx) * dg.scale},${-dy * dg.scale})`);
+          // Follow the position as kept inside the walls, not the raw pointer.
+          const [px, py] = dg.path.map((p) => +(p.split(".").reduce((o: any, k) => o?.[k], d) ?? 0));
+          e.setAttribute("transform", `translate(${(px - dg.v0[0]) * dg.scale},${-(py - dg.v0[1]) * dg.scale})`);
         }
       };
       const onMove = (m: PointerEvent) => move(m, false);

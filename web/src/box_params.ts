@@ -23,18 +23,19 @@ const isPr = isType("passive_radiator");
 const hasBox = (d: Design) => d.box?.type !== "infinite_baffle";
 const lumped = (d: Design) => !!d.driver?.use_lumped;
 const ts = (d: Design) => !d.driver?.use_lumped;
-const tuneByLength = (d: Design) => isVented(d) && d.box?.fb == null;
 const portRound = (d: Design) => (d.box?.port?.shape?.kind ?? "round") === "round";
 const parametric = (d: Design) => d.cabinet?.source !== "upload";
 const prMech = (d: Design) => d.box?.pr?.mmp != null || d.box?.pr?.fp == null;
 
-/** Internal volume (L) of the parametric cabinet. */
-export function cabinetVolume(d: Design): number {
-  const c = d.cabinet, t = 2 * (c.wall ?? 18);
-  return Math.max(0, ((c.width - t) * (c.height - t) * (c.depth - t)) / 1e6);
+/** Port length ↔ tuning, from the wasm model (see `EnclosureDesign::sync`). */
+export interface Tuning {
+  /** Helmholtz tuning of a vented box (Hz). */
+  fb: (d: Design) => number | null;
+  /** Port length (mm) that tunes the box to `fb`; null when impossible. */
+  lengthFor: (d: Design, fb: number) => number | null;
 }
 
-export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], lem: () => LemResponse | null): Group[] {
+export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], lem: () => LemResponse | null, tuning: Tuning): Group[] {
   return [
     {
       id: "driver",
@@ -101,33 +102,31 @@ export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], 
           set: (d, v) => {
             d.box.type = v;
             if (v === "vented" && d.box.fb == null && d.box.port?.length == null) d.box.fb = 40;
-            if (v !== "infinite_baffle" && !(d.box.vb > 0)) d.box.vb = 20;
           },
         },
-        { kind: "range", path: "box.vb", label: "Net volume", min: 1, max: 400, step: 0.1, unit: "L", log: true, hint: "Net internal air volume (after bracing, driver and port displacement).", when: hasBox },
+        { kind: "readout", path: "box.vb", label: "Net volume", unit: "L", hint: "Net internal air volume: the cabinet inside the walls, less the port tubes and the displacement below. Change the cabinet size or wall to change it.", when: hasBox },
+        { kind: "range", path: "box.displacement", label: "Displacement", min: 0, max: 50, step: 0.1, unit: "L", hint: "Volume taken by the driver, bracing and anything else inside the box; subtracted from the net volume.", when: hasBox },
         { kind: "select", path: "box.fill", label: "Filling", options: [["none", "None"], ["light", "Light (+8%)"], ["heavy", "Heavy (+18%)"]], hint: "Fibrous damping makes the box behave larger (isothermal) and lowers Qa.", when: hasBox },
         { kind: "range", path: "box.qa", label: "Qa (absorption)", min: 1, max: 200, step: 0.5, log: true, hint: "Absorption loss Q. 100 = empty box, 5–20 = heavily filled.", when: hasBox },
         { kind: "range", path: "box.ql", label: "Ql (leakage)", min: 0, max: 30, step: 0.1, hint: "Leakage loss Q; 0 turns leakage off. Typical vented boxes measure 5–10.", when: hasBox },
         {
-          kind: "select",
-          path: "box._tune",
-          label: "Tune by",
-          options: [["fb", "Tuning frequency"], ["length", "Port length"]],
-          hint: "Give Fb and get the port length, or give the port length and get Fb.",
+          kind: "range",
+          path: "box.fb",
+          label: "Fb",
+          min: 10,
+          max: 200,
+          step: 0.1,
+          unit: "Hz",
+          log: true,
+          digits: 2,
+          hint: "Box tuning frequency (Helmholtz resonance of box + port). Follows the port size, port length and box volume; setting it changes the port length.",
           when: isVented,
-          get: (d) => (d.box.fb == null ? "length" : "fb"),
+          get: (d) => tuning.fb(d),
           set: (d, v) => {
-            const r = lem()?.derived;
-            if (v === "length") {
-              d.box.port.length = +(r?.port_length ?? 100).toFixed(1);
-              d.box.fb = null;
-            } else {
-              d.box.fb = +(r?.fb ?? 40).toFixed(1);
-              d.box.port.length = null;
-            }
+            const l = tuning.lengthFor(d, v);
+            if (l != null) d.box.port.length = Math.max(1, l);
           },
         },
-        { kind: "range", path: "box.fb", label: "Fb", min: 10, max: 200, step: 0.1, unit: "Hz", log: true, hint: "Box tuning frequency (Helmholtz resonance of box + port).", when: (d) => isVented(d) && d.box.fb != null },
         { kind: "range", path: "box.qp", label: "Qp (port loss)", min: 5, max: 200, step: 1, log: true, hint: "Port loss Q.", when: isVented },
       ],
     },
@@ -152,7 +151,7 @@ export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], 
         { kind: "range", path: "box.port.shape.diameter", label: "Diameter", min: 10, max: 250, step: 0.5, unit: "mm", hint: "Inner diameter. Bigger ports move air slower (less chuffing) but need more length.", when: portRound },
         { kind: "range", path: "box.port.shape.width", label: "Width", min: 10, max: 600, step: 1, unit: "mm", hint: "Slot width.", when: (d) => !portRound(d) },
         { kind: "range", path: "box.port.shape.height", label: "Height", min: 5, max: 200, step: 1, unit: "mm", hint: "Slot height.", when: (d) => !portRound(d) },
-        { kind: "range", path: "box.port.length", label: "Length", min: 5, max: 1500, step: 1, unit: "mm", log: true, hint: "Physical port length.", when: tuneByLength },
+        { kind: "range", path: "box.port.length", label: "Length", min: 5, max: 1500, step: 1, unit: "mm", log: true, digits: 1, hint: "Physical port length. Longer or narrower ports tune the box lower." },
         { kind: "select", path: "box.port.ends", label: "Ends", options: [["both_flanged", "Both flanged"], ["one_flanged", "One flanged"], ["both_free", "Both free"]], hint: "End correction ΔL = k·r: 1.70 (both flanged), 1.46 (one), 1.22 (none)." },
         { kind: "select", path: "box.port.position", label: "Position", options: [["front", "Front baffle"], ["rear", "Rear panel"]], hint: "Where the port radiates (matters for the BEM radiation model)." },
       ],
@@ -203,10 +202,11 @@ export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], 
         { kind: "range", path: "cabinet.height", label: "Height", min: 100, max: 1500, step: 1, unit: "mm", hint: "External height.", when: parametric },
         { kind: "range", path: "cabinet.depth", label: "Depth", min: 100, max: 1000, step: 1, unit: "mm", hint: "External depth.", when: parametric },
         { kind: "range", path: "cabinet.edge_radius", label: "Edge radius", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Roundover of the cabinet edges: softens edge diffraction ripple.", when: parametric },
-        { kind: "range", path: "cabinet.wall", label: "Wall", min: 6, max: 40, step: 0.5, unit: "mm", hint: "Panel thickness (for the internal volume estimate)." },
+        { kind: "range", path: "cabinet.wall", label: "Wall", min: 6, max: 40, step: 0.5, unit: "mm", hint: "Panel thickness. Sets the net volume, and the driver and ports must fit inside the walls." },
         { kind: "range", path: "cabinet.driver_y", label: "Driver height", min: -700, max: 700, step: 1, unit: "mm", hint: "Driver centre above the baffle centre. Drag it in the sketch below the 3D view.", when: parametric },
         { kind: "range", path: "cabinet.driver_x", label: "Driver offset", min: -500, max: 500, step: 1, unit: "mm", hint: "Horizontal offset. Non-zero breaks the left/right symmetry of the BEM model (2× slower).", when: parametric },
-        { kind: "range", path: "cabinet.port_y", label: "Port height", min: -700, max: 700, step: 1, unit: "mm", hint: "Port / radiator centre above the panel centre.", when: (d) => parametric(d) && (isVented(d) || isPr(d)) },
+        { kind: "range", path: "cabinet.port_y", label: "Port height", min: -700, max: 700, step: 1, unit: "mm", hint: "Port / radiator centre above the panel centre. Kept inside the walls.", when: (d) => parametric(d) && (isVented(d) || isPr(d)) },
+        { kind: "range", path: "cabinet.port_x", label: "Port offset", min: -500, max: 500, step: 1, unit: "mm", hint: "Horizontal offset of the port / radiator row. Kept inside the walls.", when: (d) => parametric(d) && (isVented(d) || isPr(d)) },
       ],
     },
     {

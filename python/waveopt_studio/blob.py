@@ -2,7 +2,7 @@
 
 Auth is a read-write store token from `WAVEOPT_BLOB_TOKEN` (or the Vercel
 default `BLOB_READ_WRITE_TOKEN`); it is never stored in the repo. Mirrors
-what `@vercel/blob` does for `put`/`get`/`list` with `access: "private"`.
+what `@vercel/blob` does for `put`/`get`/`list`/`del` with `access: "private"`.
 """
 
 from __future__ import annotations
@@ -69,6 +69,18 @@ def put(pathname: str, data: bytes, content_type: str = "application/octet-strea
     if r.status_code != 200:
         raise BlobError(f"blob put {pathname}: HTTP {r.status_code} {r.text[:200]}")
     return r.json()
+
+
+def delete(pathname: str) -> None:
+    t, _store = _auth()
+    r = httpx.post(
+        f"{API}/delete",
+        json={"urls": [url(pathname)]},
+        headers={"authorization": f"Bearer {t}", "x-api-version": API_VERSION},
+        timeout=TIMEOUT,
+    )
+    if r.status_code != 200:
+        raise BlobError(f"blob delete {pathname}: HTTP {r.status_code}")
 
 
 def list_blobs(prefix: str) -> list[dict]:
