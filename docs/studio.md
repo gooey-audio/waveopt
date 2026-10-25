@@ -245,6 +245,8 @@ In the simulation the source becomes a spherical-cap dome (`dome_diameter` inclu
 
 `export --split 2|4|kit` cuts the body on the x = 0 and y = 0 planes, with matching dowel holes across each seam. Each seam gets its own dowel positions, so the parts differ.
 
+In the Studio, the selector next to **Export STL** chooses *Whole*, *Halves* or *Quarters* (it is remembered per browser). Halves and quarters download as a zip of STLs with 3.2 mm × 8 mm dowel sockets, and the toast reports the largest part and whether every part fits **Printing → Bed**. Quarters of a C4 design (below) get dowels by quarter turns automatically, so all four parts are identical. Keep driver bolts and faceplate holes off the seams (for example, rotate the bolt pattern by 45°), or the cut runs through them.
+
 A design that is unchanged by a 90° turn about the axis (C4) has four identical quadrants: print one master, make one mold, cast it four times (for example, in concrete). A design is C4 when it has:
 
 - a square rim (width = height)

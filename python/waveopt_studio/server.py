@@ -9,7 +9,7 @@ import re
 import threading
 from contextlib import asynccontextmanager
 
-from fastapi import Body, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -185,19 +185,30 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
 
     # -------------------------------------------------------------- export
     @app.post("/api/export/stl")
-    def export_stl(design: dict = Body(...)):
+    def export_stl(design: dict = Body(...), split: int = Query(1, description="1 = whole body; 2 = halves, 4 = quarters (zip)")):
         _no_enclosure(design, "STL export")
+        if split not in (1, 2, 4):
+            raise HTTPException(422, "split must be 1, 2 or 4")
+        name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
         try:
-            data, report = export.export_stl(design, "preview")
+            if split == 1:
+                data, report = export.export_stl(design, "preview")
+            else:
+                from . import split as splitter
+
+                data, report = splitter.export_parts(design, split, "preview", stem=name)
         except (geometry.GeometryError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
-        name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
+        if split == 1:
+            media, filename = "model/stl", f"{name}.stl"
+        else:
+            media, filename = "application/zip", f"{name}-{'halves' if split == 2 else 'quarters'}.zip"
         return Response(
             data,
-            media_type="model/stl",
+            media_type=media,
             headers={
-                "Content-Disposition": f'attachment; filename="{name}.stl"',
-                "X-Print-Report": json.dumps(report, ensure_ascii=True),
+                "Content-Disposition": f'attachment; filename="{filename}"',
+                "X-Print-Report": json.dumps(report, ensure_ascii=True, default=float),
                 "Access-Control-Expose-Headers": "X-Print-Report, Content-Disposition",
             },
         )

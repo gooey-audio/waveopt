@@ -1,6 +1,11 @@
 """Server + job pipeline tests with a fake solver backend (fast, no Julia)."""
 
+import io
+import json
+import re
+import struct
 import time
+import zipfile
 
 import numpy as np
 import pytest
@@ -130,13 +135,23 @@ def test_server_endpoints(tmp_path, monkeypatch):
         r = c.post("/api/export/stl", json=d)
         assert r.status_code == 200 and r.headers["content-type"] == "model/stl"
         assert len(r.content) > 10000
+        stem = re.sub(r"[^A-Za-z0-9_-]+", "-", d["name"]).strip("-")
+        for n, names in ((2, ["half-R", "half-L"]), (4, [f"quarter-{i}" for i in range(1, 5)])):
+            r = c.post(f"/api/export/stl?split={n}", json=d)
+            assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+            with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+                assert sorted(zf.namelist()) == sorted(f"{stem}-{p}.stl" for p in names)
+                for info in zf.infolist():
+                    stl = zf.read(info)
+                    assert len(stl) == 84 + 50 * struct.unpack("<I", stl[80:84])[0] and len(stl) > 10000
+            rep = json.loads(r.headers["x-print-report"])
+            assert rep["split"] == n and set(rep["parts"]) == set(names) and rep["pins"]["count"] > 0
+        assert c.post("/api/export/stl?split=3", json=d).status_code == 422
         job = c.post("/api/jobs", json={"design": d, "tier": "quick", "backend": "fake"}).json()
         events = []
         with c.stream("GET", f"/api/jobs/{job['id']}/events") as s:
             for line in s.iter_lines():
                 if line.startswith("data: "):
-                    import json
-
                     ev = json.loads(line[6:])
                     events.append(ev["type"])
                     if ev["type"] in ("done", "error"):

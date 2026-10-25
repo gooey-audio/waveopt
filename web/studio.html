@@ -23,6 +23,11 @@
         <button id="save" title="Save the design on the server">Save</button>
         <select id="load" title="Load a saved design"><option value="">Load…</option></select>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
+        <select id="export-split" title="Cut on the x = 0 / y = 0 planes through the horn axis for small print beds. Each seam gets matching 3.2 mm × 8 mm dowel sockets; parts download as a zip">
+          <option value="1">Whole</option>
+          <option value="2">Halves</option>
+          <option value="4">Quarters</option>
+        </select>
         <button id="export" class="primary" title="Download a printable STL with mounting holes">Export STL</button>
       </header>
       <aside id="params" class="params"></aside>
