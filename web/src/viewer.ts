@@ -54,6 +54,72 @@ export interface Overlay {
 
 export type ViewMode = "print" | "bem";
 
+/** A ~180 mm banana (mm), lying along x with its belly at y = 0. */
+function bananaMesh(): THREE.Group {
+  const curve = new THREE.QuadraticBezierCurve3(new THREE.Vector3(-90, 30, 0), new THREE.Vector3(0, -30, 0), new THREE.Vector3(90, 30, 0));
+  const N = 48, R = 6;
+  const frames = curve.computeFrenetFrames(N, false);
+  const verts: number[] = [];
+  const idx: number[] = [];
+  const p = new THREE.Vector3();
+  for (let i = 0; i <= N; i++) {
+    const t = i / N;
+    curve.getPointAt(t, p);
+    const r = Math.max(2, 18 * Math.pow(Math.sin(Math.PI * t), 0.6));
+    for (let j = 0; j < R; j++) {
+      const a = (2 * Math.PI * j) / R;
+      const n = frames.normals[i].clone().multiplyScalar(Math.cos(a)).addScaledVector(frames.binormals[i], Math.sin(a));
+      verts.push(p.x + r * n.x, p.y + r * n.y, p.z + r * n.z);
+    }
+  }
+  for (let i = 0; i < N; i++) {
+    for (let j = 0; j < R; j++) {
+      const a = i * R + j, b = i * R + ((j + 1) % R), c = a + R, d = b + R;
+      idx.push(a, c, b, b, c, d);
+    }
+  }
+  // Close both ends with a fan.
+  for (const [i, flip] of [[0, true], [N, false]] as const) {
+    curve.getPointAt(i / N, p);
+    const cv = verts.length / 3;
+    verts.push(p.x, p.y, p.z);
+    for (let j = 0; j < R; j++) {
+      const a = i * R + j, b = i * R + ((j + 1) % R);
+      if (flip) idx.push(cv, a, b);
+      else idx.push(cv, b, a);
+    }
+  }
+  const body = new THREE.BufferGeometry();
+  body.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
+  body.setIndex(idx);
+  body.computeVertexNormals();
+  const g = new THREE.Group();
+  g.add(new THREE.Mesh(body, new THREE.MeshPhysicalMaterial({ color: 0xf0c020, roughness: 0.55, clearcoat: 0.2, side: THREE.DoubleSide })));
+  const brown = new THREE.MeshPhysicalMaterial({ color: 0x5a4325, roughness: 0.8 });
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(3, 4, 16, 8), brown);
+  const t0 = curve.getTangentAt(0).negate();
+  stem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), t0);
+  stem.position.copy(curve.getPointAt(0)).addScaledVector(t0, 7);
+  const tip = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 8), brown.clone());
+  tip.position.copy(curve.getPointAt(1));
+  g.add(stem, tip);
+  return g;
+}
+
+/** The banana resting on the part's floor (min y), just off its −x side, flush with its front. */
+function bananaFor(geo: THREE.BufferGeometry, mirror: string): THREE.Group {
+  geo.computeBoundingBox();
+  const box = geo.boundingBox!.clone();
+  // Symmetry-reduced sim meshes are drawn with mirrored ghosts: clear those too.
+  if (mirror !== "off") box.min.x = -Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
+  if (mirror === "xy") box.min.y = -Math.max(Math.abs(box.min.y), Math.abs(box.max.y));
+  const banana = bananaMesh();
+  const own = new THREE.Box3().setFromObject(banana);
+  const gap = Math.max(25, 0.08 * box.getSize(new THREE.Vector3()).length());
+  banana.position.set(box.min.x - gap - own.max.x, box.min.y - own.min.y, box.max.z - own.max.z);
+  return banana;
+}
+
 export class Viewer {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -62,8 +128,9 @@ export class Viewer {
   private group = new THREE.Group();
   private clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
   private framedSize = 0;
+  private framedBanana = false;
   private needsRender = true;
-  opts: { clip: boolean; overhang: boolean; wire: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, finish: loadFinish() };
+  opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, finish: loadFinish() };
   mode: ViewMode = "print";
   private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
   private overlays: Overlay[] = [];
@@ -262,10 +329,18 @@ export class Viewer {
     }
     // Frame on first show or when the size changes a lot.
     geo.computeBoundingSphere();
-    const r = geo.boundingSphere!.radius;
-    const center = geo.boundingSphere!.center;
-    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6) {
+    const sphere = geo.boundingSphere!.clone();
+    if (this.opts.banana) {
+      const banana = bananaFor(geo, mirror);
+      this.group.add(banana);
+      sphere.union(new THREE.Box3().setFromObject(banana).getBoundingSphere(new THREE.Sphere()));
+    }
+    const r = sphere.radius;
+    const center = sphere.center;
+    // Toggling the banana also re-frames, so it lands in view.
+    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana) {
       this.framedSize = r;
+      this.framedBanana = this.opts.banana;
       this.controls.target.copy(center);
       const dir = new THREE.Vector3(0.45, 0.32, 1).normalize();
       this.camera.position.copy(center).addScaledVector(dir, r * 3.2);

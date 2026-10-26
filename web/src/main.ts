@@ -987,7 +987,7 @@ async function main() {
       update(true);
     });
   }
-  for (const id of ["clip", "overhang", "wire"] as const) {
+  for (const id of ["clip", "overhang", "wire", "banana"] as const) {
     $(id).addEventListener("change", (e) => {
       (viewer.opts as any)[id] = (e.target as HTMLInputElement).checked;
       viewer.refresh();
