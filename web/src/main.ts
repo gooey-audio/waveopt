@@ -51,6 +51,8 @@ const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
 const SPLIT_KEY = "waveopt.exportSplit";
+const SPLIT_TITLE =
+  "Cut on the x = 0 / y = 0 planes through the horn axis for small print beds. Each seam gets matching 3.2 mm × 8 mm dowel sockets; parts download as a zip";
 let fineTimer = 0;
 let frameQueued = false;
 let dragging = false;
@@ -363,21 +365,20 @@ function updateServerUi() {
   note.title = [
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
     hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
-    canExportStl() ? "Whole-body STL export runs on this deployment." : `STL export: ${featureNote("export")}.`,
-    "Halves/quarters, cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
+    canExportStl() ? "STL export (whole body, halves and quarters) runs on this deployment." : `STL export: ${featureNote("export")}.`,
+    "Cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
   const btn = $("export") as HTMLButtonElement;
   const splitSel = $("export-split") as HTMLSelectElement;
   btn.disabled = !canExportStl();
-  splitSel.disabled = !isServerAvailable();
+  splitSel.disabled = !canExportStl();
   if (!canExportStl()) {
     btn.title = "STL export needs the local studio server (scripts/studio.sh)";
+    splitSel.title = "Export needs the local studio server (scripts/studio.sh)";
   } else {
     btn.title =
       kind() === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : "Download a printable STL with mounting holes";
-  }
-  if (!isServerAvailable()) {
-    splitSel.title = "Halves and quarters need the local studio server (scripts/studio.sh). This build exports the whole body.";
+    splitSel.title = SPLIT_TITLE;
   }
 }
 
@@ -500,9 +501,9 @@ const refMeshCache = new Map<string, any>();
 
 function setLocked(locked: boolean, note = "") {
   $("params").classList.toggle("locked", locked);
-  // Whole-body export works hosted; the split selector does not.
+  // Whole-body and split exports both run on the hosted build.
   ($("export") as HTMLButtonElement).disabled = locked || !canExportStl();
-  ($("export-split") as HTMLSelectElement).disabled = locked || !isServerAvailable();
+  ($("export-split") as HTMLSelectElement).disabled = locked || !canExportStl();
   let banner = document.getElementById("ref-banner");
   if (locked) {
     if (!banner) {
@@ -944,8 +945,7 @@ async function main() {
       return;
     }
     const btn = $("export") as HTMLButtonElement;
-    // Splitting is server-only; the hosted function exports the whole body.
-    const split = isServerAvailable() ? splitSel.value : "1";
+    const split = splitSel.value;
     btn.disabled = true;
     btn.textContent = "Exporting…";
     try {

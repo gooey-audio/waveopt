@@ -19,10 +19,11 @@ scripts/studio.sh          # http://127.0.0.1:8765 — pick a modeller, or /stud
 
 The hosted build (Vercel) has a picker at `/` and the studio at `/studio`, behind an admin
 password. The geometry engines and the horn-bem solver (Simulate, Suggest tweaks) run as
-WebAssembly in the browser. Saved designs live in the shared Vercel Blob store, and whole-body
-STL export runs in a Vercel Function (horn-wasm plus manifold3d — the same pipeline as the local
-server, byte for byte). Halves and quarters, cabinet BEM, reference horns and the RunPod GPU
-need the local studio server. See [Hosted build](docs/studio.md#hosted-build-vercel).
+WebAssembly in the browser. Saved designs live in the shared Vercel Blob store, and STL export —
+whole bodies, halves and quarters with mounting holes and dowel sockets — runs in a Vercel
+Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cabinet BEM,
+reference horns and the RunPod GPU need the local studio server. See
+[Hosted build](docs/studio.md#hosted-build-vercel).
 
 The **Enclosure** mode models a driver in a closed, vented or passive-radiator box.
 A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL

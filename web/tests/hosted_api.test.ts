@@ -114,12 +114,44 @@ duringExport("/api/export/stl", () => {
     expect(new TextDecoder().decode(stl.slice(0, 80)).trimEnd()).toBe("WaveOpt Studio waveguide (mm)");
   }, 60_000);
 
-  it("refuses enclosures and splits", async () => {
+  it("refuses enclosures and invalid splits", async () => {
     const { POST } = await import("../../api/export/stl");
     const body = (design: unknown, split = 1) => POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(design) }));
     expect((await body({ kind: "enclosure" })).status).toBe(400);
-    expect((await body({ name: "x" }, 2)).status).toBe(422);
+    expect((await body({ name: "x" }, 3)).status).toBe(422);
   });
+
+  it("zips halves and quarters with dowel sockets", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { createRequire } = await import("node:module");
+    const { unzipSync } = await import("fflate");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const design = JSON.parse(wasm.presets_json())[0];
+
+    for (const [split, names] of [
+      [2, ["half-L", "half-R"]],
+      [4, ["quarter-1", "quarter-2", "quarter-3", "quarter-4"]],
+    ] as const) {
+      const r = await POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(design) }));
+      expect(r.status).toBe(200);
+      expect(r.headers.get("content-type")).toBe("application/zip");
+      expect(r.headers.get("content-disposition")).toBe(`attachment; filename="Tritonia-like-tuned-${split === 2 ? "halves" : "quarters"}.zip"`);
+
+      const report = JSON.parse(r.headers.get("x-print-report")!);
+      expect(Object.keys(report.parts).sort()).toEqual([...names].sort());
+      expect(report.pins.count).toBeGreaterThan(0);
+      expect(report.split).toBe(split);
+
+      const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+      expect(Object.keys(files).length).toBe(names.length);
+      for (const name of names) {
+        const stl = files[`Tritonia-like-tuned-${name}.stl`];
+        expect(stl).toBeTruthy();
+        expect(new TextDecoder().decode(stl.slice(0, 80)).trimEnd()).toBe("WaveOpt Studio waveguide (mm)");
+        expect(report.parts[name].fits_bed).toBe(true);
+      }
+    }
+  }, 120_000);
 });
 
 describe("admin password middleware", () => {

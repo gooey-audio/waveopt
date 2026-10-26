@@ -82,7 +82,7 @@
               </ul>
               <div class="meta">
                 <span class="tag">Live geometry &amp; meshes in your browser</span>
-                <span class="tag dim">Split export + cabinet BEM need the local server</span>
+                <span class="tag dim">Cabinet BEM + reference horns need the local server</span>
               </div>
             </div>
             <span class="go">Open waveguide modeller <span aria-hidden="true">→</span></span>
@@ -91,8 +91,9 @@
 
         <p class="note">
           The hosted build runs the geometry engine and the waveguide BEM solver as WebAssembly, and exports
-          whole-body STLs in a Vercel function. Halves and quarters, cabinet BEM, uploaded cabinets and
-          reference horns need the local studio server: <code>scripts/studio.sh</code>.
+          whole bodies, halves and quarters (with mounting holes and dowel sockets) in a Vercel function.
+          Cabinet BEM, uploaded cabinets and reference horns need the local studio server:
+          <code>scripts/studio.sh</code>.
         </p>
       </main>
 

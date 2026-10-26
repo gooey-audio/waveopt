@@ -57,18 +57,17 @@ Two other pieces deploy alongside the static site:
 
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
-| Geometry, 3D view, instant checks, profile editor, design links | STL halves and quarters (splits, zip) |
-| **Export STL**, whole body with mounting holes cut | Cabinet BEM, uploaded cabinets |
-| **Simulate** (waveguides, Quick and Full) in the browser | Reference horns |
-| **Suggest tweaks** in the browser | BEAT CPU and the RunPod GPU |
+| Geometry, 3D view, instant checks, profile editor, design links | Cabinet BEM, uploaded cabinets |
+| **Export STL**: whole body, halves and quarters (holes and dowels) | Reference horns |
+| **Simulate** (waveguides, Quick and Full) in the browser | BEAT CPU and the RunPod GPU |
+| **Suggest tweaks** in the browser | |
 | Enclosure lumped model | |
 | Saved designs (Blob store) | |
 
 **Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
-from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime) and the
-mounting holes cut with `manifold3d`. For a given design the STL is byte-for-byte what
-`python -m waveopt_studio export` writes. Splits stay local because `split.py` (seam cuts and
-dowel sockets) is not part of the hosted function.
+from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime), the
+mounting holes cut with `manifold3d`, and for `split=2|4` the seam cuts and dowel sockets of
+`split.py`, zipped. Pin counts, part sizes and part volumes match a local export.
 
 **Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
