@@ -3,14 +3,17 @@
 // The print body comes from horn-wasm (the same Rust code the local studio
 // shells out to via `horn-cli`), mounting holes and dowel sockets are cut with
 // manifold3d, and the bytes match a local export. split=1 streams one STL;
-// split=2/4 stream a zip of halves or quarters.
+// split=2/4 stream a zip of halves or quarters; split=mould streams a zip of
+// the TPU concrete-casting mould (api/_lib/mould.ts).
 
 import { GeometryError, buildSolid, manifold, slug, stlBytes } from "../_lib/print.js";
+import { exportMould } from "../_lib/mould.js";
 import { exportParts } from "../_lib/split.js";
 import { json } from "../_lib/designs.js";
 
 export async function POST(request: Request): Promise<Response> {
-  const split = Number(new URL(request.url).searchParams.get("split") ?? "1");
+  const raw = new URL(request.url).searchParams.get("split") ?? "1";
+  const split = raw === "mould" ? raw : Number(raw);
   let design: any;
   try {
     design = await request.json();
@@ -20,8 +23,8 @@ export async function POST(request: Request): Promise<Response> {
   if (design && design.kind === "enclosure") {
     return json({ detail: "STL export is not available for enclosure designs" }, 400);
   }
-  if (![1, 2, 4].includes(split)) {
-    return json({ detail: "split must be 1, 2 or 4" }, 422);
+  if (split !== "mould" && ![1, 2, 4].includes(split)) {
+    return json({ detail: "split must be 1, 2, 4 or mould" }, 422);
   }
 
   try {
@@ -51,11 +54,12 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    const { zip, report } = exportParts(M, design, split, stem);
+    const { zip, report } = split === "mould" ? exportMould(M, design, stem) : exportParts(M, design, split, stem);
+    const kit = split === "mould" ? "tpu-mould" : split === 2 ? "halves" : "quarters";
     return new Response(zip, {
       headers: {
         "content-type": "application/zip",
-        "content-disposition": `attachment; filename="${stem}-${split === 2 ? "halves" : "quarters"}.zip"`,
+        "content-disposition": `attachment; filename="${stem}-${kit}.zip"`,
         "x-print-report": JSON.stringify(report),
         "access-control-expose-headers": "X-Print-Report, Content-Disposition",
         "cache-control": "no-store",

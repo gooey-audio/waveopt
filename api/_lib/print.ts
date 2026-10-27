@@ -72,8 +72,8 @@ export function holeSolid(M: M3D, h: Hole): Manifold {
   return solid;
 }
 
-/** The printable body: horn surface plus rear/plate, mounting holes cut. */
-export function buildSolid(M: M3D, design: unknown): { solid: Manifold; info: PrintInfo } {
+/** The print body as built by horn-wasm, before any holes are cut. */
+export function buildBody(M: M3D, design: unknown): { body: Manifold; info: PrintInfo } {
   let buffers: MeshBuffers;
   try {
     buffers = horn().print_mesh(JSON.stringify(design), 1);
@@ -97,7 +97,12 @@ export function buildSolid(M: M3D, design: unknown): { solid: Manifold; info: Pr
     body.delete();
     throw new GeometryError(`print body is not a valid manifold: ${status}`);
   }
+  return { body, info };
+}
 
+/** The printable body: horn surface plus rear/plate, mounting holes cut. */
+export function buildSolid(M: M3D, design: unknown): { solid: Manifold; info: PrintInfo } {
+  const { body, info } = buildBody(M, design);
   const holes = info.holes ?? [];
   if (!holes.length) return { solid: body, info };
 

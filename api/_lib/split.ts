@@ -315,7 +315,7 @@ function splitSolid(M: M3D, solid: Manifold, parts: number, pins: Record<Seam, P
   return out.sort((a, b) => order[a[0]] - order[b[0]]).map(([n, m]) => [`quarter-${order[n]}`, m] as [string, Manifold]);
 }
 
-function partReport(solid: Manifold, bed?: number[]): Record<string, any> {
+export function partReport(solid: Manifold, bed?: number[]): Record<string, any> {
   const { min, max } = solid.boundingBox();
   const size = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
   const rep: Record<string, any> = {

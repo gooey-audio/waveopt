@@ -32,13 +32,19 @@ def _hole_solid(h: dict, segments: int = 32):
     return solid
 
 
-def build_solid(design: dict, tier: str = "preview"):
-    """Return (manifold solid, print payload)."""
+def build_body(design: dict, tier: str = "preview"):
+    """Return (manifold print body before any holes are cut, print payload)."""
     pb = geometry.print_body(design, tier)
     body = _manifold_from(pb["mesh"])
     status = str(body.status())
     if "NoError" not in status:
         raise RuntimeError(f"print body is not a valid manifold: {status}")
+    return body, pb
+
+
+def build_solid(design: dict, tier: str = "preview"):
+    """Return (manifold solid, print payload)."""
+    body, pb = build_body(design, tier)
     holes = pb["holes"]
     if holes:
         import manifold3d as m3d

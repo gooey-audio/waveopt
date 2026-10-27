@@ -195,24 +195,32 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
 
     # -------------------------------------------------------------- export
     @app.post("/api/export/stl")
-    def export_stl(design: dict = Body(...), split: int = Query(1, description="1 = whole body; 2 = halves, 4 = quarters (zip)")):
+    def export_stl(
+        design: dict = Body(...),
+        split: str = Query("1", description="1 = whole body; 2 = halves, 4 = quarters, mould = TPU casting mould (zip)"),
+    ):
         _no_enclosure(design, "STL export")
-        if split not in (1, 2, 4):
-            raise HTTPException(422, "split must be 1, 2 or 4")
+        if split not in ("1", "2", "4", "mould"):
+            raise HTTPException(422, "split must be 1, 2, 4 or mould")
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
         try:
-            if split == 1:
+            if split == "1":
                 data, report = export.export_stl(design, "preview")
+            elif split == "mould":
+                from . import mould
+
+                data, report = mould.export_mould(design, "preview", stem=name)
             else:
                 from . import split as splitter
 
-                data, report = splitter.export_parts(design, split, "preview", stem=name)
+                data, report = splitter.export_parts(design, int(split), "preview", stem=name)
         except (geometry.GeometryError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
-        if split == 1:
+        if split == "1":
             media, filename = "model/stl", f"{name}.stl"
         else:
-            media, filename = "application/zip", f"{name}-{'halves' if split == 2 else 'quarters'}.zip"
+            kit = {"2": "halves", "4": "quarters", "mould": "tpu-mould"}[split]
+            media, filename = "application/zip", f"{name}-{kit}.zip"
         return Response(
             data,
             media_type=media,

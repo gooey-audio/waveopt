@@ -24,12 +24,7 @@
         <select id="load" title="Load a saved design"><option value="">Load…</option></select>
         <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
-        <select id="export-split" title="Cut on the x = 0 / y = 0 planes through the horn axis for small print beds. Each seam gets matching 3.2 mm × 8 mm dowel sockets; parts download as a zip">
-          <option value="1">Whole</option>
-          <option value="2">Halves</option>
-          <option value="4">Quarters</option>
-        </select>
-        <button id="export" class="primary" title="Download a printable STL with mounting holes">Export STL</button>
+        <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
       </header>
       <aside id="params" class="params"></aside>
       <main class="center">
@@ -59,6 +54,36 @@
       <section id="box-results" class="results" hidden></section>
     </div>
     <div id="toast" class="toast" hidden></div>
+    <dialog id="export-dialog" class="dialog" aria-labelledby="export-dialog-title">
+      <form method="dialog">
+        <h2 id="export-dialog-title">Export</h2>
+        <div class="export-options" role="radiogroup">
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="1" />
+            <span><b>Whole body</b><small>One STL with the mounting holes cut, printed mouth-up.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="2" />
+            <span><b>Halves</b><small>Cut on x = 0 for smaller print beds, with matching 3.2 × 8 mm dowel sockets. Zip of 2 STLs.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="4" />
+            <span><b>Quarters</b><small>Cut on x = 0 and y = 0, with dowel sockets on every seam. Zip of 4 STLs.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="mould" />
+            <span
+              ><b>TPU mould (concrete)</b
+              ><small>A core and two bolted halves to print in TPU and cast the whole body in concrete, mouth down. Zip of 3 STLs and a README with bolts, concrete and pour notes.</small></span
+            >
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel">Cancel</button>
+          <button type="submit" value="export" id="export-go" class="primary">Download</button>
+        </div>
+      </form>
+    </dialog>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

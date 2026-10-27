@@ -54,7 +54,9 @@ await page.selectOption("#preset", { label: "Tritonia-like · tuned" });
 await page.waitForTimeout(600);
 
 // Export STL
-const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#export")]);
+await page.click("#export");
+await page.check('#export-dialog input[name="export-kind"][value="1"]');
+const [dl] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.click("#export-go")]);
 const stlPath = `${out}/export.stl`;
 await dl.saveAs(stlPath);
 console.log("STL bytes:", fs.statSync(stlPath).size);

@@ -8,8 +8,9 @@ export function GET(): Response {
   return json({
     ok: true,
     hosted: true,
-    // "export" = STL export (api/export/stl.ts): whole body, halves and
-    // quarters. Cabinet BEM still needs the local studio server.
+    // "export" = STL export (api/export/stl.ts): whole body, halves,
+    // quarters and the TPU casting mould. Cabinet BEM still needs the local
+    // studio server.
     features: designs ? ["export", "designs"] : ["export"],
     notes: designs ? {} : { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" },
   });
