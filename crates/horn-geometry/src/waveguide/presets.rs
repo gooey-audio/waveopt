@@ -13,6 +13,9 @@ pub fn all() -> Vec<WaveguideDesign> {
         flower_oval(),
         fluted_superellipse(),
         vortex(),
+        petal(),
+        current(),
+        shell(),
         compact_xs(),
         dome_tweeter_round(),
         es800_approx(),
@@ -64,6 +67,7 @@ pub fn tritonia_like() -> WaveguideDesign {
         crease_twist_deg: 0.0,
         morph: Morph { fixed_part: 0.0, rate: 3.0 },
         flutes: Flutes::default(),
+        organic: super::organic::Organic::default(),
         faceplate: Faceplate::default(),
         mount: Mount::default(),
         print: Print::default(),
@@ -249,6 +253,7 @@ pub fn es800_approx() -> WaveguideDesign {
         crease_twist_deg: 0.0,
         morph: Morph { fixed_part: 0.0, rate: 3.0 },
         flutes: Flutes::default(),
+        organic: super::organic::Organic::default(),
         faceplate: Faceplate { margin: 18.0, thickness: 18.0, corner_radius: 30.0, hole_count: 0, ..Faceplate::default() },
         mount: Mount { mode: MountMode::Free, ..Mount::default() },
         print: Print {
@@ -258,6 +263,41 @@ pub fn es800_approx() -> WaveguideDesign {
             ..Print::default()
         },
     }
+}
+
+/// Sculptural starting points, not acoustically optimized designs.
+pub fn petal() -> WaveguideDesign {
+    let mut d = round_os();
+    d.name = "Petal · botanical swell".into();
+    d.organic.enabled = true;
+    d.organic.petal_depth = 7.0;
+    d.organic.petal_roundness = 0.65;
+    d.organic.swell_position = 0.6;
+    d
+}
+
+pub fn current() -> WaveguideDesign {
+    let mut d = round_os();
+    d.name = "Current · mirrored flow".into();
+    d.organic.enabled = true;
+    d.organic.flow = 0.9;
+    d.organic.curve = super::organic::FlowCurve::SCurve;
+    d.organic.width_taper = 0.5;
+    d.creases = vec![CreaseLayer { kind: CreaseKind::Peaks, harmonic: 4, amplitude_deg: -5.0, sharpness: 3.0, phase_deg: 22.5 }];
+    d
+}
+
+pub fn shell() -> WaveguideDesign {
+    let mut d = current();
+    d.name = "Shell · spiral growth".into();
+    d.organic.symmetry = super::organic::FlowSymmetry::Spiral;
+    d.organic.curve = super::organic::FlowCurve::Sweep;
+    d.organic.flow = 0.65;
+    d.organic.progression = 1.6;
+    d.organic.swell_position = 0.65;
+    d.organic.width_taper = -0.6;
+    d.creases[0].amplitude_deg = -4.0;
+    d
 }
 
 fn base() -> WaveguideDesign {

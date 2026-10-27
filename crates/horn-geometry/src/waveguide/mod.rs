@@ -5,6 +5,7 @@
 pub mod checks;
 pub mod design;
 pub mod presets;
+pub mod organic;
 pub mod shapes;
 pub mod surface;
 pub mod symmetry;

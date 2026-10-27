@@ -21,6 +21,38 @@ The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates
 
 The finish menu in the viewer toolbar shows the print part as matte or silk PLA, translucent PETG/resin, cast concrete or cast epoxy, with a colour picker. It is view-only: the choice is kept in the browser (localStorage), not in the design. The sim mesh always keeps its per-surface colours.
 
+## Organic flow
+
+Choose **Petal · botanical swell**, **Current · mirrored flow**, or **Shell · spiral growth**
+in the preset menu, or enable **Organic flow** on an existing waveguide. These are sculptural
+starting points, not acoustically optimized designs.
+
+- **Petal** adds broad botanical lobes to the middle cross-sections and blends back into the fixed rim.
+- **Current** bends existing ridge paths into mirrored S-curves. A single smooth angular deformation
+  keeps the axes fixed and paths ordered; it does not overlay opposite spirals.
+- **Shell** progressively rotates the ridges. Flow progression controls when the rotation happens;
+  Bow, S-shaped current and Reverse at swell offer returning or reversing paths.
+
+The shared controls are flow amount, curve, progression, swell position/width and ridge-width taper.
+Existing crease/flute depth, count and sharpness still apply. Optional petal depth, count and fullness
+add a smooth harmonic botanical cross-section (not a general Gielis supershape). Positive taper
+narrows features towards the mouth. The swell window and its first two derivatives vanish at its
+edges, preserving the throat and mounting rim. With Reverse at swell, the turn is at
+`swell_position^(1/progression)` of the depth.
+
+All these controls change the **acoustic wall**, consistently in preview, printable STL and BEM.
+Switch shaping off to compare with the underlying design. Mirrored flow preserves mirrors already
+present in the design; it does not repair asymmetrical crease phases, legacy twist or mounting offsets.
+Nonzero spiral flow on an active feature requires the full BEM model. The existing symmetry and
+printability findings continue to apply. Fine or deep relief needs mesh-convergence checks before
+drawing acoustic conclusions, and strong/narrow swells can create pinching and print overhangs.
+
+Saved designs store the optional `organic` object. Missing objects/fields get defaults; shaping is off
+by default, preserving legacy geometry. The view-only finish menu remains independent. Physical exterior
+ornament, reaction–diffusion, differential-growth collars and porous shells are not part of this release.
+Exterior geometry would need to be included wherever exposed to the modeled sound field, particularly
+for a free-standing part.
+
 ## Quick start
 
 ```bash
