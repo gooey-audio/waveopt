@@ -27,6 +27,8 @@ pub struct WaveguideDesign {
     pub crease_twist_deg: f64,
     pub morph: Morph,
     pub flutes: Flutes,
+    /// Optional organic deformation of creases/flutes and botanical wall relief.
+    pub organic: super::organic::Organic,
     pub faceplate: Faceplate,
     pub mount: Mount,
     pub print: Print,
@@ -480,6 +482,7 @@ impl WaveguideDesign {
             errs.push("morph.rate must be positive".into());
         }
         let f = &self.flutes;
+        errs.extend(self.organic.validation_errors());
         if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
             errs.push("flutes window must satisfy 0 <= start < end <= 1".into());
         }

@@ -248,7 +248,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();

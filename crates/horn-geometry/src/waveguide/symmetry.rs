@@ -53,6 +53,14 @@ impl Symmetry {
 /// Deliberately does not infer symmetry from cancellation between layers or
 /// coverage-angle clipping: unnecessary full models are safer than false mirrors.
 pub fn detect(d: &WaveguideDesign) -> Symmetry {
+    let organic_active = d.organic.enabled && (
+        d.organic.petal_depth != 0.0
+        || d.creases.iter().any(|c| c.amplitude_deg != 0.0 && c.harmonic > 0)
+        || (d.flutes.count > 0 && d.flutes.depth != 0.0)
+    );
+    if organic_active && d.organic.symmetry == super::organic::FlowSymmetry::Spiral && d.organic.flow != 0.0 {
+        return Symmetry::Off;
+    }
     let mut mirror_x = true; // x -> -x : theta -> pi - theta
     let mut mirror_y = true; // y -> -y : theta -> -theta
 

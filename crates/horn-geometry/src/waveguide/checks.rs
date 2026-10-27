@@ -59,6 +59,9 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     }
 
     let symmetry = detect(d);
+    if d.organic.enabled {
+        push(Level::Info, "organic", "Organic shaping changes the acoustic wall in preview, STL and BEM. These sculptural settings are not acoustically optimized; compare against the same design with organic shaping off.".into());
+    }
     let solve_cost_factor = match symmetry {
         Symmetry::Xy => 1.0,
         Symmetry::X => 8.0,
@@ -120,7 +123,7 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         push(
             Level::Warn,
             "pinch",
-            "The wall narrows somewhere along the horn (the morph shrinks the section). This creates reflections and needs support when printing mouth-up. Raise guide_fraction or the morph rate.".into(),
+            "The wall narrows somewhere along the horn. This can create reflections and need support when printing mouth-up. Reduce shaping depth or flow, broaden the swell, or adjust the rim morph.".into(),
         );
     }
 

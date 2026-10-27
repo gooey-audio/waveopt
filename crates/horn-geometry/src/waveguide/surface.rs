@@ -38,6 +38,7 @@ pub struct HornSurface {
     flute_end: f64,
     flute_phase: f64,
     flute_mean: f64,
+    organic: super::organic::Organic,
     pub rim: Outline,
 }
 
@@ -81,6 +82,7 @@ impl HornSurface {
             flute_end: f.end,
             flute_phase: f.phase_deg * deg,
             flute_mean,
+            organic: d.organic.clone(),
             rim: rim_outline(d),
         }
     }
@@ -133,15 +135,17 @@ impl HornSurface {
     /// Crease modulation (radians of coverage angle) at azimuth and depth fraction.
     pub fn crease(&self, theta: f64, t: f64) -> f64 {
         let twist = self.twist * t;
+        let theta = self.organic.angle(theta, t);
+        let scale = self.organic.sharpness_scale(t);
         self.layers
             .iter()
             .map(|&(kind, m, amp, p, phase)| {
                 let c = (m * (theta - phase - twist)).cos();
                 let g = match kind {
-                    CreaseKind::Signed => c.signum() * c.abs().powf(p),
-                    CreaseKind::Peaks => c.abs().powf(p),
+                    CreaseKind::Signed => c.signum() * c.abs().powf(p * scale),
+                    CreaseKind::Peaks => c.abs().powf(p * scale),
                 };
-                amp * g
+                amp * g * self.organic.envelope(t)
             })
             .sum()
     }
@@ -171,8 +175,9 @@ impl HornSurface {
         }
         let u = (t - self.flute_start) / (self.flute_end - self.flute_start);
         let env = (PI * u).sin().powi(2);
-        let g = (0.5 * self.flute_count as f64 * (theta - self.flute_phase)).cos().abs().powf(self.flute_sharp);
-        self.flute_depth * env * (g - self.flute_mean)
+        let theta = self.organic.angle(theta, t);
+        let g = (0.5 * self.flute_count as f64 * (theta - self.flute_phase)).cos().abs().powf(self.flute_sharp * self.organic.sharpness_scale(t));
+        self.flute_depth * env * self.organic.envelope(t) * (g - self.flute_mean)
     }
 
     /// Wall radius at axial position z (0..=L) and azimuth theta.
@@ -187,7 +192,7 @@ impl HornSurface {
         } else {
             base
         };
-        (r + self.flute(theta, t)).max(0.05 * self.r0)
+        (r + self.flute(theta, t) + self.organic.petals(theta, t)).max(0.05 * self.r0)
     }
 
     pub fn point(&self, z: f64, theta: f64) -> [f64; 3] {

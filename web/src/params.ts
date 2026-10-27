@@ -71,6 +71,7 @@ const hasFlutes = (d: Design) => (d.flutes?.count ?? 0) > 0;
 const isBaffle = (d: Design) => d.mount?.mode === "baffle";
 const isDome = (d: Design) => d.print?.driver?.kind === "dome_tweeter";
 const isCompression = (d: Design) => !isDome(d);
+const hasOrganic = (d: Design) => !!d.organic?.enabled;
 
 export const GROUPS: Group[] = [
   {
@@ -123,6 +124,25 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "crease_twist_deg", label: "Spiral twist", min: -90, max: 90, step: 1, unit: "°", hint: "Rotates the creases from throat to mouth. Sculptural, but it breaks mirror symmetry: simulation needs about 4× more elements and is much slower." },
     ],
     custom: "creases",
+  },
+  {
+    id: "organic",
+    title: "Organic flow",
+    hint: "acoustic wall · included in BEM",
+    open: true,
+    fields: [
+      { kind: "toggle", path: "organic.enabled", label: "Enable shaping", hint: "Flow and swell the existing creases and flutes, or add botanical lobes. Changes the printed wall and BEM geometry. Try the Petal, Current and Shell presets; switch off to compare with the base shape." },
+      { kind: "select", path: "organic.symmetry", label: "Flow symmetry", options: [["mirrored", "Mirrored curves"], ["spiral", "Spiral rotation"]], hint: "Mirrored flow preserves existing horizontal/vertical mirrors; it cannot restore symmetry broken by other features. Spiral flow needs a full BEM model when shaping is active.", when: hasOrganic },
+      { kind: "range", path: "organic.flow", label: "Flow amount", min: -1, max: 1, step: 0.01, hint: "Signed sweep strength. Mirrored mode bends paths by up to about 23° without crossing; spiral mode rotates them by up to 120°. Applies to creases, flutes and petals.", when: hasOrganic },
+      { kind: "select", path: "organic.curve", label: "Flow curve", options: [["sweep", "Progressive sweep"], ["bow", "Bow and return"], ["s_curve", "S-shaped current"], ["return", "Reverse at swell"]], hint: "Choose how the paths move from throat to mouth. Reverse at swell turns back at the swell position when progression is 1.", when: hasOrganic },
+      { kind: "range", path: "organic.progression", label: "Flow progression", min: 0.5, max: 3, step: 0.05, hint: "1 follows depth uniformly. Higher delays the sweep; lower moves it earlier. Also shifts the reversal point.", when: hasOrganic },
+      { kind: "range", path: "organic.swell_position", label: "Swell position", min: 0.2, max: 0.8, step: 0.01, hint: "Depth fraction where shaping is strongest. Shaping fades smoothly to zero at the throat and rim.", when: hasOrganic },
+      { kind: "range", path: "organic.swell_width", label: "Swell width", min: 0.2, max: 1, step: 0.01, hint: "1 spans the whole horn; lower concentrates the shaping around the swell. Narrow swells can pinch the wall.", when: hasOrganic },
+      { kind: "range", path: "organic.width_taper", label: "Ridge-width taper", min: -1, max: 1, step: 0.01, hint: "Positive narrows ridges towards the mouth; negative broadens them. Existing depth and sharpness still control the underlying creases and flutes.", when: hasOrganic },
+      { kind: "range", path: "organic.petal_depth", label: "Petal depth", min: -12, max: 12, step: 0.25, unit: "mm", hint: "Adds smooth botanical lobes to the middle cross-sections while keeping the mounting rim fixed. Zero turns petals off. Negative swaps lobes and valleys.", when: hasOrganic },
+      { kind: "select", path: "organic.petal_count", label: "Petal count", numeric: true, options: [["4", "4"], ["6", "6"], ["8", "8"], ["10", "10"], ["12", "12"]], hint: "Even petal counts preserve both mirrors before spiral flow is applied.", when: d => hasOrganic(d) && d.organic.petal_depth !== 0 },
+      { kind: "range", path: "organic.petal_roundness", label: "Petal fullness", min: 0.5, max: 3, step: 0.05, hint: "Lower makes broad, full lobes; higher makes narrower tips. The transitions remain smooth.", when: d => hasOrganic(d) && d.organic.petal_depth !== 0 },
+    ],
   },
   {
     id: "morph",
