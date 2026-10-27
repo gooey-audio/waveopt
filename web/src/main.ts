@@ -51,9 +51,8 @@ const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
 const SPLIT_KEY = "waveopt.exportSplit";
-const SPLIT_TITLE =
-  "Halves/Quarters: cut on the x = 0 / y = 0 planes through the horn axis for small print beds, with matching 3.2 mm × 8 mm dowel sockets. " +
-  "TPU mould: a core and two bolted halves to print in TPU and cast the whole body in concrete (docs/tpu-mould.md). Multi-part exports download as a zip";
+const EXPORT_LABEL = "Export…";
+const EXPORT_TITLE = "Download printable STLs: whole body, halves, quarters or a TPU casting mould";
 let fineTimer = 0;
 let frameQueued = false;
 let dragging = false;
@@ -370,16 +369,11 @@ function updateServerUi() {
     "Cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
   const btn = $("export") as HTMLButtonElement;
-  const splitSel = $("export-split") as HTMLSelectElement;
   btn.disabled = !canExportStl();
-  splitSel.disabled = !canExportStl();
   if (!canExportStl()) {
     btn.title = "STL export needs the local studio server (scripts/studio.sh)";
-    splitSel.title = "Export needs the local studio server (scripts/studio.sh)";
   } else {
-    btn.title =
-      kind() === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : "Download a printable STL with mounting holes";
-    splitSel.title = SPLIT_TITLE;
+    btn.title = kind() === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : EXPORT_TITLE;
   }
 }
 
@@ -502,9 +496,8 @@ const refMeshCache = new Map<string, any>();
 
 function setLocked(locked: boolean, note = "") {
   $("params").classList.toggle("locked", locked);
-  // Whole-body and split exports both run on the hosted build.
+  // Every export type runs on the hosted build.
   ($("export") as HTMLButtonElement).disabled = locked || !canExportStl();
-  ($("export-split") as HTMLSelectElement).disabled = locked || !canExportStl();
   let banner = document.getElementById("ref-banner");
   if (locked) {
     if (!banner) {
@@ -580,7 +573,6 @@ async function renderBoxBem(json: string) {
 function renderBox(fine: boolean) {
   setLocked(false);
   ($("export") as HTMLButtonElement).disabled = true;
-  ($("export-split") as HTMLSelectElement).disabled = true;
   const json = JSON.stringify(design);
   const errs: string[] = JSON.parse(lem_validate_json(json));
   const errBox = $("view-error");
@@ -926,27 +918,39 @@ async function main() {
       toast("Copy failed; the URL in the address bar encodes the design");
     }
   });
-  const splitSel = $("export-split") as HTMLSelectElement;
-  try {
-    splitSel.value = localStorage.getItem(SPLIT_KEY) ?? "1";
-  } catch {
-    /* storage disabled */
-  }
-  if (!splitSel.value) splitSel.value = "1";
-  splitSel.addEventListener("change", () => {
-    try {
-      localStorage.setItem(SPLIT_KEY, splitSel.value);
-    } catch {
-      /* storage disabled */
-    }
-  });
-  $("export").addEventListener("click", async () => {
+  // Export opens a dialog to pick the type; the last choice is remembered.
+  const exportDialog = $("export-dialog") as HTMLDialogElement;
+  const kinds = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-kind"]'));
+  $("export").addEventListener("click", () => {
     if (!canExportStl()) {
       toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
       return;
     }
+    let last = "1";
+    try {
+      last = localStorage.getItem(SPLIT_KEY) ?? "1";
+    } catch {
+      /* storage disabled */
+    }
+    const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
+    pick.checked = true;
+    exportDialog.showModal();
+    pick.focus();
+  });
+  exportDialog.addEventListener("close", () => {
+    if (exportDialog.returnValue !== "export") return;
+    const split = kinds().find((r) => r.checked)?.value ?? "1";
+    try {
+      localStorage.setItem(SPLIT_KEY, split);
+    } catch {
+      /* storage disabled */
+    }
+    void exportStl(split);
+  });
+  // Double-clicking an option downloads it straight away.
+  for (const r of kinds()) r.closest("label")!.addEventListener("dblclick", () => exportDialog.close("export"));
+  async function exportStl(split: string) {
     const btn = $("export") as HTMLButtonElement;
-    const split = splitSel.value;
     btn.disabled = true;
     btn.textContent = "Exporting…";
     try {
@@ -986,9 +990,9 @@ async function main() {
       toast(`Export failed: ${e.message}`);
     } finally {
       btn.disabled = false;
-      btn.textContent = "Export STL";
+      btn.textContent = EXPORT_LABEL;
     }
-  });
+  }
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#view-mode button"))) {
     b.addEventListener("click", () => {
       viewMode = b.dataset.mode as ViewMode;

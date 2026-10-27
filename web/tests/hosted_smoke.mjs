@@ -120,27 +120,36 @@ await page.screenshot({ path: `${out}/01-quick-result.png` });
 await page.click(".card .run-row button.primary");
 await page.waitForFunction(() => document.querySelector("#results .progress + .muted")?.textContent?.includes("cached"), null, { timeout: 30000 });
 
-// Export STL: whole body and splits both work on the hosted build.
+// Export: whole body, splits and the TPU mould all work on the hosted build,
+// picked in the Export dialog.
 check(!(await page.isDisabled("#export")), "export button disabled although /api/health advertises export");
-check(!(await page.isDisabled("#export-split")), "split selector disabled although export is available");
-await page.click("#export");
+const exportAs = async (kind) => {
+  await page.click("#export");
+  check(await page.isVisible("#export-dialog"), "export dialog did not open");
+  await page.check(`#export-dialog input[name="export-kind"][value="${kind}"]`);
+  await page.click("#export-go");
+  check(!(await page.isVisible("#export-dialog")), "export dialog stayed open after Download");
+};
+await exportAs("1");
 await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("STL ready"), null, { timeout: 30000 });
 console.log("export toast:", await page.textContent("#toast"));
 
 const halfZip = page.waitForEvent("download", { timeout: 30000 });
-await page.selectOption("#export-split", "2");
-await page.click("#export");
+await exportAs("2");
 console.log("split download:", (await halfZip).suggestedFilename());
 await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("parts ready (zip)"), null, { timeout: 30000 });
 console.log("split toast:", await page.textContent("#toast"));
 const mouldZip = page.waitForEvent("download", { timeout: 30000 });
-await page.selectOption("#export-split", "mould");
-await page.click("#export");
+await exportAs("mould");
 const mouldName = (await mouldZip).suggestedFilename();
 check(mouldName.endsWith("-tpu-mould.zip"), `mould download named ${mouldName}`);
 await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("TPU mould ready"), null, { timeout: 30000 });
 console.log("mould toast:", await page.textContent("#toast"));
-await page.selectOption("#export-split", "1");
+// The dialog remembers the last type; Cancel downloads nothing.
+await page.click("#export");
+check(await page.isChecked('#export-dialog input[value="mould"]'), "export dialog forgot the last type");
+await page.click('#export-dialog button[value="cancel"]');
+check(!(await page.isVisible("#export-dialog")), "export dialog stayed open after Cancel");
 
 // Suggest tweaks: wait for a few candidates, then stop.
 t0 = Date.now();
