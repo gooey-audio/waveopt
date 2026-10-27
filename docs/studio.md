@@ -67,7 +67,9 @@ Two other pieces deploy alongside the static site:
 **Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
 from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime), the
 mounting holes cut with `manifold3d`, and for `split=2|4` the seam cuts and dowel sockets of
-`split.py`, zipped. Pin counts, part sizes and part volumes match a local export.
+`split.py`, zipped. Pin counts, part sizes and part volumes match a local export. `split=mould`
+zips a TPU concrete-casting mould (a core and two bolted halves; see [tpu-mould.md](tpu-mould.md)),
+built by `api/_lib/mould.ts` here and `mould.py` locally.
 
 **Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
@@ -319,6 +321,10 @@ A design that is unchanged by a 90° turn about the axis (C4) has four identical
 - faceplate holes and driver bolts in multiples of 4, all off the seams. Use 12 holes on rounded-rectangle plates, because 8 puts four of them on the seams.
 
 `export --split kit --c4` places the dowels on one half-seam and copies them by quarter turns. The report adds two checks: `quadrant_mismatch` (quarters 2–4 turned back onto quarter 1) and `seam_mismatch` (the two cut faces of a quarter). Both are relative and about 0.005 for a C4 body; the remainder is mesh faceting. `scripts/dev/c4_search.py` searches C4 design families, and `scripts/dev/c4_gallery.py` and `c4_shots.mjs` build a gallery and screenshots from the results.
+
+### TPU concrete-casting mould
+
+Export → **TPU mould (concrete)** prints the negative directly in TPU instead of pouring silicone: a core and two bolted halves that cast the whole body in concrete, mouth down. [tpu-mould.md](tpu-mould.md) covers the parts, printing, the pour and the release check.
 
 ### Simple silicone mould for a C4 quadrant
 

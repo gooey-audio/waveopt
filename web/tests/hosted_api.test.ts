@@ -119,6 +119,7 @@ duringExport("/api/export/stl", () => {
     const body = (design: unknown, split = 1) => POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(design) }));
     expect((await body({ kind: "enclosure" })).status).toBe(400);
     expect((await body({ name: "x" }, 3)).status).toBe(422);
+    expect((await body({ name: "x" }, "moulds" as any)).status).toBe(422);
   });
 
   it("zips halves and quarters with dowel sockets", async () => {
@@ -151,6 +152,85 @@ duringExport("/api/export/stl", () => {
         expect(report.parts[name].fits_bed).toBe(true);
       }
     }
+  }, 120_000);
+});
+
+// The TPU casting mould: a core and two bolted halves that together with the
+// cast fill the mould envelope, slide off along their pull directions, and
+// download as print-ready STLs.
+duringExport("TPU casting mould", () => {
+  const preset = async (name: RegExp) => {
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    return JSON.parse(wasm.presets_json()).find((d: any) => name.test(d.name));
+  };
+
+  it("fills the envelope exactly and releases", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    // ES-800-like: deep and plain, every piece slides straight off on the y seam.
+    const { parts, cast, envelope, seam, report } = buildMould(M, await preset(/^ES-800/));
+    expect(parts.map(([n]) => n)).toEqual(["core", "half-R", "half-L"]);
+    expect(seam).toBe("y");
+    for (const [name, m] of parts) {
+      expect(String(m.status())).toContain("NoError");
+      expect(report.pieces[name]).toBe(1);
+      expect(report.release[name].locked).toBe(false);
+    }
+
+    // No two solids overlap, and together they fill the envelope less only
+    // the bolt holes, nut pockets and vents.
+    const solids = [...parts.map(([, m]) => m), cast];
+    for (let a = 0; a < solids.length; a++)
+      for (let b = a + 1; b < solids.length; b++) expect(solids[a].intersect(solids[b]).volume()).toBeLessThan(1);
+    const filled = M.Manifold.union(solids);
+    const voids = envelope.volume() - filled.volume();
+    expect(voids).toBeGreaterThan(0);
+    expect(voids).toBeLessThan(0.01 * envelope.volume());
+
+    expect(report.concrete.volume_cm3).toBeCloseTo(cast.volume() / 1000, 6);
+    expect(report.bolts.seam.count).toBeGreaterThanOrEqual(4);
+    expect(report.holes_drill.length).toBe(4); // the driver inserts open on the rear face
+  }, 120_000);
+
+  it("casts the faceplate holes in, vents the faceplate and reports undercuts", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const flat = buildMould(M, await preset(/^Tritonia-like/));
+    expect(flat.report.holes_cast).toBe(8);
+    expect(flat.report.pour.vents).toBeGreaterThan(4);
+    expect(flat.report.pieces.core).toBe(1); // pins fused to the slab
+
+    // A dome tweeter's pocket is wider than the bore: the core cannot come out.
+    const dome = buildMould(M, await preset(/^Dome tweeter/));
+    expect(dome.report.release.core.locked).toBe(true);
+    expect(dome.report.release.core.undercut_cm3_per_mm).toBeGreaterThan(1);
+  }, 120_000);
+
+  it("downloads a zip of print-ready parts", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { unzipSync } = await import("fflate");
+    const design = await preset(/^Compact XS/);
+    const r = await POST(req("/api/export/stl?split=mould", { method: "POST", body: JSON.stringify(design) }));
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("application/zip");
+    const stem = r.headers.get("content-disposition")!.match(/filename="(.+)-tpu-mould\.zip"/)![1];
+
+    const report = JSON.parse(r.headers.get("x-print-report")!);
+    expect(Object.keys(report.parts).sort()).toEqual(["core", "half-L", "half-R"]);
+    const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(
+      ["core", "half-L", "half-R"].map((n) => `${stem}-mould-${n}.stl`).concat(`${stem}-mould-README.txt`).sort(),
+    );
+    for (const n of ["core", "half-L", "half-R"]) {
+      const stl = files[`${stem}-mould-${n}.stl`];
+      expect(stl.length).toBe(84 + 50 * new DataView(stl.buffer, stl.byteOffset).getUint32(80, true));
+      expect(report.parts[n].valid).toBe(true);
+      expect(report.parts[n].fits_bed).toBe(true);
+    }
+    expect(new TextDecoder().decode(files[`${stem}-mould-README.txt`])).toMatch(/M5/);
   }, 120_000);
 });
 

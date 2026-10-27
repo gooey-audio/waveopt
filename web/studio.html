@@ -24,10 +24,11 @@
         <select id="load" title="Load a saved design"><option value="">Load…</option></select>
         <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
-        <select id="export-split" title="Cut on the x = 0 / y = 0 planes through the horn axis for small print beds. Each seam gets matching 3.2 mm × 8 mm dowel sockets; parts download as a zip">
+        <select id="export-split" title="Halves/Quarters: cut on the x = 0 / y = 0 planes through the horn axis for small print beds, with matching 3.2 mm × 8 mm dowel sockets. TPU mould: a core and two bolted halves to print in TPU and cast the whole body in concrete. Multi-part exports download as a zip">
           <option value="1">Whole</option>
           <option value="2">Halves</option>
           <option value="4">Quarters</option>
+          <option value="mould">TPU mould (concrete)</option>
         </select>
         <button id="export" class="primary" title="Download a printable STL with mounting holes">Export STL</button>
       </header>

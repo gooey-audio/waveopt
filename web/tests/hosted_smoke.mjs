@@ -37,7 +37,8 @@ const server = http.createServer(async (req, res) => {
   // small PK-prefixed body (the UI only downloads it, it never unzips) with a
   // report shaped like the real one, so the zip branch can be exercised.
   if (url.pathname === "/api/export/stl" && req.method === "POST") {
-    const split = Number(url.searchParams.get("split") ?? "1");
+    const raw = url.searchParams.get("split") ?? "1";
+    const split = raw === "mould" ? raw : Number(raw);
     const stl = Buffer.alloc(84 + 50);
     stl.fill(0x20, 0, 80);
     stl.write("WaveOpt Studio waveguide (mm)", 0);
@@ -45,6 +46,18 @@ const server = http.createServer(async (req, res) => {
     if (split === 1) {
       res.writeHead(200, { "content-type": "model/stl", "x-print-report": JSON.stringify({ size_mm: [10, 8, 6], holes: 2, est_grams: 12, fits_bed: true }) });
       return res.end(stl);
+    }
+    if (split === "mould") {
+      const report = {
+        seam: "x",
+        parts: Object.fromEntries(["core", "half-R", "half-L"].map((n) => [n, { size_mm: [5, 8, 6], fits_bed: true, valid: true }])),
+        release: { core: { locked: false, undercut_cm3_per_mm: 0 }, "half-R": { locked: true, undercut_cm3_per_mm: 0.6 }, "half-L": { locked: true, undercut_cm3_per_mm: 0.6 } },
+        concrete: { volume_cm3: 380, kg: 0.87 },
+        tpu: { solid_cm3: 4000, est_grams: 1450 },
+        bolts: { size: "M5", seam: { count: 4 }, base: { count: 4 } },
+      };
+      res.writeHead(200, { "content-type": "application/zip", "x-print-report": JSON.stringify(report) });
+      return res.end(Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), stl]));
     }
     const names = split === 2 ? ["half-R", "half-L"] : ["quarter-1", "quarter-2", "quarter-3", "quarter-4"];
     const report = {
@@ -120,6 +133,13 @@ await page.click("#export");
 console.log("split download:", (await halfZip).suggestedFilename());
 await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("parts ready (zip)"), null, { timeout: 30000 });
 console.log("split toast:", await page.textContent("#toast"));
+const mouldZip = page.waitForEvent("download", { timeout: 30000 });
+await page.selectOption("#export-split", "mould");
+await page.click("#export");
+const mouldName = (await mouldZip).suggestedFilename();
+check(mouldName.endsWith("-tpu-mould.zip"), `mould download named ${mouldName}`);
+await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("TPU mould ready"), null, { timeout: 30000 });
+console.log("mould toast:", await page.textContent("#toast"));
 await page.selectOption("#export-split", "1");
 
 // Suggest tweaks: wait for a few candidates, then stop.

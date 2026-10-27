@@ -52,7 +52,8 @@ let lastCommitted = "";
 let viewMode: ViewMode = "print";
 const SPLIT_KEY = "waveopt.exportSplit";
 const SPLIT_TITLE =
-  "Cut on the x = 0 / y = 0 planes through the horn axis for small print beds. Each seam gets matching 3.2 mm × 8 mm dowel sockets; parts download as a zip";
+  "Halves/Quarters: cut on the x = 0 / y = 0 planes through the horn axis for small print beds, with matching 3.2 mm × 8 mm dowel sockets. " +
+  "TPU mould: a core and two bolted halves to print in TPU and cast the whole body in concrete (docs/tpu-mould.md). Multi-part exports download as a zip";
 let fineTimer = 0;
 let frameQueued = false;
 let dragging = false;
@@ -365,7 +366,7 @@ function updateServerUi() {
   note.title = [
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
     hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
-    canExportStl() ? "STL export (whole body, halves and quarters) runs on this deployment." : `STL export: ${featureNote("export")}.`,
+    canExportStl() ? "STL export (whole body, halves, quarters and the TPU casting mould) runs on this deployment." : `STL export: ${featureNote("export")}.`,
     "Cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
   const btn = $("export") as HTMLButtonElement;
@@ -956,13 +957,24 @@ async function main() {
       const stem = (design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = split === "1" ? `${stem}.stl` : `${stem}-${split === "2" ? "halves" : "quarters"}.zip`;
+      a.download = split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould" }[split]}.zip`;
       a.click();
       URL.revokeObjectURL(a.href);
       const mm = (s?: number[]) => s?.map((v) => v.toFixed(0)).join("×");
       if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
         toast(`STL ready: ${mm(rep.size_mm)} mm · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}`, 6000);
+      } else if (split === "mould") {
+        const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
+        const stuck = Object.entries(rep.release ?? {})
+          .filter(([, r]: [string, any]) => r.locked)
+          .map(([n, r]: [string, any]) => `${n} ${r.undercut_cm3_per_mm.toFixed(1)} cm³/mm`);
+        const fit = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false) ? "" : " · some parts are too big for the bed";
+        const warn = stuck.length ? ` · undercut (must flex): ${stuck.join(", ")}` : " · all parts slide straight off";
+        toast(
+          `TPU mould ready (zip): core + 2 halves · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${fit}`,
+          9000,
+        );
       } else {
         const parts = Object.values(rep.parts ?? {}) as { size_mm: number[]; fits_bed?: boolean }[];
         const largest = parts.reduce((a, p) => (p.size_mm[0] * p.size_mm[1] > a.size_mm[0] * a.size_mm[1] ? p : a));

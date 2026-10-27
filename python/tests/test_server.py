@@ -150,6 +150,11 @@ def test_server_endpoints(tmp_path, monkeypatch):
             rep = json.loads(r.headers["x-print-report"])
             assert rep["split"] == n and set(rep["parts"]) == set(names) and rep["pins"]["count"] > 0
         assert c.post("/api/export/stl?split=3", json=d).status_code == 422
+        r = c.post("/api/export/stl?split=mould", json=d)
+        assert r.status_code == 200 and r.headers["content-disposition"] == f'attachment; filename="{stem}-tpu-mould.zip"'
+        with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+            assert sorted(zf.namelist()) == sorted([f"{stem}-mould-{p}.stl" for p in ("core", "half-R", "half-L")] + [f"{stem}-mould-README.txt"])
+        assert set(json.loads(r.headers["x-print-report"])["parts"]) == {"core", "half-R", "half-L"}
         job = c.post("/api/jobs", json={"design": d, "tier": "quick", "backend": "fake"}).json()
         events = []
         with c.stream("GET", f"/api/jobs/{job['id']}/events") as s:
