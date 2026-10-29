@@ -166,6 +166,12 @@ pub fn plate_size(d: &WaveguideDesign) -> (f64, f64) {
     (2.0 * x, 2.0 * y)
 }
 
+/// Distance from the horn axis down to the base floor plane (mm): the
+/// faceplate's bottom edge plus `print.base.offset`. The cabinet top.
+pub fn base_floor(d: &WaveguideDesign) -> f64 {
+    plate_outline(d).half_extents().1 + d.print.base.offset
+}
+
 /// Baffle front outline (box enclosure), relative to the horn axis.
 pub fn baffle_outline(d: &WaveguideDesign) -> Outline {
     let m = &d.mount;

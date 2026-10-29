@@ -10,7 +10,8 @@ and manufacturability.
 Shape baffle-mounted waveguides by dragging parameters inside a fixed rim (rectangle, oval
 or superellipse). Add Tritonia-style creases, ridges and flutes, check the result with a
 BEM solve (local CPU or a RunPod GPU), get a 0–100 "sounds decent?" score, and export a
-watertight, support-free STL with driver and faceplate holes.
+watertight STL with driver and faceplate holes: a slim shell body (or a support-free 45°
+one), halves or quarters with printed seam keys, and an optional flat bottom, plinth or legs.
 
 ```bash
 scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolchain, npm
@@ -20,7 +21,7 @@ scripts/studio.sh          # http://127.0.0.1:8765 — pick a modeller, or /stud
 The hosted build (Vercel) has a picker at `/` and the studio at `/studio`, behind an admin
 password. The geometry engines and the horn-bem solver (Simulate, Suggest tweaks) run as
 WebAssembly in the browser. Saved designs live in the shared Vercel Blob store, and STL export —
-whole bodies, halves and quarters with mounting holes and dowel sockets — runs in a Vercel
+whole bodies, halves and quarters with mounting holes and seam keys — runs in a Vercel
 Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cabinet BEM,
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
