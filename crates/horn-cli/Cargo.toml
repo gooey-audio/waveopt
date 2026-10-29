@@ -8,6 +8,7 @@ license.workspace = true
 horn-geometry = { path = "../horn-geometry" }
 horn-mesh = { path = "../horn-mesh" }
 horn-lem = { path = "../horn-lem" }
+horn-ocarina = { path = "../horn-ocarina" }
 horn-optimize = { path = "../horn-optimize" }
 clap.workspace = true
 serde.workspace = true

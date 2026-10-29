@@ -129,9 +129,12 @@ export class Viewer {
   private clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
   private framedSize = 0;
   private framedBanana = false;
+  private framedStand = false;
   private needsRender = true;
   opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, finish: loadFinish() };
   mode: ViewMode = "print";
+  /** Show the mesh's +z (print up) as screen up, front (−y) towards the camera. */
+  standUp = false;
   private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
   private overlays: Overlay[] = [];
   private pickCb: ((p: Pick) => void) | null = null;
@@ -335,10 +338,13 @@ export class Viewer {
       this.group.add(banana);
       sphere.union(new THREE.Box3().setFromObject(banana).getBoundingSphere(new THREE.Sphere()));
     }
+    this.group.rotation.set(this.standUp ? -Math.PI / 2 : 0, 0, 0);
+    this.group.updateMatrixWorld();
     const r = sphere.radius;
-    const center = sphere.center;
+    const center = this.group.localToWorld(sphere.center.clone());
     // Toggling the banana also re-frames, so it lands in view.
-    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana) {
+    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || this.framedStand !== this.standUp) {
+      this.framedStand = this.standUp;
       this.framedSize = r;
       this.framedBanana = this.opts.banana;
       this.controls.target.copy(center);

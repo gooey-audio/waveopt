@@ -13,6 +13,7 @@
         <div class="seg" id="kind-mode" title="Design family">
           <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
           <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
+          <button data-kind="ocarina" title="Vessel flutes: tune holes and cavity, verify with BEM, print">Ocarina</button>
         </div>
         <select id="preset" title="Start from a preset"></select>
         <input id="design-name" class="name" spellcheck="false" title="Design name" />
@@ -52,6 +53,7 @@
       </main>
       <section id="results" class="results"></section>
       <section id="box-results" class="results" hidden></section>
+      <section id="ocarina-results" class="results" hidden></section>
     </div>
     <div id="toast" class="toast" hidden></div>
     <dialog id="export-dialog" class="dialog" aria-labelledby="export-dialog-title">

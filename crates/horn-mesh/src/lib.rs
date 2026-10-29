@@ -6,6 +6,7 @@
 pub mod cabinet_mesh;
 pub mod export;
 pub mod loft;
+pub mod ocarina_mesh;
 pub mod quality;
 pub mod waveguide_mesh;
 

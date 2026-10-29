@@ -7,6 +7,7 @@
 pub mod axisymmetric;
 pub mod enclosure;
 pub mod error;
+pub mod ocarina;
 pub mod params;
 pub mod profile;
 pub mod rectangular;

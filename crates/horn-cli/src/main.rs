@@ -9,6 +9,7 @@
 use clap::{Parser, Subcommand};
 
 mod enclosure;
+mod ocarina;
 mod wg;
 
 #[derive(Parser)]
@@ -74,6 +75,10 @@ enum Commands {
     /// Loudspeaker enclosures: driver + box lumped model (JSON, catalogue units)
     #[command(subcommand, name = "box")]
     Box(enclosure::BoxCommand),
+
+    /// Vessel flutes: pitch model, tuner, BEM bodies, print recipe (JSON, mm)
+    #[command(subcommand)]
+    Ocarina(ocarina::OcarinaCommand),
 }
 
 fn main() -> anyhow::Result<()> {
@@ -105,6 +110,9 @@ fn main() -> anyhow::Result<()> {
         }
         Commands::Box(cmd) => {
             enclosure::run(cmd)?;
+        }
+        Commands::Ocarina(cmd) => {
+            ocarina::run(cmd)?;
         }
     }
 
