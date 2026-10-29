@@ -1,4 +1,4 @@
-"""Printable STL export: Rust solid + manifold3d booleans for mounting holes."""
+"""Printable STL export: Rust solid + manifold3d booleans for mounting holes and the leg channel."""
 
 from __future__ import annotations
 
@@ -43,14 +43,13 @@ def build_body(design: dict, tier: str = "preview"):
 
 
 def build_solid(design: dict, tier: str = "preview"):
-    """Return (manifold solid, print payload)."""
+    """Return (manifold solid, print payload): holes and the leg channel cut."""
     body, pb = build_body(design, tier)
-    holes = pb["holes"]
-    if holes:
+    cutters = [_hole_solid(h) for h in pb["holes"]] + [_manifold_from(c) for c in pb.get("cuts") or []]
+    if cutters:
         import manifold3d as m3d
 
-        cutters = m3d.Manifold.batch_boolean([_hole_solid(h) for h in holes], m3d.OpType.Add)
-        body = body - cutters
+        body = body - m3d.Manifold.batch_boolean(cutters, m3d.OpType.Add)
     return body, pb
 
 

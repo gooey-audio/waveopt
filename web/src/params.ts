@@ -72,6 +72,29 @@ const isBaffle = (d: Design) => d.mount?.mode === "baffle";
 const isDome = (d: Design) => d.print?.driver?.kind === "dome_tweeter";
 const isCompression = (d: Design) => !isDome(d);
 const hasOrganic = (d: Design) => !!d.organic?.enabled;
+const seamKey = (d: Design) => d.print?.seam?.key ?? "pegs";
+const isPinKey = (d: Design) => seamKey(d) !== "rail";
+const isRail = (d: Design) => seamKey(d) === "rail";
+const baseKind = (d: Design) => d.print?.base?.kind ?? "none";
+const hasBase = (d: Design) => baseKind(d) !== "none";
+const isPlinthOrLegs = (d: Design) => ["plinth", "legs"].includes(baseKind(d));
+const isLegs = (d: Design) => baseKind(d) === "legs";
+
+/** Common compression-driver bolt patterns (UI only: writes print.driver). */
+const DRIVER_PATTERNS: Record<string, { bolt_count: number; bolt_circle: number; hole_diameter: number; angle_deg: number }> = {
+  "4x76": { bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8, angle_deg: 45 },
+  "2x76": { bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8, angle_deg: 45 },
+  "3x57": { bolt_count: 3, bolt_circle: 57, hole_diameter: 5.6, angle_deg: 90 },
+  "4x101": { bolt_count: 4, bolt_circle: 101.6, hole_diameter: 8, angle_deg: 45 },
+};
+
+function driverPattern(d: Design): string {
+  const drv = d.print?.driver ?? {};
+  const hit = Object.entries(DRIVER_PATTERNS).find(
+    ([, p]) => drv.bolt_count === p.bolt_count && Math.abs(drv.bolt_circle - p.bolt_circle) < 0.05 && Math.abs(drv.hole_diameter - p.hole_diameter) < 0.05 && Math.abs(drv.angle_deg - p.angle_deg) < 0.5,
+  );
+  return hit ? hit[0] : "";
+}
 
 export const GROUPS: Group[] = [
   {
@@ -195,12 +218,32 @@ export const GROUPS: Group[] = [
   {
     id: "print",
     title: "Printing",
-    hint: "mouth-up, no supports",
+    hint: "mouth-up, or quarters on a cut face",
     fields: [
-      { kind: "range", path: "print.wall", label: "Min wall", min: 1.2, max: 12, step: 0.1, unit: "mm", hint: "Minimum material around the horn cavity. The outer body grows at ≤45° so the print needs no supports." },
+      { kind: "range", path: "print.wall", label: "Min wall", min: 1.2, max: 12, step: 0.1, unit: "mm", hint: "Minimum material around the horn cavity, measured along the wall (so it holds where the flare turns flat)." },
+      { kind: "range", path: "print.max_overhang_deg", label: "Max overhang", min: 45, max: 90, step: 1, unit: "°", hint: "How steeply the outer body may step out when printed mouth-up. 90° is a slim shell that follows the horn: the back is just the driver boss, but a whole-body print needs supports on the outer (non-acoustic) surface, or print halves/quarters on a cut face. 45° grows the body outward to the faceplate so it prints without supports, at the cost of a much wider back." },
       { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver: must exceed the insert hole depth.", when: isCompression },
-      { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: support-free, but needs a 45° chamfered baffle cutout." },
-      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes (blind, for heat-set inserts). Common 1\" drivers use 2 × M6 on a 76.2 mm circle; 3-bolt and 4-bolt patterns also exist.", when: isCompression },
+      { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: a 45° chamfer under the flange that prints without supports, but needs a chamfered baffle cutout." },
+      {
+        kind: "select",
+        path: "print.driver.pattern",
+        label: "Driver pattern",
+        options: [
+          ["", "Custom"],
+          ["4x76", "1\" 4-bolt 76.2 mm (ES-800 / standard)"],
+          ["2x76", "1\" 2-bolt 76.2 mm (DE250 two-bolt)"],
+          ["3x57", "1\" 3-bolt 57 mm (B&C small pattern)"],
+          ["4x101", "1.4\"/2\" 4-bolt 101.6 mm (M6/M8)"],
+        ],
+        hint: "Fill in the bolt count, circle, insert hole and rotation for a common driver flange. Bolts at 45° stay off the quarter seams; a two-bolt driver also fits two of the four holes of the 4-bolt pattern. Check your driver's datasheet.",
+        get: driverPattern,
+        set: (d, v) => {
+          const p = DRIVER_PATTERNS[v];
+          if (p) Object.assign(d.print.driver, p);
+        },
+        when: isCompression,
+      },
+      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes (blind, for heat-set inserts). The standard 1\" pattern is 4 × M6 on a 76.2 mm circle; some drivers use 2 or 3 bolts.", when: isCompression },
       { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange.", when: isCompression },
       { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4.", when: isCompression },
       { kind: "range", path: "print.driver.hole_depth", label: "Insert depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth.", when: isCompression },
@@ -217,6 +260,18 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "print.tweeter.dome_diameter", label: "Dome Ø", min: 10, max: 60, step: 0.1, unit: "mm", hint: "Simulation only: radiating diameter, dome plus surround (about 30 mm for a 1\" dome).", when: isDome },
       { kind: "range", path: "print.tweeter.dome_height", label: "Dome height", min: 0.5, max: 20, step: 0.1, unit: "mm", hint: "Simulation only: dome height above its base. The dome is driven with uniform normal velocity.", when: isDome },
       { kind: "range", path: "print.tweeter.dome_recess", label: "Dome recess", min: 0, max: 10, step: 0.1, unit: "mm", hint: "Simulation only: how far the dome's base sits below the tweeter's front face.", when: isDome },
+      { kind: "select", path: "print.seam.key", label: "Seam keys", options: [["pegs", "Printed pegs"], ["rail", "Tongue & groove rail"], ["dowels", "Dowel sockets"]], hint: "How halves and quarters register when glued. Pegs: printed on one face, sockets on the other, so the parts cannot slide under clamps. Rail: a curved tongue along the seam that locks every in-plane direction. Dowels: blind sockets on both faces for loose pins.", get: seamKey },
+      { kind: "range", path: "print.seam.pin_diameter", label: "Peg Ø", min: 2, max: 8, step: 0.1, unit: "mm", hint: "Peg or dowel diameter.", when: isPinKey },
+      { kind: "range", path: "print.seam.pin_depth", label: "Peg length", min: 4, max: 20, step: 0.5, unit: "mm", hint: "Peg length (socket depth) on each side of the seam.", when: isPinKey },
+      { kind: "range", path: "print.seam.per_side", label: "Keys per side", min: 1, max: 8, step: 1, int: true, hint: "Pegs or dowels on each side of the axis, per seam (fewer when the seam is thin)." },
+      { kind: "range", path: "print.seam.rail_width", label: "Rail width", min: 3, max: 12, step: 0.5, unit: "mm", hint: "Tongue width. The rail follows the thickest part of each seam; it falls back to pegs when the seam is too short.", when: isRail },
+      { kind: "range", path: "print.seam.rail_depth", label: "Rail height", min: 2, max: 8, step: 0.5, unit: "mm", hint: "Tongue height (groove depth) on each side of the seam.", when: isRail },
+      { kind: "range", path: "print.seam.fit", label: "Key fit", min: 0, max: 1, step: 0.05, unit: "mm", hint: "Clearance added to sockets and grooves. 0.2–0.3 mm suits most FDM printers; use 0 for a press fit." },
+      { kind: "select", path: "print.base.kind", label: "Base", options: [["none", "None"], ["flat", "Flat bottom"], ["plinth", "Plinth"], ["legs", "Legs"]], hint: "For a waveguide that sits on top of a cabinet. Flat bottom: the body is filled down to a flat underside in line with the faceplate's bottom edge. Plinth: the same, limited to a central band. Legs: the plinth with a channel cut out between two legs at export (the preview shows the channel in black). All start on the bed face, so they print without supports.", get: baseKind },
+      { kind: "range", path: "print.base.offset", label: "Base below plate", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Drop the floor below the faceplate's bottom edge (0 = flush with it).", when: hasBase },
+      { kind: "range", path: "print.base.width", label: "Base width", min: 0, max: 400, step: 1, unit: "mm", hint: "Plinth width, or the width of each leg (0 = auto: 60% of the faceplate, 20 mm per leg).", when: isPlinthOrLegs },
+      { kind: "range", path: "print.base.length", label: "Base length", min: 0, max: 300, step: 1, unit: "mm", hint: "Length from the bed face towards the mouth (0 = up to the flange).", when: isPlinthOrLegs },
+      { kind: "range", path: "print.base.leg_spacing", label: "Leg spacing", min: 0, max: 400, step: 1, unit: "mm", hint: "Centre distance between the legs (0 = auto: under the edges of the rear face, at most half the faceplate width).", when: isLegs },
       { kind: "range", path: "print.bed.0", label: "Bed X", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, X." },
       { kind: "range", path: "print.bed.1", label: "Bed Y", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Y." },
       { kind: "range", path: "print.bed.2", label: "Bed Z", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Z." },

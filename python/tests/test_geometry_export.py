@@ -1,3 +1,4 @@
+import copy
 import struct
 
 import numpy as np
@@ -51,3 +52,34 @@ def test_dome_tweeter_mount_payloads():
     assert not any(h["kind"] == "driver" for h in pb["holes"])
     rep = pb["report"]
     assert rep["size_mm"][2] == pytest.approx(d["depth"] + tw["pocket_depth"] + tw["land"])
+
+
+@pytest.mark.parametrize("kind", ["flat", "plinth", "legs"])
+@pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Vortex", "Dome tweeter"])
+def test_base_keeps_the_body_one_void_free_piece(name, kind):
+    # Without faceplate holes the print body is a torus (the bore; the
+    # driver holes are blind): genus 1. A base that trapped air, tunnelled
+    # under the body or broke off a piece would change that.
+    d = copy.deepcopy(preset(name))
+    d["faceplate"]["hole_count"] = 0
+    d["print"]["base"] = {"kind": kind}
+    solid, pb = export.build_solid(d)
+    assert pb["report"]["base"] == kind
+    assert (kind == "legs") == bool(pb["cuts"])
+    assert solid.genus() == 1
+    assert len(solid.decompose()) == 1
+    # The underside reaches the floor: the faceplate's bottom edge.
+    lo = solid.bounding_box()[1]
+    plate_bottom = min(v[1] for v in pb["mesh"]["vertices"] if abs(v[2] - d["depth"]) < 1e-6)
+    assert lo <= plate_bottom + 1e-3
+
+
+def test_slim_shell_body_rear_is_the_driver_boss():
+    d = copy.deepcopy(preset("Tritonia-like"))
+    drv = d["print"]["driver"]
+    assert d["print"]["max_overhang_deg"] == 90 and drv["bolt_count"] == 4 and drv["angle_deg"] == 45
+    boss = drv["bolt_circle"] + drv["hole_diameter"] + 2 * d["print"]["wall"]
+    rep = geometry.print_body(d)["report"]
+    assert all(abs(w - boss) < 1.0 for w in rep["rear_footprint_mm"])
+    d["print"]["max_overhang_deg"] = 45
+    assert geometry.print_body(d)["report"]["volume_cm3"] > rep["volume_cm3"]
