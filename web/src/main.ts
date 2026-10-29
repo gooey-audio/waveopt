@@ -25,6 +25,7 @@ import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
+import { setupMeshImport } from "./mesh_import";
 import type { LemResponse } from "./lem";
 import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type Field, type Group } from "./params";
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
@@ -366,8 +367,11 @@ function updateServerUi() {
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
     hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
     canExportStl() ? "STL export (whole body, halves, quarters and the TPU casting mould) runs on this deployment." : `STL export: ${featureNote("export")}.`,
-    "Cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
+    "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
+  const imp = $("import-mesh") as HTMLButtonElement;
+  imp.hidden = kind() !== "waveguide";
+  imp.title = hasFeature("imports") ? "Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" : `Importing meshes ${featureNote("imports")}`;
   const btn = $("export") as HTMLButtonElement;
   btn.disabled = !canExportStl();
   if (!canExportStl()) {
@@ -513,7 +517,21 @@ function setLocked(locked: boolean, note = "") {
 /** Reference horns (real geometry from STL) come from the server. */
 async function renderReference() {
   const id = design.reference as string;
-  setLocked(true, `${design.name ?? id}: fixed reference geometry from STL. Simulate it, then "Pin as reference" and switch to your own design to compare.`);
+  const imported = id.startsWith("import-");
+  setLocked(
+    true,
+    imported
+      ? `${design.name ?? id}: imported mesh, fixed geometry. Simulate it, then "Pin as reference" and switch to a parametric design to compare.`
+      : `${design.name ?? id}: fixed reference geometry from STL. Simulate it, then "Pin as reference" and switch to your own design to compare.`,
+  );
+  if (imported) {
+    const del = document.createElement("button");
+    del.className = "small-btn";
+    del.textContent = "Delete import";
+    del.title = "Remove this imported mesh from the server";
+    del.addEventListener("click", () => void deleteImport(id));
+    $("ref-banner").append(" ", del);
+  }
   const errBox = $("view-error");
   try {
     const key = `${id}:${viewMode}`;
@@ -676,7 +694,49 @@ function render(fine: boolean) {
 }
 
 // -------------------------------------------------------------------- boot
-let references: { id: string; name: string; available: boolean; description: string; author?: string; license?: string }[] = [];
+type RefInfo = { id: string; name: string; available: boolean; description: string; author?: string; license?: string; imported?: boolean };
+let references: RefInfo[] = [];
+
+async function loadReferences() {
+  if (!isServerAvailable()) return;
+  try {
+    references = (await api<RefInfo[]>("/api/references")).filter((r) => r.available);
+  } catch {
+    /* server optional */
+  }
+}
+
+/** Show a reference horn or an imported mesh (fixed geometry). */
+function openReference(id: string, name: string) {
+  design = { reference: id, name };
+  ensureKindUi();
+  buildCreases();
+  syncInputs();
+  viewer.resetFrame();
+  update(true);
+  commit();
+}
+
+async function deleteImport(id: string) {
+  if (!confirm(`Delete the imported mesh "${design.name ?? id}" from this server?`)) return;
+  try {
+    await api(`/api/imports/${id}`, { method: "DELETE" });
+  } catch (e: any) {
+    toast(`Delete failed: ${e.message}`);
+    return;
+  }
+  for (const k of Array.from(refMeshCache.keys())) if (k.startsWith(`${id}:`)) refMeshCache.delete(k);
+  await loadReferences();
+  fillPresets();
+  design = structuredClone(presets[0]);
+  ensureKindUi();
+  buildCreases();
+  syncInputs();
+  viewer.resetFrame();
+  update(true);
+  commit();
+  toast("Import deleted");
+}
 
 /** Preset dropdown for the current design family. */
 function fillPresets() {
@@ -693,10 +753,15 @@ function fillPresets() {
     o.textContent = p.name;
     presetSel.appendChild(o);
   });
-  if (kind() === "waveguide" && references.length) {
+  if (kind() !== "waveguide") return;
+  for (const [label, refs] of [
+    ["References (compare)", references.filter((r) => !r.imported)],
+    ["Imported meshes", references.filter((r) => r.imported)],
+  ] as const) {
+    if (!refs.length) continue;
     const g = document.createElement("optgroup");
-    g.label = "References (compare)";
-    for (const r of references) {
+    g.label = label;
+    for (const r of refs) {
       const o = document.createElement("option");
       o.value = `ref:${r.id}`;
       o.textContent = r.name;
@@ -814,14 +879,7 @@ async function main() {
   ensureKindUi();
 
   const presetSel = $("preset") as HTMLSelectElement;
-  if (isServerAvailable()) {
-    try {
-      const refs = await api<{ id: string; name: string; available: boolean; description: string; author?: string; license?: string }[]>("/api/references");
-      references = refs.filter((r) => r.available);
-    } catch {
-      /* server optional */
-    }
-  }
+  await loadReferences();
   fillPresets();
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#kind-mode button"))) {
     b.addEventListener("click", () => switchKind(b.dataset.kind as Kind));
@@ -830,8 +888,12 @@ async function main() {
     if (presetSel.value === "") return;
     if (presetSel.value.startsWith("ref:")) {
       const id = presetSel.value.slice(4);
-      design = { reference: id, name: presetSel.selectedOptions[0].textContent };
-    } else design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[+presetSel.value]);
+      const name = presetSel.selectedOptions[0].textContent ?? id;
+      presetSel.value = "";
+      openReference(id, name);
+      return;
+    }
+    design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[+presetSel.value]);
     presetSel.value = "";
     ensureKindUi();
     buildCreases();
@@ -917,6 +979,25 @@ async function main() {
     } catch {
       toast("Copy failed; the URL in the address bar encodes the design");
     }
+  });
+  const meshImport = setupMeshImport({
+    design: () => design,
+    imported: async (entry) => {
+      await loadReferences();
+      fillPresets();
+      openReference(entry.id, entry.name);
+      const [w, hh, d] = entry.size_mm.map((v) => v.toFixed(0));
+      const sym = { xy: "quarter model", x: "half model", off: "full model" }[entry.symmetry];
+      const notes = entry.notes.length ? ` · ${entry.notes.join("; ")}` : "";
+      toast(`Imported ${entry.name}: ${w}×${hh}×${d} mm · throat Ø${(2 * entry.throat_radius).toFixed(1)} mm · ${sym}${notes}`, 7000);
+    },
+  });
+  $("import-mesh").addEventListener("click", () => {
+    if (!hasFeature("imports")) {
+      toast(`Importing meshes ${featureNote("imports")}`, 7000);
+      return;
+    }
+    meshImport.open();
   });
   // Export opens a dialog to pick the type; the last choice is remembered.
   const exportDialog = $("export-dialog") as HTMLDialogElement;

@@ -23,6 +23,8 @@ width/height/depth/edge_radius) sets the part flush in the front of a box.
 
 A reference design is the JSON `{"reference": "<id>", "name": ...}`; it can
 be simulated and pinned for A/B comparison but not edited or exported.
+Meshes imported in the studio (`imports.py`, ids `import-…`) are served the
+same way from local storage.
 """
 
 from __future__ import annotations
@@ -36,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import blob
+from . import blob, imports
 from .config import ROOT, RUNS_DIR
 from .meshops import _axes, _drop_slivers, _manifold, _nonmanifold_verts, _outer_shell, _reduce, _remesh, _rounded_box, _snap
 
@@ -46,7 +48,11 @@ REF_DIR = Path(os.environ.get("WAVEOPT_REFERENCES", ROOT / "references"))
 BLOB_PREFIX = os.environ.get("WAVEOPT_REFERENCES_PREFIX", "waveopt/references/")
 CACHE_DIR = RUNS_DIR / "references"
 SOURCE_TAG, HORN_TAG, ENCLOSURE_TAG, OUTER_TAG = 2, 1, 3, 5
-MESH_VERSION = "v6"
+MESH_VERSION = "v7"
+# The baffle pocket sits this far (mm) inside the part's front outline, so
+# the box overlaps the part walls. With a hairline inset, decimated walls
+# that lean in a fraction of a mm leave open cracks along the flange.
+POCKET_INSET = 1.0
 CATALOG_TTL_S = 300.0
 
 # Element size (mm) per tier for reference bodies; coarser on exterior
@@ -95,12 +101,18 @@ def catalog(refresh: bool = False) -> dict[str, dict]:
 
 
 def get(ref_id: str) -> dict | None:
+    if imports.is_import(ref_id):
+        try:
+            return imports.get(ref_id)
+        except FileNotFoundError:
+            return None
     return catalog().get(ref_id)
 
 
 def list_references() -> list[dict]:
-    keys = ("id", "name", "description", "author", "license", "source_url")
-    return [{**{k: r.get(k) for k in keys}, "available": True} for r in catalog().values()]
+    keys = ("id", "name", "description", "author", "license", "source_url", "imported")
+    refs = list(catalog().values()) + list(imports.entries().values())
+    return [{**{k: r.get(k) for k in keys}, "available": True} for r in refs]
 
 
 def is_reference(design: dict) -> bool:
@@ -116,6 +128,8 @@ def _entry(ref_id: str) -> dict:
 
 def _body_file(ref: dict) -> Path:
     """Local path of the reference body STL, downloading it once."""
+    if ref.get("imported"):
+        return imports.body_path(ref["id"])
     if _local_manifest().exists():
         return REF_DIR / ref["file"]
     tag = ref.get("sha256", "")[:16] or "nohash"
@@ -179,7 +193,7 @@ def _body(ref: dict):
         front = float(t.vertices[:, 2].max())
         w, h, d = float(mount["width"]), float(mount["height"]), float(mount["depth"])
         box = _rounded_box(w, h, d, float(mount.get("edge_radius", 12.0))).translate((0.0, 0.0, front - d / 2))
-        sil = orient(_silhouette(t).buffer(-0.05))
+        sil = orient(_silhouette(t).buffer(-POCKET_INSET))
         pocket = m3d.CrossSection([np.asarray(sil.exterior.coords)[:-1]]).extrude(front + 5.0)
         return _outer_shell(((box - pocket) + part).to_mesh())
     plug = ref.get("plug") or {}

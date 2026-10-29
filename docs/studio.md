@@ -90,7 +90,7 @@ Two other pieces deploy alongside the static site:
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
 | Geometry, 3D view, instant checks, profile editor, design links | Cabinet BEM, uploaded cabinets |
-| **Export STL**: whole body, halves and quarters (holes and dowels) | Reference horns |
+| **Export STL**: whole body, halves and quarters (holes and dowels) | Reference horns, mesh imports |
 | **Simulate** (waveguides, Quick and Full) in the browser | BEAT CPU and the RunPod GPU |
 | **Suggest tweaks** in the browser | |
 | Enclosure lumped model | |
@@ -265,6 +265,20 @@ Each manifest entry also sets the mount:
 
 To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py`. The script reorients the file (`--frame`), centres it on the throat bore, unions parts or mirrors half models (`--mirror`), measures the throat and symmetry, writes `references/<id>/body.stl`, and with `--upload` stores the files and updates the manifest. Run it with `--help` for the options.
 
+## Importing a mesh
+
+**Import…** in the header (local server only) loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file, and simulates it like a reference horn. It goes through the same normalizer as `normalize_reference.py` (`python/waveopt_studio/normalize.py`):
+
+- The file is reoriented so the chosen *mouth* axis becomes +Z, scaled to mm, and centred on the throat bore.
+- The source plane is put at the narrowest bore nearest the rear by default, which is where the driver bolts on. You can also give it in mm above the rear.
+- Symmetry is detected so the solve can use a quarter or half model.
+
+*Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat.
+
+Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in the presets menu. Simulate, view and **Pin as reference** work as they do for reference horns. **Delete import** in the banner removes one. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
+
+A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
+
 ## Reference matrix (solver regression check)
 
 `matrix` simulates every reference horn and compares the run with an earlier one. Use it after changing the BEM solver:
@@ -353,6 +367,12 @@ A design that is unchanged by a 90° turn about the axis (C4) has four identical
 - faceplate holes and driver bolts in multiples of 4, all off the seams. Use 12 holes on rounded-rectangle plates, because 8 puts four of them on the seams.
 
 `export --split kit --c4` places the dowels on one half-seam and copies them by quarter turns. The report adds two checks: `quadrant_mismatch` (quarters 2–4 turned back onto quarter 1) and `seam_mismatch` (the two cut faces of a quarter). Both are relative and about 0.005 for a C4 body; the remainder is mesh faceting. `scripts/dev/c4_search.py` searches C4 design families, and `scripts/dev/c4_gallery.py` and `c4_shots.mjs` build a gallery and screenshots from the results.
+
+### Validation pair: C4 · Cross Ribs and Cross Ribs Mini
+
+**C4 · Cross Ribs** (`examples/designs/c4-cross-ribs.json`) was the first design printed and measured. Its faceplate is 267 mm across, so it prints as four quarters on a 256 mm bed. **C4 · Cross Ribs Mini** (`c4-cross-ribs-mini.json`) is the same design scaled 0.75× around the same 1" throat, driver plate, faceplate and baffle box: a 173 mm rim, 68.5 mm deep, and a 209 × 209 × 89 mm one-piece print. Both are presets.
+
+Measuring both in the same box tests whether the BEM tracks size. In the Full solve, pattern control moves from about 0.9–1.0 kHz to about 2.4 kHz, and the Mini widens to 113–119° at 1.3–2 kHz before settling at about 91°.
 
 ### TPU concrete-casting mould
 

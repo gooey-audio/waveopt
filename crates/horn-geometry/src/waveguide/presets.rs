@@ -19,6 +19,8 @@ pub fn all() -> Vec<WaveguideDesign> {
         compact_xs(),
         dome_tweeter_round(),
         es800_approx(),
+        cross_ribs(),
+        cross_ribs_mini(),
     ]
 }
 
@@ -298,6 +300,22 @@ pub fn shell() -> WaveguideDesign {
     d.organic.width_taper = -0.6;
     d.creases[0].amplitude_deg = -4.0;
     d
+}
+
+/// C4 Cross Ribs, the first printed and measured design (quartered to fit a
+/// 256 mm bed). The JSON in examples/designs is the source of truth.
+pub fn cross_ribs() -> WaveguideDesign {
+    example(include_str!("../../../../examples/designs/c4-cross-ribs.json"))
+}
+
+/// Cross Ribs scaled 0.75× around the same 1" throat and baffle box: a
+/// one-piece print (209 mm plate) to check the BEM against a second size.
+pub fn cross_ribs_mini() -> WaveguideDesign {
+    example(include_str!("../../../../examples/designs/c4-cross-ribs-mini.json"))
+}
+
+fn example(json: &str) -> WaveguideDesign {
+    serde_json::from_str(json).expect("examples/designs JSON parses")
 }
 
 fn base() -> WaveguideDesign {

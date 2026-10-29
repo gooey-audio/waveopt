@@ -868,6 +868,58 @@ input:focus-visible {
   line-height: 1.35;
 }
 
+.import-grid {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 12px;
+  align-items: center;
+  margin-top: 12px;
+  font-size: 12px;
+}
+
+.import-grid > label {
+  color: var(--text-secondary);
+}
+
+.import-grid input:not([type="checkbox"]),
+.import-grid select {
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 4px 6px;
+  color: var(--text-primary);
+}
+
+.import-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.import-row input[type="number"] {
+  width: 76px;
+}
+
+.import-grid [hidden] {
+  display: none;
+}
+
+.import-note {
+  margin: 12px 0 0;
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.import-error {
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid #b4442f;
+  color: #f0a08f;
+  font-size: 12px;
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;
