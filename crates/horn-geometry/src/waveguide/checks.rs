@@ -5,8 +5,8 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
-use super::design::{BaseKind, WaveguideDesign};
-use super::shapes::{base_floor, plate_size, rim_outline};
+use super::design::WaveguideDesign;
+use super::shapes::{base_floor, mount_axis_height, plate_size, rim_outline};
 use super::surface::HornSurface;
 use super::symmetry::{detect, Symmetry};
 
@@ -190,7 +190,19 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     }
 
     let base = &d.print.base;
-    if base.kind != BaseKind::None {
+    if base.kind.separate() && mount_axis_height(d) > base_floor(d) + 0.05 {
+        push(
+            Level::Info,
+            "base",
+            format!(
+                "The driver body (Ø{:.0} mm) is larger than the horn's lower edge, so the stand holds the axis {:.0} mm above the cabinet ({:.1} mm higher than the faceplate needs).",
+                d.print.driver.body_diameter,
+                mount_axis_height(d),
+                mount_axis_height(d) - base_floor(d)
+            ),
+        );
+    }
+    if base.kind.fills_body() {
         let zl = d.depth - d.faceplate.thickness;
         let below = s.depth_below(0.0, zl) + d.print.wall;
         let floor = base_floor(d);

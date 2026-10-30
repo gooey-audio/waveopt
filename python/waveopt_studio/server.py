@@ -205,7 +205,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
         try:
             if split == "1":
-                data, report = export.export_stl(design, "preview")
+                data, report = export.export_stl(design, "preview", stem=name)
             elif split == "mould":
                 from . import mould
 
@@ -216,7 +216,9 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
                 data, report = splitter.export_parts(design, int(split), "preview", stem=name)
         except (geometry.GeometryError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
-        if split == "1":
+        if split == "1" and "extras" in report:
+            media, filename = "application/zip", f"{name}-kit.zip"
+        elif split == "1":
             media, filename = "model/stl", f"{name}.stl"
         else:
             kit = {"2": "halves", "4": "quarters", "mould": "tpu-mould"}[split]

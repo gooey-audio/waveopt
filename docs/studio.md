@@ -177,6 +177,8 @@ These presets reuse the same model. They are starting points, not tuned designs;
 | Preset | What it is |
 |---|---|
 | Biradial · flat bottom | The ES-800 stand-in with a 6 mm flange, 4 × M6 on 76.2 mm at 45° and **Printing → Base** set to *Flat bottom*, so it sits on top of a cabinet. |
+| Biradial · box | The same horn carved into a solid block 10 mm above the faceplate's bottom edge, to print split or to cast in concrete. |
+| Round deep · cradle stand | The deep round horn on a printed cradle stand: a saddle under the driver, screw feet and a pad under the horn behind the flange. |
 | Round deep · JMLC-like | A 220 mm round, 110 mm deep horn with a rolled-back mouth (80° manual coverage, k = 1.2, s = 0.8, n = 4). |
 | Elliptical shallow · SEOS-like | A 300 × 230 superellipse (exponent 2.4), 70 mm deep, 100° × 80°. |
 | Narrow PA 60°×40° | A 200 × 130 rectangle, 120 mm deep, for narrow PA-style coverage. |
@@ -333,7 +335,7 @@ The printable solid prints with the rear plate on the bed and the mouth up:
 
 The holes are cut with `manifold3d` booleans at export. The print report includes `rear_footprint_mm`, the size of the rear face on the bed.
 
-### Sitting on a cabinet: flat bottom, plinth, legs
+### Sitting on a cabinet: flat bottom, plinth, legs, stand, box, brackets
 
 A waveguide that sits on top of a cabinet rather than in a baffle needs something under its rear. **Printing → Base** (`print.base`) adds it. The floor is the faceplate's bottom edge, lowered by `offset`.
 
@@ -341,7 +343,15 @@ A waveguide that sits on top of a cabinet rather than in a baffle needs somethin
 - *Plinth* is the same fill, limited to a central band `width` wide (default 60% of the faceplate) and optionally `length` long from the bed face.
 - *Legs* are the plinth with a channel cut out between two legs `width` wide (default 20 mm) and `leg_spacing` apart (default: under the edges of the rear face). The channel's ceiling stays 0.8 mm under the body, so it never touches the shell. The preview shows the channel in black; it is cut at export.
 
-All three start on the bed face, so a mouth-up print needs no extra supports, and they are part of the solid that the splitter cuts. The instant checks warn when the horn wall dips below the floor (raise the offset or the faceplate margin). With a base, the faceplate holes stop just behind the plate instead of running through the base. A separate outrigger base plate (as used under the ES-800) is not included.
+All three start on the bed face, so a mouth-up print needs no extra supports, and they are part of the solid that the splitter cuts. The instant checks warn when the horn wall dips below the floor (raise the offset or the faceplate margin). With a base, the faceplate holes stop just behind the plate instead of running through the base.
+
+Three more options leave the fill out:
+
+- *Cradle stand* is a separate printed part, drawn in wood colour in the preview. A saddle sits under the middle of the driver body (**Driver body Ø** and **length**, `print.driver.body_diameter` / `body_length`; measure your driver). It wraps `wrap_deg` up the body with `fit` clearance. Screw feet sit either side, with 0, 2 or 4 countersunk holes. An optional arm runs forward to a pad that follows the horn's underside (`fit` below it), by default just behind the faceplate (`pad_reach`, `pad_length`). The stand puts the horn axis at the same floor height as the other bases. When the driver body is too large for that height, it raises the axis to leave 3 mm under the saddle and says so. Export adds `<name>-stand.stl`, already floor-down for the bed.
+- *Box* carves the horn into a solid rectangular block (`width` × `height`, 0 = faceplate width / up to the faceplate's top edge, with `corner_radius`). Its bottom is on the floor, the mouth is flush with its front face, and the driver bolts to the flat rear. There are no faceplate holes. The block prints with slicer infill and splits into halves or quarters like any body, or it can be cast with the TPU mould. In *Free-standing* simulation, the block is the finite baffle the BEM sees.
+- *Steel brackets* are two bent L-brackets sandwiched between the driver flange and the horn's rear face by the driver bolts. Their feet bend back under the driver and screw to the cabinet. Each bracket takes the bolts on its side; a bolt on the vertical centre line is left to the driver alone. Export adds `<name>-brackets.svg` (1:1, for print-and-check) and `<name>-brackets.dxf` (CUT, BEND and NOTES layers, for a laser or waterjet shop). Flat lengths use K = 0.44 with the inside `bend_radius` (default: the sheet thickness). The driver moves back by the sheet thickness, so use bolts that much longer. The preview shows the bent brackets in grey.
+
+With a stand or brackets, *Whole* export returns a `<name>-kit.zip` (the body STL plus the extras). Halves and quarters zips include the same extras.
 
 ### Dome tweeter mount
 

@@ -32,10 +32,30 @@ export interface SolidMesh {
   triangles: [number, number, number][];
 }
 
+/** A separately printed part (the cradle stand), in the body frame. */
+export interface Part {
+  name: string;
+  solids: SolidMesh[];
+  cuts: SolidMesh[];
+  /** The floor plane (y); it goes onto the bed. */
+  floor_y: number;
+  notes: string[];
+}
+
+/** Steel bracket flat patterns (not printed: drawings for a metal shop). */
+export interface Brackets {
+  svg: string;
+  dxf: string;
+  preview: SolidMesh[];
+  report: Record<string, any>;
+}
+
 export interface PrintInfo {
   holes: Hole[];
   /** Closed solids subtracted with the holes. */
   cuts?: SolidMesh[];
+  parts?: Part[];
+  brackets?: Brackets | null;
   report: Record<string, any>;
 }
 
@@ -108,7 +128,7 @@ export function buildBody(M: M3D, design: unknown): { body: Manifold; info: Prin
   return { body, info };
 }
 
-function solidFromMesh(M: M3D, m: SolidMesh): Manifold {
+export function solidFromMesh(M: M3D, m: SolidMesh): Manifold {
   return new M.Manifold(
     new M.Mesh({ numProp: 3, vertProperties: new Float32Array(m.vertices.flat()), triVerts: new Uint32Array(m.triangles.flat()) }),
   );
@@ -126,6 +146,50 @@ export function buildSolid(M: M3D, design: unknown): { solid: Manifold; info: Pr
   cutter.delete();
   for (const c of cutters) c.delete();
   return { solid: drilled, info };
+}
+
+/** A separate part as printed: its solids joined, its holes cut, floor down on the bed (z = 0). */
+export function buildPart(M: M3D, part: Part): Manifold {
+  const solids = part.solids.map((m) => solidFromMesh(M, m));
+  let solid = M.Manifold.union(solids);
+  for (const m of solids) m.delete();
+  if (part.cuts.length) {
+    const cuts = part.cuts.map((m) => solidFromMesh(M, m));
+    const cutter = M.Manifold.union(cuts);
+    const drilled = solid.subtract(cutter);
+    for (const m of [solid, cutter, ...cuts]) m.delete();
+    solid = drilled;
+  }
+  // +90° about x takes +y (up on the cabinet) to +z (up from the bed).
+  const placed = solid.rotate([90, 0, 0]).translate([0, 0, -part.floor_y]);
+  solid.delete();
+  return placed;
+}
+
+/** Files that go with the body: separate parts as STL and the bracket drawings. */
+export function extraFiles(M: M3D, info: PrintInfo, stem: string): { files: Record<string, Uint8Array>; reports: Record<string, any> } {
+  const files: Record<string, Uint8Array> = {};
+  const reports: Record<string, any> = {};
+  for (const part of info.parts ?? []) {
+    const solid = buildPart(M, part);
+    const mesh = solid.getMesh();
+    files[`${stem}-${part.name}.stl`] = stlBytes(mesh.vertProperties, mesh.triVerts);
+    const { min, max } = solid.boundingBox();
+    reports[part.name] = {
+      size_mm: [max[0] - min[0], max[1] - min[1], max[2] - min[2]],
+      volume_cm3: solid.volume() / 1000,
+      genus: solid.genus(),
+      pieces: solid.decompose().length,
+      triangles: solid.numTri(),
+    };
+    solid.delete();
+  }
+  if (info.brackets) {
+    files[`${stem}-brackets.svg`] = new TextEncoder().encode(info.brackets.svg);
+    files[`${stem}-brackets.dxf`] = new TextEncoder().encode(info.brackets.dxf);
+    reports.brackets = info.brackets.report;
+  }
+  return { files, reports };
 }
 
 /** Binary STL, byte for byte the same layout as `stl_bytes` in export.py. */
