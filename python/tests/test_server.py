@@ -195,7 +195,7 @@ def _local_references(tmp_path, monkeypatch):
     import manifold3d as m3d
     import trimesh
 
-    from waveopt_studio import references
+    from waveopt_studio import imports, references
 
     body = m3d.Manifold.cylinder(60.0, 60.0, 60.0, 64) - m3d.Manifold.cylinder(60.2, 12.7, 50.0, 64).translate((0.0, 0.0, -0.1))
     m = body.to_mesh()
@@ -208,6 +208,7 @@ def _local_references(tmp_path, monkeypatch):
     monkeypatch.setattr(references, "REF_DIR", ref_dir)
     monkeypatch.setattr(references, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(references, "_catalog", None)  # restored on teardown
+    monkeypatch.setattr(imports, "IMPORT_DIR", tmp_path / "imports")
     return references
 
 

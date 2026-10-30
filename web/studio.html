@@ -24,6 +24,7 @@
         <select id="load" title="Load a saved design"><option value="">Load…</option></select>
         <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
+        <button id="import-mesh" title="Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it">Import…</button>
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
       </header>
       <aside id="params" class="params"></aside>
@@ -81,6 +82,63 @@
         <div class="dialog-actions">
           <button type="submit" value="cancel">Cancel</button>
           <button type="submit" value="export" id="export-go" class="primary">Download</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="import-dialog" class="dialog" aria-labelledby="import-dialog-title">
+      <form method="dialog">
+        <h2 id="import-dialog-title">Import waveguide mesh</h2>
+        <label class="dropzone" id="import-drop">
+          <input type="file" id="import-file" accept=".stl,.3mf,.obj,.ply" hidden />
+          <span id="import-file-label">Drop an STL, 3MF, OBJ or PLY, or click to choose</span>
+        </label>
+        <div class="import-grid">
+          <label for="import-name">Name</label>
+          <input id="import-name" spellcheck="false" placeholder="file name" />
+          <label for="import-units">Units</label>
+          <select id="import-units">
+            <option value="auto">Auto (mm; metres if tiny)</option>
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="in">inches</option>
+          </select>
+          <label for="import-mouth" title="Which axis of the file points out of the mouth">Mouth faces</label>
+          <span class="import-row">
+            <select id="import-mouth">
+              <option value="+z">+Z (WaveOpt exports)</option>
+              <option value="-z">−Z</option>
+              <option value="+y">+Y</option>
+              <option value="-y">−Y</option>
+              <option value="+x">+X</option>
+              <option value="-x">−X</option>
+            </select>
+            <label class="chk" title="Turn the part 90° about its axis so its long side is horizontal"><input type="checkbox" id="import-rotate" /> Rotate 90°</label>
+          </span>
+          <label for="import-mount">Mount</label>
+          <select id="import-mount">
+            <option value="baffle">Flush in a baffle box</option>
+            <option value="free">Free-standing (driver plug behind)</option>
+          </select>
+          <label for="import-bw" class="import-box" title="Simulated box; match your test fixture. Prefilled from the current design.">Box W × H × D</label>
+          <span class="import-row import-box">
+            <input id="import-bw" type="number" min="50" step="1" />
+            <input id="import-bh" type="number" min="50" step="1" />
+            <input id="import-bd" type="number" min="50" step="1" />
+            <span class="muted">mm</span>
+          </span>
+          <label for="import-throat-z" title="Height of the driver exit (source) above the rearmost point of the part">Source plane</label>
+          <span class="import-row"><input id="import-throat-z" type="number" min="0" step="0.1" placeholder="auto" /><span class="muted">mm above the rear</span></span>
+          <label for="import-throat-d">Throat Ø</label>
+          <span class="import-row"><input id="import-throat-d" type="number" min="1" step="0.1" placeholder="auto" /><span class="muted">mm</span></span>
+        </div>
+        <p class="muted import-note">
+          Auto source plane: the narrowest bore nearest the rear, where the driver bolts on. A WaveOpt print STL then includes the straight bore through the
+          rear plate, which the parametric model leaves out. Imports stay on this server.
+        </p>
+        <div id="import-error" class="import-error" hidden></div>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" formnovalidate>Cancel</button>
+          <button type="button" id="import-go" class="primary" disabled>Import</button>
         </div>
       </form>
     </dialog>

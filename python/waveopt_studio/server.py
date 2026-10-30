@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, blob, designs, export, geometry, references, uploads
+from . import __version__, blob, designs, export, geometry, imports, references, uploads
 from .config import WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -22,7 +22,7 @@ from .solvers import LocalBeat
 log = logging.getLogger(__name__)
 
 # What /api/health advertises; the hosted build lists only what it supports.
-FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "cabinet-bem"]
+FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem"]
 
 
 def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
@@ -177,6 +177,50 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     def upload_delete(upload_id: str):
         if not uploads.delete(upload_id):
             raise HTTPException(404, "unknown upload")
+        return {"ok": True}
+
+    # ------------------------------------------------------------- imports
+    @app.post("/api/imports")
+    async def import_mesh(
+        file: UploadFile = File(...),
+        name: str = Form(""),
+        units: str = Form("auto"),
+        mouth: str = Form("+z"),
+        rotate: bool = Form(False),
+        mount: str = Form("baffle"),
+        baffle_width: float | None = Form(None),
+        baffle_height: float | None = Form(None),
+        box_depth: float | None = Form(None),
+        throat_z: float | None = Form(None),
+        throat_d: float | None = Form(None),
+    ):
+        data = await file.read(imports.MAX_BYTES + 1)
+        box = (baffle_width, baffle_height, box_depth) if None not in (baffle_width, baffle_height, box_depth) else None
+        try:
+            return await asyncio.to_thread(
+                imports.save,
+                data,
+                file.filename or "model.stl",
+                name=name.strip(),
+                units=units,
+                mouth=mouth,
+                rotate=rotate,
+                mount=mount,
+                baffle=box,
+                throat_z=throat_z,
+                throat_d=throat_d,
+            )
+        except imports.MeshImportError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.get("/api/imports")
+    def list_imports():
+        return list(imports.entries().values())
+
+    @app.delete("/api/imports/{ref_id}")
+    def delete_import(ref_id: str):
+        if not imports.delete(ref_id):
+            raise HTTPException(404, "unknown import")
         return {"ok": True}
 
     # ---------------------------------------------------------- references

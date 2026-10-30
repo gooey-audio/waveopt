@@ -25,6 +25,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         narrow_pa(),
         square_twister_c4(),
         cross_ribs_c4(),
+        cross_ribs_mini(),
     ]
 }
 
@@ -418,6 +419,20 @@ pub fn cross_ribs_c4() -> WaveguideDesign {
         print: c4_print(12.0),
         ..base()
     })
+}
+
+/// Cross Ribs scaled 0.75× around the same 1" throat, driver plate and
+/// baffle box: a 209 mm one-piece print on a 256 mm bed, to check the BEM
+/// against a second size (`examples/designs/c4-cross-ribs-mini.json`).
+pub fn cross_ribs_mini() -> WaveguideDesign {
+    let mut d = cross_ribs_c4();
+    d.name = "C4 · Cross Ribs Mini".into();
+    d.rim.width = 173.0;
+    d.rim.height = 173.0;
+    d.rim.corner_radius = 7.3;
+    d.depth = 68.5;
+    d.flutes.depth = 3.25;
+    d
 }
 
 /// Sculptural starting points, not acoustically optimized designs.
