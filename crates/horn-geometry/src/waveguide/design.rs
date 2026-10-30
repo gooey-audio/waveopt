@@ -235,6 +235,79 @@ pub struct Print {
     pub tweeter: Tweeter,
     /// Printer build volume (mm).
     pub bed: [f64; 3],
+    /// Steepest outer-body overhang when printed mouth-up (deg from
+    /// vertical): 45 grows a support-free body from the faceplate to the
+    /// bed, 90 is a slim shell that follows the horn (supports on the outer,
+    /// non-acoustic surface only, or print quarters on a cut face).
+    pub max_overhang_deg: f64,
+    /// Registration keys on the seams of split (halves/quarters) exports.
+    pub seam: Seam,
+    /// Flat bottom or integrated plinth/legs for sitting on a cabinet.
+    pub base: Base,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SeamKey {
+    /// Blind sockets on both faces for loose dowel pins.
+    Dowels,
+    /// Pegs printed on one face, matching sockets on the other.
+    #[default]
+    Pegs,
+    /// A tongue along the seam's spine on one face, a groove on the other.
+    Rail,
+}
+
+/// Seam registration for split exports. Read by the manifold ports
+/// (`api/_lib/split.ts`, `python/waveopt_studio/split.py`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Seam {
+    pub key: SeamKey,
+    /// Peg / dowel diameter (mm).
+    pub pin_diameter: f64,
+    /// Peg length or socket depth on each side of the seam (mm).
+    pub pin_depth: f64,
+    /// Keys per side of the axis on each seam.
+    pub per_side: u32,
+    /// Radial fit allowance added to sockets and grooves (mm).
+    pub fit: f64,
+    /// Tongue width (mm).
+    pub rail_width: f64,
+    /// Tongue height on each side of the seam (mm).
+    pub rail_depth: f64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BaseKind {
+    /// No base: the part is supported by the baffle cutout only.
+    #[default]
+    None,
+    /// The outer body is filled down to a flat underside on the floor plane.
+    Flat,
+    /// Like `Flat`, limited to a central band `width` wide (and `length`
+    /// long from the bed face).
+    Plinth,
+    /// Two legs: the `Plinth` fill with a channel cut between them at export.
+    Legs,
+}
+
+/// A flat underside or integrated stand so the waveguide sits level on a
+/// cabinet top. The floor plane is `y = -(plate half-height) - offset`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Base {
+    pub kind: BaseKind,
+    /// Floor below the faceplate's bottom edge (mm).
+    pub offset: f64,
+    /// Plinth or leg width along x (mm, 0 = auto: 60% of the faceplate
+    /// width for a plinth, 20 mm per leg).
+    pub width: f64,
+    /// Plinth/leg length along z from the bed face (mm, 0 = up to the ledge).
+    pub length: f64,
+    /// Leg centre spacing (mm, 0 = auto).
+    pub leg_spacing: f64,
 }
 
 /// Dome tweeter mount: the round tweeter faceplate nests in a pocket in the
@@ -350,9 +423,10 @@ impl Default for Mount {
 
 impl Default for DriverMount {
     fn default() -> Self {
-        // Common 1" two-bolt compression drivers: M6 on a 76.2 mm circle,
-        // here as 8 mm holes for M6 heat-set inserts.
-        Self { kind: DriverKind::Compression, bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 0.0 }
+        // The standard 1" pattern: 4 × M6 on a 76.2 mm circle (ES-800 style),
+        // here as 8 mm holes for M6 heat-set inserts. At 45° the bolts stay
+        // off the quarter seams, and a two-bolt driver uses two of the four.
+        Self { kind: DriverKind::Compression, bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0 }
     }
 }
 
@@ -386,7 +460,22 @@ impl Default for Print {
             driver: DriverMount::default(),
             tweeter: Tweeter::default(),
             bed: [256.0, 256.0, 256.0],
+            max_overhang_deg: 90.0,
+            seam: Seam::default(),
+            base: Base::default(),
         }
+    }
+}
+
+impl Default for Seam {
+    fn default() -> Self {
+        Self { key: SeamKey::Pegs, pin_diameter: 4.0, pin_depth: 8.0, per_side: 3, fit: 0.25, rail_width: 6.0, rail_depth: 4.0 }
+    }
+}
+
+impl Default for Base {
+    fn default() -> Self {
+        Self { kind: BaseKind::None, offset: 0.0, width: 0.0, length: 0.0, leg_spacing: 0.0 }
     }
 }
 
@@ -497,6 +586,30 @@ impl WaveguideDesign {
         }
         if self.print.rear_thickness <= 0.0 {
             errs.push("print.rear_thickness must be positive".into());
+        }
+        if !(45.0..=90.0).contains(&self.print.max_overhang_deg) {
+            errs.push("print.max_overhang_deg must be within 45..90".into());
+        }
+        let sm = &self.print.seam;
+        for (name, v, lo, hi) in [
+            ("print.seam.pin_diameter", sm.pin_diameter, 2.0, 8.0),
+            ("print.seam.pin_depth", sm.pin_depth, 4.0, 20.0),
+            ("print.seam.fit", sm.fit, 0.0, 1.0),
+            ("print.seam.rail_width", sm.rail_width, 3.0, 12.0),
+            ("print.seam.rail_depth", sm.rail_depth, 2.0, 8.0),
+        ] {
+            if !(lo..=hi).contains(&v) {
+                errs.push(format!("{name} must be within {lo}..{hi}"));
+            }
+        }
+        if !(1..=8).contains(&sm.per_side) {
+            errs.push("print.seam.per_side must be within 1..8".into());
+        }
+        let b = &self.print.base;
+        for (name, v) in [("print.base.offset", b.offset), ("print.base.width", b.width), ("print.base.length", b.length), ("print.base.leg_spacing", b.leg_spacing)] {
+            if !(v.is_finite() && v >= 0.0) {
+                errs.push(format!("{name} must be >= 0"));
+            }
         }
         if self.is_dome() {
             let t = &self.print.tweeter;

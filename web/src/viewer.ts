@@ -30,6 +30,7 @@ const TAG_COLORS: Record<number, number> = {
   5: 0xa9adb2, // outer body
   6: 0x2f6fbf, // cone (enclosure preview)
   7: 0xd95926, // port / passive radiator (enclosure preview)
+  8: 0x141414, // solid cut at export (channel between the legs)
 };
 
 /** Colour for a tag; cabinet BEM meshes use 10+i for cones, 20+j for ports. */

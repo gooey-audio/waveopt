@@ -5,8 +5,8 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
-use super::design::WaveguideDesign;
-use super::shapes::{plate_size, rim_outline};
+use super::design::{BaseKind, WaveguideDesign};
+use super::shapes::{base_floor, plate_size, rim_outline};
 use super::surface::HornSurface;
 use super::symmetry::{detect, Symmetry};
 
@@ -187,6 +187,20 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
                 pw, ph, overall_depth_mm, bed[0], bed[1], bed[2]
             ),
         );
+    }
+
+    let base = &d.print.base;
+    if base.kind != BaseKind::None {
+        let zl = d.depth - d.faceplate.thickness;
+        let below = s.depth_below(0.0, zl) + d.print.wall;
+        let floor = base_floor(d);
+        if below > floor + 0.05 {
+            push(
+                Level::Warn,
+                "base",
+                format!("The horn wall dips {:.1} mm below the base, so the part will not sit flat. Raise the base offset or the faceplate margin.", below - floor),
+            );
+        }
     }
 
     InstantReport {

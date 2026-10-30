@@ -114,6 +114,29 @@ duringExport("/api/export/stl", () => {
     expect(new TextDecoder().decode(stl.slice(0, 80)).trimEnd()).toBe("WaveOpt Studio waveguide (mm)");
   }, 60_000);
 
+  it("joins legs and fills a flat base or plinth without voids", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const design = JSON.parse(wasm.presets_json())[0];
+    const report = async (base: string) => {
+      const d = structuredClone(design);
+      d.print.base = { kind: base };
+      const r = await POST(req("/api/export/stl?split=1", { method: "POST", body: JSON.stringify(d) }));
+      expect(r.status).toBe(200);
+      return JSON.parse(r.headers.get("x-print-report")!);
+    };
+    const none = await report("none");
+    for (const base of ["flat", "plinth", "legs"]) {
+      const rep = await report(base);
+      expect(rep.base).toBe(base);
+      expect(rep.final_volume_cm3).toBeGreaterThan(none.final_volume_cm3 + 20);
+      // Faceplate holes stop at the plate over a base, so the genus can only drop.
+      expect(rep.genus).toBeLessThanOrEqual(none.genus);
+      expect(rep.genus).toBeGreaterThanOrEqual(1);
+    }
+  }, 60_000);
+
   it("refuses enclosures and invalid splits", async () => {
     const { POST } = await import("../../api/export/stl");
     const body = (design: unknown, split = 1) => POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(design) }));
@@ -122,7 +145,7 @@ duringExport("/api/export/stl", () => {
     expect((await body({ name: "x" }, "moulds" as any)).status).toBe(422);
   });
 
-  it("zips halves and quarters with dowel sockets", async () => {
+  it("zips halves and quarters with seam keys", async () => {
     const { POST } = await import("../../api/export/stl");
     const { createRequire } = await import("node:module");
     const { unzipSync } = await import("fflate");
@@ -140,6 +163,7 @@ duringExport("/api/export/stl", () => {
 
       const report = JSON.parse(r.headers.get("x-print-report")!);
       expect(Object.keys(report.parts).sort()).toEqual([...names].sort());
+      expect(report.pins).toMatchObject({ key: "pegs", diameter: 4, depth_each_side: 8, fit: 0.25 });
       expect(report.pins.count).toBeGreaterThan(0);
       expect(report.split).toBe(split);
 
@@ -152,6 +176,70 @@ duringExport("/api/export/stl", () => {
         expect(report.parts[name].fits_bed).toBe(true);
       }
     }
+  }, 120_000);
+
+  it("quarters with each seam key, older designs without print.seam included", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { createRequire } = await import("node:module");
+    const { unzipSync } = await import("fflate");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const preset = JSON.parse(wasm.presets_json())[0];
+
+    const volumes: Record<string, number> = {};
+    for (const key of ["dowels", "pegs", "rail", undefined]) {
+      const design = structuredClone(preset);
+      if (key) design.print.seam = { key };
+      else delete design.print.seam; // a design saved before seam keys existed
+      const r = await POST(req("/api/export/stl?split=4", { method: "POST", body: JSON.stringify(design) }));
+      expect(r.status).toBe(200);
+      const report = JSON.parse(r.headers.get("x-print-report")!);
+      expect(report.pins.key).toBe(key ?? "pegs");
+      expect(report.pins.fit).toBe(0.25);
+      if (key === "rail") {
+        expect(report.rails).toBeGreaterThan(0);
+      } else {
+        expect(report.rails).toBe(0);
+        expect(report.pins.count).toBeGreaterThan(0);
+      }
+      const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+      expect(Object.keys(files).filter((f) => f.endsWith(".stl")).length).toBe(4);
+      for (const [name, part] of Object.entries<any>(report.parts)) {
+        expect(part.valid, name).toBe(true);
+        expect(part.volume_cm3, name).toBeGreaterThan(0);
+      }
+      volumes[key ?? "default"] = Object.values<any>(report.parts).reduce((n, p) => n + p.volume_cm3, 0);
+    }
+    // Pegs fill most of their sockets again; dowel sockets stay empty.
+    expect(volumes.pegs).toBeGreaterThan(volumes.dowels);
+    expect(volumes.default).toBeCloseTo(volumes.pegs, 6);
+  }, 180_000);
+});
+
+duringExport("seam keys (api/_lib/split)", () => {
+  it("places C4 keys by quarter turns with the male side turned along", async () => {
+    const { manifold, buildSolid } = await import("../../api/_lib/print");
+    const { placeKeys, seamSettings } = await import("../../api/_lib/split");
+    const M = await manifold();
+    const design = {
+      rim: { shape: "superellipse", width: 200, height: 200, exponent: 8 },
+      depth: 70,
+      profile: { coverage_mode: "auto", guide_fraction: 0.9, os_k: 0.3, term_s: 0.4, term_s_hv: 0.0, term_n: 4.7 },
+      creases: [{ kind: "signed", harmonic: 4, amplitude_deg: -3, sharpness: 5, phase_deg: 20 }],
+      crease_twist_deg: 45,
+      flutes: { count: 16, depth: 2, sharpness: 2, start: 0, end: 0.9 },
+      faceplate: { hole_count: 8 },
+      print: { wall: 10, driver: { bolt_count: 4, bolt_circle: 76, angle_deg: 45 }, seam: { key: "rail" } },
+    };
+    const { solid } = buildSolid(M, design);
+    const keys = placeKeys(M, solid, ["x", "y"], seamSettings(design), true);
+    solid.delete();
+    expect(keys.rails.x.length).toBe(2);
+    expect(keys.rails.y.length).toBe(2);
+    // y seam: w = -y, x seam: w = +x. The base rail (y seam, x > 0) is male +1,
+    // so the copies on the +y, -x, -y half-seams are +1, -1, -1.
+    const male = (seam: "x" | "y", sign: number) =>
+      keys.rails[seam].find((r) => Math.sign(seam === "y" ? r.points[0][0] : r.points[0][1]) === sign)!.male;
+    expect([male("y", 1), male("x", 1), male("y", -1), male("x", -1)]).toEqual([1, 1, -1, -1]);
   }, 120_000);
 });
 

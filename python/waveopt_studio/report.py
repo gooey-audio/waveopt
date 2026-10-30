@@ -301,7 +301,7 @@ def build(
 
         # ---------------------------------------------------------------- 2. renders
         page += 1
-        fig = _page(plt, "The part", "Rendered from the exported STLs. Quarters exploded to show seams, dowel holes and the 45° driver inserts.")
+        fig = _page(plt, "The part", "Rendered from the exported STLs. Quarters exploded to show seams, seam keys and the 45° driver inserts.")
         full = parts["full"]
         ax = fig.add_axes([0.02, 0.47, 0.4, 0.4], projection="3d")
         _render(ax, [full], ["#9ec5f4"], elev=38, azim=-62)
@@ -316,7 +316,7 @@ def build(
         _render(ax, quarters, [SERIES[0], SERIES[2], SERIES[1], SERIES[3]], elev=40, azim=-62, offsets=offs)
         fig.text(0.47, 0.86, "Quarters 1–4, exploded", fontsize=10, fontweight="bold", color=INK, va="top")
         _wrap(fig, 0.47, 0.13, "Q1 blue (+X +Y), Q2 aqua (−X +Y), Q3 orange (−X −Y), Q4 yellow (+X −Y), viewed from the mouth. "
-              "Driver inserts land in Q1 and Q3. Each quarter carries two faceplate holes; the small holes on the cut faces are the dowel sockets.",
+              "Driver inserts land on the 45° diagonals, one per quarter with the 4-bolt pattern. Each quarter carries two faceplate holes; the pegs, rails and sockets on the cut faces register the seams.",
               width=85, size=8.5, line=0.022)
         _footer(fig, name, page)
         pdf.savefig(fig)
@@ -513,7 +513,9 @@ def build(
 
         # ---------------------------------------------------------------- 9. seams
         page += 1
-        fig = _page(plt, "Seam faces and dowel sockets", "Cut faces at X = 0 (halves and quarters) and Y = 0 (quarters only), drawn to scale. Circles are the Ø3.2 mm dowel sockets.")
+        seam_kit = kit.get("seam", {"key": "dowels"})
+        key_name = {"pegs": "pegs", "rail": "rails", "dowels": "dowels"}[seam_kit["key"]]
+        fig = _page(plt, f"Seam faces and {key_name}", f"Cut faces at X = 0 (halves and quarters) and Y = 0 (quarters only), drawn to scale. Circles are the Ø{seam_kit.get('diameter', 3.2):g} mm pegs or sockets; lines are rails.")
         from . import split as _split
 
         for k, (seam, label, axis) in enumerate((("x", "X = 0 seam", "Y (mm)"), ("y", "Y = 0 seam", "X (mm)"))):
@@ -532,10 +534,15 @@ def build(
                 u, v, _w = rot @ np.asarray(pin["center"])
                 ax.add_patch(plt.Circle((u, v), pin["diameter"] / 2, fill=False, color=SERIES[1], lw=1.6))
                 ax.annotate(f"{u:+.0f}, z {v:.0f}", (u, v), xytext=(0, 9), textcoords="offset points", ha="center", fontsize=7, color=INK2)
+            for rail in (q for q in kit.get("rails", []) if q["seam"] == seam):
+                uv = np.asarray([rot @ np.asarray(c) for c in rail.get("points", [])])
+                if len(uv):
+                    ax.plot(uv[:, 0], uv[:, 1], color=SERIES[1], lw=2.4)
             ax.set_aspect("equal")
             ax.set_xlabel(axis)
             ax.set_ylabel("Z (mm)")
-            ax.set_title(f"{label}: {sum(q['seam'] == seam for q in kit['pins'])} dowels")
+            n_rails = sum(q["seam"] == seam for q in kit.get("rails", []))
+            ax.set_title(f"{label}: {sum(q['seam'] == seam for q in kit['pins'])} {'pegs' if seam_kit['key'] == 'pegs' else 'dowels'}" + (f", {n_rails} rails" if n_rails else ""))
         _footer(fig, name, page)
         pdf.savefig(fig)
         plt.close(fig)
@@ -564,8 +571,15 @@ def build(
         n_y = sum(p["seam"] == "y" for p in pins)
         fig.text(0.05, y, "Hardware", fontsize=11, fontweight="bold", color=INK, va="top")
         y -= 0.033
+        seam_kit = kit.get("seam", {"key": "dowels", "fit": 0.0})
+        if seam_kit["key"] == "dowels":
+            keys = f"{len(pins)} dowel pins Ø{pin_d:g} × {pin_l:g} mm (steel, or filament for a looser fit): {n_x} across the X = 0 seam (halves and quarters), {n_y} across Y = 0 (quarters only). Sockets are Ø{pin_d + 2 * seam_kit['fit']:g} mm × {pin_l / 2:g} mm deep per side."
+        elif seam_kit["key"] == "pegs":
+            keys = f"No pins needed: {len(pins)} printed pegs Ø{pin_d:g} mm ({n_x} on X = 0, {n_y} on Y = 0) drop into sockets with {seam_kit['fit']:g} mm clearance, so the parts cannot slide while clamped. Trim a tight peg with a knife."
+        else:
+            keys = f"No pins needed: printed tongue-and-groove rails ({len(kit.get('rails', []))} in all, {seam_kit.get('rail_width', 6):g} mm wide) lock each seam in every direction{f', plus {len(pins)} pegs where a seam was too short for a rail' if pins else ''}."
         hw = [
-            f"{len(pins)} dowel pins Ø{pin_d - 0.2:g} × {pin_l:g} mm (steel, or 1.75 mm filament for a looser fit): {n_x} across the X = 0 seam (halves and quarters), {n_y} across Y = 0 (quarters only). Holes are Ø{pin_d:g} mm × {pin_l / 2:g} mm deep per side; run a {pin_d:g} mm drill through them if the print is tight.",
+            keys,
             f"{drv['bolt_count']} × M6 heat-set inserts (Ø{drv['hole_diameter']:g} mm holes, {drv['hole_depth']:g} mm deep) and M6 bolts for the driver. Install them after gluing.",
             f"{fp['hole_count']} × M4 or #8 countersunk screws through the faceplate into the baffle.",
             "Glue: 5-minute or 30-minute epoxy (PLA or PETG), or medium CA for PLA.",
@@ -578,7 +592,7 @@ def build(
         ps = [
             "PLA or PETG, 0.2 mm layers (0.12–0.16 mm for a smoother horn), 4 walls, 5 top/bottom layers, 20% gyroid infill.",
             "Orientation: as exported (mouth up, rear plate on the bed). The horn is self-supporting.",
-            "Supports: tree supports only under the flat faceplate ledge (outside, non-acoustic). Block supports inside the horn.",
+            "Supports: tree supports only on the outside (the faceplate ledge, and the slim outer body when Printing > Max overhang is above 45°). Block supports inside the horn. Quarters can also lie on a cut face.",
             "Two quarters per plate. Four at once does not fit with clearance.",
         ]
         for s in ps:
@@ -587,11 +601,11 @@ def build(
         fig.text(x2, y2, "Assembly", fontsize=11, fontweight="bold", color=INK, va="top")
         y2 -= 0.033
         steps = [
-            "Remove supports and dry-fit all four quarters with pins. Lightly sand cut faces flat.",
+            "Remove supports and dry-fit all four quarters on their pegs, rails or pins. Lightly sand cut faces flat.",
             "Glue Q1 + Q4 (right half) and Q2 + Q3 (left half), then the two halves. Clamp face-down on a flat surface so the faceplate front stays coplanar.",
             "Before the glue sets, check the throat bore is round with a 25 mm dowel or the driver itself.",
             "Fill and sand the seams inside the horn flush, especially near the throat where they matter most acoustically.",
-            "Sand the rear driver face flat across the seams, then fit the M6 inserts (quarters 1 and 3) and bolt on the driver with its gasket.",
+            "Sand the rear driver face flat across the seams, then fit the M6 inserts and bolt on the driver with its gasket.",
         ]
         for i, s in enumerate(steps, 1):
             y2 = _wrap(fig, x2, y2, f"{i}. {s}", width=64, size=8.5, line=0.022)

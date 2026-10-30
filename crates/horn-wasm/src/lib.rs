@@ -69,7 +69,7 @@ pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue
         return Err(JsValue::from_str(&e.join("; ")));
     }
     let p = print_body(&d, &MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)));
-    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes })))
+    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts })))
 }
 
 /// The BEM body that the solver sees (reduced by symmetry).

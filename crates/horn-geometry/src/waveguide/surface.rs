@@ -200,6 +200,28 @@ impl HornSurface {
         [r * theta.cos(), r * theta.sin(), z]
     }
 
+    /// Deepest point of the horn cavity below the axis (mm, positive) over
+    /// `z0..z1`: max r(z, θ)·|sin θ| on the lower half. The bore (r0) below
+    /// the throat.
+    pub fn depth_below(&self, z0: f64, z1: f64) -> f64 {
+        let n_theta = 96;
+        let n_z = (((z1 - z0) / 0.5).ceil() as usize).max(1);
+        let mut out: f64 = 0.0;
+        for i in 0..=n_z {
+            let z = z0 + (z1 - z0) * i as f64 / n_z as f64;
+            if z <= 0.0 {
+                out = out.max(self.r0);
+                continue;
+            }
+            let z = z.min(self.length);
+            for k in 0..n_theta {
+                let theta = std::f64::consts::PI * (1.0 + (k as f64 + 0.5) / n_theta as f64);
+                out = out.max(self.radius(z, theta) * -theta.sin());
+            }
+        }
+        out
+    }
+
     /// Wall angle from the axis (radians) in the meridian plane.
     pub fn wall_angle(&self, z: f64, theta: f64) -> f64 {
         let h = 1e-4 * self.length;
