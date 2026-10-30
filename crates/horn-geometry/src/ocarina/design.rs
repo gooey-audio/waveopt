@@ -110,8 +110,15 @@ pub struct Hole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Scale {
+    /// Ionian.
     Major,
+    /// Aeolian.
     NaturalMinor,
+    Dorian,
+    Phrygian,
+    Lydian,
+    Mixolydian,
+    Locrian,
     MajorPentatonic,
     MinorPentatonic,
     Chromatic,

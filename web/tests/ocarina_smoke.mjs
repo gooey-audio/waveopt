@@ -77,6 +77,17 @@ await page.waitForTimeout(300);
 const p2 = await pred();
 check(p2.max_error < 16, `Auto-tune restores pitch (worst ${p2.max_error.toFixed(1)} c)`);
 
+// Modes: the English 4-hole chart follows the scale.
+for (const [mode, note] of [["lydian", "F#5"], ["mixolydian", "Bb5"]]) {
+  await row("Scale").locator("select").selectOption(mode);
+  await page.click("text=Auto-tune");
+  await page.waitForTimeout(300);
+  const pm = await pred();
+  check(pm.notes.some((n) => n.note === note) && pm.max_error < 16, `${mode}: ${pm.notes.map((n) => n.note).join(" ")} (worst ${pm.max_error.toFixed(1)} c)`);
+  if (mode === "lydian") await page.screenshot({ path: `${out}/ocarina-01b-lydian.png` });
+}
+await row("Scale").locator("select").selectOption("major");
+
 // Six holes, two of them thumbs, one hole per note.
 await row("Fingering").locator("select").selectOption("linear");
 await setNum("Count", 6);

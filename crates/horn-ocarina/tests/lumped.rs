@@ -169,3 +169,16 @@ fn english_chart_uses_four_holes() {
     assert_eq!(p.notes[7].note, "C6");
     let _ = cents(1.0, 1.0);
 }
+
+#[test]
+fn lydian_and_mixolydian_tune() {
+    use horn_geometry::ocarina::design::Scale;
+    for p in [presets::pendant4(), presets::pendant6(), presets::inline7()] {
+        let tol = if p.tuning.chart == Chart::English4 { 14.0 } else { 4.0 };
+        for s in [Scale::Lydian, Scale::Mixolydian] {
+            let mut d = p.clone();
+            d.tuning.scale = s;
+            assert_tuned(&d, tol);
+        }
+    }
+}
