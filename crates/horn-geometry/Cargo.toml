@@ -9,4 +9,6 @@ serde.workspace = true
 nalgebra = { workspace = true, features = ["serde-serialize"] }
 thiserror.workspace = true
 log.workspace = true
+
+[dev-dependencies]
 serde_json.workspace = true

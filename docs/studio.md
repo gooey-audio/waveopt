@@ -90,7 +90,7 @@ Two other pieces deploy alongside the static site:
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
 | Geometry, 3D view, instant checks, profile editor, design links | Cabinet BEM, uploaded cabinets |
-| **Export STL**: whole body, halves and quarters (holes and dowels) | Reference horns, mesh imports |
+| **Export STL**: whole body, halves and quarters (holes and seam keys) | Reference horns, mesh imports |
 | **Simulate** (waveguides, Quick and Full) in the browser | BEAT CPU and the RunPod GPU |
 | **Suggest tweaks** in the browser | |
 | Enclosure lumped model | |
@@ -98,7 +98,7 @@ Two other pieces deploy alongside the static site:
 
 **Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
 from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime), the
-mounting holes cut with `manifold3d`, and for `split=2|4` the seam cuts and dowel sockets of
+mounting holes cut with `manifold3d`, and for `split=2|4` the seam cuts and seam keys of
 `split.py`, zipped. Pin counts, part sizes and part volumes match a local export. `split=mould`
 zips a TPU concrete-casting mould (a core and two bolted halves; see [tpu-mould.md](tpu-mould.md)),
 built by `api/_lib/mould.ts` here and `mould.py` locally.
@@ -169,6 +169,18 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
 6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact.
 7. **ES-800-like (parametric).** An editable stand-in for Joseph Crowe's ES-800 bi-radial horn. It uses the published 300×152 mm outline and the 1" throat on 4 × M6 / 76 mm, and is the closest fit of this family to the real horn's simulated beamwidth. For exact comparison use the real-geometry reference (see Reference horns; needs blob access).
 8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
+
+### More starting points
+
+These presets reuse the same model. They are starting points, not tuned designs; see the benchmark table in `docs/benchmarks.md`.
+
+| Preset | What it is |
+|---|---|
+| Biradial · flat bottom | The ES-800 stand-in with a 6 mm flange, 4 × M6 on 76.2 mm at 45° and **Printing → Base** set to *Flat bottom*, so it sits on top of a cabinet. |
+| Round deep · JMLC-like | A 220 mm round, 110 mm deep horn with a rolled-back mouth (80° manual coverage, k = 1.2, s = 0.8, n = 4). |
+| Elliptical shallow · SEOS-like | A 300 × 230 superellipse (exponent 2.4), 70 mm deep, 100° × 80°. |
+| Narrow PA 60°×40° | A 200 × 130 rectangle, 120 mm deep, for narrow PA-style coverage. |
+| C4 · Square Twister, C4 · Cross Ribs | The C4 example designs from `examples/designs/` as presets: four identical quarters, so one print or mould file serves every quadrant. |
 
 ### Symmetry and cost
 
@@ -328,11 +340,22 @@ same candidates as the native explorer.
 The printable solid prints with the rear plate on the bed and the mouth up:
 
 - The horn cavity is a bowl, so it is support-free when the wall flares monotonically (the instant checks flag pinches).
-- The outer body grows at ≤ 45° to the faceplate and keeps `print.wall` of material around the cavity.
-- A driver boss carries blind holes for heat-set inserts (default 2 × M6 on a 76.2 mm circle).
-- The flat ledge under the faceplate is the only overhang, and it is non-acoustic. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.
+- The outer body is a shell at least `print.wall` thick around the cavity. The wall is measured along the meridian (a ball offset), so it holds where the flare turns towards the faceplate.
+- **Printing → Max overhang** (`print.max_overhang_deg`, 45–90°, default 90) sets how steeply the body may step outward per layer. At 90° the shell follows the horn and the rear footprint is just the driver boss (about Ø92 mm for a 1" driver, instead of up to 175 mm for a wide part). A whole-body print then needs supports on the outer, non-acoustic surface, and the print report says so; print halves or quarters on a cut face to avoid them. At 45° the body grows out to the faceplate and prints support-free, as before.
+- A driver boss carries blind holes for heat-set inserts and tapers into the body at 45°. The default is the standard 1" pattern, 4 × M6 on a 76.2 mm circle at 45°: the bolts stay off the quarter seams, and a two-bolt driver such as the DE250 uses two of the four holes. **Printing → Driver pattern** fills in other common flanges (2-bolt 76.2 mm, 3-bolt 57 mm, 4-bolt 101.6 mm for 1.4"/2" drivers).
+- The flat ledge under the faceplate needs supports, on a non-acoustic surface only. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.
 
-The holes are cut with `manifold3d` booleans at export.
+The holes are cut with `manifold3d` booleans at export. The print report includes `rear_footprint_mm`, the size of the rear face on the bed.
+
+### Sitting on a cabinet: flat bottom, plinth, legs
+
+A waveguide that sits on top of a cabinet rather than in a baffle needs something under its rear. **Printing → Base** (`print.base`) adds it. The floor is the faceplate's bottom edge, lowered by `offset`.
+
+- *Flat bottom* fills the lower half of the outer body down to the floor, between the body's sides, so the underside is flat and in line with the faceplate. The fill reaches 0.2 mm below the faceplate edge, so the body carries the weight.
+- *Plinth* is the same fill, limited to a central band `width` wide (default 60% of the faceplate) and optionally `length` long from the bed face.
+- *Legs* are the plinth with a channel cut out between two legs `width` wide (default 20 mm) and `leg_spacing` apart (default: under the edges of the rear face). The channel's ceiling stays 0.8 mm under the body, so it never touches the shell. The preview shows the channel in black; it is cut at export.
+
+All three start on the bed face, so a mouth-up print needs no extra supports, and they are part of the solid that the splitter cuts. The instant checks warn when the horn wall dips below the floor (raise the offset or the faceplate margin). With a base, the faceplate holes stop just behind the plate instead of running through the base. A separate outrigger base plate (as used under the ES-800) is not included.
 
 ### Dome tweeter mount
 
@@ -354,9 +377,15 @@ In the simulation the source becomes a spherical-cap dome (`dome_diameter` inclu
 
 ### Split kits and identical quadrants
 
-`export --split 2|4|kit` cuts the body on the x = 0 and y = 0 planes, with matching dowel holes across each seam. Each seam gets its own dowel positions, so the parts differ.
+`export --split 2|4|kit` cuts the body on the x = 0 and y = 0 planes, with registration keys across each seam so the parts cannot slide while the glue sets. **Printing → Seam keys** (`print.seam`) chooses them:
 
-In the Studio, the selector next to **Export STL** chooses *Whole*, *Halves* or *Quarters* (it is remembered per browser). Halves and quarters download as a zip of STLs with 3.2 mm × 8 mm dowel sockets, and the toast reports the largest part and whether every part fits **Printing → Bed**. Quarters of a C4 design (below) get dowels by quarter turns automatically, so all four parts are identical. Keep driver bolts and faceplate holes off the seams (for example, rotate the bolt pattern by 45°), or the cut runs through them.
+- *Printed pegs* (default): pegs Ø`pin_diameter` × `pin_depth` with a 0.8 mm chamfered tip on one face, sockets with `fit` clearance (default 0.25 mm) on the other. No loose hardware.
+- *Tongue & groove rail*: one curved rail per half-seam along the thickest part of the section (boss into the flare), `rail_width` wide and `rail_depth` high, in a closed groove. Because it curves, it resists sliding in every direction. A seam too short for a rail (under 3 × `rail_width`) falls back to pegs, with a note in the report.
+- *Dowel sockets*: blind sockets on both faces for loose pins, as before, now with the `fit` clearance.
+
+`per_side` keys go on each side of the axis per seam (fewer where the seam is thin). Each seam gets its own positions, so the parts differ. The export report has `pins: {key, count, diameter, depth_each_side, fit}` and `rails`.
+
+In the Studio, the selector next to **Export STL** chooses *Whole*, *Halves* or *Quarters* (it is remembered per browser). Halves and quarters download as a zip of STLs, and the toast reports the largest part, the keys and whether every part fits **Printing → Bed**. Quarters of a C4 design (below) get their keys by quarter turns automatically, so all four parts are identical (pegs on one cut face of every quarter, sockets on the other). Keep driver bolts and faceplate holes off the seams (the default 45° bolt pattern does), or the cut runs through them.
 
 A design that is unchanged by a 90° turn about the axis (C4) has four identical quadrants: print one master, make one mold, cast it four times (for example, in concrete). A design is C4 when it has:
 
@@ -366,13 +395,13 @@ A design that is unchanged by a 90° turn about the axis (C4) has four identical
 - a flute count divisible by 4
 - faceplate holes and driver bolts in multiples of 4, all off the seams. Use 12 holes on rounded-rectangle plates, because 8 puts four of them on the seams.
 
-`export --split kit --c4` places the dowels on one half-seam and copies them by quarter turns. The report adds two checks: `quadrant_mismatch` (quarters 2–4 turned back onto quarter 1) and `seam_mismatch` (the two cut faces of a quarter). Both are relative and about 0.005 for a C4 body; the remainder is mesh faceting. `scripts/dev/c4_search.py` searches C4 design families, and `scripts/dev/c4_gallery.py` and `c4_shots.mjs` build a gallery and screenshots from the results.
+`export --split kit --c4` places the keys on one half-seam and copies them by quarter turns. The report adds two checks: `quadrant_mismatch` (quarters 2–4 turned back onto quarter 1) and `seam_mismatch` (the two cut faces of a quarter). Both are relative and about 0.005 for a C4 body; the remainder is mesh faceting. `scripts/dev/c4_search.py` searches C4 design families, and `scripts/dev/c4_gallery.py` and `c4_shots.mjs` build a gallery and screenshots from the results.
 
 ### Validation pair: C4 · Cross Ribs and Cross Ribs Mini
 
-**C4 · Cross Ribs** (`examples/designs/c4-cross-ribs.json`) was the first design printed and measured. Its faceplate is 267 mm across, so it prints as four quarters on a 256 mm bed. **C4 · Cross Ribs Mini** (`c4-cross-ribs-mini.json`) is the same design scaled 0.75× around the same 1" throat, driver plate, faceplate and baffle box: a 173 mm rim, 68.5 mm deep, and a 209 × 209 × 89 mm one-piece print. Both are presets.
+**C4 · Cross Ribs** (`examples/designs/c4-cross-ribs.json`) was the first design printed and measured. Its faceplate is 267 mm across, so it prints as four quarters on a 256 mm bed. **C4 · Cross Ribs Mini** (`c4-cross-ribs-mini.json`) is the same preset scaled 0.75× around the same 1" throat, driver plate, faceplate and baffle box: a 173 mm rim, 68.5 mm deep, and a 209 × 209 × 89 mm one-piece print. Both are presets.
 
-Measuring both in the same box tests whether the BEM tracks size. In the Full solve, pattern control moves from about 0.9–1.0 kHz to about 2.4 kHz, and the Mini widens to 113–119° at 1.3–2 kHz before settling at about 91°.
+Measuring both in the same box tests whether the BEM tracks size. In the Full solve (327 × 387 mm box), pattern control moves from about 0.7–0.9 kHz to about 2.1–2.4 kHz, and the Mini widens to about 145° around 1.5 kHz before settling near 90–95°.
 
 ### TPU concrete-casting mould
 

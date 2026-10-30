@@ -1,7 +1,7 @@
 // Hosted STL export: a port of python/waveopt_studio/export.py and split.py.
 //
 // The print body comes from horn-wasm (the same Rust code the local studio
-// shells out to via `horn-cli`), mounting holes and dowel sockets are cut with
+// shells out to via `horn-cli`), mounting holes and seam keys are cut with
 // manifold3d, and the bytes match a local export. split=1 streams one STL;
 // split=2/4 stream a zip of halves or quarters; split=mould streams a zip of
 // the TPU concrete-casting mould (api/_lib/mould.ts).

@@ -31,7 +31,7 @@ import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type F
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
-import { Viewer, type ViewMode } from "./viewer";
+import { Viewer, type MeshData, type ViewMode } from "./viewer";
 
 type Kind = "waveguide" | "enclosure";
 
@@ -249,7 +249,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "print.driver.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -447,6 +447,30 @@ function buildCreases() {
   add("+ Petals", { kind: "signed", harmonic: 6, amplitude_deg: -5, sharpness: 1.5, phase_deg: 0 }, "Six-petal flower");
   creaseHost.appendChild(btns);
   syncInputs();
+}
+
+/** Draw the solids cut at export (the channel between the legs) in dark, like the holes. */
+function withCuts(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[]): MeshData {
+  if (!legs.length) return mesh;
+  const nv = legs.reduce((n, l) => n + l.vertices.length, 0);
+  const nt = legs.reduce((n, l) => n + l.triangles.length, 0);
+  const positions = new Float32Array(mesh.positions.length + 3 * nv);
+  const indices = new Uint32Array(mesh.indices.length + 3 * nt);
+  const tags = new Uint8Array(mesh.tags.length + nt);
+  positions.set(mesh.positions);
+  indices.set(mesh.indices);
+  tags.set(mesh.tags);
+  let v = mesh.positions.length / 3, at = mesh.indices.length, t = mesh.tags.length;
+  for (const l of legs) {
+    positions.set(l.vertices.flat(), 3 * v);
+    for (const tri of l.triangles) {
+      indices.set([tri[0] + v, tri[1] + v, tri[2] + v], at);
+      at += 3;
+      tags[t++] = 8; // cut
+    }
+    v += l.vertices.length;
+  }
+  return { positions, indices, tags };
 }
 
 function syncInputs() {
@@ -663,7 +687,7 @@ function render(fine: boolean) {
       const detail = fine && !dragging ? 1 : 2.4;
       const m = print_mesh(json, detail);
       const info = JSON.parse(m.info);
-      viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, info.holes);
+      viewer.show(withCuts({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? []), info.holes);
       results.renderPrint(info.report);
       $("mesh-info").textContent = `${(m.indices.length / 3).toLocaleString()} tris · ${(performance.now() - t0).toFixed(0)} ms`;
       m.free();
@@ -1065,7 +1089,9 @@ async function main() {
         const largest = parts.reduce((a, p) => (p.size_mm[0] * p.size_mm[1] > a.size_mm[0] * a.size_mm[1] ? p : a));
         const fit = parts.every((p) => p.fits_bed !== false) ? "all fit the bed" : "some parts are too big for the bed";
         const same = rep.c4 ? " · identical quarters" : "";
-        toast(`${parts.length} parts ready (zip): largest ${mm(largest.size_mm)} mm · ${rep.pins?.count} dowels · ${fit}${same}`, 7000);
+        const n = rep.pins?.count ?? 0;
+        const keys = rep.pins?.key === "rail" ? `${rep.rails ?? 0} rails${n ? ` + ${n} pegs` : ""}` : `${n} ${rep.pins?.key === "dowels" ? "dowel sockets" : "pegs"}`;
+        toast(`${parts.length} parts ready (zip): largest ${mm(largest.size_mm)} mm · ${keys} · ${fit}${same}`, 7000);
       }
     } catch (e: any) {
       toast(`Export failed: ${e.message}`);

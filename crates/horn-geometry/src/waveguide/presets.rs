@@ -19,7 +19,12 @@ pub fn all() -> Vec<WaveguideDesign> {
         compact_xs(),
         dome_tweeter_round(),
         es800_approx(),
-        cross_ribs(),
+        biradial_flat(),
+        round_deep(),
+        elliptical_shallow(),
+        narrow_pa(),
+        square_twister_c4(),
+        cross_ribs_c4(),
         cross_ribs_mini(),
     ]
 }
@@ -267,6 +272,169 @@ pub fn es800_approx() -> WaveguideDesign {
     }
 }
 
+/// The ES-800 stand-in with a flat underside in line with the faceplate's
+/// bottom edge, to sit on top of a cabinet. The slim shell body keeps the
+/// rear down to the driver boss.
+pub fn biradial_flat() -> WaveguideDesign {
+    let mut d = es800_approx();
+    d.name = "Biradial · flat bottom".into();
+    d.faceplate.margin = 6.0;
+    d.faceplate.corner_radius = 12.0;
+    d.print.max_overhang_deg = 90.0;
+    d.print.driver = DriverMount { bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0, ..DriverMount::default() };
+    d.print.base = Base { kind: BaseKind::Flat, ..Base::default() };
+    d
+}
+
+/// Deep round horn with a rolled-back mouth, in the spirit of the JMLC /
+/// Le Cléac'h profiles (not that formula). Starting point only: the
+/// termination was eased from s = 1.3, n = 2.5 (Quick score 47) to
+/// s = 0.8, n = 4 (55).
+pub fn round_deep() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Round deep · JMLC-like".into(),
+        rim: Rim { shape: RimShape::Oval, width: 220.0, height: 220.0, corner_radius: 0.0, exponent: 2.0 },
+        depth: 110.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Manual,
+            coverage_h_deg: 80.0,
+            coverage_v_deg: 80.0,
+            os_k: 1.2,
+            term_s: 0.8,
+            term_s_hv: 0.0,
+            term_n: 4.0,
+            term_q: 0.996,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 2.0 },
+        ..base()
+    })
+}
+
+/// Wide, shallow elliptical guide in the spirit of the SEOS family.
+pub fn elliptical_shallow() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Elliptical shallow · SEOS-like".into(),
+        rim: Rim { shape: RimShape::Superellipse, width: 300.0, height: 230.0, corner_radius: 0.0, exponent: 2.4 },
+        depth: 70.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Manual,
+            coverage_h_deg: 100.0,
+            coverage_v_deg: 80.0,
+            os_k: 1.5,
+            term_s: 0.6,
+            term_s_hv: 0.0,
+            term_n: 4.0,
+            ..Profile::default()
+        },
+        creases: vec![],
+        ..base()
+    })
+}
+
+/// Narrow-pattern rectangular horn for PA-style 60° × 40° coverage.
+pub fn narrow_pa() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Narrow PA 60°×40°".into(),
+        rim: Rim { shape: RimShape::Rectangle, width: 200.0, height: 130.0, corner_radius: 10.0, exponent: 4.0 },
+        depth: 120.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Manual,
+            coverage_h_deg: 60.0,
+            coverage_v_deg: 40.0,
+            os_k: 0.8,
+            term_s: 0.5,
+            term_s_hv: 0.1,
+            term_n: 4.0,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.3, rate: 3.0 },
+        ..base()
+    })
+}
+
+fn c4_print(wall: f64) -> Print {
+    Print {
+        wall,
+        rear_thickness: 20.0,
+        driver: DriverMount { bolt_count: 4, bolt_circle: 76.0, hole_diameter: 8.0, hole_depth: 14.0, angle_deg: 45.0, ..DriverMount::default() },
+        ..Print::default()
+    }
+}
+
+/// Square superellipse with twisted creases and flutes: four identical
+/// quarters (C4), so one print file serves every quadrant
+/// (`examples/designs/c4-square-twister.json`).
+pub fn square_twister_c4() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "C4 · Square Twister".into(),
+        rim: Rim { shape: RimShape::Superellipse, width: 211.01, height: 211.01, corner_radius: 0.0, exponent: 12.0 },
+        depth: 66.637,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 100.0,
+            coverage_v_deg: 100.0,
+            guide_fraction: 0.862,
+            os_k: 0.209,
+            term_s: 0.746,
+            term_s_hv: 0.0,
+            term_n: 5.994,
+            term_q: 0.995,
+        },
+        creases: vec![CreaseLayer { kind: CreaseKind::Signed, harmonic: 4, amplitude_deg: -3.01, sharpness: 8.032, phase_deg: 21.0 }],
+        crease_twist_deg: 47.98,
+        morph: Morph { fixed_part: 0.0, rate: 2.049 },
+        flutes: Flutes { count: 16, depth: 3.011, sharpness: 2.0, start: 0.0, end: 0.92, phase_deg: 0.0 },
+        faceplate: Faceplate { margin: 18.0, thickness: 12.0, corner_radius: 12.0, hole_count: 8, hole_diameter: 5.5, hole_inset: 9.0, countersink: true },
+        print: c4_print(12.0),
+        ..base()
+    })
+}
+
+/// Square rim with four sharp cross ribs and flutes, C4 like the Square
+/// Twister (`examples/designs/c4-cross-ribs.json`).
+pub fn cross_ribs_c4() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "C4 · Cross Ribs".into(),
+        rim: Rim { shape: RimShape::Rectangle, width: 230.629, height: 230.629, corner_radius: 9.684, exponent: 12.0 },
+        depth: 91.267,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 100.0,
+            coverage_v_deg: 100.0,
+            guide_fraction: 0.953,
+            os_k: 0.2,
+            term_s: 0.353,
+            term_s_hv: 0.0,
+            term_n: 2.936,
+            term_q: 0.995,
+        },
+        creases: vec![CreaseLayer { kind: CreaseKind::Peaks, harmonic: 4, amplitude_deg: -5.468, sharpness: 6.337, phase_deg: 0.0 }],
+        crease_twist_deg: 0.0,
+        morph: Morph { fixed_part: 0.0, rate: 3.345 },
+        flutes: Flutes { count: 8, depth: 4.331, sharpness: 1.5, start: 0.0, end: 0.92, phase_deg: 22.5 },
+        faceplate: Faceplate { margin: 18.0, thickness: 12.0, corner_radius: 12.0, hole_count: 12, hole_diameter: 5.5, hole_inset: 9.0, countersink: true },
+        print: c4_print(12.0),
+        ..base()
+    })
+}
+
+/// Cross Ribs scaled 0.75× around the same 1" throat, driver plate and
+/// baffle box: a 209 mm one-piece print on a 256 mm bed, to check the BEM
+/// against a second size (`examples/designs/c4-cross-ribs-mini.json`).
+pub fn cross_ribs_mini() -> WaveguideDesign {
+    let mut d = cross_ribs_c4();
+    d.name = "C4 · Cross Ribs Mini".into();
+    d.rim.width = 173.0;
+    d.rim.height = 173.0;
+    d.rim.corner_radius = 7.3;
+    d.depth = 68.5;
+    d.flutes.depth = 3.25;
+    d
+}
+
 /// Sculptural starting points, not acoustically optimized designs.
 pub fn petal() -> WaveguideDesign {
     let mut d = round_os();
@@ -300,22 +468,6 @@ pub fn shell() -> WaveguideDesign {
     d.organic.width_taper = -0.6;
     d.creases[0].amplitude_deg = -4.0;
     d
-}
-
-/// C4 Cross Ribs, the first printed and measured design (quartered to fit a
-/// 256 mm bed). The JSON in examples/designs is the source of truth.
-pub fn cross_ribs() -> WaveguideDesign {
-    example(include_str!("../../../../examples/designs/c4-cross-ribs.json"))
-}
-
-/// Cross Ribs scaled 0.75× around the same 1" throat and baffle box: a
-/// one-piece print (209 mm plate) to check the BEM against a second size.
-pub fn cross_ribs_mini() -> WaveguideDesign {
-    example(include_str!("../../../../examples/designs/c4-cross-ribs-mini.json"))
-}
-
-fn example(json: &str) -> WaveguideDesign {
-    serde_json::from_str(json).expect("examples/designs JSON parses")
 }
 
 fn base() -> WaveguideDesign {

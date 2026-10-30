@@ -1,82 +1,127 @@
 {
-  "throat": {
-    "diameter": 25.4,
-    "angle_deg": 0
-  },
-  "rim": {
-    "shape": "rectangle",
-    "width": 173.0,
-    "height": 173.0,
-    "corner_radius": 7.3,
-    "exponent": 12
-  },
-  "depth": 68.5,
-  "profile": {
-    "coverage_mode": "auto",
-    "coverage_h_deg": 100,
-    "coverage_v_deg": 100,
-    "guide_fraction": 0.953,
-    "os_k": 0.2,
-    "term_s": 0.353,
-    "term_s_hv": 0.0,
-    "term_n": 2.936,
-    "term_q": 0.995
-  },
+  "crease_twist_deg": 0.0,
   "creases": [
     {
-      "kind": "peaks",
-      "harmonic": 4,
       "amplitude_deg": -5.468,
-      "sharpness": 6.337,
-      "phase_deg": 0
+      "harmonic": 4,
+      "kind": "peaks",
+      "phase_deg": 0.0,
+      "sharpness": 6.337
     }
   ],
-  "crease_twist_deg": 0,
-  "morph": {
-    "fixed_part": 0,
-    "rate": 3.345
+  "depth": 68.5,
+  "faceplate": {
+    "corner_radius": 12.0,
+    "countersink": true,
+    "hole_count": 12,
+    "hole_diameter": 5.5,
+    "hole_inset": 9.0,
+    "margin": 18.0,
+    "thickness": 12.0
   },
   "flutes": {
     "count": 8,
     "depth": 3.25,
-    "sharpness": 1.5,
-    "start": 0,
     "end": 0.92,
-    "phase_deg": 22.5
+    "phase_deg": 22.5,
+    "sharpness": 1.5,
+    "start": 0.0
   },
-  "faceplate": {
-    "margin": 18,
-    "thickness": 12,
-    "corner_radius": 12,
-    "hole_count": 12,
-    "hole_diameter": 5.5,
-    "hole_inset": 9,
-    "countersink": true
+  "morph": {
+    "fixed_part": 0.0,
+    "rate": 3.345
   },
   "mount": {
-    "mode": "baffle",
-    "baffle_width": 296.629,
-    "baffle_height": 318,
-    "box_depth": 240,
-    "edge_radius": 12,
-    "axis_offset_y": 0
+    "axis_offset_y": 0.0,
+    "baffle_height": 387.0,
+    "baffle_width": 327.0,
+    "box_depth": 240.0,
+    "edge_radius": 12.0,
+    "mode": "baffle"
+  },
+  "name": "C4 \u00b7 Cross Ribs Mini",
+  "organic": {
+    "curve": "sweep",
+    "enabled": false,
+    "flow": 0.0,
+    "petal_count": 6,
+    "petal_depth": 0.0,
+    "petal_roundness": 1.0,
+    "progression": 1.0,
+    "swell_position": 0.55,
+    "swell_width": 1.0,
+    "symmetry": "mirrored",
+    "width_taper": 0.0
   },
   "print": {
-    "wall": 12,
-    "rear_thickness": 20,
-    "ledge": "flat",
-    "driver": {
-      "bolt_count": 4,
-      "bolt_circle": 76.0,
-      "hole_diameter": 8,
-      "hole_depth": 14,
-      "angle_deg": 45
+    "base": {
+      "kind": "none",
+      "leg_spacing": 0.0,
+      "length": 0.0,
+      "offset": 0.0,
+      "width": 0.0
     },
     "bed": [
-      256,
-      256,
-      256
-    ]
+      256.0,
+      256.0,
+      256.0
+    ],
+    "driver": {
+      "angle_deg": 45.0,
+      "bolt_circle": 76.0,
+      "bolt_count": 4,
+      "hole_depth": 14.0,
+      "hole_diameter": 8.0,
+      "kind": "compression"
+    },
+    "ledge": "flat",
+    "max_overhang_deg": 90.0,
+    "rear_thickness": 20.0,
+    "seam": {
+      "fit": 0.25,
+      "key": "pegs",
+      "per_side": 3,
+      "pin_depth": 8.0,
+      "pin_diameter": 4.0,
+      "rail_depth": 4.0,
+      "rail_width": 6.0
+    },
+    "tweeter": {
+      "clearance": 0.3,
+      "dome_diameter": 30.0,
+      "dome_height": 6.0,
+      "dome_recess": 1.5,
+      "faceplate_diameter": 104.0,
+      "land": 2.0,
+      "pocket_depth": 4.0,
+      "screw_angle_deg": 90.0,
+      "screw_circle": 92.0,
+      "screw_count": 3,
+      "screw_depth": 8.0,
+      "screw_diameter": 2.5
+    },
+    "wall": 12.0
   },
-  "name": "C4 \u00b7 Cross Ribs Mini"
+  "profile": {
+    "coverage_h_deg": 100.0,
+    "coverage_mode": "auto",
+    "coverage_v_deg": 100.0,
+    "guide_fraction": 0.953,
+    "os_k": 0.2,
+    "term_n": 2.936,
+    "term_q": 0.995,
+    "term_s": 0.353,
+    "term_s_hv": 0.0
+  },
+  "rim": {
+    "corner_radius": 7.3,
+    "exponent": 12.0,
+    "height": 173.0,
+    "shape": "rectangle",
+    "width": 173.0
+  },
+  "throat": {
+    "angle_deg": 0.0,
+    "diameter": 25.4
+  }
 }

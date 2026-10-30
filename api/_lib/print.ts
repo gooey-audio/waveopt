@@ -26,8 +26,16 @@ export interface Hole {
   countersink?: [number, number];
 }
 
+/** A closed triangle mesh (mm): the channel between the legs. */
+export interface SolidMesh {
+  vertices: [number, number, number][];
+  triangles: [number, number, number][];
+}
+
 export interface PrintInfo {
   holes: Hole[];
+  /** Closed solids subtracted with the holes. */
+  cuts?: SolidMesh[];
   report: Record<string, any>;
 }
 
@@ -100,13 +108,18 @@ export function buildBody(M: M3D, design: unknown): { body: Manifold; info: Prin
   return { body, info };
 }
 
-/** The printable body: horn surface plus rear/plate, mounting holes cut. */
+function solidFromMesh(M: M3D, m: SolidMesh): Manifold {
+  return new M.Manifold(
+    new M.Mesh({ numProp: 3, vertProperties: new Float32Array(m.vertices.flat()), triVerts: new Uint32Array(m.triangles.flat()) }),
+  );
+}
+
+/** The printable body: horn surface plus rear/plate (and any base), mounting holes and the leg channel cut. */
 export function buildSolid(M: M3D, design: unknown): { solid: Manifold; info: PrintInfo } {
   const { body, info } = buildBody(M, design);
-  const holes = info.holes ?? [];
-  if (!holes.length) return { solid: body, info };
+  const cutters = [...(info.holes ?? []).map((h) => holeSolid(M, h)), ...(info.cuts ?? []).map((c) => solidFromMesh(M, c))];
+  if (!cutters.length) return { solid: body, info };
 
-  const cutters = holes.map((h) => holeSolid(M, h));
   const cutter = M.Manifold.union(cutters);
   const drilled = body.subtract(cutter);
   body.delete();

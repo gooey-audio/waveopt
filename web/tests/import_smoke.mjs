@@ -34,7 +34,8 @@ try {
   assert.doesNotMatch(toast, /too big/);
 
   await page.click("#import-mesh");
-  assert.equal(await page.inputValue("#import-bw"), "296.629", "box prefilled from the design");
+  const bw = await page.evaluate(() => String(window.__studio.design.mount.baffle_width));
+  assert.equal(await page.inputValue("#import-bw"), bw, "box prefilled from the design");
   await page.setInputFiles("#import-file", stl);
   await page.fill("#import-name", "Mini (printed STL)");
   await page.screenshot({ path: `${out}/02-dialog.png` });
