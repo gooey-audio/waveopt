@@ -2,11 +2,13 @@
 //
 // The print body comes from horn-wasm (the same Rust code the local studio
 // shells out to via `horn-cli`), mounting holes and seam keys are cut with
-// manifold3d, and the bytes match a local export. split=1 streams one STL;
-// split=2/4 stream a zip of halves or quarters; split=mould streams a zip of
-// the TPU concrete-casting mould (api/_lib/mould.ts).
+// manifold3d, and the bytes match a local export. split=1 streams one STL
+// (or a "kit" zip with the stand STL / bracket drawings when the base has
+// them); split=2/4 stream a zip of halves or quarters (plus the same extras);
+// split=mould streams a zip of the TPU concrete-casting mould (api/_lib/mould.ts).
 
-import { GeometryError, buildSolid, manifold, slug, stlBytes } from "../_lib/print.js";
+import { zipSync } from "fflate";
+import { GeometryError, buildSolid, extraFiles, manifold, slug, stlBytes } from "../_lib/print.js";
 import { exportMould } from "../_lib/mould.js";
 import { exportParts } from "../_lib/split.js";
 import { json } from "../_lib/designs.js";
@@ -43,6 +45,19 @@ export async function POST(request: Request): Promise<Response> {
       };
       const stl = stlBytes(mesh.vertProperties, mesh.triVerts);
       solid.delete();
+      const extra = extraFiles(M, info, stem);
+      if (Object.keys(extra.files).length) {
+        const zip = zipSync({ [`${stem}.stl`]: stl, ...extra.files }, { level: 6 });
+        return new Response(zip, {
+          headers: {
+            "content-type": "application/zip",
+            "content-disposition": `attachment; filename="${stem}-kit.zip"`,
+            "x-print-report": JSON.stringify({ ...report, extras: extra.reports }),
+            "access-control-expose-headers": "X-Print-Report, Content-Disposition",
+            "cache-control": "no-store",
+          },
+        });
+      }
       return new Response(stl, {
         headers: {
           "content-type": "model/stl",
