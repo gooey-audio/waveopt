@@ -178,6 +178,7 @@ duringExport("/api/export/stl", () => {
     expect((await body({ kind: "enclosure" })).status).toBe(400);
     expect((await body({ name: "x" }, 3)).status).toBe(422);
     expect((await body({ name: "x" }, "moulds" as any)).status).toBe(422);
+    expect((await body({ name: "x" }, "mould8" as any)).status).toBe(422);
   });
 
   it("zips halves and quarters with seam keys", async () => {
@@ -278,9 +279,9 @@ duringExport("seam keys (api/_lib/split)", () => {
   }, 120_000);
 });
 
-// The TPU casting mould: a core and two bolted halves that together with the
-// cast fill the mould envelope, slide off along their pull directions, and
-// download as print-ready STLs.
+// The TPU casting mould: a core and two bolted halves (or four core quarters
+// and four quadrants) that together with the cast fill the mould envelope,
+// slide off along their pull directions, and download as print-ready STLs.
 duringExport("TPU casting mould", () => {
   const preset = async (name: RegExp) => {
     const { createRequire } = await import("node:module");
@@ -354,6 +355,91 @@ duringExport("TPU casting mould", () => {
       expect(report.parts[n].fits_bed).toBe(true);
     }
     expect(new TextDecoder().decode(files[`${stem}-mould-README.txt`])).toMatch(/M5/);
+    expect(report.split).toBe(2);
+  }, 120_000);
+
+  const QUADS = [1, 2, 3, 4].map((i) => `core-${i}`).concat([1, 2, 3, 4].map((i) => `quad-${i}`));
+  const SIGNS = [
+    [1, 1],
+    [-1, 1],
+    [-1, -1],
+    [1, -1],
+  ];
+
+  it("cuts quadrants that fill the envelope, are held down and release", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const { parts, cast, envelope, seam, report } = buildMould(M, await preset(/^ES-800/), undefined, 4);
+    expect(parts.map(([n]) => n)).toEqual(QUADS);
+    expect(seam).toBe("xy");
+    expect(report.split).toBe(4);
+    for (const [name, m] of parts) {
+      expect(String(m.status())).toContain("NoError");
+      expect(report.pieces[name]).toBe(1);
+      expect(report.release[name].locked).toBe(false);
+    }
+
+    const solids = [...parts.map(([, m]) => m), cast];
+    for (let a = 0; a < solids.length; a++)
+      for (let b = a + 1; b < solids.length; b++) {
+        const both = solids[a].intersect(solids[b]);
+        expect(both.volume()).toBeLessThan(1);
+        both.delete();
+      }
+    const filled = M.Manifold.union(solids);
+    const voids = envelope.volume() - filled.volume();
+    filled.delete();
+    expect(voids).toBeGreaterThan(0);
+    expect(voids).toBeLessThan(0.01 * envelope.volume());
+
+    expect(report.bolts.seam.count).toBeGreaterThanOrEqual(8);
+    expect(report.bolts.base.count).toBe(8);
+    SIGNS.forEach(([sx, sy], i) => {
+      expect(report.bolts.base.sites.filter(([x, y]: number[]) => x * sx > 0 && y * sy > 0).length).toBe(2);
+      const r = report.release[`quad-${i + 1}`];
+      expect(r.pull[0] * sx + r.pull[1] * sy).toBeGreaterThan(0);
+      expect(r.overlap_5mm_cm3).toBeLessThanOrEqual(Math.min(...(Object.values(r.pulls_tried) as number[])) + 1e-3);
+      expect(report.release[`core-${i + 1}`].pull).toEqual([0, 0, 1]);
+    });
+    expect(report.holes_drill.length).toBe(4);
+    for (const m of [...parts.map(([, m]) => m), cast, envelope]) m.delete();
+  }, 120_000);
+
+  it("quadrants fit a bed the halves do not", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { exportMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const seos = await preset(/^Elliptical shallow/);
+    const design = { ...seos, print: { ...seos.print, bed: [256, 256, 256] } };
+    const halves = exportMould(M, design, "s").report;
+    const quads = exportMould(M, design, "s", 4).report;
+    const parts = (rep: any) => Object.values(rep.parts) as { size_mm: number[]; fits_bed: boolean; valid: boolean }[];
+    const side = (rep: any) => Math.max(...parts(rep).map((p) => Math.max(p.size_mm[0], p.size_mm[1])));
+    expect(parts(halves).every((p) => p.fits_bed)).toBe(false);
+    expect(parts(quads).every((p) => p.fits_bed && p.valid)).toBe(true);
+    expect(side(quads)).toBeLessThan(0.75 * side(halves));
+  }, 120_000);
+
+  it("downloads a zip of print-ready quadrants", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { unzipSync } = await import("fflate");
+    const design = await preset(/^Compact XS/);
+    const r = await POST(req("/api/export/stl?split=mould4", { method: "POST", body: JSON.stringify(design) }));
+    expect(r.status).toBe(200);
+    const stem = r.headers.get("content-disposition")!.match(/filename="(.+)-tpu-mould-quadrants\.zip"/)![1];
+    const report = JSON.parse(r.headers.get("x-print-report")!);
+    expect(report.split).toBe(4);
+    expect(Object.keys(report.parts).sort()).toEqual([...QUADS].sort());
+    const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(QUADS.map((n) => `${stem}-mould-${n}.stl`).concat(`${stem}-mould-README.txt`).sort());
+    for (const n of QUADS) {
+      expect(report.parts[n].valid).toBe(true);
+      expect(report.parts[n].fits_bed).toBe(true);
+    }
+    const text = new TextDecoder().decode(files[`${stem}-mould-README.txt`]);
+    expect(text).toMatch(/\(quadrants\)/);
+    expect(text).toMatch(/quad-1 diagonal \(\+x \+y\)/);
   }, 120_000);
 });
 

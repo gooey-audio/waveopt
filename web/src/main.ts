@@ -1102,7 +1102,7 @@ async function main() {
       a.href = URL.createObjectURL(blob);
       // A stand or brackets turn a single STL into a kit zip: trust the server's file name.
       const named = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
-      a.download = named ?? (split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould" }[split]}.zip`);
+      a.download = named ?? (split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould", mould4: "tpu-mould-quadrants" }[split]}.zip`);
       a.click();
       URL.revokeObjectURL(a.href);
       const size = (s?: number[]) => fmtSize(s, 0, "×");
@@ -1113,15 +1113,17 @@ async function main() {
       if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
         toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
-      } else if (split === "mould") {
+      } else if (split === "mould" || split === "mould4") {
+        const quads = split === "mould4";
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
         const stuck = Object.entries(rep.release ?? {})
           .filter(([, r]: [string, any]) => r.locked)
           .map(([n, r]: [string, any]) => `${n} ${fmtQty(r.undercut_cm3_per_mm, "cm³/mm", 1)}`);
-        const fit = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false) ? "" : " · some parts are too big for the bed";
+        const fits = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false);
+        const fit = fits ? "" : ` · some parts are too big for the bed${quads ? "" : ": try TPU mould – quadrants"}`;
         const warn = stuck.length ? ` · undercut (must flex): ${stuck.join(", ")}` : " · all parts slide straight off";
         toast(
-          `TPU mould ready (zip): core + 2 halves · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${fit}`,
+          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${fit}`,
           9000,
         );
       } else {

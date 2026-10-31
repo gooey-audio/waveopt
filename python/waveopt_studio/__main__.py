@@ -115,6 +115,15 @@ def cmd_export(args) -> None:
         out.write_bytes(data)
         print(json.dumps(report, indent=2))
         return
+    if args.split in ("mould", "mould4"):
+        from . import mould
+
+        out = Path(args.output).with_suffix(".zip")
+        data, report = mould.export_mould(_load_design(args.design), stem=out.stem, split=4 if args.split == "mould4" else 2)
+        out.write_bytes(data)
+        print("wrote", out)
+        print(json.dumps(report, indent=2, default=float))
+        return
     from . import split
 
     parts, report = split.print_kit(_load_design(args.design), c4=args.c4)
@@ -161,8 +170,9 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument(
         "--split",
         default="1",
-        choices=["1", "2", "4", "kit"],
-        help="cut into halves/quarters with dowel holes for small beds; kit writes full, halves and quarters",
+        choices=["1", "2", "4", "kit", "mould", "mould4"],
+        help="cut into halves/quarters with dowel holes for small beds; kit writes full, halves and quarters; "
+        "mould/mould4 write the TPU casting mould in halves/quadrants as a zip",
     )
     s.add_argument("--c4", action="store_true", help="rotationally symmetric design: dowels by quarter turns, identical quarters")
     s.set_defaults(fn=cmd_export)

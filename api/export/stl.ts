@@ -5,7 +5,8 @@
 // manifold3d, and the bytes match a local export. split=1 streams one STL
 // (or a "kit" zip with the stand STL / bracket drawings when the base has
 // them); split=2/4 stream a zip of halves or quarters (plus the same extras);
-// split=mould streams a zip of the TPU concrete-casting mould (api/_lib/mould.ts).
+// split=mould / mould4 stream a zip of the TPU concrete-casting mould in halves
+// or quadrants (api/_lib/mould.ts).
 
 import { zipSync } from "fflate";
 import { GeometryError, buildSolid, extraFiles, manifold, slug, stlBytes } from "../_lib/print.js";
@@ -15,7 +16,7 @@ import { json } from "../_lib/designs.js";
 
 export async function POST(request: Request): Promise<Response> {
   const raw = new URL(request.url).searchParams.get("split") ?? "1";
-  const split = raw === "mould" ? raw : Number(raw);
+  const split = raw === "mould" || raw === "mould4" ? raw : Number(raw);
   let design: any;
   try {
     design = await request.json();
@@ -25,8 +26,8 @@ export async function POST(request: Request): Promise<Response> {
   if (design && design.kind === "enclosure") {
     return json({ detail: "STL export is not available for enclosure designs" }, 400);
   }
-  if (split !== "mould" && ![1, 2, 4].includes(split)) {
-    return json({ detail: "split must be 1, 2, 4 or mould" }, 422);
+  if (typeof split === "number" && ![1, 2, 4].includes(split)) {
+    return json({ detail: "split must be 1, 2, 4, mould or mould4" }, 422);
   }
 
   try {
@@ -69,8 +70,8 @@ export async function POST(request: Request): Promise<Response> {
       });
     }
 
-    const { zip, report } = split === "mould" ? exportMould(M, design, stem) : exportParts(M, design, split, stem);
-    const kit = split === "mould" ? "tpu-mould" : split === 2 ? "halves" : "quarters";
+    const { zip, report } = typeof split === "string" ? exportMould(M, design, stem, split === "mould4" ? 4 : 2) : exportParts(M, design, split, stem);
+    const kit = { mould: "tpu-mould", mould4: "tpu-mould-quadrants" }[split as string] ?? (split === 2 ? "halves" : "quarters");
     return new Response(zip, {
       headers: {
         "content-type": "application/zip",

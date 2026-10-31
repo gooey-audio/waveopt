@@ -2,6 +2,10 @@
 bolted halves, printed directly in TPU (no master, no silicone). Twin of
 api/_lib/mould.ts; docs/tpu-mould.md walks through the cast.
 
+For smaller beds the same mould comes in quadrants (split=4): the shell and
+the core are cut on both x = 0 and y = 0 into four bolted quadrants and four
+keyed core quarters (see _quad_frame).
+
 Cast mouth-down. The core is a base slab under the faceplate front plus a plug
 that fills the flare and bore; it pulls out of the cast along +z (out of the
 mouth). The halves wrap the outer body, split on x = 0 or y = 0 (whichever
@@ -61,20 +65,24 @@ def _box(x0, x1, y0, y1, z0, z1):
 
 
 def _rod(axis: str, at, length: float, d: float):
-    """Cylinder from `at` to `at` + length along x or z."""
+    """Cylinder from `at` to `at` + length along x, y or z."""
     c = _m3d().Manifold.cylinder(length, d / 2, d / 2, MOULD["segments"])
     if axis == "x":
         c = c.rotate((0.0, 90.0, 0.0))
+    elif axis == "y":
+        c = c.rotate((-90.0, 0.0, 0.0))
     return c.translate(tuple(at))
 
 
-def _seam_ear(sx: float, sy: float, yb: float, xb: float, z0: float, z1: float):
-    """Seam flange plus a 45 degree gusset back to the block, so it prints unsupported."""
+def _seam_ear(sx: float, sy: float, yb: float, xb: float, z0: float, z1: float, swap: bool = False):
+    """Seam flange plus a 45 degree gusset back to the block, so it prints unsupported.
+    The ear stands off the block face at `yb` on the x = 0 seam; `swap` mirrors
+    it onto the y = 0 seam, standing off the block face at x = `yb`."""
     m3d = _m3d()
     ear, flange = MOULD["ear"], MOULD["flange"]
     reach = min(flange + ear, xb)
     pts = [(0, yb), (0, yb + ear), (flange, yb + ear), (reach, yb + ear - (reach - flange)), (reach, yb)]
-    pts = [(sx * x, sy * y) for x, y in pts]
+    pts = [(sx * y, sy * x) if swap else (sx * x, sy * y) for x, y in pts]
     cs = m3d.CrossSection([pts], m3d.FillRule.NonZero)  # mirroring flips the winding
     return cs.extrude(z1 - z0).translate((0.0, 0.0, z0))
 
@@ -249,13 +257,166 @@ def _frame(body, cast) -> dict:
     return {"parts": parts, "envelope": envelope, "seam_bolts": 2 * nx, "vents": len(vents)}
 
 
+# Quadrant i (counter-clockwise from +x +y, seen from the mouth) and its signs.
+_QUAD_SIGNS = ((1, 1), (-1, 1), (-1, -1), (1, -1))
+
+
+def _lip_collar(xb, yb, xe, ye, z_low, z_lip, z_front):
+    """Bottom lip on all four sides with a 45 degree chamfer under it back to
+    the block, so the quadrants print rear face down without supports."""
+    pts = [(sx * xb, sy * yb, z_low) for sx, sy in _QUAD_SIGNS]
+    pts += [(sx * xe, sy * ye, z) for sx, sy in _QUAD_SIGNS for z in (z_lip, z_front)]
+    return _m3d().Manifold.hull_points(np.asarray(pts, float))
+
+
+def _solid(m):
+    """Drop the zero-volume slivers coplanar faces leave behind."""
+    comps = m.decompose()
+    keep = [c for c in comps if c.volume() > 1] or comps
+    return _m3d().Manifold.compose(keep)
+
+
+def _split_quads(m) -> list:
+    """Cut on x = 0 and y = 0: quarters counter-clockwise from +x +y."""
+    right, left = m.split_by_plane((1.0, 0.0, 0.0), 0.0)
+    q1, q4 = right.split_by_plane((0.0, 1.0, 0.0), 0.0)
+    q2, q3 = left.split_by_plane((0.0, 1.0, 0.0), 0.0)
+    return [q1, q2, q3, q4]
+
+
+def _add_keys(parts: list, sites) -> list:
+    """Site k sits on the seam between quarters k-1 and k (counter-clockwise from
+    +x): a bump on quarter k, a socket in quarter k-1. Every quarter gets one
+    bump and one socket, so a C4 body gives four identical parts."""
+    m3d = _m3d()
+    k = MOULD
+    parts = list(parts)
+    for i, at in enumerate(sites):
+        q = i % 4
+        parts[q] = parts[q] + m3d.Manifold.sphere(k["key"], k["segments"]).translate(tuple(at))
+        parts[(q + 3) % 4] = parts[(q + 3) % 4] - m3d.Manifold.sphere(k["key"] + k["key_fit"], k["segments"]).translate(tuple(at))
+    return parts
+
+
+def _quad_frame(body, cast) -> dict:
+    """The mould cut into quadrants on x = 0 and y = 0, in design coordinates:
+    four core quarters that pull along +z and four shell quadrants bolted
+    together on both seams. Each quadrant is bolted twice through its lip to
+    the slab quarter under it, so every piece is held down on its own."""
+    k = MOULD
+    wall, base, ear, flange, bolt, pocket = k["wall"], k["base"], k["ear"], k["flange"], k["bolt"], k["pocket"]
+    lo, hi = _bbox(body)
+    z_rear, z_front = float(lo[2]), float(hi[2])
+    xb = max(-lo[0], hi[0]) + wall
+    yb = max(-lo[1], hi[1]) + wall
+    xe, ye = xb + ear, yb + ear
+    z_lip = z_front - flange
+    drop = min(ear, z_lip - z_rear)
+
+    # Envelope: block, seam ears on both seams, the lip collar and the slab.
+    # Shell and core as in _frame.
+    upper = [_box(-xb, xb, -yb, yb, z_rear, z_front)]
+    upper += [_seam_ear(sx, sy, yb, xb, z_rear, z_front) for sx in (1, -1) for sy in (1, -1)]
+    upper += [_seam_ear(sx, sy, xb, yb, z_rear, z_front, swap=True) for sx in (1, -1) for sy in (1, -1)]
+    upper.append(_lip_collar(xb, yb, xe, ye, z_lip - drop, z_lip, z_front))
+    upper = _union(upper)
+    envelope = upper + _box(-xe, xe, -ye, ye, z_front, z_front + base)
+
+    exterior = [c for c in (upper - body).decompose() if max(-_bbox(c)[0][0], _bbox(c)[1][0]) >= xb - 1e-3]
+    if not exterior:
+        raise RuntimeError("mould: no material outside the body")
+    shell = _union(exterior)
+    core = (envelope - cast) - shell
+
+    # Clamp bolts across both seams, clear of the collar; two hold-down bolts
+    # per quadrant down through the lip and slab, nuts in wells under the lip.
+    x_bolt, y_bolt = xb + ear / 2, yb + ear / 2
+    z_top = z_rear + pocket / 2 + 2
+    z_bot = z_lip - drop - pocket / 2 - 2
+    nx = max(2, math.ceil((z_bot - z_top) / k["bolt_spacing"]) + 1) if z_bot > z_top else 1
+    bolt_z = _linspace(z_top, max(z_top, z_bot), nx)
+    xz = min((flange + ear + xb) / 2, xb - pocket / 2 - 1)
+    yz = min((flange + ear + yb) / 2, yb - pocket / 2 - 1)
+    length = flange + ear + 1
+    cutters = []
+    for s in (1, -1):
+        for z in bolt_z:
+            cutters.append(_rod("x", (-length, s * y_bolt, z), 2 * length, bolt))
+            cutters.append(_rod("x", (flange, s * y_bolt, z), length, pocket))
+            cutters.append(_rod("x", (-flange - length, s * y_bolt, z), length, pocket))
+            cutters.append(_rod("y", (s * x_bolt, -length, z), 2 * length, bolt))
+            cutters.append(_rod("y", (s * x_bolt, flange, z), length, pocket))
+            cutters.append(_rod("y", (s * x_bolt, -flange - length, z), length, pocket))
+    sites = []
+    for sx, sy in _QUAD_SIGNS:
+        sites += [(sx * xz, sy * y_bolt), (sx * x_bolt, sy * yz)]
+    for x, y in sites:
+        cutters.append(_rod("z", (x, y, z_lip - 1), flange + base + 2, bolt))
+        cutters.append(_rod("z", (x, y, z_front + base / 2), base / 2 + 1, pocket))
+        cutters.append(_rod("z", (x, y, z_lip - drop - 1), drop + 1, pocket))
+    cutter = _union(cutters)
+    vents = _vents(body, z_rear)
+
+    # Registration: one key mid-flange on each half-seam of the shell, two on
+    # each half-seam of the slab (under the ears and halfway to the axis).
+    z_key = (bolt_z[0] + bolt_z[1]) / 2 if nx >= 2 else (z_rear + z_lip - drop) / 2
+    ring = [(x_bolt, 0.0), (0.0, y_bolt), (-x_bolt, 0.0), (0.0, -y_bolt)]
+    inner = [(xb / 2, 0.0), (0.0, yb / 2), (-xb / 2, 0.0), (0.0, -yb / 2)]
+    z_slab = z_front + base / 2
+
+    cut = shell - cutter
+    if vents:
+        cut = cut - _union(vents)
+    quads = _add_keys(_split_quads(cut), [(x, y, z_key) for x, y in ring])
+    cores = _add_keys(_split_quads(core - cutter), [(x, y, z_slab) for x, y in ring + inner])
+    parts = [(f"core-{i + 1}", _solid(m)) for i, m in enumerate(cores)] + [(f"quad-{i + 1}", _solid(m)) for i, m in enumerate(quads)]
+    return {
+        "parts": parts,
+        "envelope": envelope,
+        "seam_bolts": 4 * nx,
+        "base_sites": [[float(x), float(y)] for x, y in sites],
+        "vents": len(vents),
+    }
+
+
+def _quad_release(parts, cast) -> dict:
+    """Core quarters pull along +z. Each shell quadrant tries a diagonal pull and
+    the two seam axes and keeps the diagonal unless an axis leaves clearly less
+    in the way: only the diagonal moves away from both neighbours."""
+    release = {}
+    for name, m in parts:
+        if name.startswith("core"):
+            pulls = {"z": (0.0, 0.0, 1.0)}
+        else:
+            sx, sy = _QUAD_SIGNS[int(name[-1]) - 1]
+            r = math.sqrt(0.5)
+            pulls = {"diag": (sx * r, sy * r, 0.0), "x": (float(sx), 0.0, 0.0), "y": (0.0, float(sy), 0.0)}
+        tried = {n: _overlap(m, cast, d, 5.0) for n, d in pulls.items()}
+        best = None
+        for n in pulls:
+            if best is None or tried[n] < tried[best] - 1:
+                best = n
+        at5 = tried[best]
+        release[name] = {
+            "undercut_cm3_per_mm": _overlap(m, cast, pulls[best], 1.0) / 1000,
+            "overlap_5mm_cm3": at5 / 1000,
+            "locked": bool(at5 > LOCKED_MM3),
+            "pull": list(pulls[best]),
+        }
+        if len(pulls) > 1:
+            release[name]["pulls_tried"] = {n: v / 1000 for n, v in tried.items()}
+    return release
+
+
 def _design_pull(seam: str, v) -> list[float]:
     return list(v) if seam == "x" else [-v[1], v[0], v[2]]
 
 
-def build_mould(design: dict, tier: str = "preview", seams=("x", "y")) -> dict:
-    """The three mould parts in cast position (design coordinates), the cast,
-    the mould envelope, the chosen seam and a report."""
+def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: int = 2) -> dict:
+    """The mould parts in cast position (design coordinates), the cast, the
+    mould envelope, the seam ("x" or "y" for halves, "xy" for quadrants) and a
+    report. split=2: core and two halves; split=4: four core quarters and four
+    shell quadrants."""
     from .export import _hole_solid, build_body
 
     body, pb = build_body(design, tier)
@@ -272,44 +433,54 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y")) -> dict:
         if not front or len(comps) > 1:
             drill.append(h)
     cast = body - _union(pins) if pins else body
-
-    # Halves split on x = 0 or y = 0, whichever leaves less undercut.
-    best = None
-    for seam in seams:
-        b, c = _turn(body, _TURN[seam]), _turn(cast, _TURN[seam])
-        frame = _frame(b, c)
-        release, score = {}, 0.0
-        for name, m in frame["parts"]:
-            at1, at5 = _overlap(m, c, _PULLS[name], 1.0), _overlap(m, c, _PULLS[name], 5.0)
-            if name != "core":
-                score += at5
-            release[name] = {
-                "undercut_cm3_per_mm": at1 / 1000,
-                "overlap_5mm_cm3": at5 / 1000,
-                "locked": bool(at5 > LOCKED_MM3),
-                "pull": _design_pull(seam, _PULLS[name]),
-            }
-        if best is None or score < best["score"] - 1:
-            best = {"seam": seam, "frame": frame, "release": release, "score": score}
-    seam, frame = best["seam"], best["frame"]
-    parts = [(n, _turn(m, -_TURN[seam])) for n, m in frame["parts"]]
+    if split == 4:
+        # Quadrants use both seams: no seam to choose.
+        seam, frame = "xy", _quad_frame(body, cast)
+        parts, envelope = frame["parts"], frame["envelope"]
+        release = _quad_release(parts, cast)
+    else:
+        # Halves split on x = 0 or y = 0, whichever leaves less undercut.
+        best = None
+        for seam in seams:
+            b, c = _turn(body, _TURN[seam]), _turn(cast, _TURN[seam])
+            frame = _frame(b, c)
+            release, score = {}, 0.0
+            for name, m in frame["parts"]:
+                at1, at5 = _overlap(m, c, _PULLS[name], 1.0), _overlap(m, c, _PULLS[name], 5.0)
+                if name != "core":
+                    score += at5
+                release[name] = {
+                    "undercut_cm3_per_mm": at1 / 1000,
+                    "overlap_5mm_cm3": at5 / 1000,
+                    "locked": bool(at5 > LOCKED_MM3),
+                    "pull": _design_pull(seam, _PULLS[name]),
+                }
+            if best is None or score < best["score"] - 1:
+                best = {"seam": seam, "frame": frame, "release": release, "score": score}
+        seam, frame, release = best["seam"], best["frame"], best["release"]
+        parts = [(n, _turn(m, -_TURN[seam])) for n, m in frame["parts"]]
+        envelope = _turn(frame["envelope"], -_TURN[seam])
 
     tpu_cm3 = sum(m.volume() for _, m in parts) / 1000
     cast_cm3 = cast.volume() / 1000
     flange, base = MOULD["flange"], MOULD["base"]
+    base_bolts = {"count": 4, "grip_mm": flange + base / 2, "suggest": "M5 × 20 + washer + nut"}
+    if split == 4:
+        base_bolts.update(count=len(frame["base_sites"]), sites=frame["base_sites"])
     report = dict(pb["report"])
     report.update({
         "mould": True,
+        "split": split,
         "seam": seam,
         "parts": {},
         "pieces": {n: len(m.decompose()) for n, m in parts},
-        "release": best["release"],
+        "release": release,
         "concrete": {"volume_cm3": cast_cm3, "kg": cast_cm3 * CONCRETE_G_CM3 / 1000},
         "tpu": {"solid_cm3": tpu_cm3, "est_grams": tpu_cm3 * TPU_G_CM3 * TPU_FILL},
         "bolts": {
             "size": "M5",
             "seam": {"count": frame["seam_bolts"], "grip_mm": 2 * flange, "suggest": "M5 × 25 + 2 washers + nut"},
-            "base": {"count": 4, "grip_mm": flange + base / 2, "suggest": "M5 × 20 + washer + nut"},
+            "base": base_bolts,
         },
         "holes_cast": len(pb["holes"]) - len(drill),
         "holes_drill": [
@@ -323,50 +494,90 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y")) -> dict:
             "vent_diameter_mm": MOULD["vent"],
         },
     })
-    envelope = _turn(frame["envelope"], -_TURN[seam])
+    if split == 4:
+        report["keys"] = {"shell": 4, "core": 8, "radius_mm": MOULD["key"], "fit_mm": MOULD["key_fit"]}
     return {"parts": parts, "cast": cast, "envelope": envelope, "seam": seam, "report": report}
 
 
 def _print_pose(name: str, m, seam: str):
-    """Lay each part on the bed: halves parting-face up, core slab down."""
-    m = _turn(m, _TURN[seam])
-    rot = {
-        "half-R": [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],  # x' = z, z' = -x
-        "half-L": [[0, 0, -1], [0, 1, 0], [1, 0, 0]],  # x' = -z, z' = x
-        "core": [[1, 0, 0], [0, -1, 0], [0, 0, -1]],  # flip about x
-    }[name]
-    m = m.transform(np.c_[np.asarray(rot, float), np.zeros(3)])
+    """Lay each part on the bed: halves parting-face up, core (and core
+    quarters) slab down, quadrants rear face down as cast."""
+    if not name.startswith("quad-"):
+        m = _turn(m, _TURN.get(seam, 0.0))
+        rot = {
+            "half-R": [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],  # x' = z, z' = -x
+            "half-L": [[0, 0, -1], [0, 1, 0], [1, 0, 0]],  # x' = -z, z' = x
+        }.get(name, [[1, 0, 0], [0, -1, 0], [0, 0, -1]])  # core: flip about x
+        m = m.transform(np.c_[np.asarray(rot, float), np.zeros(3)])
     lo, hi = _bbox(m)
     return m.translate((-(lo[0] + hi[0]) / 2, -(lo[1] + hi[1]) / 2, -lo[2]))
+
+
+def _pull_label(v) -> str:
+    """A quadrant's pull: diagonal (+x +y), along +x, ..."""
+    axes = [f"{'+' if c > 0 else '-'}{a}" for a, c in zip("xy", v) if abs(c) > 1e-9]
+    return f"diagonal ({' '.join(axes)})" if len(axes) == 2 else f"along {axes[0]}"
 
 
 def readme(stem: str, rep: dict) -> str:
     locked = [n for n, r in rep["release"].items() if r["locked"]]
     drill = rep["holes_drill"]
+    quads = rep.get("split") == 4
+    if quads:
+        parts = [
+            f"  {stem}-mould-core-1..4.stl  slab down; each carries a quarter of the plug and its pins",
+            f"  {stem}-mould-quad-1..4.stl  rear (open-top) face down, lips up; no supports needed",
+            "Quarters are numbered counter-clockwise from +x +y, seen from the mouth; core-N sits under quad-N.",
+            "Each part has a key bump on one seam face and a key socket on the other.",
+        ]
+        hardware = [
+            f"  {rep['bolts']['seam']['count']} x {rep['bolts']['seam']['suggest']} (seam flanges, both seams)",
+            f"  {rep['bolts']['base']['count']} x {rep['bolts']['base']['suggest']} (two per quadrant through its lip and its slab quarter; heads in the slab pockets, nuts in the wells under the lip)",
+        ]
+        assemble = [
+            "  3. Lay the four core quarters slab-down on a level surface, keys engaged, and check the plug",
+            "     quarters meet along their full height (tape across the plug's top face holds them). Stand quad-N",
+            "     on core-N, bumps into sockets, bolt both seams, then bolt each lip to its slab quarter.",
+        ]
+        demould = [
+            "  5. Cure 24-48 h, keeping it damp. Unbolt, take each quadrant off along its pull (below), lift the cast",
+            "     off the core, then draw the core quarters out of the mouth one at a time.",
+        ]
+    else:
+        parts = [
+            f"  {stem}-mould-core.stl    slab down; the plug fills the flare and bore",
+            f"  {stem}-mould-half-R.stl  outer face down, parting face up (has the key bumps)",
+            f"  {stem}-mould-half-L.stl  outer face down, parting face up (has the key sockets)",
+        ]
+        hardware = [
+            f"  {rep['bolts']['seam']['count']} x {rep['bolts']['seam']['suggest']} (seam flanges)",
+            f"  {rep['bolts']['base']['count']} x {rep['bolts']['base']['suggest']} (bottom lips to the slab; heads in the slab pockets)",
+        ]
+        assemble = [
+            "  3. Stand the core slab-down on a level surface. Press the halves together round it",
+            "     (bumps into sockets), bolt the seam flanges, then bolt the lips to the slab.",
+        ]
+        demould = ["  5. Cure 24-48 h, keeping it damp. Unbolt, slide the halves off sideways, then lift the cast off the core."]
     lines = [
-        f"TPU concrete mould for {stem}",
+        f"TPU concrete mould for {stem}" + (" (quadrants)" if quads else ""),
         "",
         "Parts (STLs are already in print orientation):",
-        f"  {stem}-mould-core.stl    slab down; the plug fills the flare and bore",
-        f"  {stem}-mould-half-R.stl  outer face down, parting face up (has the key bumps)",
-        f"  {stem}-mould-half-L.stl  outer face down, parting face up (has the key sockets)",
+        *parts,
         "",
         "Print: TPU 95A (85A demoulds easier but prints harder), 2-3 walls, 10-15% gyroid,",
         f"about {rep['tpu']['est_grams']:.0f} g of TPU in total.",
         "",
         "Hardware:",
-        f"  {rep['bolts']['seam']['count']} x {rep['bolts']['seam']['suggest']} (seam flanges)",
-        f"  {rep['bolts']['base']['count']} x {rep['bolts']['base']['suggest']} (bottom lips to the slab; heads in the slab pockets)",
+        *hardware,
         "",
         "Cast (mouth down, rear face is the open top):",
         "  1. Coat every cavity face with release (form oil, vegetable oil or Vaseline).",
         "  2. Wipe a thin film of Vaseline on the parting faces to seal them.",
-        "  3. Stand the core slab-down on a level surface. Press the halves together round it",
-        "     (bumps into sockets), bolt the seam flanges, then bolt the lips to the slab.",
+        *assemble,
         f"  4. Pour {rep['concrete']['kg']:.2f} kg of fine concrete (pancake-batter consistency) to the brim,",
         f"     {rep['pour']['fill_height_mm']:.0f} mm deep. Tap/vibrate the mould to raise air, then screed the top flat:",
         "     it becomes the driver face.",
-        "  5. Cure 24-48 h, keeping it damp. Unbolt, slide the halves off sideways, then lift the cast off the core.",
+        *demould,
         "",
         f"Air traps: {rep['pour']['ceiling_area_cm2']:.0f} cm² of mould face points within 45° of straight down; vibrate well.",
     ]
@@ -377,8 +588,15 @@ def readme(stem: str, rep: dict) -> str:
         )
     lines += [
         f"Uplift on the mould at full fill: {rep['pour']['uplift_N']:.1f} N; the base bolts carry it.",
-        f"Halves split on the {rep['seam']} = 0 plane.",
     ]
+    if quads:
+        pulls = [f"{n} {_pull_label(r['pull'])}" for n, r in rep["release"].items() if n.startswith("quad-")]
+        lines += [
+            "Quadrants split on the x = 0 and y = 0 planes. Pulls: " + ", ".join(pulls) + ".",
+            "The core seams cross the faceplate front and the flare: seal them with Vaseline and sand off any fin.",
+        ]
+    else:
+        lines.append(f"Halves split on the {rep['seam']} = 0 plane.")
     for n in locked:
         lines.append(
             f"Undercut: {n} does not slide straight off ({rep['release'][n]['undercut_cm3_per_mm']:.2f} cm³ in the way per mm of pull). "
@@ -396,12 +614,12 @@ def readme(stem: str, rep: dict) -> str:
     return "\n".join(lines) + "\n"
 
 
-def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide") -> tuple[bytes, dict]:
-    """The mould as a zip of print-ready STLs plus a README, and the report."""
+def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", split: int = 2) -> tuple[bytes, dict]:
+    """The mould (halves or quadrants) as a zip of print-ready STLs plus a README, and the report."""
     from .export import stl_bytes
     from .split import part_report
 
-    built = build_mould(design, tier)
+    built = build_mould(design, tier, split=split)
     report, seam = built["report"], built["seam"]
     bed = (design.get("print") or {}).get("bed") or report.get("bed") or [256, 256, 256]
     buf = io.BytesIO()

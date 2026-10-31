@@ -155,6 +155,14 @@ def test_server_endpoints(tmp_path, monkeypatch):
         with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
             assert sorted(zf.namelist()) == sorted([f"{stem}-mould-{p}.stl" for p in ("core", "half-R", "half-L")] + [f"{stem}-mould-README.txt"])
         assert set(json.loads(r.headers["x-print-report"])["parts"]) == {"core", "half-R", "half-L"}
+        quads = [f"core-{i}" for i in range(1, 5)] + [f"quad-{i}" for i in range(1, 5)]
+        r = c.post("/api/export/stl?split=mould4", json=d)
+        assert r.status_code == 200 and r.headers["content-disposition"] == f'attachment; filename="{stem}-tpu-mould-quadrants.zip"'
+        with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+            assert sorted(zf.namelist()) == sorted([f"{stem}-mould-{p}.stl" for p in quads] + [f"{stem}-mould-README.txt"])
+        rep = json.loads(r.headers["x-print-report"])
+        assert rep["split"] == 4 and set(rep["parts"]) == set(quads)
+        assert c.post("/api/export/stl?split=mould8", json=d).status_code == 422
         job = c.post("/api/jobs", json={"design": d, "tier": "quick", "backend": "fake"}).json()
         events = []
         with c.stream("GET", f"/api/jobs/{job['id']}/events") as s:

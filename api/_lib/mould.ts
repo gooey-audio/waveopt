@@ -12,6 +12,10 @@
 // holes are cast in (pins on the core); holes that do not open on the faceplate
 // front are reported for drilling after the cast. Vents run up from the rim of
 // the faceplate back, the one big flat ceiling of a mouth-down pour.
+//
+// For smaller beds the same mould comes in quadrants (split=4): the shell and
+// the core are cut on both x = 0 and y = 0 into four bolted quadrants and four
+// keyed core quarters (see quadFrame).
 
 import { zipSync } from "fflate";
 import type { Manifold, Mat4, Vec3 } from "manifold-3d";
@@ -42,15 +46,17 @@ const CEILING_NUP = 0.7; // mould faces within ~45° of facing straight down
 
 type Named = [string, Manifold];
 
+export type MouldSplit = 2 | 4;
+
 export interface MouldResult {
-  /** core, half-R, half-L in cast position (design coordinates). */
+  /** core, half-R, half-L (or core-1..4, quad-1..4) in cast position (design coordinates). */
   parts: Named[];
   /** The concrete cast: the print body with the cast-in holes. */
   cast: Manifold;
   /** The outer envelope of the mould (block, ears, slab), before any cuts. */
   envelope: Manifold;
-  /** The plane the halves split on: x = 0 or y = 0. */
-  seam: Seam;
+  /** The plane the halves split on: x = 0 or y = 0; "xy" for quadrants. */
+  seam: Seam | "xy";
   report: Record<string, any>;
 }
 
@@ -59,17 +65,21 @@ function box(M: M3D, x0: number, x1: number, y0: number, y1: number, z0: number,
 }
 
 /** Cylinder from a to a + len along a principal axis. */
-function rod(M: M3D, axis: "x" | "z", at: Vec3, len: number, d: number): Manifold {
+function rod(M: M3D, axis: "x" | "y" | "z", at: Vec3, len: number, d: number): Manifold {
   const c = M.Manifold.cylinder(len, d / 2, d / 2, MOULD.segments);
-  const turned = axis === "x" ? c.rotate([0, 90, 0]) : c;
-  if (axis === "x") c.delete();
+  const turned = axis === "x" ? c.rotate([0, 90, 0]) : axis === "y" ? c.rotate([-90, 0, 0]) : c;
+  if (axis !== "z") c.delete();
   const moved = turned.translate(at);
   turned.delete();
   return moved;
 }
 
-/** Seam flange plus a 45° gusset back to the block, so it prints unsupported. */
-function seamEar(M: M3D, sx: number, sy: number, Yb: number, Xb: number, z0: number, z1: number): Manifold {
+/**
+ * Seam flange plus a 45° gusset back to the block, so it prints unsupported.
+ * The ear stands off the block face at `Yb` on the x = 0 seam; `swap` mirrors
+ * it onto the y = 0 seam, standing off the block face at x = `Yb`.
+ */
+function seamEar(M: M3D, sx: number, sy: number, Yb: number, Xb: number, z0: number, z1: number, swap = false): Manifold {
   const { ear, flange } = MOULD;
   const reach = Math.min(flange + ear, Xb);
   const pts: [number, number][] = [
@@ -78,7 +88,7 @@ function seamEar(M: M3D, sx: number, sy: number, Yb: number, Xb: number, z0: num
     [flange, Yb + ear],
     [reach, Yb + ear - (reach - flange)],
     [reach, Yb],
-  ].map(([x, y]) => [sx * x, sy * y] as [number, number]);
+  ].map(([x, y]) => (swap ? [sx * y, sy * x] : [sx * x, sy * y]) as [number, number]);
   const cs = new M.CrossSection([pts], "NonZero"); // mirroring flips the winding
   const prism = cs.extrude(z1 - z0).translate(0, 0, z0);
   cs.delete();
@@ -218,6 +228,8 @@ interface Frame {
   parts: Named[];
   envelope: Manifold;
   seamBolts: number;
+  /** Hold-down bolt sites (quadrants only). */
+  baseSites?: number[][];
   vents: number;
 }
 
@@ -322,6 +334,210 @@ function mouldFrame(M: M3D, body: Manifold, cast: Manifold): Frame {
   };
 }
 
+// Quadrant i (counter-clockwise from +x +y, seen from the mouth) and its signs.
+const QUAD_SIGNS: [number, number][] = [
+  [1, 1],
+  [-1, 1],
+  [-1, -1],
+  [1, -1],
+];
+
+/**
+ * Bottom lip on all four sides with a 45° chamfer under it back to the
+ * block, so the quadrants print rear face down without supports.
+ */
+function lipCollar(M: M3D, Xb: number, Yb: number, Xe: number, Ye: number, zLow: number, zLip: number, zFront: number): Manifold {
+  const pts: Vec3[] = QUAD_SIGNS.map(([sx, sy]) => [sx * Xb, sy * Yb, zLow] as Vec3);
+  for (const [sx, sy] of QUAD_SIGNS) for (const z of [zLip, zFront]) pts.push([sx * Xe, sy * Ye, z]);
+  return M.Manifold.hull(pts);
+}
+
+/** Drop the zero-volume slivers coplanar faces leave behind. Consumes `m`. */
+function solid(M: M3D, m: Manifold): Manifold {
+  const comps = m.decompose();
+  m.delete();
+  const keep = comps.filter((c) => c.volume() > 1);
+  const out = M.Manifold.compose(keep.length ? keep : comps);
+  for (const c of comps) c.delete();
+  return out;
+}
+
+/** Cut on x = 0 and y = 0: quarters counter-clockwise from +x +y. Consumes `m`. */
+function splitQuads(m: Manifold): Manifold[] {
+  const [right, left] = m.splitByPlane([1, 0, 0], 0);
+  const [q1, q4] = right.splitByPlane([0, 1, 0], 0);
+  const [q2, q3] = left.splitByPlane([0, 1, 0], 0);
+  for (const x of [m, right, left]) x.delete();
+  return [q1, q2, q3, q4];
+}
+
+/**
+ * Site k sits on the seam between quarters k-1 and k (counter-clockwise from
+ * +x): a bump on quarter k, a socket in quarter k-1. Every quarter gets one
+ * bump and one socket, so a C4 body gives four identical parts.
+ */
+function addKeys(M: M3D, parts: Manifold[], sites: Vec3[]): void {
+  const { key, keyFit, segments } = MOULD;
+  sites.forEach((at, i) => {
+    const q = i % 4;
+    const p = (q + 3) % 4;
+    for (const [j, r, op] of [
+      [q, key, "add"],
+      [p, key + keyFit, "subtract"],
+    ] as const) {
+      const ball = M.Manifold.sphere(r, segments);
+      const placed = ball.translate(at);
+      const next = op === "add" ? parts[j].add(placed) : parts[j].subtract(placed);
+      for (const x of [ball, placed, parts[j]]) x.delete();
+      parts[j] = next;
+    }
+  });
+}
+
+/**
+ * The mould cut into quadrants on x = 0 and y = 0, in design coordinates:
+ * four core quarters that pull along +z and four shell quadrants bolted
+ * together on both seams. Each quadrant is bolted twice through its lip to
+ * the slab quarter under it, so every piece is held down on its own.
+ */
+function quadFrame(M: M3D, body: Manifold, cast: Manifold): Frame {
+  const { wall, base, ear, flange, bolt, pocket, boltSpacing } = MOULD;
+  const bb = body.boundingBox();
+  const [zRear, zFront] = [bb.min[2], bb.max[2]];
+  const Xb = Math.max(-bb.min[0], bb.max[0]) + wall;
+  const Yb = Math.max(-bb.min[1], bb.max[1]) + wall;
+  const [Xe, Ye] = [Xb + ear, Yb + ear];
+  const zLip = zFront - flange;
+  const drop = Math.min(ear, zLip - zRear);
+
+  // Envelope: block, seam ears on both seams, the lip collar and the slab.
+  // Shell and core as in mouldFrame.
+  const upperSolids = [box(M, -Xb, Xb, -Yb, Yb, zRear, zFront)];
+  for (const sx of [1, -1]) for (const sy of [1, -1]) upperSolids.push(seamEar(M, sx, sy, Yb, Xb, zRear, zFront));
+  for (const sx of [1, -1]) for (const sy of [1, -1]) upperSolids.push(seamEar(M, sx, sy, Xb, Yb, zRear, zFront, true));
+  upperSolids.push(lipCollar(M, Xb, Yb, Xe, Ye, zLip - drop, zLip, zFront));
+  const upper = unionAll(M, upperSolids);
+  const slab = box(M, -Xe, Xe, -Ye, Ye, zFront, zFront + base);
+  const envelope = upper.add(slab);
+  slab.delete();
+
+  const around = upper.subtract(body);
+  upper.delete();
+  const exterior: Manifold[] = [];
+  for (const c of around.decompose()) {
+    const b = c.boundingBox();
+    if (Math.max(-b.min[0], b.max[0]) >= Xb - 1e-3) exterior.push(c);
+    else c.delete();
+  }
+  around.delete();
+  if (!exterior.length) throw new Error("mould: no material outside the body");
+  const shell = unionAll(M, exterior);
+  const inner = envelope.subtract(cast);
+  const coreRaw = inner.subtract(shell);
+  inner.delete();
+
+  // Clamp bolts across both seams, clear of the collar; two hold-down bolts
+  // per quadrant down through the lip and slab, nuts in wells under the lip.
+  const [xBolt, yBolt] = [Xb + ear / 2, Yb + ear / 2];
+  const zTop = zRear + pocket / 2 + 2;
+  const zBot = zLip - drop - pocket / 2 - 2;
+  const nx = zBot > zTop ? Math.max(2, Math.ceil((zBot - zTop) / boltSpacing) + 1) : 1;
+  const boltZ = linspace(zTop, Math.max(zTop, zBot), nx);
+  const xz = Math.min((flange + ear + Xb) / 2, Xb - pocket / 2 - 1);
+  const yz = Math.min((flange + ear + Yb) / 2, Yb - pocket / 2 - 1);
+  const len = flange + ear + 1;
+  const cutters: Manifold[] = [];
+  for (const s of [1, -1]) {
+    for (const z of boltZ) {
+      cutters.push(rod(M, "x", [-len, s * yBolt, z], 2 * len, bolt));
+      cutters.push(rod(M, "x", [flange, s * yBolt, z], len, pocket));
+      cutters.push(rod(M, "x", [-flange - len, s * yBolt, z], len, pocket));
+      cutters.push(rod(M, "y", [s * xBolt, -len, z], 2 * len, bolt));
+      cutters.push(rod(M, "y", [s * xBolt, flange, z], len, pocket));
+      cutters.push(rod(M, "y", [s * xBolt, -flange - len, z], len, pocket));
+    }
+  }
+  const sites: number[][] = [];
+  for (const [sx, sy] of QUAD_SIGNS) sites.push([sx * xz, sy * yBolt], [sx * xBolt, sy * yz]);
+  for (const [x, y] of sites) {
+    cutters.push(rod(M, "z", [x, y, zLip - 1], flange + base + 2, bolt));
+    cutters.push(rod(M, "z", [x, y, zFront + base / 2], base / 2 + 1, pocket));
+    cutters.push(rod(M, "z", [x, y, zLip - drop - 1], drop + 1, pocket));
+  }
+  const airVents = vents(M, body, zRear);
+  const ventCount = airVents.length;
+  const cutter = unionAll(M, cutters);
+  const ventCutter = unionAll(M, airVents);
+
+  // Registration: one key mid-flange on each half-seam of the shell, two on
+  // each half-seam of the slab (under the ears and halfway to the axis).
+  const zKey = nx >= 2 ? (boltZ[0] + boltZ[1]) / 2 : (zRear + zLip - drop) / 2;
+  const ring = [
+    [xBolt, 0],
+    [0, yBolt],
+    [-xBolt, 0],
+    [0, -yBolt],
+  ];
+  const mid = [
+    [Xb / 2, 0],
+    [0, Yb / 2],
+    [-Xb / 2, 0],
+    [0, -Yb / 2],
+  ];
+  const zSlab = zFront + base / 2;
+
+  const bolted = shell.subtract(cutter);
+  shell.delete();
+  const cut = bolted.subtract(ventCutter);
+  bolted.delete();
+  ventCutter.delete();
+  const quads = splitQuads(cut);
+  addKeys(M, quads, ring.map(([x, y]) => [x, y, zKey] as Vec3));
+  const core = coreRaw.subtract(cutter);
+  coreRaw.delete();
+  cutter.delete();
+  const cores = splitQuads(core);
+  addKeys(M, cores, [...ring, ...mid].map(([x, y]) => [x, y, zSlab] as Vec3));
+  return {
+    parts: [...cores.map((m, i) => [`core-${i + 1}`, solid(M, m)] as Named), ...quads.map((m, i) => [`quad-${i + 1}`, solid(M, m)] as Named)],
+    envelope,
+    seamBolts: 4 * nx,
+    baseSites: sites,
+    vents: ventCount,
+  };
+}
+
+/**
+ * Core quarters pull along +z. Each shell quadrant tries a diagonal pull and
+ * the two seam axes and keeps the diagonal unless an axis leaves clearly less
+ * in the way: only the diagonal moves away from both neighbours.
+ */
+function quadRelease(parts: Named[], cast: Manifold): Record<string, any> {
+  const release: Record<string, any> = {};
+  for (const [name, m] of parts) {
+    let pulls: Record<string, Vec3>;
+    if (name.startsWith("core")) pulls = { z: [0, 0, 1] };
+    else {
+      const [sx, sy] = QUAD_SIGNS[Number(name.slice(-1)) - 1];
+      const r = Math.sqrt(0.5);
+      pulls = { diag: [sx * r, sy * r, 0], x: [sx, 0, 0], y: [0, sy, 0] };
+    }
+    const tried: Record<string, number> = {};
+    for (const [n, d] of Object.entries(pulls)) tried[n] = overlap(m, cast, d, 5);
+    let best = "";
+    for (const n of Object.keys(pulls)) if (!best || tried[n] < tried[best] - 1) best = n;
+    const at5 = tried[best];
+    release[name] = {
+      undercut_cm3_per_mm: overlap(m, cast, pulls[best], 1) / 1000,
+      overlap_5mm_cm3: at5 / 1000,
+      locked: at5 > LOCKED_MM3,
+      pull: pulls[best],
+    };
+    if (Object.keys(pulls).length > 1) release[name].pulls_tried = Object.fromEntries(Object.entries(tried).map(([n, v]) => [n, v / 1000]));
+  }
+  return release;
+}
+
 /** Design -> frame: the y seam builds in a frame turned -90° about z (design y -> frame x). */
 const TURN: Record<Seam, number> = { x: 0, y: -90 };
 const turn = (m: Manifold, deg: number) => (deg ? m.rotate([0, 0, deg]) : m.translate(0, 0, 0));
@@ -329,8 +545,12 @@ const FRAME_PULLS: Record<string, Vec3> = { core: [0, 0, 1], "half-R": [1, 0, 0]
 
 export type Seam = "x" | "y";
 
-/** The three mould parts in cast position (design coordinates), the cast, and the report. */
-export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"]): MouldResult {
+/**
+ * The mould parts in cast position (design coordinates), the cast, the
+ * envelope and the report. split=2: core and two halves; split=4: four core
+ * quarters and four shell quadrants.
+ */
+export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], split: MouldSplit = 2): MouldResult {
   const { body, info } = buildBody(M, design);
   const zFront = body.boundingBox().max[2];
   const zRear = body.boundingBox().min[2];
@@ -358,44 +578,64 @@ export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"]): Mou
   const cast = pinSolid ? body.subtract(pinSolid) : body.translate(0, 0, 0);
   pinSolid?.delete();
 
-  // Halves split on x = 0 or y = 0, whichever leaves less undercut.
-  let best: { seam: Seam; frame: Frame; release: Record<string, any>; score: number } | null = null;
-  for (const seam of seams) {
-    const b = turn(body, TURN[seam]);
-    const c = turn(cast, TURN[seam]);
-    const frame = mouldFrame(M, b, c);
-    const release: Record<string, any> = {};
-    let score = 0;
-    for (const [name, m] of frame.parts) {
-      const at1 = overlap(m, c, FRAME_PULLS[name], 1);
-      const at5 = overlap(m, c, FRAME_PULLS[name], 5);
-      if (name !== "core") score += at5;
-      release[name] = { undercut_cm3_per_mm: at1 / 1000, overlap_5mm_cm3: at5 / 1000, locked: at5 > LOCKED_MM3 };
+  let seam: Seam | "xy";
+  let frame: Frame;
+  let release: Record<string, any>;
+  let parts: Named[];
+  let envelope: Manifold;
+  if (split === 4) {
+    // Quadrants use both seams: no seam to choose.
+    seam = "xy";
+    frame = quadFrame(M, body, cast);
+    parts = frame.parts;
+    envelope = frame.envelope;
+    release = quadRelease(parts, cast);
+  } else {
+    // Halves split on x = 0 or y = 0, whichever leaves less undercut.
+    let best: { seam: Seam; frame: Frame; release: Record<string, any>; score: number } | null = null;
+    for (const s of seams) {
+      const b = turn(body, TURN[s]);
+      const c = turn(cast, TURN[s]);
+      const f = mouldFrame(M, b, c);
+      const rel: Record<string, any> = {};
+      let score = 0;
+      for (const [name, m] of f.parts) {
+        const at1 = overlap(m, c, FRAME_PULLS[name], 1);
+        const at5 = overlap(m, c, FRAME_PULLS[name], 5);
+        if (name !== "core") score += at5;
+        rel[name] = { undercut_cm3_per_mm: at1 / 1000, overlap_5mm_cm3: at5 / 1000, locked: at5 > LOCKED_MM3 };
+      }
+      b.delete();
+      c.delete();
+      if (!best || score < best.score - 1) {
+        if (best) disposeFrame(best.frame);
+        best = { seam: s, frame: f, release: rel, score };
+      } else disposeFrame(f);
     }
-    b.delete();
-    c.delete();
-    if (!best || score < best.score - 1) {
-      if (best) disposeFrame(best.frame);
-      best = { seam, frame, release, score };
-    } else disposeFrame(frame);
+    const halves = best!;
+    seam = halves.seam;
+    frame = halves.frame;
+    release = halves.release;
+    parts = frame.parts.map(([n, m]) => {
+      const back = turn(m, -TURN[halves.seam]);
+      m.delete();
+      return [n, back];
+    });
+    envelope = turn(frame.envelope, -TURN[halves.seam]);
+    frame.envelope.delete();
+    for (const [name, r] of Object.entries(release)) r.pull = designPull(halves.seam, FRAME_PULLS[name]);
   }
-  const { seam, frame, release } = best!;
-  const parts: Named[] = frame.parts.map(([n, m]) => {
-    const back = turn(m, -TURN[seam]);
-    m.delete();
-    return [n, back];
-  });
-  const envelope = turn(frame.envelope, -TURN[seam]);
-  frame.envelope.delete();
-  for (const [name, r] of Object.entries(release)) r.pull = designPull(seam, FRAME_PULLS[name]);
   body.delete();
 
   const tpuCm3 = parts.reduce((s, [, m]) => s + m.volume(), 0) / 1000;
   const castCm3 = cast.volume() / 1000;
   const { flange, base } = MOULD;
-  const report = {
+  const baseBolts: Record<string, any> = { count: 4, grip_mm: flange + base / 2, suggest: "M5 × 20 + washer + nut" };
+  if (frame.baseSites) Object.assign(baseBolts, { count: frame.baseSites.length, sites: frame.baseSites });
+  const report: Record<string, any> = {
     ...info.report,
     mould: true,
+    split,
     seam,
     parts: {} as Record<string, any>,
     pieces: Object.fromEntries(parts.map(([n, m]) => [n, count(m)])),
@@ -405,12 +645,13 @@ export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"]): Mou
     bolts: {
       size: "M5",
       seam: { count: frame.seamBolts, grip_mm: 2 * flange, suggest: "M5 × 25 + 2 washers + nut" },
-      base: { count: 4, grip_mm: flange + base / 2, suggest: "M5 × 20 + washer + nut" },
+      base: baseBolts,
     },
     holes_cast: (info.holes ?? []).length - drill.length,
     holes_drill: drill.map((h) => ({ kind: (h as any).kind, center: h.center, diameter: h.diameter, from_z: h.z0, to_z: h.z1 })),
     pour: { ...pourLoads(cast, zRear), fill_height_mm: zFront - zRear, vents: frame.vents, vent_diameter_mm: MOULD.vent },
   };
+  if (split === 4) report.keys = { shell: 4, core: 8, radius_mm: MOULD.key, fit_mm: MOULD.keyFit };
   return { parts, cast, envelope, seam, report };
 }
 
@@ -424,56 +665,111 @@ function designPull(seam: Seam, v: Vec3): Vec3 {
   return seam === "x" ? v : [-v[1], v[0], v[2]];
 }
 
-/** Lay each part on the bed: halves parting-face up, core slab down. */
-function printPose(name: string, design: Manifold, seam: Seam): Manifold {
-  const m = turn(design, TURN[seam]);
-  // Column-major: x' = z, z' = -x (R) / x' = -z, z' = x (L) / flip about x (core).
-  const R: Mat4 = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1];
-  const L: Mat4 = [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1];
-  const C: Mat4 = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1];
-  const turned = m.transform(name === "half-R" ? R : name === "half-L" ? L : C);
-  m.delete();
+/**
+ * Lay each part on the bed: halves parting-face up, core (and core quarters)
+ * slab down, quadrants rear face down as cast.
+ */
+function printPose(name: string, design: Manifold, seam: Seam | "xy"): Manifold {
+  let turned: Manifold;
+  if (name.startsWith("quad-")) turned = design.translate(0, 0, 0);
+  else {
+    const m = turn(design, seam === "xy" ? 0 : TURN[seam]);
+    // Column-major: x' = z, z' = -x (R) / x' = -z, z' = x (L) / flip about x (core).
+    const R: Mat4 = [0, 0, -1, 0, 0, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 1];
+    const L: Mat4 = [0, 0, 1, 0, 0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 0, 1];
+    const C: Mat4 = [1, 0, 0, 0, 0, -1, 0, 0, 0, 0, -1, 0, 0, 0, 0, 1];
+    turned = m.transform(name === "half-R" ? R : name === "half-L" ? L : C);
+    m.delete();
+  }
   const { min, max } = turned.boundingBox();
   const out = turned.translate(-(min[0] + max[0]) / 2, -(min[1] + max[1]) / 2, -min[2]);
   turned.delete();
   return out;
 }
 
+/** A quadrant's pull: diagonal (+x +y), along +x, ... */
+function pullLabel(v: number[]): string {
+  const axes = ["x", "y"].flatMap((a, i) => (Math.abs(v[i]) > 1e-9 ? [`${v[i] > 0 ? "+" : "-"}${a}`] : []));
+  return axes.length === 2 ? `diagonal (${axes.join(" ")})` : `along ${axes[0]}`;
+}
+
 function readme(stem: string, rep: Record<string, any>): string {
   const f = (v: number, d = 0) => v.toFixed(d);
   const locked = Object.entries(rep.release).filter(([, r]: any) => r.locked).map(([n]) => n);
   const drill = rep.holes_drill as any[];
+  const quads = rep.split === 4;
+  const parts = quads
+    ? [
+        `  ${stem}-mould-core-1..4.stl  slab down; each carries a quarter of the plug and its pins`,
+        `  ${stem}-mould-quad-1..4.stl  rear (open-top) face down, lips up; no supports needed`,
+        "Quarters are numbered counter-clockwise from +x +y, seen from the mouth; core-N sits under quad-N.",
+        "Each part has a key bump on one seam face and a key socket on the other.",
+      ]
+    : [
+        `  ${stem}-mould-core.stl    slab down; the plug fills the flare and bore`,
+        `  ${stem}-mould-half-R.stl  outer face down, parting face up (has the key bumps)`,
+        `  ${stem}-mould-half-L.stl  outer face down, parting face up (has the key sockets)`,
+      ];
+  const hardware = quads
+    ? [
+        `  ${rep.bolts.seam.count} x ${rep.bolts.seam.suggest} (seam flanges, both seams)`,
+        `  ${rep.bolts.base.count} x ${rep.bolts.base.suggest} (two per quadrant through its lip and its slab quarter; heads in the slab pockets, nuts in the wells under the lip)`,
+      ]
+    : [
+        `  ${rep.bolts.seam.count} x ${rep.bolts.seam.suggest} (seam flanges)`,
+        `  ${rep.bolts.base.count} x ${rep.bolts.base.suggest} (bottom lips to the slab; heads in the slab pockets)`,
+      ];
+  const assemble = quads
+    ? [
+        "  3. Lay the four core quarters slab-down on a level surface, keys engaged, and check the plug",
+        "     quarters meet along their full height (tape across the plug's top face holds them). Stand quad-N",
+        "     on core-N, bumps into sockets, bolt both seams, then bolt each lip to its slab quarter.",
+      ]
+    : [
+        "  3. Stand the core slab-down on a level surface. Press the halves together round it",
+        "     (bumps into sockets), bolt the seam flanges, then bolt the lips to the slab.",
+      ];
+  const demould = quads
+    ? [
+        "  5. Cure 24-48 h, keeping it damp. Unbolt, take each quadrant off along its pull (below), lift the cast",
+        "     off the core, then draw the core quarters out of the mouth one at a time.",
+      ]
+    : ["  5. Cure 24-48 h, keeping it damp. Unbolt, slide the halves off sideways, then lift the cast off the core."];
+  const pulls = Object.entries(rep.release)
+    .filter(([n]) => n.startsWith("quad-"))
+    .map(([n, r]: [string, any]) => `${n} ${pullLabel(r.pull)}`);
   return [
-    `TPU concrete mould for ${stem}`,
+    `TPU concrete mould for ${stem}` + (quads ? " (quadrants)" : ""),
     "",
     "Parts (STLs are already in print orientation):",
-    `  ${stem}-mould-core.stl    slab down; the plug fills the flare and bore`,
-    `  ${stem}-mould-half-R.stl  outer face down, parting face up (has the key bumps)`,
-    `  ${stem}-mould-half-L.stl  outer face down, parting face up (has the key sockets)`,
+    ...parts,
     "",
     "Print: TPU 95A (85A demoulds easier but prints harder), 2-3 walls, 10-15% gyroid,",
     `about ${f(rep.tpu.est_grams)} g of TPU in total.`,
     "",
     "Hardware:",
-    `  ${rep.bolts.seam.count} x ${rep.bolts.seam.suggest} (seam flanges)`,
-    `  ${rep.bolts.base.count} x ${rep.bolts.base.suggest} (bottom lips to the slab; heads in the slab pockets)`,
+    ...hardware,
     "",
     "Cast (mouth down, rear face is the open top):",
     "  1. Coat every cavity face with release (form oil, vegetable oil or Vaseline).",
     "  2. Wipe a thin film of Vaseline on the parting faces to seal them.",
-    "  3. Stand the core slab-down on a level surface. Press the halves together round it",
-    "     (bumps into sockets), bolt the seam flanges, then bolt the lips to the slab.",
+    ...assemble,
     `  4. Pour ${f(rep.concrete.kg, 2)} kg of fine concrete (pancake-batter consistency) to the brim,`,
     `     ${f(rep.pour.fill_height_mm)} mm deep. Tap/vibrate the mould to raise air, then screed the top flat:`,
     "     it becomes the driver face.",
-    "  5. Cure 24-48 h, keeping it damp. Unbolt, slide the halves off sideways, then lift the cast off the core.",
+    ...demould,
     "",
     `Air traps: ${f(rep.pour.ceiling_area_cm2)} cm² of mould face points within 45° of straight down; vibrate well.`,
     ...(rep.pour.vents
       ? [`${rep.pour.vents} × Ø${rep.pour.vent_diameter_mm} mm vents run up from the faceplate back's rim: concrete showing in them means the rim is full. Snap the sprues off the cast.`]
       : []),
     `Uplift on the mould at full fill: ${f(rep.pour.uplift_N, 1)} N; the base bolts carry it.`,
-    `Halves split on the ${rep.seam} = 0 plane.`,
+    ...(quads
+      ? [
+          `Quadrants split on the x = 0 and y = 0 planes. Pulls: ${pulls.join(", ")}.`,
+          "The core seams cross the faceplate front and the flare: seal them with Vaseline and sand off any fin.",
+        ]
+      : [`Halves split on the ${rep.seam} = 0 plane.`]),
     ...(locked.length
       ? locked.map(
           (n) =>
@@ -494,9 +790,9 @@ export interface MouldExport {
   report: Record<string, any>;
 }
 
-/** The mould as a zip of print-ready STLs plus a README. */
-export function exportMould(M: M3D, design: any, stem: string): MouldExport {
-  const { parts, cast, envelope, seam, report } = buildMould(M, design);
+/** The mould (halves or quadrants) as a zip of print-ready STLs plus a README. */
+export function exportMould(M: M3D, design: any, stem: string, split: MouldSplit = 2): MouldExport {
+  const { parts, cast, envelope, seam, report } = buildMould(M, design, undefined, split);
   const bed: number[] = design?.print?.bed ?? report.bed ?? [256, 256, 256];
   const files: Record<string, Uint8Array> = {};
   for (const [name, m] of parts) {
