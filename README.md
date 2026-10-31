@@ -26,6 +26,11 @@ Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cab
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
+**Search findings** (`/findings` on the hosted build) lets you browse waveguide search runs: every simulated
+design, the coverage-versus-score trade-off and the shortlisted castings, with one click into the modeller.
+`scripts/search/waveguide_search.py` runs the searches; see [docs/waveguide-search.md](docs/waveguide-search.md)
+for the method, results and learnings.
+
 The **Enclosure** mode models a driver in a closed, vented or passive-radiator box.
 A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
 instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds
