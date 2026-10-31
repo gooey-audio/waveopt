@@ -306,6 +306,12 @@ class JobManager:
         bem = geometry.bem_mesh(job.design, tier["mesh"], scale=job.mesh_scale)
         bem["summary"]["resolution"] = mesh_resolution(bem["summary"], max(tier["freqs"]))
         job.emit("mesh", summary=bem["summary"], sizing=bem["sizing"])
+        too_large = geometry.matrix_too_large(bem["summary"]["triangles"], job.mesh_scale)
+        if too_large:
+            job.state = "error"
+            job.error = too_large
+            job.emit("error", message=too_large)
+            return
         backend = self.backends[job.backend]
         freqs = tier["freqs"]
         ordered = [freqs[i] for i in progressive_order(len(freqs))]
