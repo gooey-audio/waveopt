@@ -186,6 +186,7 @@ These presets reuse the same model. They are starting points, not tuned designs;
 | Elliptical shallow · SEOS-like | A 300 × 230 superellipse (exponent 2.4), 70 mm deep, 100° × 80°. |
 | Narrow PA 60°×40° | A 200 × 130 rectangle, 120 mm deep, for narrow PA-style coverage. |
 | C4 · Square Twister, C4 · Cross Ribs | The C4 example designs from `examples/designs/` as presets: four identical quarters, so one print or mould file serves every quadrant. |
+| DE250 validation · Round 130 | A free-standing Ø130 × 46 mm axisymmetric 90° OS guide that prints support-free on one plate with its DE250 adapter ring, for checking the BEM on a workbench (`docs/validation.md`). |
 
 ### Symmetry and cost
 

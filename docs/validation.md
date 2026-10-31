@@ -10,7 +10,7 @@ Why this part:
 
 ## Parts (one plate on a Bambu A1)
 
-- `examples/designs/de250-validation-round130.json`: 130 × 46 mm deep, 90° × 90° OS, Ø160 × 8 mm flange with no holes. It uses a 45° chamfer ledge and a 45° body, so it prints support-free, rear face down. The rear plate is 8 mm. About 270 g, 160 × 160 × 54 mm.
+- Preset **DE250 validation · Round 130** (also `examples/designs/de250-validation-round130.json`): 130 × 46 mm deep, 90° × 90° OS, Ø160 × 8 mm flange with no holes. It uses a 45° chamfer ledge and a 45° body, so it prints support-free, rear face down. The rear plate is 8 mm. About 270 g, 160 × 160 × 54 mm.
 
   ```bash
   python/.venv/bin/python -m waveopt_studio export examples/designs/de250-validation-round130.json -o horn.stl
