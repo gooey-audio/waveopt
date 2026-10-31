@@ -20,8 +20,8 @@ export const TIERS: Record<string, { mesh: string; freqs: number[]; step: number
   full: { mesh: "full", freqs: geomspace(250, 20000, 32), step: 5.0, label: "Full (32 freqs to 20 kHz)" },
 };
 
-/** Finest mesh scale offered in the UI (horn-mesh accepts down to 0.4). */
-export const MIN_MESH_SCALE = 0.5;
+/** Finest mesh scale (horn-mesh `MIN_BEM_SCALE`); memory limits bite first on big designs. */
+export const MIN_MESH_SCALE = 0.1;
 
 /** horn-cli `wg bem` / horn-wasm `bem_problem` output (mm). */
 export interface BemBody {

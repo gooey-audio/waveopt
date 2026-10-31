@@ -87,8 +87,9 @@ impl MeshSizing {
     }
 }
 
-/// Smallest accepted BEM mesh scale (≈6× the unknowns, ≈240× the solve time).
-pub const MIN_BEM_SCALE: f64 = 0.4;
+/// Smallest accepted BEM mesh scale (≈100× the unknowns). Memory, not this
+/// floor, is the practical limit: callers check the dense-matrix size.
+pub const MIN_BEM_SCALE: f64 = 0.1;
 
 /// A tagged triangle mesh in millimetres.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1526,7 +1527,7 @@ mod tests {
 
     #[test]
     fn refined_bem_meshes_are_finer_and_closed() {
-        assert!(MeshSizing::full().refined(0.3).is_err());
+        assert!(MeshSizing::full().refined(0.05).is_err());
         assert!(MeshSizing::full().refined(1.1).is_err());
         assert!(MeshSizing::full().refined(f64::NAN).is_err());
         for d in presets::all() {
