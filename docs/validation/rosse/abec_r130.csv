@@ -1,0 +1,760 @@
+figure,series,freq_hz,value,unit,method,uncert,note
+fig6,isobar_-1dB,297.3,64.1276,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,315.0,58.3912,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,333.7,54.087,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,353.6,50.1858,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,374.6,46.8819,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,396.9,44.0507,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,420.4,41.6727,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,445.4,39.2963,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,471.9,37.499,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,500.0,35.6842,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,529.7,34.2154,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,561.2,32.9052,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,594.6,31.7781,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,630.0,30.7971,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,667.4,29.7786,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,707.1,29.0793,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,749.2,28.4166,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,793.7,27.6772,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,840.9,27.0512,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,890.9,26.433,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,943.9,25.8435,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1000.0,25.3467,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1059.5,24.7462,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1122.5,24.042,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1189.2,23.4474,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1259.9,22.8988,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1334.8,22.2757,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1414.2,21.7413,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1498.3,21.2684,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1587.4,20.9216,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1681.8,20.4905,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1781.8,20.2666,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,1887.7,20.1284,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2000.0,19.8553,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2118.9,19.6579,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2244.9,19.5,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2378.4,19.4084,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2519.8,19.3421,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2669.7,19.3421,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2828.4,19.095,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,2996.6,18.7895,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,3174.8,18.5526,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,3363.6,18.3947,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,3563.6,18.3435,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,3775.5,18.0874,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,4000.0,18.2721,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,4237.9,18.903,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,4489.8,19.5215,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,4756.8,19.8,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,5039.7,20.2895,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,5339.4,20.2911,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,5656.9,19.9737,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,5993.2,19.7406,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,6349.6,19.5501,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,6727.2,19.3885,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,7127.2,19.3421,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,7551.0,18.8497,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,8000.0,18.3704,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,8475.7,18.0789,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,8979.7,18.0789,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,9513.7,18.2336,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,10079.4,18.0341,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,10678.7,17.5654,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,11313.7,17.1316,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,11986.5,16.9664,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,12699.2,16.7634,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,13454.3,16.6551,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,14254.4,17.3684,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,15102.0,16.4211,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,16000.0,16.4919,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,16951.4,15.7457,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-1dB,17959.4,15.102,deg,traced,1.5,angle where SPL is 1 dB below on-axis
+fig6,isobar_-3dB,471.9,70.1825,deg,traced,1.5,
+fig6,isobar_-3dB,500.0,65.0592,deg,traced,1.5,
+fig6,isobar_-3dB,529.7,61.0824,deg,traced,1.5,
+fig6,isobar_-3dB,561.2,57.9135,deg,traced,1.5,
+fig6,isobar_-3dB,594.6,55.2595,deg,traced,1.5,
+fig6,isobar_-3dB,630.0,53.068,deg,traced,1.5,
+fig6,isobar_-3dB,667.4,51.2145,deg,traced,1.5,
+fig6,isobar_-3dB,707.1,49.6322,deg,traced,1.5,
+fig6,isobar_-3dB,749.2,48.2335,deg,traced,1.5,
+fig6,isobar_-3dB,793.7,46.986,deg,traced,1.5,
+fig6,isobar_-3dB,840.9,45.8051,deg,traced,1.5,
+fig6,isobar_-3dB,890.9,44.7488,deg,traced,1.5,
+fig6,isobar_-3dB,943.9,43.6135,deg,traced,1.5,
+fig6,isobar_-3dB,1000.0,42.5572,deg,traced,1.5,
+fig6,isobar_-3dB,1059.5,41.422,deg,traced,1.5,
+fig6,isobar_-3dB,1122.5,40.3657,deg,traced,1.5,
+fig6,isobar_-3dB,1189.2,39.224,deg,traced,1.5,
+fig6,isobar_-3dB,1259.9,38.0952,deg,traced,1.5,
+fig6,isobar_-3dB,1334.8,36.9599,deg,traced,1.5,
+fig6,isobar_-3dB,1414.2,35.9211,deg,traced,1.5,
+fig6,isobar_-3dB,1498.3,35.0052,deg,traced,1.5,
+fig6,isobar_-3dB,1587.4,34.1842,deg,traced,1.5,
+fig6,isobar_-3dB,1681.8,33.4957,deg,traced,1.5,
+fig6,isobar_-3dB,1781.8,32.9211,deg,traced,1.5,
+fig6,isobar_-3dB,1887.7,32.6053,deg,traced,1.5,
+fig6,isobar_-3dB,2000.0,32.2895,deg,traced,1.5,
+fig6,isobar_-3dB,2118.9,31.9927,deg,traced,1.5,
+fig6,isobar_-3dB,2244.9,31.7953,deg,traced,1.5,
+fig6,isobar_-3dB,2378.4,31.5,deg,traced,1.5,
+fig6,isobar_-3dB,2519.8,31.5,deg,traced,1.5,
+fig6,isobar_-3dB,2669.7,31.3421,deg,traced,1.5,
+fig6,isobar_-3dB,2828.4,31.0263,deg,traced,1.5,
+fig6,isobar_-3dB,2996.6,30.5526,deg,traced,1.5,
+fig6,isobar_-3dB,3174.8,30.2368,deg,traced,1.5,
+fig6,isobar_-3dB,3363.6,30.2368,deg,traced,1.5,
+fig6,isobar_-3dB,3563.6,30.0789,deg,traced,1.5,
+fig6,isobar_-3dB,3775.5,29.9211,deg,traced,1.5,
+fig6,isobar_-3dB,4000.0,30.0789,deg,traced,1.5,
+fig6,isobar_-3dB,4237.9,30.4639,deg,traced,1.5,
+fig6,isobar_-3dB,4489.8,30.5526,deg,traced,1.5,
+fig6,isobar_-3dB,4756.8,30.3947,deg,traced,1.5,
+fig6,isobar_-3dB,5039.7,30.2368,deg,traced,1.5,
+fig6,isobar_-3dB,5339.4,30.2368,deg,traced,1.5,
+fig6,isobar_-3dB,5656.9,30.1313,deg,traced,1.5,
+fig6,isobar_-3dB,5993.2,29.9211,deg,traced,1.5,
+fig6,isobar_-3dB,6349.6,30.0789,deg,traced,1.5,
+fig6,isobar_-3dB,6727.2,29.6878,deg,traced,1.5,
+fig6,isobar_-3dB,7127.2,29.3008,deg,traced,1.5,
+fig6,isobar_-3dB,7551.0,29.1129,deg,traced,1.5,
+fig6,isobar_-3dB,8000.0,28.5,deg,traced,1.5,
+fig6,isobar_-3dB,8475.7,28.0269,deg,traced,1.5,
+fig6,isobar_-3dB,8979.7,27.7105,deg,traced,1.5,
+fig6,isobar_-3dB,9513.7,27.414,deg,traced,1.5,
+fig6,isobar_-3dB,10079.4,27.2154,deg,traced,1.5,
+fig6,isobar_-3dB,10678.7,26.7632,deg,traced,1.5,
+fig6,isobar_-3dB,11313.7,26.2188,deg,traced,1.5,
+fig6,isobar_-3dB,11986.5,25.8158,deg,traced,1.5,
+fig6,isobar_-3dB,12699.2,25.5,deg,traced,1.5,
+fig6,isobar_-3dB,13454.3,25.1025,deg,traced,1.5,
+fig6,isobar_-3dB,14254.4,25.0263,deg,traced,1.5,
+fig6,isobar_-3dB,15102.0,25.0263,deg,traced,1.5,
+fig6,isobar_-3dB,16000.0,24.6967,deg,traced,1.5,
+fig6,isobar_-3dB,16951.4,23.2808,deg,traced,1.5,
+fig6,isobar_-3dB,17959.4,21.6419,deg,traced,1.5,
+fig6,isobar_-6dB,667.4,76.4211,deg,traced,1.5,
+fig6,isobar_-6dB,707.1,72.8428,deg,traced,1.5,
+fig6,isobar_-6dB,749.2,70.4384,deg,traced,1.5,
+fig6,isobar_-6dB,793.7,68.3017,deg,traced,1.5,
+fig6,isobar_-6dB,840.9,66.6472,deg,traced,1.5,
+fig6,isobar_-6dB,890.9,65.0383,deg,traced,1.5,
+fig6,isobar_-6dB,943.9,63.385,deg,traced,1.5,
+fig6,isobar_-6dB,1000.0,62.0572,deg,traced,1.5,
+fig6,isobar_-6dB,1059.5,60.528,deg,traced,1.5,
+fig6,isobar_-6dB,1122.5,58.8336,deg,traced,1.5,
+fig6,isobar_-6dB,1189.2,57.2304,deg,traced,1.5,
+fig6,isobar_-6dB,1259.9,55.5061,deg,traced,1.5,
+fig6,isobar_-6dB,1334.8,53.7883,deg,traced,1.5,
+fig6,isobar_-6dB,1414.2,52.1568,deg,traced,1.5,
+fig6,isobar_-6dB,1498.3,50.7157,deg,traced,1.5,
+fig6,isobar_-6dB,1587.4,49.4909,deg,traced,1.5,
+fig6,isobar_-6dB,1681.8,48.5179,deg,traced,1.5,
+fig6,isobar_-6dB,1781.8,47.9211,deg,traced,1.5,
+fig6,isobar_-6dB,1887.7,47.4474,deg,traced,1.5,
+fig6,isobar_-6dB,2000.0,47.1316,deg,traced,1.5,
+fig6,isobar_-6dB,2118.9,46.8158,deg,traced,1.5,
+fig6,isobar_-6dB,2244.9,46.3307,deg,traced,1.5,
+fig6,isobar_-6dB,2378.4,46.0263,deg,traced,1.5,
+fig6,isobar_-6dB,2519.8,45.6926,deg,traced,1.5,
+fig6,isobar_-6dB,2669.7,45.5158,deg,traced,1.5,
+fig6,isobar_-6dB,2828.4,45.2368,deg,traced,1.5,
+fig6,isobar_-6dB,2996.6,44.8453,deg,traced,1.5,
+fig6,isobar_-6dB,3174.8,44.4261,deg,traced,1.5,
+fig6,isobar_-6dB,3363.6,44.1316,deg,traced,1.5,
+fig6,isobar_-6dB,3563.6,43.8606,deg,traced,1.5,
+fig6,isobar_-6dB,3775.5,43.4937,deg,traced,1.5,
+fig6,isobar_-6dB,4000.0,43.0263,deg,traced,1.5,
+fig6,isobar_-6dB,4237.9,42.8043,deg,traced,1.5,
+fig6,isobar_-6dB,4489.8,42.549,deg,traced,1.5,
+fig6,isobar_-6dB,4756.8,42.2368,deg,traced,1.5,
+fig6,isobar_-6dB,5039.7,41.946,deg,traced,1.5,
+fig6,isobar_-6dB,5339.4,41.7025,deg,traced,1.5,
+fig6,isobar_-6dB,5656.9,41.2895,deg,traced,1.5,
+fig6,isobar_-6dB,5993.2,40.8282,deg,traced,1.5,
+fig6,isobar_-6dB,6349.6,40.5,deg,traced,1.5,
+fig6,isobar_-6dB,6727.2,40.1842,deg,traced,1.5,
+fig6,isobar_-6dB,7127.2,39.8684,deg,traced,1.5,
+fig6,isobar_-6dB,7551.0,39.3947,deg,traced,1.5,
+fig6,isobar_-6dB,8000.0,38.8151,deg,traced,1.5,
+fig6,isobar_-6dB,8475.7,38.3291,deg,traced,1.5,
+fig6,isobar_-6dB,8979.7,37.8158,deg,traced,1.5,
+fig6,isobar_-6dB,9513.7,37.4033,deg,traced,1.5,
+fig6,isobar_-6dB,10079.4,36.9196,deg,traced,1.5,
+fig6,isobar_-6dB,10678.7,36.2368,deg,traced,1.5,
+fig6,isobar_-6dB,11313.7,35.5073,deg,traced,1.5,
+fig6,isobar_-6dB,11986.5,34.8389,deg,traced,1.5,
+fig6,isobar_-6dB,12699.2,34.3421,deg,traced,1.5,
+fig6,isobar_-6dB,13454.3,33.7923,deg,traced,1.5,
+fig6,isobar_-6dB,14254.4,33.5988,deg,traced,1.5,
+fig6,isobar_-6dB,15102.0,33.5526,deg,traced,1.5,
+fig6,isobar_-6dB,16000.0,32.8934,deg,traced,1.5,
+fig6,isobar_-6dB,16951.4,31.0528,deg,traced,1.5,
+fig6,isobar_-6dB,17959.4,28.8999,deg,traced,1.5,
+fig6,isobar_-10dB,943.9,85.9788,deg,traced,1.5,
+fig6,isobar_-10dB,1000.0,84.7987,deg,traced,1.5,
+fig6,isobar_-10dB,1059.5,83.9035,deg,traced,1.5,
+fig6,isobar_-10dB,1122.5,81.5291,deg,traced,1.5,
+fig6,isobar_-10dB,1189.2,79.4445,deg,traced,1.5,
+fig6,isobar_-10dB,1259.9,77.2592,deg,traced,1.5,
+fig6,isobar_-10dB,1334.8,74.9587,deg,traced,1.5,
+fig6,isobar_-10dB,1414.2,72.4214,deg,traced,1.5,
+fig6,isobar_-10dB,1498.3,70.3367,deg,traced,1.5,
+fig6,isobar_-10dB,1587.4,68.4615,deg,traced,1.5,
+fig6,isobar_-10dB,1681.8,67.1029,deg,traced,1.5,
+fig6,isobar_-10dB,1781.8,66.2368,deg,traced,1.5,
+fig6,isobar_-10dB,1887.7,65.7863,deg,traced,1.5,
+fig6,isobar_-10dB,2000.0,65.4868,deg,traced,1.5,
+fig6,isobar_-10dB,2118.9,65.013,deg,traced,1.5,
+fig6,isobar_-10dB,2244.9,64.4057,deg,traced,1.5,
+fig6,isobar_-10dB,2378.4,63.6769,deg,traced,1.5,
+fig6,isobar_-10dB,2519.8,63.1173,deg,traced,1.5,
+fig6,isobar_-10dB,2669.7,62.6053,deg,traced,1.5,
+fig6,isobar_-10dB,2828.4,62.2904,deg,traced,1.5,
+fig6,isobar_-10dB,2996.6,61.7927,deg,traced,1.5,
+fig6,isobar_-10dB,3174.8,60.9883,deg,traced,1.5,
+fig6,isobar_-10dB,3363.6,60.2243,deg,traced,1.5,
+fig6,isobar_-10dB,3563.6,59.3873,deg,traced,1.5,
+fig6,isobar_-10dB,3775.5,58.6012,deg,traced,1.5,
+fig6,isobar_-10dB,4000.0,58.1285,deg,traced,1.5,
+fig6,isobar_-10dB,4237.9,57.6198,deg,traced,1.5,
+fig6,isobar_-10dB,4489.8,57.0359,deg,traced,1.5,
+fig6,isobar_-10dB,4756.8,56.5966,deg,traced,1.5,
+fig6,isobar_-10dB,5039.7,56.0605,deg,traced,1.5,
+fig6,isobar_-10dB,5339.4,54.9709,deg,traced,1.5,
+fig6,isobar_-10dB,5656.9,54.3681,deg,traced,1.5,
+fig6,isobar_-10dB,5993.2,53.778,deg,traced,1.5,
+fig6,isobar_-10dB,6349.6,53.045,deg,traced,1.5,
+fig6,isobar_-10dB,6727.2,52.3008,deg,traced,1.5,
+fig6,isobar_-10dB,7127.2,51.6612,deg,traced,1.5,
+fig6,isobar_-10dB,7551.0,50.8694,deg,traced,1.5,
+fig6,isobar_-10dB,8000.0,50.1581,deg,traced,1.5,
+fig6,isobar_-10dB,8475.7,49.3599,deg,traced,1.5,
+fig6,isobar_-10dB,8979.7,48.6798,deg,traced,1.5,
+fig6,isobar_-10dB,9513.7,48.1444,deg,traced,1.5,
+fig6,isobar_-10dB,10079.4,47.3689,deg,traced,1.5,
+fig6,isobar_-10dB,10678.7,46.5038,deg,traced,1.5,
+fig6,isobar_-10dB,11313.7,45.7783,deg,traced,1.5,
+fig6,isobar_-10dB,11986.5,44.9119,deg,traced,1.5,
+fig6,isobar_-10dB,12699.2,44.1207,deg,traced,1.5,
+fig6,isobar_-10dB,13454.3,43.3929,deg,traced,1.5,
+fig6,isobar_-10dB,14254.4,43.0117,deg,traced,1.5,
+fig6,isobar_-10dB,15102.0,42.5964,deg,traced,1.5,
+fig6,isobar_-10dB,16000.0,41.4708,deg,traced,1.5,
+fig6,isobar_-10dB,16951.4,39.309,deg,traced,1.5,
+fig6,isobar_-10dB,17959.4,36.4892,deg,traced,1.5,
+fig6,isobar_-20dB,6727.2,85.9092,deg,traced,1.5,
+fig6,isobar_-20dB,7127.2,84.4512,deg,traced,1.5,
+fig6,isobar_-20dB,7551.0,83.4609,deg,traced,1.5,
+fig6,isobar_-20dB,8000.0,81.6483,deg,traced,1.5,
+fig6,isobar_-20dB,8475.7,79.1845,deg,traced,1.5,
+fig6,isobar_-20dB,8979.7,77.6142,deg,traced,1.5,
+fig6,isobar_-20dB,9513.7,76.0786,deg,traced,1.5,
+fig6,isobar_-20dB,10079.4,74.3577,deg,traced,1.5,
+fig6,isobar_-20dB,10678.7,72.6654,deg,traced,1.5,
+fig6,isobar_-20dB,11313.7,70.9112,deg,traced,1.5,
+fig6,isobar_-20dB,11986.5,69.2409,deg,traced,1.5,
+fig6,isobar_-20dB,12699.2,67.99,deg,traced,1.5,
+fig6,isobar_-20dB,13454.3,66.6288,deg,traced,1.5,
+fig6,isobar_-20dB,14254.4,65.544,deg,traced,1.5,
+fig6,isobar_-20dB,15102.0,64.5162,deg,traced,1.5,
+fig6,isobar_-20dB,16000.0,62.2838,deg,traced,1.5,
+fig6,isobar_-20dB,16951.4,58.7847,deg,traced,1.5,
+fig6,isobar_-20dB,17959.4,54.9371,deg,traced,1.5,
+fig7,di_onaxis,236.0,0.6135,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,250.0,0.6442,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,264.9,0.7055,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,280.6,0.8073,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,297.3,0.9218,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,315.0,1.0736,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,333.7,1.1451,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,353.6,1.3874,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,374.6,1.5718,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,396.9,1.8098,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,420.4,2.0245,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,445.4,2.3495,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,471.9,2.6132,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,500.0,2.9755,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,529.7,3.2822,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,561.2,3.7117,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,594.6,4.0417,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,630.0,4.5092,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,667.4,4.8074,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,707.1,5.2454,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,749.2,5.6135,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,793.7,5.9202,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,840.9,6.234,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,890.9,6.4405,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,943.9,6.7791,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1000.0,6.9709,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1059.5,7.2086,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1122.5,7.454,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1189.2,7.6668,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1259.9,7.8834,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1334.8,8.1288,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1414.2,8.3742,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1498.3,8.5606,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1587.4,8.8037,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1681.8,8.9516,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1781.8,9.1104,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,1887.7,9.1718,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2000.0,9.2331,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2118.9,9.3372,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2244.9,9.4172,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2378.4,9.4785,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2519.8,9.5399,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2669.7,9.6012,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2828.4,9.6734,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,2996.6,9.7853,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,3174.8,9.908,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,3363.6,9.9693,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,3563.6,10.092,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,3775.5,10.1938,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,4000.0,10.2147,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,4237.9,10.1534,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,4489.8,10.1534,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,4756.8,10.1534,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,5039.7,10.092,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,5339.4,10.0509,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,5656.9,10.2167,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,5993.2,10.3374,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,6349.6,10.5828,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,6727.2,10.7436,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,7127.2,10.8896,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,7551.0,10.8896,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,8000.0,10.9509,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,8475.7,11.0123,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,8979.7,11.2087,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,9513.7,11.4417,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,10079.4,11.6258,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,10678.7,11.7485,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,11313.7,11.8098,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,11986.5,11.9939,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,12699.2,12.2121,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,13454.3,12.362,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,14254.4,12.362,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,15102.0,12.362,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,16000.0,12.6074,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,16951.4,13.1607,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_onaxis,17959.4,13.8596,dB,traced,0.2,on-axis (solid); the 10° dashed curve overlaps within 0.3 dB
+fig7,di_20deg,353.6,1.2152,dB,traced,0.2,
+fig7,di_20deg,374.6,1.4052,dB,traced,0.2,
+fig7,di_20deg,396.9,1.5851,dB,traced,0.2,
+fig7,di_20deg,420.4,1.7974,dB,traced,0.2,
+fig7,di_20deg,445.4,2.0511,dB,traced,0.2,
+fig7,di_20deg,471.9,2.3479,dB,traced,0.2,
+fig7,di_20deg,500.0,2.6559,dB,traced,0.2,
+fig7,di_20deg,529.7,2.9339,dB,traced,0.2,
+fig7,di_20deg,561.2,3.2729,dB,traced,0.2,
+fig7,di_20deg,594.6,3.6503,dB,traced,0.2,
+fig7,di_20deg,630.0,3.9924,dB,traced,0.2,
+fig7,di_20deg,667.4,4.3725,dB,traced,0.2,
+fig7,di_20deg,707.1,4.7184,dB,traced,0.2,
+fig7,di_20deg,749.2,5.0548,dB,traced,0.2,
+fig7,di_20deg,793.7,5.3332,dB,traced,0.2,
+fig7,di_20deg,840.9,5.5749,dB,traced,0.2,
+fig7,di_20deg,890.9,5.8475,dB,traced,0.2,
+fig7,di_20deg,943.9,6.0613,dB,traced,0.2,
+fig7,di_20deg,1000.0,6.227,dB,traced,0.2,
+fig7,di_20deg,1059.5,6.5551,dB,traced,0.2,
+fig7,di_20deg,1122.5,7.2203,dB,traced,0.2,
+fig7,di_20deg,1189.2,7.3115,dB,traced,0.2,
+fig7,di_20deg,1259.9,6.9443,dB,traced,0.2,
+fig7,di_20deg,1334.8,7.1302,dB,traced,0.2,
+fig7,di_20deg,1414.2,7.2856,dB,traced,0.2,
+fig7,di_20deg,1498.3,7.4409,dB,traced,0.2,
+fig7,di_20deg,1587.4,7.5913,dB,traced,0.2,
+fig7,di_20deg,1681.8,7.6771,dB,traced,0.2,
+fig7,di_20deg,1781.8,7.7819,dB,traced,0.2,
+fig7,di_20deg,1887.7,7.8221,dB,traced,0.2,
+fig7,di_20deg,2000.0,7.8868,dB,traced,0.2,
+fig7,di_20deg,2118.9,7.9257,dB,traced,0.2,
+fig7,di_20deg,2244.9,7.9842,dB,traced,0.2,
+fig7,di_20deg,2378.4,8.034,dB,traced,0.2,
+fig7,di_20deg,2519.8,8.0714,dB,traced,0.2,
+fig7,di_20deg,2669.7,8.1288,dB,traced,0.2,
+fig7,di_20deg,2828.4,8.1653,dB,traced,0.2,
+fig7,di_20deg,2996.6,8.1902,dB,traced,0.2,
+fig7,di_20deg,3174.8,8.2525,dB,traced,0.2,
+fig7,di_20deg,3363.6,8.3215,dB,traced,0.2,
+fig7,di_20deg,3563.6,8.3603,dB,traced,0.2,
+fig7,di_20deg,3775.5,8.4241,dB,traced,0.2,
+fig7,di_20deg,4000.0,8.4969,dB,traced,0.2,
+fig7,di_20deg,4237.9,8.6104,dB,traced,0.2,
+fig7,di_20deg,4489.8,8.6963,dB,traced,0.2,
+fig7,di_20deg,4756.8,8.823,dB,traced,0.2,
+fig7,di_20deg,5039.7,8.9283,dB,traced,0.2,
+fig7,di_20deg,5339.4,8.9968,dB,traced,0.2,
+fig7,di_20deg,5656.9,9.0222,dB,traced,0.2,
+fig7,di_20deg,5993.2,9.0999,dB,traced,0.2,
+fig7,di_20deg,6349.6,9.1411,dB,traced,0.2,
+fig7,di_20deg,6727.2,9.1871,dB,traced,0.2,
+fig7,di_20deg,7127.2,9.2647,dB,traced,0.2,
+fig7,di_20deg,7551.0,9.3184,dB,traced,0.2,
+fig7,di_20deg,8000.0,9.3686,dB,traced,0.2,
+fig7,di_20deg,8475.7,9.4664,dB,traced,0.2,
+fig7,di_20deg,8979.7,9.5522,dB,traced,0.2,
+fig7,di_20deg,9513.7,9.6462,dB,traced,0.2,
+fig7,di_20deg,10079.4,9.7238,dB,traced,0.2,
+fig7,di_20deg,10678.7,9.7999,dB,traced,0.2,
+fig7,di_20deg,11313.7,9.8954,dB,traced,0.2,
+fig7,di_20deg,11986.5,9.9568,dB,traced,0.2,
+fig7,di_20deg,12699.2,10.0171,dB,traced,0.2,
+fig7,di_20deg,13454.3,10.0987,dB,traced,0.2,
+fig7,di_20deg,14254.4,10.1375,dB,traced,0.2,
+fig7,di_20deg,15102.0,10.1993,dB,traced,0.2,
+fig7,di_20deg,16000.0,10.3374,dB,traced,0.2,
+fig7,di_20deg,16951.4,10.4808,dB,traced,0.2,
+fig7,di_20deg,17959.4,10.613,dB,traced,0.2,
+fig8,z_re,707.1,0.0363,rho_c/S,traced,0.01,
+fig8,z_re,749.2,0.0474,rho_c/S,traced,0.01,
+fig8,z_re,793.7,0.0629,rho_c/S,traced,0.01,
+fig8,z_re,840.9,0.0789,rho_c/S,traced,0.01,
+fig8,z_re,890.9,0.1,rho_c/S,traced,0.01,
+fig8,z_re,943.9,0.1175,rho_c/S,traced,0.01,
+fig8,z_re,1000.0,0.1351,rho_c/S,traced,0.01,
+fig8,z_re,1059.5,0.1538,rho_c/S,traced,0.01,
+fig8,z_re,1122.5,0.1726,rho_c/S,traced,0.01,
+fig8,z_re,1189.2,0.1949,rho_c/S,traced,0.01,
+fig8,z_re,1259.9,0.2193,rho_c/S,traced,0.01,
+fig8,z_re,1334.8,0.2488,rho_c/S,traced,0.01,
+fig8,z_re,1414.2,0.285,rho_c/S,traced,0.01,
+fig8,z_re,1498.3,0.3312,rho_c/S,traced,0.01,
+fig8,z_re,1587.4,0.3824,rho_c/S,traced,0.01,
+fig8,z_re,1681.8,0.4411,rho_c/S,traced,0.01,
+fig8,z_re,1781.8,0.5039,rho_c/S,traced,0.01,
+fig8,z_re,1887.7,0.5688,rho_c/S,traced,0.01,
+fig8,z_re,2000.0,0.6342,rho_c/S,traced,0.01,
+fig8,z_re,2118.9,0.6994,rho_c/S,traced,0.01,
+fig8,z_re,2244.9,0.7628,rho_c/S,traced,0.01,
+fig8,z_re,2378.4,0.8233,rho_c/S,traced,0.01,
+fig8,z_re,2519.8,0.8808,rho_c/S,traced,0.01,
+fig8,z_re,2669.7,0.9347,rho_c/S,traced,0.01,
+fig8,z_re,2828.4,0.9817,rho_c/S,traced,0.01,
+fig8,z_re,2996.6,1.0251,rho_c/S,traced,0.01,
+fig8,z_re,3174.8,1.0598,rho_c/S,traced,0.01,
+fig8,z_re,3363.6,1.0825,rho_c/S,traced,0.01,
+fig8,z_re,3563.6,1.0975,rho_c/S,traced,0.01,
+fig8,z_re,3775.5,1.1082,rho_c/S,traced,0.01,
+fig8,z_re,4000.0,1.1175,rho_c/S,traced,0.01,
+fig8,z_re,4237.9,1.1211,rho_c/S,traced,0.01,
+fig8,z_re,4489.8,1.1175,rho_c/S,traced,0.01,
+fig8,z_re,4756.8,1.1119,rho_c/S,traced,0.01,
+fig8,z_re,5039.7,1.107,rho_c/S,traced,0.01,
+fig8,z_re,5339.4,1.1,rho_c/S,traced,0.01,
+fig8,z_re,5656.9,1.093,rho_c/S,traced,0.01,
+fig8,z_re,5993.2,1.086,rho_c/S,traced,0.01,
+fig8,z_re,6349.6,1.077,rho_c/S,traced,0.01,
+fig8,z_re,6727.2,1.0684,rho_c/S,traced,0.01,
+fig8,z_re,7127.2,1.0634,rho_c/S,traced,0.01,
+fig8,z_re,7551.0,1.0544,rho_c/S,traced,0.01,
+fig8,z_re,8000.0,1.0474,rho_c/S,traced,0.01,
+fig8,z_re,8475.7,1.0404,rho_c/S,traced,0.01,
+fig8,z_re,8979.7,1.0368,rho_c/S,traced,0.01,
+fig8,z_re,9513.7,1.0333,rho_c/S,traced,0.01,
+fig8,z_re,10079.4,1.0278,rho_c/S,traced,0.01,
+fig8,z_re,10678.7,1.0246,rho_c/S,traced,0.01,
+fig8,z_re,11313.7,1.0228,rho_c/S,traced,0.01,
+fig8,z_re,11986.5,1.0228,rho_c/S,traced,0.01,
+fig8,z_re,12699.2,1.0228,rho_c/S,traced,0.01,
+fig8,z_re,13454.3,1.0193,rho_c/S,traced,0.01,
+fig8,z_re,14254.4,1.0123,rho_c/S,traced,0.01,
+fig8,z_re,15102.0,1.0088,rho_c/S,traced,0.01,
+fig8,z_re,16000.0,1.0088,rho_c/S,traced,0.01,
+fig8,z_re,16951.4,1.0105,rho_c/S,traced,0.01,
+fig8,z_re,17959.4,1.0105,rho_c/S,traced,0.01,
+fig8,z_im,222.7,0.0997,rho_c/S,traced,0.01,
+fig8,z_im,236.0,0.1056,rho_c/S,traced,0.01,
+fig8,z_im,250.0,0.1122,rho_c/S,traced,0.01,
+fig8,z_im,264.9,0.1191,rho_c/S,traced,0.01,
+fig8,z_im,280.6,0.126,rho_c/S,traced,0.01,
+fig8,z_im,297.3,0.1329,rho_c/S,traced,0.01,
+fig8,z_im,315.0,0.143,rho_c/S,traced,0.01,
+fig8,z_im,333.7,0.15,rho_c/S,traced,0.01,
+fig8,z_im,353.6,0.1609,rho_c/S,traced,0.01,
+fig8,z_im,374.6,0.171,rho_c/S,traced,0.01,
+fig8,z_im,396.9,0.1811,rho_c/S,traced,0.01,
+fig8,z_im,420.4,0.1953,rho_c/S,traced,0.01,
+fig8,z_im,445.4,0.2063,rho_c/S,traced,0.01,
+fig8,z_im,471.9,0.2204,rho_c/S,traced,0.01,
+fig8,z_im,500.0,0.2379,rho_c/S,traced,0.01,
+fig8,z_im,529.7,0.2534,rho_c/S,traced,0.01,
+fig8,z_im,561.2,0.2704,rho_c/S,traced,0.01,
+fig8,z_im,594.6,0.2911,rho_c/S,traced,0.01,
+fig8,z_im,630.0,0.3129,rho_c/S,traced,0.01,
+fig8,z_im,667.4,0.3357,rho_c/S,traced,0.01,
+fig8,z_im,707.1,0.3608,rho_c/S,traced,0.01,
+fig8,z_im,749.2,0.3857,rho_c/S,traced,0.01,
+fig8,z_im,793.7,0.4094,rho_c/S,traced,0.01,
+fig8,z_im,840.9,0.4344,rho_c/S,traced,0.01,
+fig8,z_im,890.9,0.4565,rho_c/S,traced,0.01,
+fig8,z_im,943.9,0.4772,rho_c/S,traced,0.01,
+fig8,z_im,1000.0,0.4982,rho_c/S,traced,0.01,
+fig8,z_im,1059.5,0.5234,rho_c/S,traced,0.01,
+fig8,z_im,1122.5,0.5476,rho_c/S,traced,0.01,
+fig8,z_im,1189.2,0.5765,rho_c/S,traced,0.01,
+fig8,z_im,1259.9,0.6074,rho_c/S,traced,0.01,
+fig8,z_im,1334.8,0.6391,rho_c/S,traced,0.01,
+fig8,z_im,1414.2,0.6745,rho_c/S,traced,0.01,
+fig8,z_im,1498.3,0.7067,rho_c/S,traced,0.01,
+fig8,z_im,1587.4,0.7342,rho_c/S,traced,0.01,
+fig8,z_im,1681.8,0.7561,rho_c/S,traced,0.01,
+fig8,z_im,1781.8,0.7713,rho_c/S,traced,0.01,
+fig8,z_im,1887.7,0.7789,rho_c/S,traced,0.01,
+fig8,z_im,2000.0,0.778,rho_c/S,traced,0.01,
+fig8,z_im,2118.9,0.7694,rho_c/S,traced,0.01,
+fig8,z_im,2244.9,0.7529,rho_c/S,traced,0.01,
+fig8,z_im,2378.4,0.7346,rho_c/S,traced,0.01,
+fig8,z_im,2519.8,0.7037,rho_c/S,traced,0.01,
+fig8,z_im,2669.7,0.6685,rho_c/S,traced,0.01,
+fig8,z_im,2828.4,0.6324,rho_c/S,traced,0.01,
+fig8,z_im,2996.6,0.5877,rho_c/S,traced,0.01,
+fig8,z_im,3174.8,0.5371,rho_c/S,traced,0.01,
+fig8,z_im,3363.6,0.4858,rho_c/S,traced,0.01,
+fig8,z_im,3563.6,0.438,rho_c/S,traced,0.01,
+fig8,z_im,3775.5,0.3971,rho_c/S,traced,0.01,
+fig8,z_im,4000.0,0.3565,rho_c/S,traced,0.01,
+fig8,z_im,4237.9,0.3143,rho_c/S,traced,0.01,
+fig8,z_im,4489.8,0.2793,rho_c/S,traced,0.01,
+fig8,z_im,4756.8,0.2491,rho_c/S,traced,0.01,
+fig8,z_im,5039.7,0.2233,rho_c/S,traced,0.01,
+fig8,z_im,5339.4,0.1969,rho_c/S,traced,0.01,
+fig8,z_im,5656.9,0.1762,rho_c/S,traced,0.01,
+fig8,z_im,5993.2,0.1582,rho_c/S,traced,0.01,
+fig8,z_im,6349.6,0.1431,rho_c/S,traced,0.01,
+fig8,z_im,6727.2,0.1293,rho_c/S,traced,0.01,
+fig8,z_im,7127.2,0.116,rho_c/S,traced,0.01,
+fig8,z_im,7551.0,0.1057,rho_c/S,traced,0.01,
+fig8,z_im,8000.0,0.0964,rho_c/S,traced,0.01,
+fig8,z_im,8475.7,0.0891,rho_c/S,traced,0.01,
+fig8,z_im,8979.7,0.0802,rho_c/S,traced,0.01,
+fig8,z_im,9513.7,0.0731,rho_c/S,traced,0.01,
+fig8,z_im,10079.4,0.0659,rho_c/S,traced,0.01,
+fig8,z_im,10678.7,0.0595,rho_c/S,traced,0.01,
+fig8,z_im,11313.7,0.0526,rho_c/S,traced,0.01,
+fig8,z_im,11986.5,0.0493,rho_c/S,traced,0.01,
+fig8,z_im,12699.2,0.0491,rho_c/S,traced,0.01,
+fig8,z_im,13454.3,0.0491,rho_c/S,traced,0.01,
+fig8,z_im,14254.4,0.0491,rho_c/S,traced,0.01,
+fig8,z_im,15102.0,0.0456,rho_c/S,traced,0.01,
+fig8,z_im,16000.0,0.0421,rho_c/S,traced,0.01,
+fig8,z_im,16951.4,0.0388,rho_c/S,traced,0.01,
+fig8,z_im,17959.4,0.0355,rho_c/S,traced,0.01,
+fig14,spl_0deg,222.7,0.109,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,236.0,0.0,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,250.0,0.109,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,264.9,0.0726,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,280.6,0.109,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,297.3,0.109,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,315.0,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,333.7,0.1231,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,353.6,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,374.6,0.1655,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,396.9,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,420.4,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,445.4,0.1522,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,471.9,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,500.0,0.1453,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,529.7,0.2542,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,561.2,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,594.6,0.2542,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,630.0,0.2179,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,667.4,0.276,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,707.1,0.2542,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,749.2,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,793.7,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,840.9,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,890.9,0.3697,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,943.9,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1000.0,0.3995,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1059.5,0.2906,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1122.5,0.3995,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1189.2,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1259.9,0.4358,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1334.8,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1414.2,0.3632,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1498.3,0.3842,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1587.4,0.3995,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1681.8,0.4722,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1781.8,0.442,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,1887.7,0.4722,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2000.0,0.4358,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2118.9,0.4389,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2244.9,0.3693,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2378.4,0.2542,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2519.8,0.3995,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2669.7,0.0516,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2828.4,0.3995,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,2996.6,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,3174.8,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,3363.6,0.3995,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,3563.6,0.4358,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,3775.5,0.2542,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,4000.0,0.109,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,4237.9,0.4722,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,4489.8,0.2412,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,4756.8,0.3632,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,5039.7,0.3995,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,5339.4,0.2179,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,5656.9,0.109,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,5993.2,0.1961,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,6349.6,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,6727.2,0.2542,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,7127.2,0.1816,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,7551.0,0.2542,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,8000.0,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,8475.7,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,8979.7,0.3632,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,9513.7,0.3632,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,10079.4,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,10678.7,0.3269,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,11313.7,0.453,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,11986.5,0.4722,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,12699.2,0.4832,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,13454.3,0.5448,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,14254.4,0.5448,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,15102.0,0.5448,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,16000.0,0.5425,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,16951.4,0.6538,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_0deg,17959.4,0.8934,dB,traced,0.3,"R=130 dashed, mostly hidden under the R=260 solid; both styles traced (within 0.3 dB)"
+fig14,spl_30deg,264.9,-0.1816,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,280.6,-0.2152,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,297.3,-0.2542,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,315.0,-0.2786,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,333.7,-0.3269,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,353.6,-0.3419,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,374.6,-0.3929,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,396.9,-0.4416,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,420.4,-0.4926,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,445.4,-0.5448,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,471.9,-0.5922,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,500.0,-0.6901,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,529.7,-0.7283,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,561.2,-0.7627,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,594.6,-0.8424,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,630.0,-0.908,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,667.4,-0.9738,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,707.1,-1.0502,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,749.2,-1.1104,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,793.7,-1.1825,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,840.9,-1.2066,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,890.9,-1.283,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,943.9,-1.3438,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1000.0,-1.4379,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1059.5,-1.5228,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1122.5,-1.6184,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1189.2,-1.707,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1259.9,-1.8367,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1334.8,-1.9249,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1414.2,-2.0361,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1498.3,-2.1379,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1587.4,-2.2668,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,1681.8,-2.3432,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,2519.8,-2.724,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,2669.7,-2.738,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,2828.4,-2.7966,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,2996.6,-2.8612,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,3174.8,-2.9376,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,3363.6,-2.9467,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,3563.6,-2.9721,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,3775.5,-2.9779,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,4000.0,-2.927,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,4237.9,-2.8692,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,4489.8,-2.8692,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,4756.8,-2.8692,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,5039.7,-2.9056,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,5339.4,-2.9419,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,5656.9,-2.9653,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,5993.2,-3.0145,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,6349.6,-2.9702,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,6727.2,-3.0721,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,7127.2,-3.1308,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,7551.0,-3.2072,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,8000.0,-3.3051,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,8475.7,-3.4578,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,8979.7,-3.5887,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,9513.7,-3.6339,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,10079.4,-3.7409,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,10678.7,-3.9266,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,11313.7,-4.1041,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,11986.5,-4.2458,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,12699.2,-4.4057,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,13454.3,-4.5307,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,14254.4,-4.6071,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,15102.0,-4.6592,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,16000.0,-4.9297,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,16951.4,-5.4942,dB,traced,0.2,R=130 dashed
+fig14,spl_30deg,17959.4,-6.5883,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,264.9,-0.1816,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,280.6,-0.2152,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,297.3,-0.2542,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,315.0,-0.2786,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,333.7,-0.3269,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,353.6,-0.5831,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,374.6,-1.4486,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,396.9,-1.6462,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,420.4,-1.8897,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,445.4,-2.0972,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,471.9,-2.3677,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,500.0,-2.5793,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,529.7,-2.9039,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,561.2,-3.1598,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,594.6,-3.4615,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,630.0,-3.7295,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,667.4,-3.9674,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,707.1,-4.2494,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,749.2,-4.4832,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,793.7,-4.7105,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,840.9,-4.9531,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,890.9,-5.1937,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,943.9,-5.4028,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1000.0,-5.6295,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1059.5,-5.8615,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1122.5,-6.138,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1189.2,-6.4855,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1259.9,-6.7918,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1334.8,-7.1555,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1414.2,-7.5182,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1498.3,-7.8665,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1587.4,-8.2205,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1681.8,-8.4315,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1781.8,-8.5843,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,1887.7,-8.7237,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2000.0,-8.8,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2118.9,-8.8983,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2244.9,-9.0247,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2378.4,-9.1162,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2519.8,-9.2714,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2669.7,-9.3341,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2828.4,-9.4388,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,2996.6,-9.5521,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,3174.8,-9.7214,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,3363.6,-9.9153,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,3563.6,-10.1316,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,3775.5,-10.3353,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,4000.0,-10.5219,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,4237.9,-10.6237,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,4489.8,-10.7974,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,4756.8,-10.9502,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,5039.7,-11.1501,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,5339.4,-11.4257,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,5656.9,-11.7312,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,5993.2,-11.909,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,6349.6,-12.1785,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,6727.2,-12.5065,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,7127.2,-12.7482,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,7551.0,-13.1164,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,8000.0,-13.5472,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,8475.7,-13.9025,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,8979.7,-14.2598,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,9513.7,-14.6236,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,10079.4,-15.0,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,10678.7,-15.4612,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,11313.7,-15.9443,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,11986.5,-16.4191,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,12699.2,-16.8634,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,13454.3,-17.2961,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,14254.4,-17.6877,dB,traced,0.2,R=130 dashed
+fig14,spl_60deg,15102.0,-18.1158,dB,traced,0.2,R=130 dashed

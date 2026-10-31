@@ -113,6 +113,70 @@ sensitivity, including unresolved high-frequency differences.
 
 "Polar RMS" is the normalized horizontal polar within ±90°, above −25 dB. Agreement improves between these two mesh budgets, but this comparison is not proof of mesh convergence: BEAT uses Galerkin P1/DP0, horn-bem uses collocation with constant elements.
 
+**horn-bem vs ABEC on R-OSSE (independent reference)**
+
+This compares horn-bem against a different BEM code (ABEC), run by someone
+else on a fully specified waveguide. The reference is Batík's R-OSSE sample
+waveguide (R = 130 mm, 1" throat, *R-OSSE Acoustic Waveguide* rev7, 2022).
+The paper's ABEC plots were digitized; provenance and uncertainty are in
+[validation/rosse/SOURCE.md](validation/rosse/SOURCE.md).
+
+The geometry comes from the paper's closed-form profile. It matches the
+paper's profile figure to line width.
+
+Three horn-bem variants are compared:
+
+| Variant | Mesh | Source | Rear |
+|---|---|---|---|
+| model A | h = min(6 mm, λ/6) | spherical cap | 10 mm boss behind the cap |
+| model B | 0.75 × model A's h, up to 15.7k triangles per quarter at 20 kHz | spherical cap | 10 mm boss behind the cap |
+| studio import | Full tier | flat source | studio driver plug |
+
+Models A and B mimic ABEC's setup: a 5 mm wall and a spherical-cap source
+matching a0. The studio import takes the printable shell STL through the
+normal import path (mount free).
+
+Polars are normalized to 10°, as in the paper. Results are model B in the far
+field. Each cell is the RMS of ours − ABEC over the band, with the max in
+brackets.
+
+| Quantity | 0.2–1 kHz | 1–5 kHz | 5–10 kHz | 10–20 kHz |
+|---|---|---|---|---|
+| SPL 30° / 60° (dB) | 0.01 / 0.31 | 0.02 / 0.11 | 0.07 / 0.20 | 0.16 / 0.21 |
+| Isobars −3 / −6 / −10 dB (deg) | 1.6 / 1.0 / 1.4 ¹ | 0.3 / 0.5 / 0.8 | 0.4 / 0.4 / 0.6 | 0.4 / 0.4 / 0.3 |
+| DI on-axis (dB) | 0.07 | 0.05 | 0.08 | 0.14 (max 0.29) |
+| Throat Z, Re / Im (ρc·S) | 0.01 / 0.01 | 0.03 / 0.02 | 0.04 / 0.01 | 0.03 / 0.01 |
+
+¹ Below 1 kHz the isobars are near-vertical. A 0.1 dB difference moves the
+crossing by several degrees.
+
+Run with `scripts/dev/rosse_vs_abec.py --check`. It passes. Plot:
+[validation/rosse/rosse_vs_abec.png](validation/rosse/rosse_vs_abec.png).
+
+**Observation geometry is the largest term.**
+- At the studio's 2 m from the frontmost point, the same solutions are slightly
+  wider than ABEC:
+  - isobars +1.5 to +2.5°
+  - 60° curve +0.5 to +0.9 dB
+  - DI −0.3 to −0.4 dB
+- Moving to 50 m, or to 2 m from the throat, removes that bias.
+- The paper doesn't state ABEC's polar distance or origin. Treat studio
+  polars of large-mouth horns as 2 m results, not far-field directivity.
+
+**Throat impedance converges towards ABEC with mesh refinement.**
+- Re Z in the 5–10 kHz band is low by 0.08 at model A and 0.04 at model B.
+- This matches the O(h) convergence expected from constant elements.
+- Between A and B, normalized polars change by ≤ 0.43 dB, and H and V arcs agree
+  to ≤ 0.34 dB RMS. The body is axisymmetric, so the H/V difference measures
+  quarter-mesh anisotropy.
+
+**The studio import path is within about 1 dB and 3° up to 10 kHz.** Above that
+it is jagged: 30° error up to 2.3 dB and isobar errors up to 7° at 10–20 kHz.
+Three likely causes:
+- the Full-tier remesh leaves horn-tagged triangles up to 21 mm long
+- the source is flat
+- the 50 mm studio driver plug sits behind the throat
+
 ## Geometry speed (native release build)
 
 | Preset | Print-body preview, fine | Drag preview | Quick BEM mesh |
