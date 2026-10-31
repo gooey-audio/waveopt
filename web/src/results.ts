@@ -371,7 +371,7 @@ export class ResultsPanel {
     if (ul.children.length) b.appendChild(ul);
   }
 
-  renderPrint(rep: any | null) {
+  renderPrint(rep: any | null, bracketSvg?: string) {
     const b = this.printBody;
     b.replaceChildren();
     if (!rep) return;
@@ -383,7 +383,15 @@ export class ResultsPanel {
     add("Overhang >45°, horn surface", fmtArea(rep.horn_overhang_area_cm2, 1));
     add("Overhang >45°, other", fmtArea(rep.overhang_area_cm2 - rep.horn_overhang_area_cm2, 1));
     add("Watertight", rep.watertight ? "yes" : "no");
+    if (rep.axis_height_mm != null) add("Horn axis above cabinet", fmtLen(rep.axis_height_mm, 1));
     b.appendChild(kv);
+    if (bracketSvg) {
+      const img = h("img", "bracket-drawing");
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(bracketSvg)}`;
+      img.alt = "Steel bracket flat patterns";
+      img.style.cssText = "width: 100%; background: #fff; border-radius: 4px; margin-top: 8px";
+      b.appendChild(img);
+    }
     if (rep.notes?.length) {
       const ul = h("ul", "notes");
       for (const n of rep.notes) {

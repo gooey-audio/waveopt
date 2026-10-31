@@ -81,6 +81,11 @@ const baseKind = (d: Design) => d.print?.base?.kind ?? "none";
 const hasBase = (d: Design) => baseKind(d) !== "none";
 const isPlinthOrLegs = (d: Design) => ["plinth", "legs"].includes(baseKind(d));
 const isLegs = (d: Design) => baseKind(d) === "legs";
+const isStand = (d: Design) => baseKind(d) === "stand";
+const isBox = (d: Design) => baseKind(d) === "box";
+const isBrackets = (d: Design) => baseKind(d) === "brackets";
+const holdsDriver = (d: Design) => isStand(d) || isBrackets(d);
+const isStandArm = (d: Design) => isStand(d) && d.print?.base?.stand?.arm !== false;
 
 /** Common compression-driver bolt patterns (UI only: writes print.driver). */
 const DRIVER_PATTERNS: Record<string, { bolt_count: number; bolt_circle: number; hole_diameter: number; angle_deg: number }> = {
@@ -269,11 +274,34 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "print.seam.rail_width", label: "Rail width", min: 3, max: 12, step: 0.5, unit: "mm", hint: "Tongue width. The rail follows the thickest part of each seam; it falls back to pegs when the seam is too short.", when: isRail },
       { kind: "range", path: "print.seam.rail_depth", label: "Rail height", min: 2, max: 8, step: 0.5, unit: "mm", hint: "Tongue height (groove depth) on each side of the seam.", when: isRail },
       { kind: "range", path: "print.seam.fit", label: "Key fit", min: 0, max: 1, step: 0.05, unit: "mm", hint: "Clearance added to sockets and grooves. 0.2–0.3 mm suits most FDM printers; use 0 for a press fit." },
-      { kind: "select", path: "print.base.kind", label: "Base", options: [["none", "None"], ["flat", "Flat bottom"], ["plinth", "Plinth"], ["legs", "Legs"]], hint: "For a waveguide that sits on top of a cabinet. Flat bottom: the body is filled down to a flat underside in line with the faceplate's bottom edge. Plinth: the same, limited to a central band. Legs: the plinth with a channel cut out between two legs at export (the preview shows the channel in black). All start on the bed face, so they print without supports.", get: baseKind },
-      { kind: "range", path: "print.base.offset", label: "Base below plate", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Drop the floor below the faceplate's bottom edge (0 = flush with it).", when: hasBase },
+      { kind: "select", path: "print.base.kind", label: "Base", options: [["none", "None"], ["flat", "Flat bottom"], ["plinth", "Plinth"], ["legs", "Legs"], ["stand", "Cradle stand"], ["box", "Box"], ["brackets", "Steel brackets"]], hint: "For a waveguide that sits on top of a cabinet. Flat bottom: the body is filled down to a flat underside in line with the faceplate's bottom edge. Plinth: the same, limited to a central band. Legs: the plinth with a channel cut out between two legs at export (the preview shows the channel in black). Cradle stand: a separate printed part with a saddle under the driver, screw feet and a pad under the horn, exported next to the body. Box: the horn carved into a solid block with a flat bottom, mouth flush with the front. Steel brackets: two bent L-brackets between the driver and the horn, exported as flat-pattern drawings (SVG and DXF).", get: baseKind },
+      { kind: "range", path: "print.base.offset", label: "Base below plate", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Drop the floor (the cabinet top) below the faceplate's bottom edge (0 = flush with it). A stand or brackets raise it further on their own if the driver body would reach the cabinet.", when: hasBase },
       { kind: "range", path: "print.base.width", label: "Base width", min: 0, max: 400, step: 1, unit: "mm", hint: "Plinth width, or the width of each leg (0 = auto: 60% of the faceplate, 20 mm per leg).", when: isPlinthOrLegs },
       { kind: "range", path: "print.base.length", label: "Base length", min: 0, max: 300, step: 1, unit: "mm", hint: "Length from the bed face towards the mouth (0 = up to the flange).", when: isPlinthOrLegs },
       { kind: "range", path: "print.base.leg_spacing", label: "Leg spacing", min: 0, max: 400, step: 1, unit: "mm", hint: "Centre distance between the legs (0 = auto: under the edges of the rear face, at most half the faceplate width).", when: isLegs },
+      { kind: "range", path: "print.base.width", label: "Box width", min: 0, max: 600, step: 1, unit: "mm", hint: "Block width (0 = the faceplate width).", when: isBox },
+      { kind: "range", path: "print.base.height", label: "Box height", min: 0, max: 600, step: 1, unit: "mm", hint: "Block height from the cabinet top (0 = up to the faceplate's top edge). The horn axis sits at Base below plate plus the faceplate's half height.", when: isBox },
+      { kind: "range", path: "print.base.corner_radius", label: "Box corners", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Corner radius of the block, seen from the front.", when: isBox },
+      { kind: "range", path: "print.driver.body_diameter", label: "Driver body Ø", min: 20, max: 300, step: 1, unit: "mm", hint: "Outside diameter of the driver's body (magnet). Sizes the stand's saddle and the clearance over the bracket feet: measure your driver.", when: holdsDriver },
+      { kind: "range", path: "print.driver.body_length", label: "Driver body length", min: 5, max: 200, step: 1, unit: "mm", hint: "Driver depth behind its mounting face. The saddle sits under its middle.", when: holdsDriver },
+      { kind: "range", path: "print.base.stand.wrap_deg", label: "Saddle wrap", min: 15, max: 85, step: 1, unit: "°", hint: "How far up the driver body the saddle reaches, from the bottom.", when: isStand },
+      { kind: "range", path: "print.base.stand.cradle_length", label: "Saddle length", min: 0, max: 200, step: 1, unit: "mm", hint: "Saddle length along the axis (0 = auto: 60% of the driver body).", when: isStand },
+      { kind: "range", path: "print.base.stand.fit", label: "Stand fit", min: 0, max: 3, step: 0.1, unit: "mm", hint: "Clearance between the saddle and the driver, and between the pad and the horn. Add felt or rubber to taste.", when: isStand },
+      { kind: "range", path: "print.base.stand.foot_width", label: "Foot width", min: 0, max: 80, step: 1, unit: "mm", hint: "Width of each screw foot beside the saddle (0 = no feet).", when: isStand },
+      { kind: "range", path: "print.base.stand.foot_thickness", label: "Foot thickness", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Foot height above the cabinet top.", when: isStand },
+      { kind: "select", path: "print.base.stand.screw_count", label: "Foot screws", options: [["0", "None"], ["2", "2"], ["4", "4"]], numeric: true, hint: "Countersunk wood-screw holes through the feet, to fix the stand to the cabinet.", when: isStand },
+      { kind: "range", path: "print.base.stand.screw_diameter", label: "Screw Ø", min: 2, max: 10, step: 0.1, unit: "mm", hint: "Screw clearance hole; the countersink is twice this.", when: isStand },
+      { kind: "toggle", path: "print.base.stand.arm", label: "Arm and pad", hint: "An arm from the saddle forward to a pad that follows the horn's underside, so the horn rests on the stand as well as hanging off the driver.", when: isStand, get: (d) => d.print?.base?.stand?.arm !== false },
+      { kind: "range", path: "print.base.stand.pad_reach", label: "Pad reach", min: 0, max: 400, step: 1, unit: "mm", hint: "Rear face to the front end of the pad (0 = auto: just behind the faceplate).", when: isStandArm },
+      { kind: "range", path: "print.base.stand.pad_length", label: "Pad length", min: 5, max: 120, step: 1, unit: "mm", hint: "Pad length along the axis.", when: isStandArm },
+      { kind: "range", path: "print.base.stand.arm_width", label: "Arm width", min: 8, max: 120, step: 1, unit: "mm", hint: "Arm and pad width.", when: isStandArm },
+      { kind: "range", path: "print.base.stand.arm_thickness", label: "Arm height", min: 4, max: 60, step: 0.5, unit: "mm", hint: "Arm beam height above the cabinet top (it stays under the driver and the horn).", when: isStandArm },
+      { kind: "range", path: "print.base.bracket.thickness", label: "Steel thickness", min: 0.5, max: 10, step: 0.1, unit: "mm", hint: "Sheet thickness. The driver moves back by this much: use bolts that much longer.", when: isBrackets },
+      { kind: "range", path: "print.base.bracket.bend_radius", label: "Bend radius", min: 0, max: 20, step: 0.1, unit: "mm", hint: "Inside bend radius (0 = the sheet thickness). Ask your fabricator; the flat length uses K = 0.44.", when: isBrackets },
+      { kind: "range", path: "print.base.bracket.foot_length", label: "Bracket foot", min: 15, max: 200, step: 1, unit: "mm", hint: "Foot length, from the horn's rear face back under the driver.", when: isBrackets },
+      { kind: "range", path: "print.base.bracket.bolt_clearance", label: "Bolt hole Ø", min: 2, max: 16, step: 0.1, unit: "mm", hint: "Clearance hole for the driver bolts (6.5 mm for M6, 7 mm for 1/4\").", when: isBrackets },
+      { kind: "range", path: "print.base.bracket.foot_holes", label: "Foot holes", min: 0, max: 4, step: 1, int: true, hint: "Screw holes in each foot.", when: isBrackets },
+      { kind: "range", path: "print.base.bracket.foot_hole_diameter", label: "Foot hole Ø", min: 2, max: 12, step: 0.1, unit: "mm", hint: "Screw clearance hole in the feet.", when: isBrackets },
       { kind: "range", path: "print.bed.0", label: "Bed X", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, X." },
       { kind: "range", path: "print.bed.1", label: "Bed Y", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Y." },
       { kind: "range", path: "print.bed.2", label: "Bed Z", min: 100, max: 600, step: 1, unit: "mm", hint: "Printer build volume, Z." },

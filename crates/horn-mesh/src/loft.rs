@@ -75,6 +75,12 @@ impl LoftMesh {
         Station::Ring(Ring { thetas, indices })
     }
 
+    /// A ring at the given azimuths (sorted, within the loft's range).
+    pub fn ring_at<F: Fn(f64) -> [f64; 3]>(&mut self, thetas: Vec<f64>, f: F) -> Station {
+        let indices = thetas.iter().map(|&t| self.add_vertex(f(t))).collect();
+        Station::Ring(Ring { thetas, indices })
+    }
+
     /// A ring sampled at the same azimuths as an existing station (pairs
     /// with it as a clean quad strip; use for very narrow bands).
     pub fn ring_like<F: Fn(f64) -> [f64; 3]>(&mut self, like: &Station, range: ThetaRange, h: f64, min_segments: usize, f: F) -> Station {

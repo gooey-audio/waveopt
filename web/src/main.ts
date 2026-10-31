@@ -464,8 +464,9 @@ function buildCreases() {
   syncInputs();
 }
 
-/** Draw the solids cut at export (the channel between the legs) in dark, like the holes. */
-function withCuts(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[]): MeshData {
+/** Append closed solids to the preview mesh with one tag: the solids cut at export (the
+ * channel between the legs) in dark, the cradle stand in wood, steel brackets in grey. */
+function withExtras(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[], tag: number): MeshData {
   if (!legs.length) return mesh;
   const nv = legs.reduce((n, l) => n + l.vertices.length, 0);
   const nt = legs.reduce((n, l) => n + l.triangles.length, 0);
@@ -481,7 +482,7 @@ function withCuts(mesh: MeshData, legs: { vertices: number[][]; triangles: numbe
     for (const tri of l.triangles) {
       indices.set([tri[0] + v, tri[1] + v, tri[2] + v], at);
       at += 3;
-      tags[t++] = 8; // cut
+      tags[t++] = tag;
     }
     v += l.vertices.length;
   }
@@ -706,8 +707,13 @@ function render(fine: boolean, redraw = false) {
       const detail = fine && !dragging ? 1 : 2.4;
       const m = print_mesh(json, detail);
       const info = JSON.parse(m.info);
-      viewer.show(withCuts({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? []), info.holes);
-      results.renderPrint(info.report);
+      let mesh: MeshData = withExtras({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? [], 8);
+      for (const part of info.parts ?? []) mesh = withExtras(mesh, part.solids, 9);
+      if (info.brackets) mesh = withExtras(mesh, info.brackets.preview, 30);
+      // Stand screw holes are vertical solids: draw them like the other cuts.
+      for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
+      viewer.show(mesh, info.holes);
+      results.renderPrint(info.report, info.brackets?.svg);
       $("mesh-info").textContent = `${(m.indices.length / 3).toLocaleString()} tris · ${(performance.now() - t0).toFixed(0)} ms`;
       m.free();
       clearTimeout(fineTimer);
@@ -1094,13 +1100,19 @@ async function main() {
       const stem = (design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould" }[split]}.zip`;
+      // A stand or brackets turn a single STL into a kit zip: trust the server's file name.
+      const named = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
+      a.download = named ?? (split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould" }[split]}.zip`);
       a.click();
       URL.revokeObjectURL(a.href);
       const size = (s?: number[]) => fmtSize(s, 0, "×");
+      const extras = [
+        rep.extras?.stand ? ` · + stand ${size(rep.extras.stand.size_mm)}` : "",
+        rep.extras?.brackets ? ` · + ${rep.extras.brackets.patterns.length} steel bracket drawings (SVG, DXF)` : "",
+      ].join("");
       if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
-        toast(`STL ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}`, 6000);
+        toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
       } else if (split === "mould") {
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
         const stuck = Object.entries(rep.release ?? {})
@@ -1119,7 +1131,7 @@ async function main() {
         const same = rep.c4 ? " · identical quarters" : "";
         const n = rep.pins?.count ?? 0;
         const keys = rep.pins?.key === "rail" ? `${rep.rails ?? 0} rails${n ? ` + ${n} pegs` : ""}` : `${n} ${rep.pins?.key === "dowels" ? "dowel sockets" : "pegs"}`;
-        toast(`${parts.length} parts ready (zip): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}`, 7000);
+        toast(`${parts.length} parts ready (zip): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
       }
     } catch (e: any) {
       toast(`Export failed: ${e.message}`);

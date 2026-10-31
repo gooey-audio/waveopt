@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import struct
+import zipfile
 
 import numpy as np
 
@@ -69,11 +70,55 @@ def stl_bytes(solid) -> bytes:
     return buf.getvalue()
 
 
-def export_stl(design: dict, tier: str = "preview") -> tuple[bytes, dict]:
+def build_part(part: dict):
+    """A separate part as printed: solids joined, holes cut, floor down on the bed (z = 0)."""
+    import manifold3d as m3d
+
+    solid = m3d.Manifold.batch_boolean([_manifold_from(m) for m in part["solids"]], m3d.OpType.Add)
+    if part.get("cuts"):
+        solid = solid - m3d.Manifold.batch_boolean([_manifold_from(m) for m in part["cuts"]], m3d.OpType.Add)
+    # +90 deg about x takes +y (up on the cabinet) to +z (up from the bed).
+    return solid.rotate((90.0, 0.0, 0.0)).translate((0.0, 0.0, -part["floor_y"]))
+
+
+def extra_files(pb: dict, stem: str) -> tuple[dict[str, bytes], dict]:
+    """Files that go with the body: separate parts as STL and the bracket drawings."""
+    files: dict[str, bytes] = {}
+    reports: dict = {}
+    for part in pb.get("parts") or []:
+        solid = build_part(part)
+        files[f"{stem}-{part['name']}.stl"] = stl_bytes(solid)
+        lo, hi = np.asarray(solid.bounding_box()[:3]), np.asarray(solid.bounding_box()[3:])
+        reports[part["name"]] = {
+            "size_mm": (hi - lo).tolist(),
+            "volume_cm3": solid.volume() / 1000.0,
+            "genus": solid.genus(),
+            "pieces": len(solid.decompose()),
+            "triangles": solid.num_tri(),
+        }
+    br = pb.get("brackets")
+    if br:
+        files[f"{stem}-brackets.svg"] = br["svg"].encode()
+        files[f"{stem}-brackets.dxf"] = br["dxf"].encode()
+        reports["brackets"] = br["report"]
+    return files, reports
+
+
+def export_stl(design: dict, tier: str = "preview", stem: str = "waveguide") -> tuple[bytes, dict]:
+    """One STL, or a kit zip (body STL plus the stand STL / bracket drawings) when the base has extras."""
     solid, pb = build_solid(design, tier)
     report = dict(pb["report"])
     report["final_volume_cm3"] = solid.volume() / 1000.0
     report["genus"] = solid.genus()
     report["triangles"] = solid.num_tri()
     report["holes"] = len(pb["holes"])
-    return stl_bytes(solid), report
+    files, extras = extra_files(pb, stem)
+    if not files:
+        return stl_bytes(solid), report
+    report["extras"] = extras
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"{stem}.stl", stl_bytes(solid))
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue(), report
