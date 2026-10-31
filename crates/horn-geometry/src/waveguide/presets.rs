@@ -29,6 +29,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         square_twister_c4(),
         cross_ribs_c4(),
         cross_ribs_mini(),
+        de250_validation(),
     ]
 }
 
@@ -468,6 +469,37 @@ pub fn cross_ribs_mini() -> WaveguideDesign {
     d.rim.corner_radius = 7.3;
     d.depth = 68.5;
     d.flutes.depth = 3.25;
+    d
+}
+
+/// Smallest one-plate bench check of the BEM with a B&C DE250: an
+/// axisymmetric 90° OS guide, free-standing, with a support-free puck body
+/// and M4 insert holes on Ø140 for the adapter ring (`scripts/dev/de250_ring.py`,
+/// `docs/validation.md`, `examples/designs/de250-validation-round130.json`).
+pub fn de250_validation() -> WaveguideDesign {
+    let mut d = round_os();
+    d.name = "DE250 validation · Round 130".into();
+    d.rim.width = 130.0;
+    d.rim.height = 130.0;
+    d.depth = 46.0;
+    d.profile.coverage_h_deg = 90.0;
+    d.profile.coverage_v_deg = 90.0;
+    d.faceplate.margin = 15.0;
+    d.faceplate.hole_count = 0;
+    d.mount.mode = MountMode::Free;
+    d.print.rear_thickness = 8.0;
+    d.print.max_overhang_deg = 45.0;
+    d.print.ledge = Ledge::Chamfer;
+    d.print.driver = DriverMount {
+        bolt_count: 4,
+        bolt_circle: 140.0,
+        hole_diameter: 5.6,
+        hole_depth: 9.0,
+        angle_deg: 45.0,
+        body_diameter: 120.0,
+        body_length: 62.0,
+        ..DriverMount::default()
+    };
     d
 }
 

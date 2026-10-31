@@ -55,6 +55,8 @@ def save(
     baffle: tuple[float, float, float] | None = None,
     throat_z: float | None = None,
     throat_d: float | None = None,
+    plug_r: float | None = None,
+    plug_len: float | None = None,
 ) -> dict:
     """Normalize and store an uploaded waveguide mesh; returns its manifest entry."""
     from . import normalize
@@ -71,6 +73,9 @@ def save(
     if mount not in ("baffle", "free"):
         raise MeshImportError(f"unknown mount {mount!r}: use baffle or free")
     opts = {"units": units, "mouth": mouth, "rotate": rotate, "mount": mount, "baffle": baffle, "throat_z": throat_z, "throat_d": throat_d}
+    # Free mount: the driver body behind the throat (default Ø100 × 60 mm).
+    plug = {k: v for k, v in (("plug_r", plug_r), ("plug_len", plug_len)) if v is not None}
+    opts.update(plug)
     sha = hashlib.sha256(data + json.dumps(opts, sort_keys=True).encode()).hexdigest()[:16]
     ref_id = PREFIX + sha
     d = IMPORT_DIR / sha
@@ -83,7 +88,7 @@ def save(
     try:
         t, notes = normalize.load_parts([(data, filename)], units, allow_open=mount == "baffle")
         body, fields, more = normalize.normalize(
-            t, frame=normalize.MOUTH_FRAMES[mouth], swap_xy=rotate, mount=mount, baffle=baffle, throat_z=throat_z, throat_d=throat_d
+            t, frame=normalize.MOUTH_FRAMES[mouth], swap_xy=rotate, mount=mount, baffle=baffle, throat_z=throat_z, throat_d=throat_d, **plug
         )
     except ValueError as exc:
         raise MeshImportError(str(exc)) from exc

@@ -138,6 +138,20 @@ def cmd_export(args) -> None:
     print(json.dumps({k: report[k] for k in ("pins", "parts", "quadrant_mismatch", "seam_mismatch") if k in report}, indent=2, default=float))
 
 
+def cmd_compare(args) -> None:
+    from . import measured
+
+    out = Path(args.output)
+    s = measured.run(Path(args.sim), Path(args.meas), out, smooth=args.smooth, band=(args.f_lo, args.f_hi))
+    for plane, r in s["planes"].items():
+        lo, hi = r["band_hz"]
+        rms = "  ".join(f"{a}° {v:.1f}" for a, v in r["rms_db"].items())
+        pc = r["pattern_control_hz"]
+        print(f"{plane.upper()} {lo:.0f}–{hi:.0f} Hz  RMS dB: {rms}")
+        print(f"   beamwidth error {r['beamwidth_error_pct_rms']:.0f}% RMS, pattern control from {pc['measured']:.0f} Hz measured / {pc['sim']:.0f} Hz BEM")
+    print("wrote", out, "and", out.with_suffix(".json"))
+
+
 def cmd_cloud(args) -> None:
     from .runpod import cli as cloud_cli
 
@@ -181,6 +195,15 @@ def main(argv: list[str] | None = None) -> None:
 
     add_matrix(sub)
     add_report(sub)
+    s = sub.add_parser("compare", help="overlay measured polars (REW text exports) on a solve -o run")
+    s.add_argument("--sim", required=True, help="analysis JSON from `solve -o`")
+    s.add_argument("--meas", required=True, help="directory of REW exports named h_+30.txt, v_-20.txt, ...")
+    s.add_argument("-o", "--output", default="compare.png", help="plot (PNG); the summary goes next to it as .json")
+    s.add_argument("--smooth", type=float, default=6.0, help="1/N octave smoothing of the measurement (0 = none)")
+    s.add_argument("--f-lo", type=float, default=1500.0)
+    s.add_argument("--f-hi", type=float, default=16000.0)
+    s.set_defaults(fn=cmd_compare)
+
     s = sub.add_parser("cloud", help="RunPod GPU solver (setup/start/stop/status/teardown)")
     s.add_argument("cloud_args", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_cloud)
