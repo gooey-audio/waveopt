@@ -219,8 +219,10 @@ pub struct OuterBody {
 /// the faceplate and carries the part).
 const BASE_GAP: f64 = 0.2;
 
-/// Fillet radius where a base's floor meets its sides (mm).
-const BASE_FILLET: f64 = 10.0;
+/// Radius of the rounded corner where a base's floor meets its sides (mm).
+/// Cosmetic only, and broad enough that the loft facets follow it smoothly
+/// as the corner moves across the azimuths with the body's width.
+const BASE_FILLET: f64 = 25.0;
 
 impl OuterBody {
     pub fn new(d: &WaveguideDesign, surface: &HornSurface, n_theta: usize, n_z: usize) -> Self {
@@ -334,8 +336,11 @@ impl OuterBody {
                 if zs[i] > zl.min(z_end) + 1e-9 {
                     continue;
                 }
-                let x_pos = table[i].min(half_width);
-                let x_neg = lerp(table[half * n_z + i], table[(half + n_theta % 2) % n_theta * n_z + i], 0.5).min(half_width);
+                // The sides wrap the driver boss too, so the boss's cone does
+                // not cut a jagged crease across the fill.
+                let boss = mount.map_or(0.0, |(rm, zm)| rm - (zs[i] - zm).max(0.0));
+                let x_pos = table[i].max(boss).min(half_width);
+                let x_neg = lerp(table[half * n_z + i], table[(half + n_theta % 2) % n_theta * n_z + i], 0.5).max(boss).min(half_width);
                 for it in 0..n_theta {
                     let theta = it as f64 * 2.0 * PI / n_theta as f64;
                     let (s, c) = theta.sin_cos();
@@ -343,8 +348,9 @@ impl OuterBody {
                         continue;
                     }
                     let x = if c >= 0.0 { x_pos } else { x_neg };
-                    // The floor meets the sides in a fillet, so the loft
-                    // facets follow it as the body widens.
+                    // The floor meets the sides in a moderate rounded corner
+                    // (no acoustic role), so the loft facets follow it as the
+                    // body widens instead of stepping across a sharp crease.
                     let fillet = BASE_FILLET.min(0.5 * x).min(0.5 * floor);
                     let mut fill = Outline::RoundedRect { cx: 0.0, cy: 0.0, hw: x, hh: floor, r: fillet }.radius(theta);
                     let plate_r = plate.radius(theta);
@@ -690,17 +696,12 @@ fn plate_and_outer(
             insert_station(&mut st, (zl - zm) / (zl - zb));
         }
     }
-    // A base has a sharp corner where its floor meets the side: keep the
-    // same azimuths all the way down so the facets do not zigzag across it.
-    let keep = d.print.base.kind.fills_body();
+    // A base's floor meets its sides in a broad round, so the rings can
+    // resample their azimuths like the plain body.
     for (k, &u) in st.iter().enumerate().skip(1) {
         let z = lerp(zl, zb, u);
         let h = lerp(hb, sz.rear, k as f64 / (st.len() - 1) as f64);
-        let ring = if keep {
-            m.ring_like(&prev, range, h, min_seg, |t| polar(outer.radius(z, t), t, z))
-        } else {
-            m.ring(range, h, min_seg, |t| polar(outer.radius(z, t), t, z))
-        };
+        let ring = m.ring(range, h, min_seg, |t| polar(outer.radius(z, t), t, z));
         m.stitch(&prev, &ring, range, tag_outer);
         prev = ring;
     }
@@ -1456,6 +1457,34 @@ mod tests {
                 assert!(y_min <= -base_floor(&d) + 1e-6, "{}: {y_min}", d.name);
                 assert!(y_min >= -base_floor(&d) - BASE_GAP - 1e-6 || !p.report.notes.is_empty(), "{}: {y_min}", d.name);
             }
+        }
+    }
+
+    #[test]
+    fn flat_base_corner_is_rounded() {
+        let d = presets::biradial_flat();
+        assert_eq!(d.print.base.kind, BaseKind::Flat);
+        let s = HornSurface::new(&d);
+        let outer = OuterBody::new(&d, &s, 192, 110);
+        let floor = base_floor(&d).max(plate_outline(&d).half_extents().1 + BASE_GAP);
+        // A table row near the mouth, where the body is wide: the side sits at
+        // the body's width there.
+        let z = outer.zs[outer.zs.len() * 9 / 10];
+        let x = outer.upper(z, 0.0);
+        let r = BASE_FILLET.min(0.5 * x).min(0.5 * floor);
+        assert!(r > 0.8 * BASE_FILLET, "{r}");
+        // On the corner bisector the body sits r(√2 − 1) inside the sharp corner.
+        let k = r * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+        let (px, py) = (x - k, -floor + k);
+        let theta = py.atan2(px);
+        let got = outer.upper(z, theta);
+        let want = px.hypot(py);
+        assert!((got - want).abs() < 1.0, "corner radius {got} vs {want}");
+        // The fill wraps the driver boss in the lower half (no boss/fill crease).
+        let zb = outer.z_bottom;
+        for k in 1..32 {
+            let theta = -PI * k as f64 / 32.0;
+            assert!(outer.upper(zb, theta) >= outer.boss_profile(zb) - 1e-6, "{theta}");
         }
     }
 
