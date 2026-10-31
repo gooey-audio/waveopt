@@ -106,8 +106,13 @@ def cmd_export(args) -> None:
     from . import export
 
     if args.split == "1":
-        data, report = export.export_stl(_load_design(args.design))
-        Path(args.output).write_bytes(data)
+        out = Path(args.output)
+        data, report = export.export_stl(_load_design(args.design), stem=out.stem)
+        if "extras" in report:
+            # A stand or brackets come as a kit: the body STL plus the extras, zipped.
+            out = out.with_suffix(".zip")
+            print("wrote kit", out)
+        out.write_bytes(data)
         print(json.dumps(report, indent=2))
         return
     from . import split

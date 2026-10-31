@@ -20,6 +20,8 @@ pub fn all() -> Vec<WaveguideDesign> {
         dome_tweeter_round(),
         es800_approx(),
         biradial_flat(),
+        biradial_box(),
+        round_on_stand(),
         round_deep(),
         free_round_lip(),
         elliptical_shallow(),
@@ -287,6 +289,27 @@ pub fn biradial_flat() -> WaveguideDesign {
     d
 }
 
+/// The ES-800 stand-in carved into a solid block that sits on the
+/// cabinet: mouth flush with the front face, driver on the flat back.
+/// Prints split, or casts in concrete with the TPU mould.
+pub fn biradial_box() -> WaveguideDesign {
+    let mut d = es800_approx();
+    d.name = "Biradial · box".into();
+    d.faceplate.margin = 20.0;
+    d.print.driver = DriverMount { bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0, ..DriverMount::default() };
+    d.print.base = Base { kind: BaseKind::Box, offset: 10.0, corner_radius: 4.0, ..Base::default() };
+    d
+}
+
+/// The deep round horn resting on a printed cradle stand: a saddle under
+/// the driver, screw feet, and a pad under the horn behind the flange.
+pub fn round_on_stand() -> WaveguideDesign {
+    let mut d = round_deep();
+    d.name = "Round deep · cradle stand".into();
+    d.print.base = Base { kind: BaseKind::Stand, offset: 5.0, ..Base::default() };
+    d
+}
+
 /// Deep round horn with a rolled-back mouth, in the spirit of the JMLC /
 /// Le Cléac'h profiles (not that formula). Starting point only: the
 /// termination was eased from s = 1.3, n = 2.5 (Quick score 47) to
@@ -532,5 +555,7 @@ mod tests {
         d.faceplate.thickness = 0.0;
         d.faceplate.margin = -1.0;
         d.validate().unwrap();
+        d.print.base.kind = BaseKind::Box;
+        assert!(d.validate().unwrap_err().iter().any(|e| e.contains("box mount")));
     }
 }

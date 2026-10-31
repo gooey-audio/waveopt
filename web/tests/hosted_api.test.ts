@@ -137,6 +137,41 @@ duringExport("/api/export/stl", () => {
     }
   }, 60_000);
 
+  it("ships a stand or bracket drawings with the body, and carves a box", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { createRequire } = await import("node:module");
+    const { unzipSync } = await import("fflate");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const design = JSON.parse(wasm.presets_json())[0];
+    const post = (base: Record<string, unknown>, split = 1) => {
+      const d = structuredClone(design);
+      d.name = "kit";
+      d.print.base = base;
+      return POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(d) }));
+    };
+
+    const stand = await post({ kind: "stand" });
+    expect(stand.status).toBe(200);
+    expect(stand.headers.get("content-type")).toBe("application/zip");
+    expect(stand.headers.get("content-disposition")).toBe('attachment; filename="kit-kit.zip"');
+    const rep = JSON.parse(stand.headers.get("x-print-report")!);
+    expect(rep.extras.stand).toMatchObject({ pieces: 1, genus: 2 });
+    expect(rep.axis_height_mm).toBeGreaterThan(0);
+    expect(Object.keys(unzipSync(new Uint8Array(await stand.arrayBuffer()))).sort()).toEqual(["kit-stand.stl", "kit.stl"]);
+
+    const brackets = await post({ kind: "brackets" }, 2);
+    expect(brackets.status).toBe(200);
+    const files = unzipSync(new Uint8Array(await brackets.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(["kit-brackets.dxf", "kit-brackets.svg", "kit-half-L.stl", "kit-half-R.stl"]);
+    expect(new TextDecoder().decode(files["kit-brackets.svg"]).startsWith("<svg")).toBe(true);
+
+    const box = await post({ kind: "box" });
+    expect(box.headers.get("content-type")).toBe("model/stl");
+    const boxRep = JSON.parse(box.headers.get("x-print-report")!);
+    expect(boxRep.base).toBe("box");
+    expect(boxRep.genus).toBe(1);
+  }, 120_000);
+
   it("refuses enclosures and invalid splits", async () => {
     const { POST } = await import("../../api/export/stl");
     const body = (design: unknown, split = 1) => POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(design) }));

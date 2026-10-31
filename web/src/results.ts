@@ -6,6 +6,7 @@ import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
 import { LocalExploration } from "./bem/explore";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
+import { fmtArea, fmtLen, fmtSize, onUnitsChange } from "./units";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
 
@@ -107,6 +108,7 @@ export class ResultsPanel {
     this.getDesign = getDesign;
     this.applyDesign = applyDesign;
     this.build();
+    onUnitsChange(() => this.renderMeshResolution());
     this.refreshBackends();
     setInterval(() => this.refreshBackends(), 3000);
   }
@@ -330,7 +332,7 @@ export class ResultsPanel {
     const details = h("details");
     details.appendChild(h("summary", "muted", `Mesh resolution at ${fmtHz(r.max_frequency_hz)} Hz`));
     for (const t of r.tags) {
-      details.appendChild(h("p", "muted", `${t.name}: longest edge ${t.max_edge_mm.toFixed(2)} mm; ${t.elements_per_wavelength.toFixed(2)} elements/wavelength; kh ${t.kh.toFixed(2)}; 6 elements/wavelength guideline at ${fmtHz(t.guideline_frequency_hz)} Hz.`));
+      details.appendChild(h("p", "muted", `${t.name}: longest edge ${fmtLen(t.max_edge_mm, 2)}; ${t.elements_per_wavelength.toFixed(2)} elements/wavelength; kh ${t.kh.toFixed(2)}; 6 elements/wavelength guideline at ${fmtHz(t.guideline_frequency_hz)} Hz.`));
     }
     details.appendChild(h("p", "muted", "Conservative guideline only, not a validated accuracy ceiling. Meeting it does not establish mesh convergence. Quadrature accuracy is not discretization accuracy."));
     b.appendChild(details);
@@ -354,9 +356,9 @@ export class ResultsPanel {
     add("Nominal coverage H × V", `${rep.coverage_deg[0].toFixed(0)}° × ${rep.coverage_deg[1].toFixed(0)}°`, "Twice the OS-SE asymptotic angle including creases. The BEM result is the real answer.");
     add("Pattern control from (Keele)", `${fmtHz(rep.pattern_control_hz[0])} / ${fmtHz(rep.pattern_control_hz[1])} Hz`, "Rule of thumb from mouth size and coverage: horizontal / vertical");
     add("Wall angle at rim", `${rep.min_mouth_wall_angle_deg.toFixed(0)}°`, "90° = tangent to the baffle (smooth). Below ~60° expect mouth diffraction.");
-    add("Sharpest crease radius", `${rep.min_crease_radius_mm.toFixed(1)} mm`, "Cross-section curvature at 80% depth");
+    add("Sharpest crease radius", fmtLen(rep.min_crease_radius_mm, 1), "Cross-section curvature at 80% depth");
     add("Symmetry", `${rep.symmetry === "xy" ? "quarter" : rep.symmetry === "x" ? "half" : "none"} · ${rep.solve_cost_factor}× cost`, "Mirror symmetry lets the solver simulate a quarter or half model");
-    add(rep.front_style === "roundover" ? "Outer size" : "Plate size", `${rep.plate_size_mm[0].toFixed(0)} × ${rep.plate_size_mm[1].toFixed(0)} × ${rep.overall_depth_mm.toFixed(0)} mm`);
+    add(rep.front_style === "roundover" ? "Outer size" : "Plate size", fmtSize([rep.plate_size_mm[0], rep.plate_size_mm[1], rep.overall_depth_mm]));
     b.appendChild(kv);
     const ul = h("ul", "notes findings");
     for (const f of rep.findings) {
@@ -369,19 +371,27 @@ export class ResultsPanel {
     if (ul.children.length) b.appendChild(ul);
   }
 
-  renderPrint(rep: any | null) {
+  renderPrint(rep: any | null, bracketSvg?: string) {
     const b = this.printBody;
     b.replaceChildren();
     if (!rep) return;
     const kv = h("div", "kv");
     const add = (k: string, v: string) => kv.append(h("span", "", k), h("b", "", v));
-    add("Size", `${rep.size_mm.map((v: number) => v.toFixed(0)).join(" × ")} mm`);
+    add("Size", fmtSize(rep.size_mm));
     add("Fits build volume", rep.fits_bed ? "yes" : "no");
     add("Filament (20% infill est.)", `${rep.est_grams.toFixed(0)} g`);
-    add("Overhang >45°, horn surface", `${rep.horn_overhang_area_cm2.toFixed(1)} cm²`);
-    add("Overhang >45°, other", `${(rep.overhang_area_cm2 - rep.horn_overhang_area_cm2).toFixed(1)} cm²`);
+    add("Overhang >45°, horn surface", fmtArea(rep.horn_overhang_area_cm2, 1));
+    add("Overhang >45°, other", fmtArea(rep.overhang_area_cm2 - rep.horn_overhang_area_cm2, 1));
     add("Watertight", rep.watertight ? "yes" : "no");
+    if (rep.axis_height_mm != null) add("Horn axis above cabinet", fmtLen(rep.axis_height_mm, 1));
     b.appendChild(kv);
+    if (bracketSvg) {
+      const img = h("img", "bracket-drawing");
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(bracketSvg)}`;
+      img.alt = "Steel bracket flat patterns";
+      img.style.cssText = "width: 100%; background: #fff; border-radius: 4px; margin-top: 8px";
+      b.appendChild(img);
+    }
     if (rep.notes?.length) {
       const ul = h("ul", "notes");
       for (const n of rep.notes) {

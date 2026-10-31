@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 
 use horn_geometry::waveguide::design::{BaseKind, Ledge, MountMode, WaveguideDesign};
 use horn_geometry::waveguide::lip::Lip;
-use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, front_bottom, front_top_z, plate_outline, plate_size, Outline};
+use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, front_bottom, front_top_z, plate_outline, plate_size, Outline};
 use horn_geometry::waveguide::surface::{interp, HornSurface};
 use horn_geometry::waveguide::symmetry::{detect, Symmetry};
 use serde::{Deserialize, Serialize};
@@ -210,6 +210,9 @@ pub struct OuterBody {
     /// Legs: half-widths of the filled band and of the channel between the
     /// legs (cut at export, see [`leg_channel`]).
     pub legs: Option<(f64, f64)>,
+    /// Box mount: the body is this outline's prism from the rear face to
+    /// the mouth plane (exact, not interpolated from the table).
+    pub prism: Option<Outline>,
 }
 
 /// Smallest gap kept between the flat base and the faceplate edge in the
@@ -217,8 +220,10 @@ pub struct OuterBody {
 /// the faceplate and carries the part).
 const BASE_GAP: f64 = 0.2;
 
-/// Fillet radius where a base's floor meets its sides (mm).
-const BASE_FILLET: f64 = 10.0;
+/// Radius of the rounded corner where a base's floor meets its sides (mm).
+/// Cosmetic only, and broad enough that the loft facets follow it smoothly
+/// as the corner moves across the azimuths with the body's width.
+const BASE_FILLET: f64 = 25.0;
 
 impl OuterBody {
     pub fn new(d: &WaveguideDesign, surface: &HornSurface, n_theta: usize, n_z: usize) -> Self {
@@ -308,6 +313,14 @@ impl OuterBody {
             }
         }
         let base = &d.print.base;
+        if base.kind == BaseKind::Box {
+            let o = box_outline(d);
+            for it in 0..n_theta {
+                let r = o.radius(it as f64 * 2.0 * PI / n_theta as f64);
+                table[it * n_z..(it + 1) * n_z].fill(r);
+            }
+            return Self { n_theta, zs, table, z_top, z_bottom, mount, legs: None, prism: Some(o) };
+        }
         let legs = (base.kind == BaseKind::Legs).then(|| {
             // By default the legs sit under the rear face, so they carry the
             // driver end as well as the front.
@@ -317,7 +330,7 @@ impl OuterBody {
             let sp = if base.leg_spacing > 0.0 { base.leg_spacing } else { (2.0 * rear - w).max(2.0 * w).min(0.5 * w_plate) };
             (0.5 * (sp + w), 0.5 * (sp - w))
         });
-        if base.kind != BaseKind::None {
+        if base.kind.fills_body() {
             // Fill the lower half down to the floor, between the body's
             // horizontal extents (Flat) or within the plinth / legs width: a
             // flat underside in line with the faceplate's bottom edge.
@@ -334,8 +347,11 @@ impl OuterBody {
                 if zs[i] > zl.min(z_end) + 1e-9 {
                     continue;
                 }
-                let x_pos = table[i].min(half_width);
-                let x_neg = lerp(table[half * n_z + i], table[(half + n_theta % 2) % n_theta * n_z + i], 0.5).min(half_width);
+                // The sides wrap the driver boss too, so the boss's cone does
+                // not cut a jagged crease across the fill.
+                let boss = mount.map_or(0.0, |(rm, zm)| rm - (zs[i] - zm).max(0.0));
+                let x_pos = table[i].max(boss).min(half_width);
+                let x_neg = lerp(table[half * n_z + i], table[(half + n_theta % 2) % n_theta * n_z + i], 0.5).max(boss).min(half_width);
                 for it in 0..n_theta {
                     let theta = it as f64 * 2.0 * PI / n_theta as f64;
                     let (s, c) = theta.sin_cos();
@@ -343,8 +359,9 @@ impl OuterBody {
                         continue;
                     }
                     let x = if c >= 0.0 { x_pos } else { x_neg };
-                    // The floor meets the sides in a fillet, so the loft
-                    // facets follow it as the body widens.
+                    // The floor meets the sides in a moderate rounded corner
+                    // (no acoustic role), so the loft facets follow it as the
+                    // body widens instead of stepping across a sharp crease.
                     let fillet = BASE_FILLET.min(0.5 * x).min(0.5 * floor);
                     let mut fill = Outline::RoundedRect { cx: 0.0, cy: 0.0, hw: x, hh: floor, r: fillet }.radius(theta);
                     let plate_r = plate.radius(theta);
@@ -356,7 +373,7 @@ impl OuterBody {
                 }
             }
         }
-        Self { n_theta, zs, table, z_top, z_bottom, mount, legs }
+        Self { n_theta, zs, table, z_top, z_bottom, mount, legs, prism: None }
     }
 
     /// Envelope radius ignoring the driver boss.
@@ -391,7 +408,10 @@ impl OuterBody {
 
     /// Outer radius including the driver boss.
     pub fn radius(&self, z: f64, theta: f64) -> f64 {
-        self.boss(z, theta)
+        match self.prism {
+            Some(o) => o.radius(theta),
+            None => self.boss(z, theta),
+        }
     }
 }
 
@@ -645,11 +665,14 @@ fn plate_and_outer(
     tag_front: u32,
     tag_outer: u32,
 ) -> Station {
+    if let Some(bx) = outer.prism {
+        return box_front_and_sides(m, s, &bx, outer.z_bottom, d.depth, rim, range, sz, min_seg, tag_front, tag_outer);
+    }
     let (prev, z0) = match Lip::new(d) {
         Some(lip) => front_lip(m, &lip, outer, rim, range, sz, min_seg, tag_front, tag_outer),
         None => front_flange(m, d, s, outer, rim, range, sz, min_seg, tag_front, tag_outer),
     };
-    outer_down(m, d, outer, prev, z0, range, sz, min_seg, tag_outer)
+    outer_down(m, outer, prev, z0, range, sz, min_seg, tag_outer)
 }
 
 /// Faceplate front, plate edge and optional flat ledge. Returns the last
@@ -681,7 +704,7 @@ fn front_flange(
         prev = ring;
     }
     let zl = l - tp;
-    if d.print.ledge == Ledge::Flat && d.print.base.kind != BaseKind::None {
+    if d.print.ledge == Ledge::Flat && d.print.base.kind.fills_body() {
         // The flat base runs within BASE_GAP of the plate edge: keep the
         // plate's azimuths so the narrow part of the ledge never folds.
         let rb = |t: f64| {
@@ -762,7 +785,6 @@ fn front_lip(
 #[allow(clippy::too_many_arguments)]
 fn outer_down(
     m: &mut LoftMesh,
-    d: &WaveguideDesign,
     outer: &OuterBody,
     mut prev: Station,
     z0: f64,
@@ -779,21 +801,89 @@ fn outer_down(
             insert_station(&mut st, (z0 - zm) / (z0 - zb));
         }
     }
-    // A base has a sharp corner where its floor meets the side: keep the
-    // same azimuths all the way down so the facets do not zigzag across it.
-    let keep = d.print.base.kind != BaseKind::None;
+    // A base's floor meets its sides in a broad round, so the rings can
+    // resample their azimuths like the plain body.
     for (k, &u) in st.iter().enumerate().skip(1) {
         let z = lerp(z0, zb, u);
         let h = lerp(hb, sz.rear, k as f64 / (st.len() - 1) as f64);
-        let ring = if keep {
-            m.ring_like(&prev, range, h, min_seg, |t| polar(outer.radius(z, t), t, z))
-        } else {
-            m.ring(range, h, min_seg, |t| polar(outer.radius(z, t), t, z))
-        };
+        let ring = m.ring(range, h, min_seg, |t| polar(outer.radius(z, t), t, z));
         m.stitch(&prev, &ring, range, tag_outer);
         prev = ring;
     }
     prev
+}
+
+/// Box mount: the front face from the rim out to the box outline in the
+/// mouth plane, then the box's flat sides straight down to the rear plane.
+/// The box rings carry extra azimuths on the corner arcs so its edges stay
+/// crisp. Returns the last ring (at z = z_bottom).
+#[allow(clippy::too_many_arguments)]
+fn box_front_and_sides(
+    m: &mut LoftMesh,
+    s: &HornSurface,
+    bx: &Outline,
+    zb: f64,
+    l: f64,
+    rim: Station,
+    range: ThetaRange,
+    sz: &MeshSizing,
+    min_seg: usize,
+    tag_front: u32,
+    tag_outer: u32,
+) -> Station {
+    let hb = sz.baffle;
+    let thetas = outline_thetas(bx, range, hb, min_seg);
+    let st = meridian_stations(|t, u| (lerp(s.rim.radius(t), bx.radius(t), u), l), range, sz.mouth, hb, false);
+    let mut prev = rim;
+    for (k, &u) in st.iter().enumerate().skip(1) {
+        let ring = if k == st.len() - 1 {
+            m.ring_at(thetas.clone(), |t| polar(bx.radius(t), t, l))
+        } else {
+            let h = lerp(sz.mouth, hb, k as f64 / (st.len() - 1) as f64);
+            m.ring(range, h, min_seg, |t| polar(lerp(s.rim.radius(t), bx.radius(t), u), t, l))
+        };
+        m.stitch(&prev, &ring, range, tag_front);
+        prev = ring;
+    }
+    for &u in uniform_stations(l - zb, hb).iter().skip(1) {
+        let z = lerp(l, zb, u);
+        let ring = m.ring_like(&prev, range, hb, min_seg, |t| polar(bx.radius(t), t, z));
+        m.stitch(&prev, &ring, range, tag_outer);
+        prev = ring;
+    }
+    prev
+}
+
+/// Azimuths for an outline ring: equal arc length plus points along any
+/// rounded-rectangle corner arcs (or on its sharp corners), so the facets
+/// do not cut the corners off.
+fn outline_thetas(o: &Outline, range: ThetaRange, h: f64, min_seg: usize) -> Vec<f64> {
+    let f = |t: f64| polar(o.radius(t), t, 0.0);
+    let mut ts = crate::loft::sample_thetas(range, h, min_seg, &f);
+    let Outline::RoundedRect { cx, cy, hw, hh, r } = *o else { return ts };
+    let inside = |t: f64| if range.closed { true } else { t > range.start + 1e-9 && t < range.end - 1e-9 };
+    let n_arc = ((0.5 * PI * r / (0.25 * h)).ceil() as usize).max(if r > 0.05 { 2 } else { 0 });
+    let mut corner = Vec::new();
+    for (sx, sy, a0) in [(1.0, 1.0, 0.0), (-1.0, 1.0, 0.5 * PI), (-1.0, -1.0, PI), (1.0, -1.0, 1.5 * PI)] {
+        let (kx, ky) = (cx + sx * (hw - r), cy + sy * (hh - r));
+        for i in 0..=n_arc {
+            let a = a0 + 0.5 * PI * i as f64 / n_arc.max(1) as f64;
+            let t = (ky + r * a.sin()).atan2(kx + r * a.cos());
+            let t = if range.closed { t.rem_euclid(2.0 * PI) } else { range.start + (t - range.start).rem_euclid(2.0 * PI) };
+            if inside(t) {
+                corner.push(t);
+            }
+        }
+    }
+    // Drop the even samples that crowd a corner point (the range ends stay).
+    let near = |a: f64, b: f64| norm(sub(f(a), f(b))) < 0.3 * h;
+    let ends = |t: f64| t == range.start || (!range.closed && t == range.end);
+    corner.retain(|&c| !ts.iter().any(|&t| ends(t) && near(c, t)));
+    ts.retain(|&t| ends(t) || !corner.iter().any(|&c| near(c, t)));
+    ts.extend(corner);
+    ts.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    ts.dedup_by(|a, b| (*a - *b).abs() < 1e-9);
+    ts
 }
 
 /// Add parameter `u` to sorted stations, moving the nearest interior
@@ -841,6 +931,12 @@ pub struct PrintBody {
     /// Closed solids to subtract along with the holes (the channel between
     /// the legs).
     pub cuts: Vec<SolidMesh>,
+    /// Separately printed parts (the cradle stand), in the body frame.
+    #[serde(default)]
+    pub parts: Vec<crate::stand::Part>,
+    /// Steel bracket flat patterns and preview solids.
+    #[serde(default)]
+    pub brackets: Option<crate::bracket::Brackets>,
     pub report: PrintReport,
 }
 
@@ -858,8 +954,10 @@ pub struct PrintReport {
     pub horn_overhang_area_cm2: f64,
     /// Footprint (x, y) of the rear face on the bed (before any cuts).
     pub rear_footprint_mm: [f64; 2],
-    /// `print.base.kind`: none | flat | plinth | legs.
+    /// `print.base.kind`: none | flat | plinth | legs | stand | box | brackets.
     pub base: BaseKind,
+    /// Horn axis above the cabinet top with a base (mm).
+    pub axis_height_mm: Option<f64>,
     pub watertight: bool,
     pub notes: Vec<String>,
 }
@@ -904,7 +1002,7 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let r_in = pocket.map(|(rp, _)| rp).unwrap_or(r0);
     let rear = uniform_stations(rmax - r_in, sizing.baffle);
     let n_rear = if pocket.is_some() { rear.len() } else { rear.len().saturating_sub(1) };
-    let keep = d.print.base.kind != BaseKind::None;
+    let keep = d.print.base.kind.fills_body() || outer.prism.is_some();
     for &u in rear.iter().take(n_rear).skip(1) {
         // The pocket edge is sampled finely: it locates the tweeter. A
         // base's straight edges keep the body's azimuths.
@@ -933,8 +1031,14 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let mesh: TaggedMesh = (m, Symmetry::Off).into();
     let holes = mounting_holes(d);
     let cuts: Vec<SolidMesh> = leg_channel(d, &outer).into_iter().collect();
-    let report = print_report(d, &mesh, &holes);
-    PrintBody { mesh, holes, cuts, report }
+    let parts: Vec<crate::stand::Part> = crate::stand::stand_part(d).into_iter().collect();
+    let brackets = crate::bracket::brackets(d);
+    let mut report = print_report(d, &mesh, &holes);
+    report.notes.extend(parts.iter().flat_map(|p| p.notes.iter().cloned()));
+    if let Some(b) = &brackets {
+        report.notes.extend(b.report.notes.iter().cloned());
+    }
+    PrintBody { mesh, holes, cuts, parts, brackets, report }
 }
 
 /// Lowest y of a lower-half section curve at abscissa `x` (None outside it).
@@ -950,6 +1054,43 @@ fn lowest_at(pts: &[(f64, f64)], x: f64) -> Option<f64> {
     out
 }
 
+/// Underside of the body as it would be without a base, over the grid
+/// `xs` × `zs` (ascending). Each node takes the lowest underside over its
+/// neighbouring cells, so flat facets in between stay below the body. None
+/// where the body has no underside at that abscissa.
+pub(crate) fn underside_grid(d: &WaveguideDesign, xs: &[f64], zs: &[f64]) -> Vec<Vec<Option<f64>>> {
+    let mut plain = d.clone();
+    plain.print.base.kind = BaseKind::None;
+    let s = HornSurface::new(&plain);
+    let body = OuterBody::new(&plain, &s, 192, 110);
+    let n_theta = 256;
+    let thetas: Vec<f64> = (0..=n_theta).map(|k| PI * (1.0 + k as f64 / n_theta as f64)).collect();
+    let curves: Vec<Vec<(f64, f64)>> = zs
+        .iter()
+        .map(|&z| thetas.iter().map(|&t| { let r = body.radius(z, t); (r * t.cos(), r * t.sin()) }).collect())
+        .collect();
+    let (x_lo, x_hi) = (xs[0], xs[xs.len() - 1]);
+    let (n_x, n_z) = (xs.len() - 1, zs.len() - 1);
+    let mut h = vec![vec![None::<f64>; n_z + 1]; n_x + 1];
+    for (i, &x) in xs.iter().enumerate() {
+        let left = if i > 0 { xs[i - 1] } else { x };
+        let right = if i < n_x { xs[i + 1] } else { x };
+        for j in 0..=n_z {
+            let mut t: Option<f64> = None;
+            for jj in j.saturating_sub(1)..=(j + 1).min(n_z) {
+                for k in -4i32..=4 {
+                    let xk = if k < 0 { lerp(x, left, -k as f64 / 4.0) } else { lerp(x, right, k as f64 / 4.0) };
+                    if let Some(y) = lowest_at(&curves[jj], xk.clamp(x_lo, x_hi)) {
+                        t = Some(t.map_or(y, |t: f64| t.min(y)));
+                    }
+                }
+            }
+            h[i][j] = t;
+        }
+    }
+    h
+}
+
 /// The channel between the legs, to subtract at export: the legs are the
 /// lofted base fill (see [`OuterBody`]) minus this block, which runs from
 /// below the floor up to just under the body as it would be without a
@@ -959,10 +1100,6 @@ pub fn leg_channel(d: &WaveguideDesign, outer: &OuterBody) -> Option<SolidMesh> 
     if c < 0.5 {
         return None;
     }
-    let mut plain = d.clone();
-    plain.print.base.kind = BaseKind::None;
-    let s = HornSurface::new(&plain);
-    let body = OuterBody::new(&plain, &s, 192, 110);
     let floor = -base_floor(d);
     let skin = 0.8;
     let zb = outer.z_bottom;
@@ -972,33 +1109,12 @@ pub fn leg_channel(d: &WaveguideDesign, outer: &OuterBody) -> Option<SolidMesh> 
     // the faceplate, so none of its faces lies in the ledge plane.
     let to_ledge = b.length <= 0.0 || zb + b.length + 2.0 >= zl - 0.3;
     let z_end = if to_ledge { zl - 0.3 } else { zb + b.length + 2.0 };
-    let n_theta = 256;
-    let thetas: Vec<f64> = (0..=n_theta).map(|k| PI * (1.0 + k as f64 / n_theta as f64)).collect();
     let n_z = (((z_end - zb) / 1.0).ceil() as usize).max(2);
     let zs: Vec<f64> = (0..=n_z).map(|j| lerp(zb, z_end, j as f64 / n_z as f64)).collect();
-    let curves: Vec<Vec<(f64, f64)>> = zs
-        .iter()
-        .map(|&z| thetas.iter().map(|&t| { let r = body.radius(z, t); (r * t.cos(), r * t.sin()) }).collect())
-        .collect();
     let n_x = ((2.0 * c / 2.0).ceil() as usize).max(2);
     let dx = 2.0 * c / n_x as f64;
     let xs: Vec<f64> = (0..=n_x).map(|i| -c + dx * i as f64).collect();
-    // Each node takes the lowest underside over its neighbouring cells, so
-    // the facets in between stay below the body.
-    let mut h = vec![vec![None::<f64>; n_z + 1]; n_x + 1];
-    for (i, &x) in xs.iter().enumerate() {
-        for j in 0..=n_z {
-            let mut t: Option<f64> = None;
-            for jj in j.saturating_sub(1)..=(j + 1).min(n_z) {
-                for k in -4i32..=4 {
-                    if let Some(y) = lowest_at(&curves[jj], (x + dx * k as f64 / 4.0).clamp(-c, c)) {
-                        t = Some(t.map_or(y, |t: f64| t.min(y)));
-                    }
-                }
-            }
-            h[i][j] = t.map(|y| y - skin);
-        }
-    }
+    let h: Vec<Vec<Option<f64>>> = underside_grid(d, &xs, &zs).into_iter().map(|col| col.into_iter().map(|y| y.map(|y| y - skin)).collect()).collect();
     let lowest = h.iter().flatten().flatten().fold(f64::INFINITY, |m, &y| m.min(y));
     if !lowest.is_finite() {
         return None;
@@ -1024,7 +1140,7 @@ pub fn leg_channel(d: &WaveguideDesign, outer: &OuterBody) -> Option<SolidMesh> 
 
 /// Closed, outward-oriented heightfield solid: y from `floor` up to
 /// `h[i][j]` over the grid `xs` × `zs`.
-fn heightfield(xs: &[f64], zs: &[f64], h: &[Vec<f64>], floor: f64) -> SolidMesh {
+pub(crate) fn heightfield(xs: &[f64], zs: &[f64], h: &[Vec<f64>], floor: f64) -> SolidMesh {
     let (nx, nz) = (xs.len(), zs.len());
     let mut vertices = Vec::with_capacity(2 * nx * nz);
     for (i, &x) in xs.iter().enumerate() {
@@ -1075,12 +1191,12 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
     let mut holes = Vec::new();
     let l = d.depth;
     let fp = &d.faceplate;
-    if !d.is_roundover() && fp.hole_count > 0 && fp.hole_diameter > 0.0 {
+    if !d.is_roundover() && fp.hole_count > 0 && fp.hole_diameter > 0.0 && d.print.base.kind != BaseKind::Box {
         let plate = plate_outline(d);
         let inset = plate.offset(-fp.hole_inset);
         // With a base under the flange the holes stop just behind the plate
         // instead of tunnelling through the base.
-        let z0 = if d.print.base.kind == BaseKind::None { -d.rear_thickness() - 1.0 } else { l - fp.thickness - 2.0 };
+        let z0 = if d.print.base.kind.fills_body() { l - fp.thickness - 2.0 } else { -d.rear_thickness() - 1.0 };
         for c in hole_positions(&inset, fp.hole_count as usize) {
             holes.push(HoleSpec {
                 kind: "faceplate".into(),
@@ -1251,6 +1367,13 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
         }
         _ => {}
     }
+    if d.print.base.kind == BaseKind::Box {
+        notes.push(format!(
+            "The box is a {:.1} L solid block (about {:.1} kg cast in concrete). For printing, set the infill in the slicer; Halves or Quarters split it to fit the bed.",
+            volume / 1e6,
+            2.3 * volume / 1e6
+        ));
+    }
     let r0 = d.throat_radius();
     let drv = &d.print.driver;
     if d.is_dome() {
@@ -1299,6 +1422,11 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
         horn_overhang_area_cm2: horn_over / 100.0,
         rear_footprint_mm,
         base: d.print.base.kind,
+        axis_height_mm: match d.print.base.kind {
+            BaseKind::None => None,
+            BaseKind::Stand | BaseKind::Brackets => Some(horn_geometry::waveguide::shapes::mount_axis_height(d)),
+            _ => Some(base_floor(d)),
+        },
         watertight,
         notes,
     }
@@ -1450,6 +1578,77 @@ mod tests {
     }
 
     #[test]
+    fn flat_base_corner_is_rounded() {
+        let d = presets::biradial_flat();
+        assert_eq!(d.print.base.kind, BaseKind::Flat);
+        let s = HornSurface::new(&d);
+        let outer = OuterBody::new(&d, &s, 192, 110);
+        let floor = base_floor(&d).max(plate_outline(&d).half_extents().1 + BASE_GAP);
+        // A table row near the mouth, where the body is wide: the side sits at
+        // the body's width there.
+        let z = outer.zs[outer.zs.len() * 9 / 10];
+        let x = outer.upper(z, 0.0);
+        let r = BASE_FILLET.min(0.5 * x).min(0.5 * floor);
+        assert!(r > 0.8 * BASE_FILLET, "{r}");
+        // On the corner bisector the body sits r(√2 − 1) inside the sharp corner.
+        let k = r * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+        let (px, py) = (x - k, -floor + k);
+        let theta = py.atan2(px);
+        let got = outer.upper(z, theta);
+        let want = px.hypot(py);
+        assert!((got - want).abs() < 1.0, "corner radius {got} vs {want}");
+        // The fill wraps the driver boss in the lower half (no boss/fill crease).
+        let zb = outer.z_bottom;
+        for k in 1..32 {
+            let theta = -PI * k as f64 / 32.0;
+            assert!(outer.upper(zb, theta) >= outer.boss_profile(zb) - 1e-6, "{theta}");
+        }
+    }
+
+    #[test]
+    fn box_bodies_are_watertight_blocks() {
+        for d in presets::all() {
+            let mut d = d.clone();
+            d.print.base.kind = BaseKind::Box;
+            // The box has its own flat front, so a rolled lip goes back to the flange.
+            d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Flange;
+            for (width, height, offset) in [(0.0, 0.0, 0.0), (0.0, 0.0, 15.0), (2.0 * plate_size(&d).0, 0.0, 5.0)] {
+                d.print.base.width = width;
+                d.print.base.height = height;
+                d.print.base.offset = offset;
+                assert!(d.validate().is_ok(), "{}: {:?}", d.name, d.validate());
+                let p = print_body(&d, &MeshSizing::quick());
+                assert!(p.report.watertight, "{} {width}: {:?}", d.name, p.mesh.edge_report());
+                assert_eq!(p.mesh.size_stats().slivers, 0, "{} {width} slivers", d.name);
+                let Outline::RoundedRect { cy, hw, hh, .. } = box_outline(&d) else { unreachable!() };
+                let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                for v in &p.mesh.vertices {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(v[k]);
+                        hi[k] = hi[k].max(v[k]);
+                    }
+                }
+                // Flat bottom on the floor, the box's own width and height,
+                // front flush with the mouth and back on the rear face.
+                assert!((lo[1] + base_floor(&d)).abs() < 1e-6, "{}: {lo:?}", d.name);
+                assert!((hi[1] - (cy + hh)).abs() < 1e-6 && (hi[0] - hw).abs() < 1e-6 && (lo[0] + hw).abs() < 1e-6, "{}: {lo:?} {hi:?}", d.name);
+                assert!((hi[2] - d.depth).abs() < 1e-9 && (lo[2] + d.rear_thickness()).abs() < 1e-9);
+                assert!(p.holes.iter().all(|h| h.kind != "faceplate"), "{}", d.name);
+                // Free-standing BEM model: the box is a finite baffle.
+                let mut free = d.clone();
+                free.mount.mode = MountMode::Free;
+                for sz in [MeshSizing::quick(), MeshSizing::full()] {
+                    let m = bem_body(&free, &sz);
+                    assert!(m.edge_report().is_closed(), "{} bem: {:?}", d.name, m.edge_report());
+                    assert_eq!(m.size_stats().slivers, 0, "{} bem slivers", d.name);
+                }
+                let full = 4.0 * hw * hh * (d.depth + d.rear_thickness());
+                assert!(p.report.volume_cm3 * 1000.0 > 0.6 * full, "{}: {} of {}", d.name, p.report.volume_cm3, full / 1000.0);
+            }
+        }
+    }
+
+    #[test]
     fn shell_body_rear_is_the_driver_boss() {
         let d = presets::tritonia_tuned();
         assert_eq!(d.print.max_overhang_deg, 90.0);
@@ -1517,6 +1716,10 @@ mod tests {
         d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Roundover;
         d.faceplate.lip_radius = rho.clamp(d.print.wall, 0.5 * d.depth);
         d.mount.mode = MountMode::Free;
+        // The box mount has its own flat front.
+        if d.print.base.kind == BaseKind::Box {
+            d.print.base.kind = BaseKind::None;
+        }
         d.validate().unwrap_or_else(|e| panic!("{}: {:?}", d.name, e));
         d
     }

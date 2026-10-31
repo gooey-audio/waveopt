@@ -73,10 +73,56 @@ def test_base_keeps_the_body_one_void_free_piece(name, kind):
     # rolled lip's lowest point.
     lo = solid.bounding_box()[1]
     if d["faceplate"].get("style") == "roundover":
-        plate_bottom = -geometry.check(d)["plate_size_mm"][1] / 2
+        # The lip's mesh sits a chord's sag inside its analytic extent.
+        plate_bottom, tol = -geometry.check(d)["plate_size_mm"][1] / 2, 0.05
     else:
-        plate_bottom = min(v[1] for v in pb["mesh"]["vertices"] if abs(v[2] - d["depth"]) < 1e-6)
-    assert lo <= plate_bottom + 1e-3
+        plate_bottom, tol = min(v[1] for v in pb["mesh"]["vertices"] if abs(v[2] - d["depth"]) < 1e-6), 1e-3
+    assert lo <= plate_bottom + tol
+
+
+@pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Biradial · box"])
+def test_box_is_one_solid_block(name):
+    d = copy.deepcopy(preset(name))
+    d["print"]["base"] = {**d["print"].get("base", {}), "kind": "box"}
+    solid, pb = export.build_solid(d)
+    assert pb["report"]["watertight"]
+    assert not any(h["kind"] == "faceplate" for h in pb["holes"])
+    assert len(solid.decompose()) == 1
+    assert solid.genus() == 1  # the bore; driver holes are blind
+    lo, hi = np.asarray(solid.bounding_box()[:3]), np.asarray(solid.bounding_box()[3:])
+    assert lo[1] == pytest.approx(-pb["report"]["axis_height_mm"], abs=1e-3)
+    assert hi[2] == pytest.approx(d["depth"], abs=1e-3)
+
+
+def test_stand_kit_zip_has_a_drilled_stand_on_the_bed():
+    import io
+    import zipfile
+
+    d = copy.deepcopy(preset("Round deep · cradle stand"))
+    data, rep = export.export_stl(d, tier="quick", stem="s")
+    files = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    assert sorted(files) == ["s-stand.stl", "s.stl"]
+    st = rep["extras"]["stand"]
+    screws = d["print"]["base"].get("stand", {}).get("screw_count", 2)
+    assert st["pieces"] == 1 and st["genus"] == screws
+    pb = geometry.print_body(d, "quick")
+    solid = export.build_part(pb["parts"][0])
+    assert solid.bounding_box()[2] == pytest.approx(0.0, abs=1e-3)
+    # Standing on the bed it is as tall as the saddle needs (axis height minus the driver radius plus the lip).
+    assert st["size_mm"][2] < rep["axis_height_mm"]
+
+
+def test_brackets_kit_has_drawings():
+    import io
+    import zipfile
+
+    d = copy.deepcopy(preset("Tritonia-like"))
+    d["print"]["base"] = {"kind": "brackets"}
+    data, rep = export.export_stl(d, tier="quick", stem="b")
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert sorted(z.namelist()) == ["b-brackets.dxf", "b-brackets.svg", "b.stl"]
+    assert z.read("b-brackets.svg").startswith(b"<svg")
+    assert len(rep["extras"]["brackets"]["patterns"]) == 2
 
 
 def test_slim_shell_body_rear_is_the_driver_boss():

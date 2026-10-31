@@ -236,6 +236,11 @@ pub struct DriverMount {
     pub hole_diameter: f64,
     pub hole_depth: f64,
     pub angle_deg: f64,
+    /// Driver body (magnet) outside diameter (mm): sizes the cradle stand
+    /// and the clearance under steel brackets.
+    pub body_diameter: f64,
+    /// Driver body length behind its mounting face (mm).
+    pub body_length: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -307,6 +312,27 @@ pub enum BaseKind {
     Plinth,
     /// Two legs: the `Plinth` fill with a channel cut between them at export.
     Legs,
+    /// A separate printed cradle under the driver body, with screw feet and
+    /// an arm whose pad catches the horn's underside (`Base::stand`).
+    Stand,
+    /// The horn carved into a solid rectangular block with a flat bottom:
+    /// the mouth is flush with its front face, the driver bolts to the rear.
+    Box,
+    /// Two bent steel L-brackets between the driver flange and the rear
+    /// face, screwed to the cabinet top (a flat-pattern drawing, `Base::bracket`).
+    Brackets,
+}
+
+impl BaseKind {
+    /// Flat, plinth and legs fill the lower half of the lofted body.
+    pub fn fills_body(self) -> bool {
+        matches!(self, BaseKind::Flat | BaseKind::Plinth | BaseKind::Legs)
+    }
+
+    /// Stand and brackets are separate parts; the horn body is unchanged.
+    pub fn separate(self) -> bool {
+        matches!(self, BaseKind::Stand | BaseKind::Brackets)
+    }
 }
 
 /// A flat underside or integrated stand so the waveguide sits level on a
@@ -324,6 +350,64 @@ pub struct Base {
     pub length: f64,
     /// Leg centre spacing (mm, 0 = auto).
     pub leg_spacing: f64,
+    /// Box height (mm, 0 = auto: from the floor up to the faceplate's top
+    /// edge). The box width is `width` (0 = the faceplate width).
+    pub height: f64,
+    /// Box corner radius, seen from the front (mm).
+    pub corner_radius: f64,
+    pub stand: Stand,
+    pub bracket: Bracket,
+}
+
+/// Cradle stand: a saddle under the driver body with screw feet either
+/// side, and an arm ending in a pad that follows the horn's underside.
+/// Printed separately, floor down.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Stand {
+    /// Radial clearance between the saddle and the driver body, and
+    /// between the pad and the horn (mm).
+    pub fit: f64,
+    /// How far up the driver body the saddle wraps, from the bottom (deg).
+    pub wrap_deg: f64,
+    /// Saddle length along the axis (mm, 0 = auto: 60% of the body length).
+    pub cradle_length: f64,
+    /// Width of each screw foot beside the saddle (mm).
+    pub foot_width: f64,
+    /// Foot thickness above the cabinet top (mm).
+    pub foot_thickness: f64,
+    /// Countersunk screw holes through the feet (0, 2 or 4).
+    pub screw_count: u32,
+    pub screw_diameter: f64,
+    /// Arm and pad under the horn.
+    pub arm: bool,
+    /// Distance from the rear face to the far end of the pad (mm, 0 = auto:
+    /// just behind the faceplate).
+    pub pad_reach: f64,
+    pub pad_length: f64,
+    pub arm_width: f64,
+    /// Arm beam height above the cabinet top (mm).
+    pub arm_thickness: f64,
+}
+
+/// Bent steel L-bracket pair, sandwiched between the driver flange and the
+/// rear face with the driver bolts, feet screwed to the cabinet top.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Bracket {
+    /// Sheet thickness (mm).
+    pub thickness: f64,
+    /// Inside bend radius (mm, 0 = the thickness).
+    pub bend_radius: f64,
+    /// Foot length from the outside of the bend (mm).
+    pub foot_length: f64,
+    /// Clearance hole for the driver bolts (mm).
+    pub bolt_clearance: f64,
+    /// Screw holes in each foot.
+    pub foot_holes: u32,
+    pub foot_hole_diameter: f64,
+    /// Hole centre to sheet edge (mm, 0 = 1.5 × the hole diameter).
+    pub edge_margin: f64,
 }
 
 /// Dome tweeter mount: the round tweeter faceplate nests in a pocket in the
@@ -444,7 +528,7 @@ impl Default for DriverMount {
         // The standard 1" pattern: 4 × M6 on a 76.2 mm circle (ES-800 style),
         // here as 8 mm holes for M6 heat-set inserts. At 45° the bolts stay
         // off the quarter seams, and a two-bolt driver uses two of the four.
-        Self { kind: DriverKind::Compression, bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0 }
+        Self { kind: DriverKind::Compression, bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0, body_diameter: 110.0, body_length: 50.0 }
     }
 }
 
@@ -493,7 +577,42 @@ impl Default for Seam {
 
 impl Default for Base {
     fn default() -> Self {
-        Self { kind: BaseKind::None, offset: 0.0, width: 0.0, length: 0.0, leg_spacing: 0.0 }
+        Self {
+            kind: BaseKind::None,
+            offset: 0.0,
+            width: 0.0,
+            length: 0.0,
+            leg_spacing: 0.0,
+            height: 0.0,
+            corner_radius: 3.0,
+            stand: Stand::default(),
+            bracket: Bracket::default(),
+        }
+    }
+}
+
+impl Default for Stand {
+    fn default() -> Self {
+        Self {
+            fit: 0.5,
+            wrap_deg: 50.0,
+            cradle_length: 0.0,
+            foot_width: 25.0,
+            foot_thickness: 8.0,
+            screw_count: 2,
+            screw_diameter: 4.5,
+            arm: true,
+            pad_reach: 0.0,
+            pad_length: 20.0,
+            arm_width: 20.0,
+            arm_thickness: 10.0,
+        }
+    }
+}
+
+impl Default for Bracket {
+    fn default() -> Self {
+        Self { thickness: 2.0, bend_radius: 0.0, foot_length: 40.0, bolt_clearance: 6.5, foot_holes: 2, foot_hole_diameter: 4.5, edge_margin: 0.0 }
     }
 }
 
@@ -606,6 +725,9 @@ impl WaveguideDesign {
             if rho > 0.5 * self.depth {
                 errs.push("faceplate.lip_radius must be at most half the depth".into());
             }
+            if self.print.base.kind == BaseKind::Box {
+                errs.push("a rolled lip cannot sit in a box mount (the box has its own flat front)".into());
+            }
         } else {
             if self.faceplate.thickness <= 0.0 || self.faceplate.thickness >= self.depth {
                 errs.push("faceplate.thickness must be within (0, depth)".into());
@@ -639,9 +761,78 @@ impl WaveguideDesign {
             errs.push("print.seam.per_side must be within 1..8".into());
         }
         let b = &self.print.base;
-        for (name, v) in [("print.base.offset", b.offset), ("print.base.width", b.width), ("print.base.length", b.length), ("print.base.leg_spacing", b.leg_spacing)] {
+        for (name, v) in [
+            ("print.base.offset", b.offset),
+            ("print.base.width", b.width),
+            ("print.base.length", b.length),
+            ("print.base.leg_spacing", b.leg_spacing),
+            ("print.base.height", b.height),
+            ("print.base.corner_radius", b.corner_radius),
+        ] {
             if !(v.is_finite() && v >= 0.0) {
                 errs.push(format!("{name} must be >= 0"));
+            }
+        }
+        if b.kind == BaseKind::Box {
+            let o = crate::waveguide::shapes::box_outline(self);
+            let (rw, rh) = crate::waveguide::shapes::rim_outline(self).half_extents();
+            let crate::waveguide::shapes::Outline::RoundedRect { cy, hw, hh, .. } = o else { unreachable!() };
+            if hw < rw + 2.0 || cy + hh < rh + 2.0 || hh - cy < rh + 2.0 {
+                errs.push("the box must be at least 2 mm larger than the mouth all round (print.base.width / height)".into());
+            }
+        }
+        if b.kind.separate() {
+            let drv = &self.print.driver;
+            for (name, v, lo, hi) in [("print.driver.body_diameter", drv.body_diameter, 20.0, 400.0), ("print.driver.body_length", drv.body_length, 5.0, 300.0)] {
+                if !(lo..=hi).contains(&v) {
+                    errs.push(format!("{name} must be within {lo}..{hi}"));
+                }
+            }
+        }
+        if b.kind == BaseKind::Stand {
+            let st = &b.stand;
+            for (name, v, lo, hi) in [
+                ("print.base.stand.fit", st.fit, 0.0, 3.0),
+                ("print.base.stand.wrap_deg", st.wrap_deg, 15.0, 85.0),
+                ("print.base.stand.cradle_length", st.cradle_length, 0.0, 300.0),
+                ("print.base.stand.foot_width", st.foot_width, 0.0, 100.0),
+                ("print.base.stand.foot_thickness", st.foot_thickness, 3.0, 40.0),
+                ("print.base.stand.screw_diameter", st.screw_diameter, 2.0, 10.0),
+                ("print.base.stand.pad_reach", st.pad_reach, 0.0, 1000.0),
+                ("print.base.stand.pad_length", st.pad_length, 5.0, 200.0),
+                ("print.base.stand.arm_width", st.arm_width, 8.0, 200.0),
+                ("print.base.stand.arm_thickness", st.arm_thickness, 4.0, 60.0),
+            ] {
+                if !(lo..=hi).contains(&v) {
+                    errs.push(format!("{name} must be within {lo}..{hi}"));
+                }
+            }
+            if ![0, 2, 4].contains(&st.screw_count) {
+                errs.push("print.base.stand.screw_count must be 0, 2 or 4".into());
+            }
+            if st.screw_count > 0 && st.foot_width < 2.0 * st.screw_diameter + 4.0 {
+                errs.push("print.base.stand.foot_width is too narrow for its screw holes".into());
+            }
+        }
+        if b.kind == BaseKind::Brackets {
+            let br = &b.bracket;
+            for (name, v, lo, hi) in [
+                ("print.base.bracket.thickness", br.thickness, 0.5, 10.0),
+                ("print.base.bracket.bend_radius", br.bend_radius, 0.0, 20.0),
+                ("print.base.bracket.foot_length", br.foot_length, 15.0, 200.0),
+                ("print.base.bracket.bolt_clearance", br.bolt_clearance, 2.0, 16.0),
+                ("print.base.bracket.foot_hole_diameter", br.foot_hole_diameter, 2.0, 12.0),
+                ("print.base.bracket.edge_margin", br.edge_margin, 0.0, 30.0),
+            ] {
+                if !(lo..=hi).contains(&v) {
+                    errs.push(format!("{name} must be within {lo}..{hi}"));
+                }
+            }
+            if br.foot_holes > 4 {
+                errs.push("print.base.bracket.foot_holes must be within 0..4".into());
+            }
+            if self.is_dome() || self.print.driver.bolt_count == 0 {
+                errs.push("steel brackets bolt on with the driver: set a driver bolt pattern".into());
             }
         }
         if self.is_dome() {

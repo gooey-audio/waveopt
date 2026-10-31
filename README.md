@@ -11,7 +11,7 @@ Shape baffle-mounted waveguides by dragging parameters inside a fixed rim (recta
 or superellipse). Add Tritonia-style creases, ridges and flutes, check the result with a
 BEM solve (local CPU or a RunPod GPU), get a 0–100 "sounds decent?" score, and export a
 watertight STL with driver and faceplate holes: a slim shell body (or a support-free 45°
-one), halves or quarters with printed seam keys, and an optional flat bottom, plinth or legs.
+one), halves or quarters with printed seam keys, and an optional flat bottom, plinth, legs, cradle stand, box block or steel bracket drawings for sitting on a cabinet.
 
 ```bash
 scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolchain, npm

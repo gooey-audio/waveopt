@@ -200,6 +200,37 @@ pub fn base_floor(d: &WaveguideDesign) -> f64 {
     front_bottom(d) + d.print.base.offset
 }
 
+/// The solid block of a `BaseKind::Box` mount, seen from the front: its
+/// bottom on the floor plane, `print.base.width` wide (0 = the faceplate
+/// width) and `print.base.height` tall (0 = up to the faceplate's top edge).
+pub fn box_outline(d: &WaveguideDesign) -> Outline {
+    let b = &d.print.base;
+    let floor = base_floor(d);
+    let (pw, ph) = plate_outline(d).half_extents();
+    let hw = if b.width > 0.0 { 0.5 * b.width } else { pw };
+    let height = if b.height > 0.0 { b.height } else { floor + ph };
+    let hh = 0.5 * height;
+    Outline::RoundedRect { cx: 0.0, cy: hh - floor, hw, hh, r: b.corner_radius.clamp(0.0, hw.min(hh)) }
+}
+
+/// Smallest material under the driver body in a cradle stand's saddle (mm).
+pub const STAND_MIN_SADDLE: f64 = 3.0;
+
+/// Horn axis height above the cabinet top for a mount that holds the
+/// driver from below (stand, brackets): the base floor, raised when the
+/// driver body would otherwise reach the cabinet.
+pub fn mount_axis_height(d: &WaveguideDesign) -> f64 {
+    use super::design::BaseKind;
+    let r = 0.5 * d.print.driver.body_diameter;
+    let b = &d.print.base;
+    let need = match b.kind {
+        BaseKind::Stand => r + b.stand.fit + STAND_MIN_SADDLE,
+        BaseKind::Brackets => r + b.bracket.thickness + 4.0,
+        _ => 0.0,
+    };
+    base_floor(d).max(need)
+}
+
 /// Baffle front outline (box enclosure), relative to the horn axis.
 pub fn baffle_outline(d: &WaveguideDesign) -> Outline {
     let m = &d.mount;
