@@ -3,6 +3,7 @@ import { lineChart, type Series } from "./charts";
 import { hasFeature, isServerAvailable } from "./server";
 import { runLocalVibration } from "./fem/local_job";
 import { FEM_DOF_BUDGET, femDofs, femSeconds } from "./fem/budget";
+import { VibrationView } from "./vibration_view";
 import type { Design } from "./params";
 
 const defaults = {
@@ -33,6 +34,7 @@ export class VibrationPanel {
   private result: any = null;
   private request = 0;
   private localStop: (() => void) | null = null;
+  private view: VibrationView | null = null;
 
   constructor(private getDesign: () => Design, private changed: () => void) {
     const title = el("h3", "Cabinet vibration");
@@ -205,6 +207,9 @@ export class VibrationPanel {
     const variants=Object.entries(this.result.variants) as [string,any][];
     const braced=this.result.variants.braced;
     this.output.append(el("p",`Braces: ${braced.brace_mass_kg.toFixed(3)} kg · ${braced.brace_volume_l.toFixed(3)} L displaced. Net volume remains as entered.`));
+    this.view??=new VibrationView();
+    this.output.append(el("h4","Wall vibration"),this.view.element);
+    this.view.setResult(this.result);
     const makeChart=(title:string,key:string,unit:string,scale=1)=>{
       this.output.append(el("h4",title));const host=el("div");this.output.append(host);
       const series:Series[]=variants.filter(([,v])=>v[key]).map(([name,v],i)=>({name:name==="braced" ? "Current cabinet" : "Without braces",color:i===0 ? "#3987e5" : "#d95926",points:v.frequencies_hz.map((f:number,j:number)=>[f,v[key][j]*scale])}));

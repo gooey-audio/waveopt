@@ -26,8 +26,8 @@ try {
   await card.getByLabel("Frequency samples",{exact:true}).press("Tab");
   await card.getByRole("button",{name:"Analyze vibration",exact:true}).click();
   await card.getByText("Panel modes",{exact:true}).waitFor({timeout:60000});
-  assert.equal(await card.locator("canvas").count(),6);
-  assert.equal(await card.locator(".chart").count(),3);
+  assert.equal(await card.locator(".vibration-mode-maps canvas").count(),6);
+  assert.equal(await card.locator(".chart").count(),4); // 3 result charts + the 3D view's panel chart
   await card.getByLabel("Vibration mode",{exact:true}).selectOption("1");
   await card.getByLabel("Cabinet variant",{exact:true}).selectOption("unbraced");
   await card.getByLabel("Cabinet variant",{exact:true}).selectOption("braced");
