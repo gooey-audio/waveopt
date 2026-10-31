@@ -12,6 +12,8 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1560, height: 1050 } });
+  // The checks below type and read metric values; the studio defaults to inches.
+  await page.addInitScript(() => localStorage.setItem("waveopt.units", "mm"));
   const errors = [];
   page.on("pageerror", e => errors.push(String(e)));
   await page.route("**/api/**", route => route.fulfill({

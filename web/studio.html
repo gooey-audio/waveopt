@@ -14,6 +14,10 @@
           <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
           <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
         </div>
+        <div class="seg" id="units" title="Display units (designs and exports stay in mm)">
+          <button data-units="in" title="Inches, ft³, in², ft">in</button>
+          <button data-units="mm" title="Millimetres, litres, cm², m">mm</button>
+        </div>
         <select id="preset" title="Start from a preset"></select>
         <input id="design-name" class="name" spellcheck="false" title="Design name" />
         <div class="spacer"></div>
@@ -124,12 +128,12 @@
             <input id="import-bw" type="number" min="50" step="1" />
             <input id="import-bh" type="number" min="50" step="1" />
             <input id="import-bd" type="number" min="50" step="1" />
-            <span class="muted">mm</span>
+            <span class="muted" data-len-unit>mm</span>
           </span>
           <label for="import-throat-z" title="Height of the driver exit (source) above the rearmost point of the part">Source plane</label>
-          <span class="import-row"><input id="import-throat-z" type="number" min="0" step="0.1" placeholder="auto" /><span class="muted">mm above the rear</span></span>
+          <span class="import-row"><input id="import-throat-z" type="number" min="0" step="0.1" placeholder="auto" /><span class="muted" data-len-unit=" above the rear">mm above the rear</span></span>
           <label for="import-throat-d">Throat Ø</label>
-          <span class="import-row"><input id="import-throat-d" type="number" min="1" step="0.1" placeholder="auto" /><span class="muted">mm</span></span>
+          <span class="import-row"><input id="import-throat-d" type="number" min="1" step="0.1" placeholder="auto" /><span class="muted" data-len-unit>mm</span></span>
         </div>
         <p class="muted import-note">
           Auto source plane: the narrowest bore nearest the rear, where the driver bolts on. A WaveOpt print STL then includes the straight bore through the

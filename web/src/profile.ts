@@ -2,6 +2,7 @@
 // (rim, plate, sections) and the coverage-angle curve with crease handles.
 
 import type { Design } from "./params";
+import { getUnits, toDisp, unitLabel } from "./units";
 
 const NS = "http://www.w3.org/2000/svg";
 const C1 = "#3987e5", C2 = "#d95926", C3 = "#199e70";
@@ -142,11 +143,12 @@ export class ProfileEditor {
     const mapH = (q: [number, number]): [number, number] => [ox + q[0] * s, oy - q[1] * s];
     const mapV = (q: [number, number]): [number, number] => [ox + q[0] * s, oy + q[1] * s];
     el("line", { x1: ox, x2: W - m.r, y1: oy, y2: oy, stroke: GRID }, svg);
-    for (let z = 0; z <= span; z += span > 150 ? 50 : 20) {
+    const tick = getUnits() === "in" ? 25.4 * (span > 150 ? 2 : 1) : span > 150 ? 50 : 20;
+    for (let z = 0; z <= span; z += tick) {
       el("line", { x1: ox + z * s, x2: ox + z * s, y1: m.t, y2: H - m.b, stroke: GRID }, svg);
-      label(svg, ox + z * s, H - 4, `${z}`, "middle");
+      label(svg, ox + z * s, H - 4, `${Math.round(toDisp(z, "mm"))}`, "middle");
     }
-    label(svg, W - m.r, H - 4, "mm", "end");
+    label(svg, W - m.r, H - 4, unitLabel("mm"), "end");
     // Baffle plane
     el("line", { x1: ox + p.depth * s, x2: ox + p.depth * s, y1: m.t - 6, y2: H - m.b + 2, stroke: INK2, "stroke-width": 1 }, svg);
     el("path", { d: poly(p.h, mapH), fill: "none", stroke: C1, "stroke-width": 2 }, svg);
