@@ -210,6 +210,76 @@ Each build screened 432 samples, ran about 370 local-search solves and rescored 
   organic designs 1.2–2.3 points lower. Agreement doesn't validate either one. Use the DE250 bench-validation horn
   (#30) to compare measured and BEM results before trusting high-frequency detail.
 
+## wgs3: free-standing ellipse (2026-10-31)
+
+### Problem
+
+A horn for the B&C DE250 that sits on top of a cabinet, so there is no baffle: the BEM models the casting alone
+(`mount.mode: free`). The brief left one hard limit, the TPU mould: printed in quadrants, every part must fit a
+Bambu Lab A1 (256 × 256 × 256 mm).
+
+| | wgs3 |
+|---|---|
+| Mouth | ellipse only (rim `oval`), width 150–410 mm, W/H 1.0–2.0 |
+| Front | searched: 12 mm flat flange (8–30 mm margin) or rolled lip (10–40 mm radius, ≤ depth / 2) |
+| Depth | horn 50–220 mm + 18 mm rear plate |
+| Size limit | quadrant mould (12 mm wall, 20 mm ears, 3 mm keys, 10 mm slab) ≤ 254 mm on every side; nothing else |
+| Body | set explicitly: wall 10 mm, `max_overhang_deg` 90, no base |
+| Symmetry | both mirror planes (no twist, mirrored organic flow only) |
+| Target | 100° H × 70° V over 1.6–16.5 kHz, as wgs2 |
+
+Seven families, all elliptical: smooth (EL), shallow flutes (ELF), softened Cross Ribs (EXR), soft untwisted ribs
+(EUR), organic petals (EOP), organic current (EOC) and organic bloom (EOB). The front is two unit-cube knobs:
+`front` picks the style and `front_size` is the lip radius or the flange margin, so neither style has a dead knob.
+
+### What changed from wgs2
+
+- **Local horn-bem instead of BEAT.** The free-standing quarter models are small (about 650–2,900 triangles at
+  Full), so a 4-vCPU VM solves Quick in 4–12 s and Full in 50–200 s. No RunPod spend or flakiness.
+- **40 solves per local-search run** (wgs2: 20), and **8 candidates, at most 2 per family**.
+- **Finer-mesh cross-check.** With the search already on horn-bem, `crosscheck` re-solves each candidate at Full ×
+  0.75 mesh scale instead of comparing two solvers.
+- **Front A/B** (`frontpair`): each candidate is re-solved at Full with the other front, horn unchanged.
+- **Mould fit.** `reasons()` rejects any design whose quadrant mould envelope exceeds the bed.
+  - The envelope matches the built parts (`test_search_specs.py`).
+  - `export` also builds the real quadrant mould for flange candidates and runs its release check.
+  - It can't do that for lips: WaveOpt's mould export refuses a rolled lip.
+
+### Results
+
+336 designs were screened (768 drawn; pinches and sharp creases rejected most, the mould 63). Local search took 568
+solves, and 28 finalists were rescored at Full. All 8 exported castings are watertight, one body per half, with
+identical halves. All fit the A1 mould envelope.
+
+| Candidate | Front | Full score | Coverage error | Mean H × V | Casting mm | Concrete kg | Finer mesh | Other front | Mould spare mm |
+|---|---|---|---|---|---|---|---|---|---|
+| #1 soft ribs, fs-EUR-La041 | lip R26 | 90.1 | 0.089 oct | 94° × 69° | 422 × 298 × 150 | 15.6 | 90.1 / 0.089 | 89.2 / 0.083 | 8.0 |
+| #2 smooth ellipse, fs-EL-La039 | flange 15 | 88.4 | 0.082 | 100° × 73° | 376 × 230 × 119 | 2.4 | 88.5 / 0.081 | 88.1 / 0.077 | 31.2 |
+| #3 Cross Ribs, fs-EXR-La040 | flange 18 | 89.0 | 0.092 | 96° × 73° | 343 × 227 × 116 | 2.3 | 88.7 / 0.093 | 87.3 / 0.101 | 47.6 |
+| #4 Cross Ribs, fs-EXR-Lb020 | flange 22 | 93.4 | 0.163 | 93° × 80° | 337 × 271 × 118 | 2.5 | 93.0 / 0.162 | 93.6 / 0.158 | 50.5 |
+| #5 organic current, fs-EOC-La028 | flange 14 | 91.1 | 0.135 | 90° × 72° | 349 × 259 × 139 | 2.6 | 90.9 / 0.136 | 90.0 / 0.146 | 44.6 |
+| #6 organic petals, fs-EOP-Lb015 | flange 19 | 92.8 | 0.168 | 86° × 74° | 384 × 322 × 161 | 3.4 | 92.1 / 0.168 | 93.9 / 0.176 | 27.0 |
+| #7 organic bloom, fs-EOB-La034 | lip R15 | 87.5 | 0.095 | 107° × 71° | 425 × 235 × 126 | 9.3 | 86.9 / 0.097 | 87.6 / 0.107 | 6.6 |
+| #8 shallow flutes, fs-ELF-Lb042 | lip R15 | 96.8 | 0.254 | 81° × 79° | 432 × 388 × 179 | 18.5 | 96.8 / 0.254 | 94.5 / 0.256 | 2.8 |
+
+- **Better than wgs2 on both axes.** Five candidates beat wgs2 002's best coverage error (0.161 oct), and every one
+  scores above its best (86.9). The free ellipse had room to grow: candidates are 340–430 mm wide, against
+  wgs2's 230 mm cap.
+- **The front barely matters to the BEM.** Swapping flange and lip moved Full scores by −2.3 to +1.1 points and
+  coverage error by −0.006 to +0.012 oct. Over all solved designs, the medians are 87.8 (flange) and 86.8 (lip). The
+  front is a mould and weight decision, not an acoustic one.
+- **Flange designs are the castable ones today.** For all five flange candidates the real quadrant mould builds,
+  every part fits the A1 and every part releases. Each needs about 4–9 kg of TPU.
+- **Lips are heavy and not castable yet.** A lip's 45° taper fills the outer body, so lip castings weigh 9–19 kg
+  against 2–3.5 kg. With the export guard removed as a test, the current quadrant shell locks on a lip (about
+  4.4 cm³ of undercut per mm of pull). Casting a lip needs its own parting, for example at the lip's widest ring.
+- **Finer mesh agrees.** At 0.75× mesh, scores moved by ≤ 0.7 points and coverage error by ≤ 0.002 oct.
+- **#8 is the score trap again.** It scores 96.8 but is 81° × 79°: square coverage, 0.254 oct off target.
+
+- **Mesh refinement passes.** Candidates #1, #2, #5 and #6 were run through horn-bem f64 at Full × 1 → 0.8 → 0.64,
+  2–20 kHz. Three stay within the 2 % / 2 % / 2° tolerances throughout. #6 (organic petals) misses by a hair at
+  20 kHz (2.0 % pressure on the 1 → 0.8 step), above the scored band.
+
 ## Running a search
 
 ```bash

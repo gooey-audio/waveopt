@@ -117,6 +117,113 @@
      }
     }
    }
+  },
+  {
+   "id": "wgs3",
+   "title": "Waveguide search 3 \u00b7 free-standing ellipse (DE250, A1 quadrant mould)",
+   "generated": "2026-10-31",
+   "builds": [
+    "fs"
+   ],
+   "waveopt_commit": "2289a4ef8a5ec75883a94abaf14eff4e1df483e4",
+   "backend": "rust",
+   "spec": "wgs3",
+   "question": "Free-standing elliptical horns for the B&C DE250 that sit on top of a cabinet (no baffle), cast in concrete from a TPU mould printed in quadrants on a Bambu Lab A1.",
+   "dates": [
+    "2026-10-31"
+   ],
+   "tags": {
+    "mounts": [
+     "free"
+    ],
+    "shapes": [
+     "oval"
+    ],
+    "fronts": [
+     "flange",
+     "roundover"
+    ],
+    "drivers": [
+     "B&C DE250"
+    ]
+   },
+   "n_designs": 904,
+   "builds_detail": {
+    "fs": {
+     "title": "Free-standing ellipse \u00b7 B&C DE250, no baffle",
+     "n_points": 904,
+     "best": "fs-EUR-La041"
+    }
+   },
+   "notes": [],
+   "constraints": [
+    [
+     "Mouth shape",
+     "ellipse only (WaveOpt rim 'oval'), W/H 1.0-2.0, mouth width 150-410 mm"
+    ],
+    [
+     "Front",
+     "searched: flat 12 mm faceplate flange (8-30 mm margin) or rolled lip (10-40 mm radius, <= depth/2)"
+    ],
+    [
+     "Mount / BEM boundary",
+     "free-standing part alone (`mount.mode: free`): no baffle, no cabinet"
+    ],
+    [
+     "Size limit",
+     "TPU mould in quadrants must fit a Bambu Lab A1, 256 x 256 x 256 mm (2 mm spare); no other size or weight limit"
+    ],
+    [
+     "Depth",
+     "horn 50-220 mm + 18 mm rear plate, within the mould's bed height"
+    ],
+    [
+     "Manufacture",
+     "concrete cast from a quadrant TPU mould; both mirror planes kept (no twist)"
+    ],
+    [
+     "Target",
+     "100 deg H x 70 deg V (-6 dB) over 1.6-16.5 kHz (same as wgs2)"
+    ],
+    [
+     "Driver",
+     "B&C DE250, 25.4 mm exit, 0 deg wall angle"
+    ]
+   ],
+   "limitations": [
+    "The cabinet top under the horn, the driver body and any stand are not in the BEM model: the casting radiates alone in free space.",
+    "WaveOpt's TPU mould export refuses rolled-lip fronts, so lip designs are checked against the mould envelope only; flange designs are also checked with the real quadrant mould parts. A test with that guard removed (2026-10-31) showed the current quadrant shell would lock on a lip (about 4.4 cm3 of undercut per mm of pull), so a lip needs its own parting (e.g. at the lip's widest ring) before it can be cast.",
+    "A rolled lip's 45 deg taper fills the outer body: lip castings here weigh 9-19 kg of concrete against 2-3.5 kg for flange castings of similar size.",
+    "No twisted or spiral shapes (both mirror planes kept).",
+    "Solved with the local horn-bem (collocation Burton-Miller, f32) on 4 CPUs, not BEAT; finalists are re-solved at a finer mesh, not with a second solver."
+   ],
+   "targets": {
+    "h_deg": 100.0,
+    "v_deg": 70.0,
+    "band_hz": [
+     1600.0,
+     16500.0
+    ]
+   },
+   "budget": {
+    "samples_per_family": 48,
+    "local_solves_per_run": 40,
+    "candidates": 8,
+    "max_per_family": 2,
+    "screen_tier": "quick",
+    "rescore_tier": "full",
+    "tiers": {
+     "quick": {
+      "freqs": 16,
+      "to_hz": 16000
+     },
+     "full": {
+      "freqs": 32,
+      "to_hz": 20000
+     }
+    },
+    "fine_mesh_scale": 0.75
+   }
   }
  ]
 }

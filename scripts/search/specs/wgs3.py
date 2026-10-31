@@ -313,7 +313,11 @@ SEARCH = {
         "The cabinet top under the horn, the driver body and any stand are not in the BEM model: the casting radiates "
         "alone in free space.",
         "WaveOpt's TPU mould export refuses rolled-lip fronts, so lip designs are checked against the mould envelope "
-        "only; flange designs are also checked with the real quadrant mould parts.",
+        "only; flange designs are also checked with the real quadrant mould parts. A test with that guard removed "
+        "(2026-10-31) showed the current quadrant shell would lock on a lip (about 4.4 cm3 of undercut per mm of pull), "
+        "so a lip needs its own parting (e.g. at the lip's widest ring) before it can be cast.",
+        "A rolled lip's 45 deg taper fills the outer body: lip castings here weigh 9-19 kg of concrete against "
+        "2-3.5 kg for flange castings of similar size.",
         "No twisted or spiral shapes (both mirror planes kept).",
         "Solved with the local horn-bem (collocation Burton-Miller, f32) on 4 CPUs, not BEAT; finalists are re-solved "
         "at a finer mesh, not with a second solver.",

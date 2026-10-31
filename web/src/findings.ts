@@ -317,8 +317,8 @@ async function boot() {
 async function route() {
   const q = new URLSearchParams(location.search);
   const entry = runs.find((r) => r.id === q.get("run"));
-  if (entry) await loadRun(entry.id, q.get("build"), q.get("id"));
-  else if (q.get("view") === "library") await renderLibrary();
+  if (q.get("view") === "library") await renderLibrary();
+  else if (entry) await loadRun(entry.id, q.get("build"), q.get("id"));
   else await renderSearches();
 }
 
@@ -392,7 +392,8 @@ function chipsHtml(tags?: SearchMeta["tags"]): string {
 async function renderSearches() {
   state.run = "";
   history.replaceState(null, "", `${location.pathname}?view=searches`);
-  const list = [...runs].reverse();
+  const last = (r: RunEntry) => r.dates?.[r.dates.length - 1] ?? r.generated;
+  const list = [...runs].sort((a, b) => last(b).localeCompare(last(a)) || runs.indexOf(b) - runs.indexOf(a));
   app.innerHTML = `${navHtml("searches")}
   <section class="fx-head"><div class="fx-title">
     <p class="eyebrow">Waveguide searches</p>

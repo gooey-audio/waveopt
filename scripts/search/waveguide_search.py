@@ -946,7 +946,8 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
                           "full": _curves(f["full"], polars=True), "mesh": f["mesh"], "checks": checks,
                           "refinement": ref["runs"].get(x["id"]),
                           "frontpair": _frontpair(fpair["runs"].get(x["id"])),
-                          "crosscheck": {k: _curves(v) | {"backend": v.get("backend"), "axis_offset_y": v.get("axis_offset_y")}
+                          "crosscheck": {k: _curves(v) | {"backend": v.get("backend"), "axis_offset_y": v.get("axis_offset_y"),
+                                                         "mesh_scale": v.get("mesh_scale", 1.0)}
                                          for k, v in xc["runs"].get(x["id"], {}).items() if "error" not in v}})
         finalists = [{"id": f["id"], "family": f["family"], "why": f["why"], "pareto": s.get("pareto"),
                       "utility": s.get("utility"), "quick": f["quick"], "full": _curves(f["full"])}
@@ -976,7 +977,7 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
                        for k, v in fronts.items()}
         run["builds"][build] = _r({
             "title": BUILDS[build]["title"], "assumptions": BUILDS[build]["assumptions"],
-            "depth_cap": BUILDS[build]["depth_cap"], "rule": sel["rule"], "candidates": cands,
+            "depth_cap": BUILDS[build].get("depth_cap"), "rule": sel["rule"], "candidates": cands,
             "finalists": finalists, "points": f"{build}-points.json", "n_points": len(points),
             "localsearch": {fam: [{k: r[k] for k in ("start", "kind", "best", "start_objective", "best_objective",
                                                      "solves", "rejected")} for r in runs]
@@ -1038,7 +1039,7 @@ def publish_index(run: dict) -> None:
     idx_path = FINDINGS / "index.json"
     idx = load(idx_path, {"runs": []})
     idx["runs"] = [e for e in idx["runs"] if e["id"] != run["id"]] + [index_entry(run)]
-    idx["runs"].sort(key=lambda e: e["generated"])
+    idx["runs"].sort(key=lambda e: ((e.get("dates") or [e["generated"]])[-1], e["generated"]))
     dump(idx_path, idx)
 
 
