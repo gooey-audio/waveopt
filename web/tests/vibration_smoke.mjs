@@ -21,7 +21,7 @@ try {
   assert.equal(await page.evaluate(()=>window.__studio.design.structure.braces[0].u),.4);
   await card.getByText("Analysis settings",{exact:true}).click();
   await card.getByLabel("Internal pressure",{exact:true}).selectOption("coupled");
-  await card.getByLabel("Calculate wall-only SPL with horn-bem (slower)",{exact:true}).check();
+  await card.getByLabel("Calculate wall-only SPL with horn-bem (slower, local studio server only)",{exact:true}).check();
   await card.getByLabel("Frequency samples",{exact:true}).fill("24");
   await card.getByLabel("Frequency samples",{exact:true}).press("Tab");
   await card.getByRole("button",{name:"Analyze vibration",exact:true}).click();
