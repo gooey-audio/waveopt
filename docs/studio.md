@@ -69,6 +69,7 @@ Headless use:
 python/.venv/bin/python -m waveopt_studio solve "preset:Tritonia" --tier quick [--backend rust|beat-cpu|beat-cloud]
 python/.venv/bin/python -m waveopt_studio export my_design.json -o horn.stl
 python/.venv/bin/python -m waveopt_studio cloud start|status|stop|teardown
+python/.venv/bin/python -m waveopt_studio compare --sim run.json --meas rew_exports/ -o compare.png  # docs/validation.md
 target/release/horn-cli wg check "preset:Six-petal flower"
 target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 ```
@@ -289,7 +290,7 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 - The source plane is put at the narrowest bore nearest the rear by default, which is where the driver bolts on. You can also give it in mm above the rear.
 - Symmetry is detected so the solve can use a quarter or half model.
 
-*Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat.
+*Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm by default (`plug_r`, `plug_len` on `POST /api/imports`; a B&C DE250 is 60 / 62).
 
 Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in the presets menu. Simulate, view and **Pin as reference** work as they do for reference horns. **Delete import** in the banner removes one. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
 
@@ -414,6 +415,8 @@ A design that is unchanged by a 90° turn about the axis (C4) has four identical
 **C4 · Cross Ribs** (`examples/designs/c4-cross-ribs.json`) was the first design printed and measured. Its faceplate is 267 mm across, so it prints as four quarters on a 256 mm bed. **C4 · Cross Ribs Mini** (`c4-cross-ribs-mini.json`) is the same preset scaled 0.75× around the same 1" throat, driver plate, faceplate and baffle box: a 173 mm rim, 68.5 mm deep, and a 209 × 209 × 89 mm one-piece print. Both are presets.
 
 Measuring both in the same box tests whether the BEM tracks size. In the Full solve (327 × 387 mm box), pattern control moves from about 0.7–0.9 kHz to about 2.1–2.4 kHz, and the Mini widens to about 145° around 1.5 kHz before settling near 90–95°.
+
+For a bench check without a baffle box, `docs/validation.md` describes a smaller free-standing part (DE250 · Round 130, one plate on an A1) and the `compare` command that overlays REW exports on a run.
 
 ### TPU concrete-casting mould
 

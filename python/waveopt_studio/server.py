@@ -193,6 +193,8 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         box_depth: float | None = Form(None),
         throat_z: float | None = Form(None),
         throat_d: float | None = Form(None),
+        plug_r: float | None = Form(None),
+        plug_len: float | None = Form(None),
     ):
         data = await file.read(imports.MAX_BYTES + 1)
         box = (baffle_width, baffle_height, box_depth) if None not in (baffle_width, baffle_height, box_depth) else None
@@ -209,6 +211,8 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
                 baffle=box,
                 throat_z=throat_z,
                 throat_d=throat_d,
+                plug_r=plug_r,
+                plug_len=plug_len,
             )
         except imports.MeshImportError as exc:
             raise HTTPException(400, str(exc))

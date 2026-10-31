@@ -81,6 +81,14 @@ def test_import_orientation_and_units(store, mini_stl):
     assert b["symmetry"] == "xy"
 
 
+def test_import_free_driver_plug(store, mini_stl):
+    """A free-standing import carries the driver body size given (B&C DE250: Ø120 × 62)."""
+    e = imports.save(mini_stl, "mini.stl", units="mm", mount="free", plug_r=60.0, plug_len=62.0)
+    assert e["mount"] == {"mode": "free"}
+    assert e["plug"] == {"radius": 60.0, "length": 62.0}
+    assert imports.save(mini_stl, "mini.stl", units="mm", mount="free")["plug"]["radius"] == 50.0
+
+
 def test_import_errors(store):
     with pytest.raises(imports.MeshImportError, match="unsupported file type"):
         imports.save(b"x", "model.step")
