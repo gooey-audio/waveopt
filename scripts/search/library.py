@@ -121,7 +121,7 @@ def _sheets(pngs: list[bytes | None], out: Path, stem: str) -> list[str]:
             if png:
                 sheet.paste(Image.open(io.BytesIO(png)), ((i % COLS) * THUMB, (i // COLS) * THUMB))
         name = f"thumbs/{stem}-{k // per}.webp"
-        sheet.save(out / name, "WEBP", quality=82, method=6)
+        sheet.save(out / name, "WEBP", quality=76, method=6)
         names.append(name)
     return names
 
@@ -170,7 +170,10 @@ def build_library(run_id: str, workers: int = 3) -> dict:
             ])
         print(f"{run_id}/{build}: {len(pts)} designs, {len(names)} sheets, "
               f"{sum(1 for x in pngs if x is None)} without thumbnail", flush=True)
-    lib = {"run": run_id, "columns": COLUMNS, "rows": rows,
+    lib = {"run": run_id, "title": run["title"], "columns": COLUMNS, "rows": rows,
+           "families": {k: v["name"] for k, v in run["families"].items()},
+           "builds": {k: b["title"] for k, b in run["builds"].items()},
+           "candidates": {k: [c["id"] for c in b.get("candidates", [])] for k, b in run["builds"].items()},
            "thumb": {"size": THUMB, "cols": COLS, "sheets": sheets,
                      "note": "printable body from the WaveOpt geometry at library build time (see waveopt_commit)"},
            "waveopt_commit": _head(), "failures": failures}

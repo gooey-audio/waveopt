@@ -1,18 +1,57 @@
 # Waveguide search
 
-`scripts/search/waveguide_search.py` searches for rectangular waveguides cast in concrete as two identical halves. The
-first run, *Waveguide search 2.0*, covered the gooey-audio 002 and 006 speakers. It ran from the speakers repo
-against a pinned WaveOpt, on 2026-10-27 and 2026-10-28; its raw results are in gooey-audio/speakers PR #31
-(`research/waveguide-search-2`). This page records the method, the results and what to change for the next run.
+`scripts/search/waveguide_search.py` searches WaveOpt's waveguide geometry with the BEM. The problem each search
+solves (targets, builds, shape families, knob ranges, validity rules) is a **spec** in `scripts/search/specs/`:
 
-Browse the published runs at **`/findings`** on the hosted studio. The page shows:
+| Spec | Run | Problem |
+|---|---|---|
+| `wgs2` | *Waveguide search 2.0*, 2026-10-27/28 | Rectangular two-half concrete castings for the 002 (free-standing DE250) and 006 (SB26ADC in the cabinet baffle) builds. Raw results in gooey-audio/speakers PR #31 (`research/waveguide-search-2`). |
+| `wgs3` | *Waveguide search 3*, 2026-10-31 | Free-standing elliptical DE250 horns (no baffle), flange or rolled-lip front, sized only by a quadrant TPU mould that fits a Bambu Lab A1. |
 
-- every simulated design on a coverage-error vs. score plot;
-- the shortlist with polars and casting checks.
+Browse the published runs at **`/findings`** on the hosted studio:
+
+- **Searches** lists every run with the constraints it was given, what it was allowed to vary (knob ranges), its
+  budget and its limits.
+- **Library** lists every simulated design of every run with a tiny 3D thumbnail, filterable by search, mount, mouth
+  shape and front, and sortable by score, coverage error or size.
+- Each **run** shows its designs on a coverage-error vs. score plot and the shortlist with polars and casting checks.
 
 **Open in waveguide modeller** sends any design to `/studio#d=…`.
 
-## Problem
+## How a search is stored
+
+| File (under `web/public/findings/`) | Written by | What |
+|---|---|---|
+| `index.json` | `findings`, `meta` | One entry per run: title, dates, spec, question, tags (mounts, mouth shapes, fronts, drivers), constraints, limitations, targets, budget, WaveOpt commit, design count. |
+| `<run>/run.json` | `findings` | Everything the run page shows, plus `search`: the spec's constraints and limitations and the knob ranges and budget it ran with. |
+| `<run>/<build>-points.json` | `findings` | Every solved design with its curves and design JSON. |
+| `<run>/library.json`, `<run>/thumbs/*.webp` | `scripts/search/library.py` | One compact row per design and 96 px thumbnail sprite sheets (16 × 16 tiles). |
+
+A spec module defines `TARGET_H/V`, `BAND`, `BUILDS`, `FAMILIES`, `COMMON_KNOBS`, `build_design()`, `reasons()`
+(rejections on top of WaveOpt's instant checks), `casting_checks()` and `SEARCH`, the metadata for the explorer
+(`question`, `constraints`, `limitations`, `tags`). `meta --spec S --run-id R` republishes that metadata and the
+library for a run without its raw results; that is how wgs2 got its entry.
+
+The library works from the published files only. Thumbnails are the printable body from the WaveOpt geometry when
+the library was built (`wg print`, preview tier, cached by design hash in `runs/.thumbcache`), so for wgs2 they show
+the current slim outer body, not the one the run solved.
+
+## Mount mode in past searches
+
+Mount mode (`baffle` or `free`) has never been a search parameter; each build fixes it.
+
+- **wgs2 / 002** was free-standing (`free`) throughout, but it was solved on 76a19e8, before the free-mount BEM mesh
+  fix (#26). BEAT needed the duplicate-vertex repair on 43 solves. Re-solving the six candidates on `main` moved scores
+  by −0.3 to +0.8 points and coverage error by ≤ 0.005 oct.
+- **wgs2 / 006** was in the cabinet baffle (`baffle`), and its meshes are unchanged.
+- **wgs3** is free-standing only, solved after the fix.
+
+## wgs2: Waveguide search 2.0
+
+The first run covered the gooey-audio 002 and 006 speakers. It ran from the speakers repo against a pinned WaveOpt,
+on 2026-10-27 and 2026-10-28; its spec is now `specs/wgs2.py`.
+
+### Problem
 
 | | 002 | 006 |
 |---|---|---|
@@ -31,7 +70,7 @@ The casting splits at the horizontal plane through the throat. Every design has 
 
 So the upper and lower halves are one mould part, cast twice.
 
-## Method
+### Method
 
 1. **Sample.** Each family draws a Latin hypercube (`scipy.stats.qmc`, seed `20261027 + 1000·build + index`) until
    48 designs pass:
@@ -71,7 +110,7 @@ So the upper and lower halves are one mould part, cast twice.
    - the casting cut at y = 0 with manifold3d: watertight, one body per half, exact reassembly, and the two halves
      identical after a 180° turn.
 
-## Results (rev 2, 2026-10-28)
+### Results (rev 2, 2026-10-28)
 
 Each build screened 432 samples, ran about 370 local-search solves and rescored 36 finalists at the Full tier. All
 12 exported castings pass the checks.
@@ -101,9 +140,9 @@ Each build screened 432 samples, ran about 370 local-search solves and rescored 
 - The earlier C4 Cross Ribs scores 92.3 under 002's conditions, but it is square (95° × 95°). Its coverage error is
   0.32 oct, worse than every 002 candidate.
 
-## Learnings for the next run
+### Learnings for the next run
 
-### Compute and infrastructure
+#### Compute and infrastructure
 
 - **Use the GPU.** BEAT on a RunPod GPU took about 2.5–3.5 s per Quick or Full solve, with or without symmetry.
   Local horn-bem on a 4-vCPU VM is far slower. The 006 cabinet alone made it about 90 s per Quick and about 20 min
@@ -121,7 +160,7 @@ Each build screened 432 samples, ran about 370 local-search solves and rescored 
   meshes with a zero-area band at the flange edge. #26 fixed this in the mesher. The script's `clean()` repair is now
   only a safety net: 43 solves needed it across both runs.
 
-### Reproducibility
+#### Reproducibility
 
 - **Geometry moved after the run.** The slim printed mount and `print.max_overhang_deg` (default 90, a ball-offset
   wall) changed every design's printed body, and #26 changed free-mount BEM meshes.
@@ -134,7 +173,7 @@ Each build screened 432 samples, ran about 370 local-search solves and rescored 
 - **Every solve is cached by design hash** in `<out>/.cache/jobs`, so restarts are cheap. Keep the out directory
   between stages.
 
-### Search space
+#### Search space
 
 - **Don't add a draft threshold for compression drivers.** A 0° exit has zero wall slope at the throat, so
   `min_flare_slope ≥ 0.03` rejected about 88 % of the 002 draws. It only filtered on OS k. The `pinch` check is
@@ -151,7 +190,7 @@ Each build screened 432 samples, ran about 370 local-search solves and rescored 
 - **Add a screw-ledge constraint for baffle mounts.** Every 006 candidate leaves less than the current 1 in screw
   ledge vertically, and one leaves none. Add a validity check on the body width just under the flange.
 
-### Optimiser
+#### Optimiser
 
 - **Give local search more budget.** Most of its 20-solve runs were still improving on the last step. On the GPU,
   40–60 solves per run, or Nelder–Mead or CMA-ES, cost minutes.
@@ -163,7 +202,7 @@ Each build screened 432 samples, ran about 370 local-search solves and rescored 
 - **One-per-family selection hides good siblings.** `002-OP-La019` had the study's lowest coverage error (0.153 oct,
   Full score 84.5) but was not shown. The explorer shows all finalists; consider allowing two per family.
 
-### Accuracy
+#### Accuracy
 
 - **Refine the mesh on finalists.** 002 passes refinement; 006 and the organic designs fail at 16–20 kHz. `main` now
   has a BEM mesh-scale control (#31): rescore the finalists at a finer scale, not only the default Full mesh.
@@ -171,18 +210,21 @@ Each build screened 432 samples, ran about 370 local-search solves and rescored 
   organic designs 1.2–2.3 points lower. Agreement doesn't validate either one. Use the DE250 bench-validation horn
   (#30) to compare measured and BEM results before trusting high-frequency detail.
 
-## Running the next search
+## Running a search
 
 ```bash
 cargo build --release -p horn-cli -p horn-bem          # and scripts/setup-local.sh for python/.venv
 export RUNPOD_API_KEY=...                              # GPU backend (default); WGS_BACKEND=rust for local horn-bem
 WGS_OUT=runs/waveguide-search/<run-id> python/.venv/bin/python scripts/search/waveguide_search.py all \
-  --run-id <run-id> --title "…"
+  --spec <spec> --run-id <run-id> --title "…"
 ```
 
-1. Edit `BUILDS` (drivers, mounts, bounds, depth caps), `FAMILIES` and the targets at the top of the script.
-2. Each stage can also run alone: `sample`, `screen`, `localsearch`, `rescore`, `select`, `reference`, `crosscheck`,
-   `refine`, `export`, `findings`.
-3. `all` ends with `findings`, which writes `web/public/findings/<run-id>/` and appends the run to
-   `web/public/findings/index.json`. `--note` adds a caveat above the run.
+1. Copy a spec in `scripts/search/specs/` and edit `BUILDS` (drivers, mounts, depth ranges), `FAMILIES`, the knob
+   ranges, the validity rules (`reasons`) and the targets. Fill in `SEARCH` (question, constraints, limitations,
+   tags): the explorer shows it next to the results.
+2. Each stage can also run alone: `sample`, `screen`, `localsearch`, `rescore`, `select`, `reference` (wgs2),
+   `crosscheck`, `frontpair` (specs with `flip_front`), `refine`, `export`, `findings`, `meta`.
+3. `all` ends with `findings`, which writes `web/public/findings/<run-id>/`, adds the run to
+   `web/public/findings/index.json` and builds its library rows and thumbnails. `--note` adds a caveat above the
+   run. `scripts/search/library.py --run <id>` rebuilds a library on its own.
 4. Commit those files and deploy; the explorer lists the run automatically.

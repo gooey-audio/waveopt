@@ -904,6 +904,13 @@ def _curves(a: dict, polars: bool = False) -> dict:
     return {k: a[k] for k in keys if k in a}
 
 
+def _frontpair(r: dict | None) -> dict | None:
+    if not r or "error" in r:
+        return None
+    return {k: r[k] for k in ("front", "alt_front", "score", "coverage_error_oct", "alt_rejected", "alt_plate_mm")} | {
+        "alt": _curves(r["alt"]), "alt_design": r["alt_design"]}
+
+
 def _compact(path: Path, obj) -> None:
     path.write_text(json.dumps(obj, separators=(",", ":"), allow_nan=False))
 
@@ -916,7 +923,7 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
     run = {"id": run_id, "title": title or f"Waveguide search · {run_id}", "generated": time.strftime("%Y-%m-%d"),
            "targets": {"h_deg": TARGET_H, "v_deg": TARGET_V, "band_hz": list(BAND)}, "bounds": getattr(S, "BOUNDS", None),
            "families": {k: {"name": v["name"], "blurb": v["blurb"]} for k, v in FAMILIES.items()}, "builds": {},
-           "notes": notes or []}
+           "notes": notes or [], "spec": S.ID, "search": search_meta()}
     for build in BUILDS:
         if not rpath(build, "selection.json").exists():
             continue
@@ -925,6 +932,7 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
         sel = load(rpath(build, "selection.json"))
         ref = load(rpath(build, "refinement.json"), {"runs": {}})
         xc = load(rpath(build, "crosscheck.json"), {"runs": {}})
+        fpair = load(rpath(build, "frontpair.json"), {"runs": {}})
         lsearch = load(rpath(build, "localsearch.json"), {"families": {}})["families"]
         sdata = load(rpath(build, "samples.json"))
         designs = all_designs(build)
@@ -937,6 +945,7 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
             cands.append({**x, "design": designs[x["id"]], "why": f["why"], "quick": f["quick"],
                           "full": _curves(f["full"], polars=True), "mesh": f["mesh"], "checks": checks,
                           "refinement": ref["runs"].get(x["id"]),
+                          "frontpair": _frontpair(fpair["runs"].get(x["id"])),
                           "crosscheck": {k: _curves(v) | {"backend": v.get("backend"), "axis_offset_y": v.get("axis_offset_y")}
                                          for k, v in xc["runs"].get(x["id"], {}).items() if "error" not in v}})
         finalists = [{"id": f["id"], "family": f["family"], "why": f["why"], "pareto": s.get("pareto"),
@@ -958,6 +967,13 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
                            "beamwidth_h": r["beamwidth_h"], "beamwidth_v": r["beamwidth_v"],
                            "subscores": r["subscores"], "design": designs[pid]})
         _compact(out / f"{build}-points.json", _r(points))
+        fronts = {}
+        for p in points:
+            fronts.setdefault(p["design"]["faceplate"].get("style", "flange"), []).append(p)
+        front_stats = {k: {"n": len(v), "median_score": float(np.median([p["score"] for p in v])),
+                           "median_cov": float(np.median([p["cov"] for p in v])),
+                           "best_score": max(p["score"] for p in v), "best_cov": min(p["cov"] for p in v)}
+                       for k, v in fronts.items()}
         run["builds"][build] = _r({
             "title": BUILDS[build]["title"], "assumptions": BUILDS[build]["assumptions"],
             "depth_cap": BUILDS[build]["depth_cap"], "rule": sel["rule"], "candidates": cands,
@@ -968,6 +984,7 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
             "sampling": {fam: {"drawn": sdata["families"][fam]["n_drawn"], "valid": sdata["families"][fam]["n_valid"],
                                "rejections": sdata["families"][fam]["rejections_by_reason"]} for fam in fams(build)},
             "mesh_repairs": len([x for x in load(UNFOLDED, []) if str(x.get("name", "")).startswith(build)]),
+            "front_stats": front_stats,
         })
     refp = RESULTS / "reference-cross-ribs.json"
     if refp.exists():
@@ -975,19 +992,68 @@ def stage_findings(run_id: str, title: str | None = None, notes: list[str] | Non
         run["reference"] = _r({"note": r["note"], "design": r["design_matching"],
                                "runs": {k: _curves(v) | {"mesh": v.get("mesh")} for k, v in r["runs"].items()}})
     _compact(out / "run.json", run)
-    idx_path = FINDINGS / "index.json"
-    idx = load(idx_path, {"runs": []})
-    entry = {"id": run_id, "title": run["title"], "generated": run["generated"], "builds": list(run["builds"]),
-             "waveopt_commit": (run.get("provenance") or {}).get("waveopt_commit"),
-             "backend": (run.get("provenance") or {}).get("backend")}
-    idx["runs"] = [e for e in idx["runs"] if e["id"] != run_id] + [entry]
-    dump(idx_path, idx)
+    publish_index(run)
+    import library
+
+    library.build_library(run_id)
     counts = ", ".join(f"{b}: {v['n_points']} points" for b, v in run["builds"].items())
     log(f"wrote findings/{run_id} ({counts})")
 
 
+def search_meta() -> dict:
+    """What the search was asked and allowed to do: the spec's constraints and limitations plus the knob ranges,
+    budget and targets it actually ran with. Published as run.json `search`."""
+    m = copy.deepcopy(S.SEARCH)
+    m["spec"] = S.ID
+    m.setdefault("dates", [time.strftime("%Y-%m-%d")])
+    m["targets"] = {"h_deg": TARGET_H, "v_deg": TARGET_V, "band_hz": list(BAND)}
+    m["builds"] = {b: {"title": BUILDS[b]["title"], "families": fams(b),
+                       "common_knobs": [list(k) for k in COMMON_KNOBS + BUILDS[b]["knobs"]],
+                       "family_knobs": {f: [list(k) for k in FAMILIES[f]["knobs"]] for f in fams(b)}}
+                   for b in BUILDS}
+    m.setdefault("budget", {})
+    m["budget"].update({"samples_per_family": N_VALID, "local_solves_per_run": LOCAL_BUDGET, "candidates": N_SELECT,
+                        "max_per_family": MAX_PER_FAMILY, "screen_tier": "quick", "rescore_tier": "full",
+                        "tiers": {k: {"freqs": len(TIERS[k]["freqs"]), "to_hz": round(max(TIERS[k]["freqs"]))}
+                                  for k in ("quick", "full")}})
+    if getattr(S, "FINE_SCALE", None):
+        m["budget"]["fine_mesh_scale"] = S.FINE_SCALE
+    return m
+
+
+def index_entry(run: dict) -> dict:
+    m, prov = run.get("search") or {}, run.get("provenance") or {}
+    return {"id": run["id"], "title": run["title"], "generated": run["generated"], "builds": list(run["builds"]),
+            "waveopt_commit": prov.get("waveopt_commit"), "backend": prov.get("backend"), "spec": m.get("spec"),
+            "question": m.get("question"), "dates": m.get("dates"), "tags": m.get("tags"),
+            "n_designs": sum(b.get("n_points", 0) for b in run["builds"].values()),
+            "builds_detail": {k: {"title": b["title"], "n_points": b.get("n_points"),
+                                  "best": (b.get("candidates") or [{}])[0].get("id")} for k, b in run["builds"].items()},
+            "notes": run.get("notes") or [], "constraints": m.get("constraints") or [],
+            "limitations": m.get("limitations") or [], "targets": m.get("targets") or run.get("targets"),
+            "budget": m.get("budget") or {}}
+
+
+def publish_index(run: dict) -> None:
+    idx_path = FINDINGS / "index.json"
+    idx = load(idx_path, {"runs": []})
+    idx["runs"] = [e for e in idx["runs"] if e["id"] != run["id"]] + [index_entry(run)]
+    idx["runs"].sort(key=lambda e: e["generated"])
+    dump(idx_path, idx)
+
+
 def stage_meta(run_id: str) -> None:
-    raise NotImplementedError
+    """(Re)publish the search metadata of an existing findings run from its spec, without its raw results (wgs2's
+    live in gooey-audio/speakers#31), then rebuild its library rows and thumbnails."""
+    import library
+
+    path = FINDINGS / run_id / "run.json"
+    run = load(path)
+    run["spec"], run["search"] = S.ID, search_meta()
+    _compact(path, run)
+    publish_index(run)
+    library.build_library(run_id)
+    log(f"republished search metadata and library for {run_id}")
 
 
 def main() -> None:

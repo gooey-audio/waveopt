@@ -1,7 +1,10 @@
-// Search findings explorer (/findings): every design a waveguide search simulated, its
-// coverage-vs-score trade-off, the shortlisted candidates with polars and casting checks,
-// and a one-click hand-off of any design to the waveguide modeller. Data is published by
-// scripts/search/waveguide_search.py (stage `findings`) into web/public/findings/.
+// Search findings explorer (/findings). Three views:
+//  - Searches (default): every published search with the constraints it was given and its limits.
+//  - Library (?view=library): every design any search simulated, with a tiny 3D thumbnail, filters and sorting.
+//  - Run (?run=…): one search's coverage-vs-score trade-off, shortlist with polars and casting checks, and a
+//    one-click hand-off of any design to the waveguide modeller.
+// Data is published by scripts/search/waveguide_search.py (stages `findings`, `meta`) and
+// scripts/search/library.py (library rows and thumbnail sprites) into web/public/findings/.
 
 import "./findings.css";
 
@@ -58,7 +61,8 @@ interface Candidate {
   mesh: { triangles: number; symmetry: string; resolution_warning?: string | null; guideline_hz_by_tag?: Record<string, number> };
   checks: Record<string, any>;
   refinement?: { tier: string; scales: number[]; lines: any[] } | null;
-  crosscheck: Record<string, Curves>;
+  crosscheck: Record<string, Curves & { mesh_scale?: number }>;
+  frontpair?: { front: string; alt_front: string; score: number; coverage_error_oct: number; alt: Curves; alt_design: Design; alt_rejected: string[]; alt_plate_mm?: [number, number] } | null;
 }
 
 interface Finalist {
@@ -98,6 +102,19 @@ interface Build {
   localsearch: Record<string, { start: string; kind: string; best: string; start_objective: number; best_objective: number; solves: number; rejected: number }[]>;
   sampling: Record<string, { drawn: number; valid: number; rejections: Record<string, number> }>;
   mesh_repairs: number;
+  front_stats?: Record<string, { n: number; median_score: number; median_cov: number; best_score: number; best_cov: number }>;
+}
+
+interface SearchMeta {
+  spec: string;
+  question: string;
+  dates?: string[];
+  constraints: [string, string][];
+  limitations: string[];
+  tags?: { mounts?: string[]; shapes?: string[]; fronts?: string[]; drivers?: string[] };
+  targets?: { h_deg: number; v_deg: number; band_hz: [number, number] };
+  budget?: Record<string, any>;
+  builds?: Record<string, { title: string; families: string[]; common_knobs: [string, number, number][]; family_knobs: Record<string, [string, number, number][]> }>;
 }
 
 interface Run {
@@ -105,8 +122,10 @@ interface Run {
   title: string;
   generated: string;
   targets: { h_deg: number; v_deg: number; band_hz: [number, number] };
-  bounds: { width: [number, number]; height: [number, number]; ratio: [number, number] };
+  bounds?: { width: [number, number]; height: [number, number]; ratio: [number, number] } | null;
   families: Record<string, { name: string; blurb: string }>;
+  spec?: string;
+  search?: SearchMeta;
   provenance?: { waveopt_commit?: string; backend?: string; backend_detail?: string };
   builds: Record<string, Build>;
   reference?: { note: string; design: Design; runs: Record<string, Curves> };
@@ -121,6 +140,54 @@ interface RunEntry {
   waveopt_commit?: string;
   backend?: string;
   notes?: string[];
+  spec?: string;
+  question?: string;
+  dates?: string[];
+  tags?: SearchMeta["tags"];
+  n_designs?: number;
+  builds_detail?: Record<string, { title: string; n_points: number; best?: string }>;
+  constraints?: [string, string][];
+  limitations?: string[];
+  targets?: { h_deg: number; v_deg: number; band_hz: [number, number] };
+  budget?: Record<string, any>;
+}
+
+// One row per design in <run>/library.json (columns named in the file).
+interface Library {
+  run: string;
+  title: string;
+  columns: string[];
+  rows: unknown[][];
+  families: Record<string, string>;
+  builds: Record<string, string>;
+  candidates: Record<string, string[]>;
+  thumb: { size: number; cols: number; sheets: Record<string, string[]>; note: string };
+  waveopt_commit: string;
+}
+
+interface LibRow {
+  run: string;
+  id: string;
+  build: string;
+  family: string;
+  origin: string;
+  score: number;
+  cov: number;
+  h: number;
+  v: number;
+  full_score: number | null;
+  full_cov: number | null;
+  shape: string;
+  front: string;
+  front_mm: number | null;
+  mount: string;
+  w: number;
+  hgt: number;
+  depth: number;
+  organic: boolean;
+  sheet: number;
+  tile: number;
+  candidate: number; // rank, 0 = not shortlisted
 }
 
 const H_COLOR = "#3987e5";
@@ -141,8 +208,10 @@ let wasmReady: Promise<unknown> | null = null;
 
 let runs: RunEntry[] = [];
 let run: Run;
-let state = { run: "", build: "", id: "", families: new Set<string>(), freq: 4000 };
+let state = { run: "", build: "", id: "", families: new Set<string>(), fronts: new Set<string>(), freq: 4000 };
 const pointsCache = new Map<string, Point[]>();
+const libCache = new Map<string, Library>();
+const THUMB_CSS = 48; // px a library thumbnail is shown at (sprites are 2x)
 
 // ------------------------------------------------------------------ data
 async function getJson<T>(url: string): Promise<T> {
@@ -168,10 +237,64 @@ function syncUrl() {
   history.replaceState(null, "", `${location.pathname}?${q}`);
 }
 
+async function library(id: string): Promise<Library | null> {
+  if (!libCache.has(id)) {
+    try {
+      libCache.set(id, await getJson<Library>(`/findings/${id}/library.json`));
+    } catch {
+      return null; // runs published before the library existed
+    }
+  }
+  return libCache.get(id)!;
+}
+
+function libRows(lib: Library): LibRow[] {
+  const ci = Object.fromEntries(lib.columns.map((c, i) => [c, i]));
+  const rank = new Map<string, number>();
+  for (const [b, ids] of Object.entries(lib.candidates ?? {})) ids.forEach((id, i) => rank.set(`${b}/${id}`, i + 1));
+  return lib.rows.map((r) => {
+    const o: any = { run: lib.run };
+    for (const c of lib.columns) o[c] = r[ci[c]];
+    o.candidate = rank.get(`${o.build}/${o.id}`) ?? 0;
+    return o as LibRow;
+  });
+}
+
+// Tiny 3D preview: one tile of the run's sprite sheet (printable body, front-right view).
+function thumbHtml(lib: Library | null | undefined, row: { build: string; sheet: number; tile: number } | undefined, px = THUMB_CSS): string {
+  if (!lib || !row || row.sheet < 0) return `<span class="thumb empty" style="width:${px}px;height:${px}px"></span>`;
+  const sheet = lib.thumb.sheets[row.build]?.[row.sheet];
+  if (!sheet) return `<span class="thumb empty" style="width:${px}px;height:${px}px"></span>`;
+  const cols = lib.thumb.cols;
+  const x = (row.tile % cols) * px, y = Math.floor(row.tile / cols) * px;
+  return `<span class="thumb" style="width:${px}px;height:${px}px;background-image:url(/findings/${esc(lib.run)}/${esc(sheet)});background-size:${cols * px}px auto;background-position:-${x}px -${y}px"></span>`;
+}
+
+const FRONT_LABEL: Record<string, string> = { flange: "flat flange", lip: "rolled lip", roundover: "rolled lip" };
+const MOUNT_LABEL: Record<string, string> = { free: "free-standing", baffle: "in baffle" };
+const SHAPE_LABEL: Record<string, string> = { rectangle: "rounded rectangle", superellipse: "superellipse", oval: "ellipse" };
+
+function navHtml(active: "searches" | "library" | "run"): string {
+  const r = runs.find((x) => x.id === state.run);
+  return `<nav class="fx-views" aria-label="Findings views">
+    <a href="?view=searches" data-nav="searches" aria-current="${active === "searches"}">Searches <span>${runs.length}</span></a>
+    <a href="?view=library" data-nav="library" aria-current="${active === "library"}">Library <span>${runs.reduce((n, x) => n + (x.n_designs ?? 0), 0)}</span></a>
+    ${active === "run" && r ? `<a href="?run=${esc(r.id)}" aria-current="true">${esc(r.title)}</a>` : ""}
+  </nav>`;
+}
+
 // ------------------------------------------------------------------ boot
 async function boot() {
   // Candidate cards and local-search links carry data-id; one delegated listener for the page.
   app.addEventListener("click", (e) => {
+    const me = e as MouseEvent;
+    const link = (e.target as HTMLElement).closest<HTMLAnchorElement>("a[data-nav], a[data-go]");
+    if (link) {
+      if (me.metaKey || me.ctrlKey || me.shiftKey || me.button) return; // let the browser open a new tab
+      e.preventDefault();
+      go(link.getAttribute("href")!);
+      return;
+    }
     const t = (e.target as HTMLElement).closest<HTMLElement>("[data-id]");
     if (!t) return;
     e.preventDefault();
@@ -187,9 +310,21 @@ async function boot() {
     app.innerHTML = `<p class="fx-status">No findings published yet.</p>`;
     return;
   }
+  await route();
+  addEventListener("popstate", route);
+}
+
+async function route() {
   const q = new URLSearchParams(location.search);
-  const entry = runs.find((r) => r.id === q.get("run")) ?? runs[runs.length - 1];
-  await loadRun(entry.id, q.get("build"), q.get("id"));
+  const entry = runs.find((r) => r.id === q.get("run"));
+  if (entry) await loadRun(entry.id, q.get("build"), q.get("id"));
+  else if (q.get("view") === "library") await renderLibrary();
+  else await renderSearches();
+}
+
+function go(url: string) {
+  history.pushState(null, "", url);
+  route();
 }
 
 async function loadRun(id: string, build?: string | null, sel?: string | null) {
@@ -199,8 +334,214 @@ async function loadRun(id: string, build?: string | null, sel?: string | null) {
   const builds = Object.keys(run.builds);
   state.build = build && builds.includes(build) ? build : builds[0];
   state.families = new Set(Object.keys(run.builds[state.build].sampling));
+  state.fronts = new Set(Object.keys(run.builds[state.build].front_stats ?? { flange: 1 }));
   state.id = sel ?? run.builds[state.build].candidates[0]?.id ?? "";
   await render();
+}
+
+function frontOf(d: Design): string {
+  return d.faceplate?.style === "roundover" ? "roundover" : "flange";
+}
+
+function ledeHtml(): string {
+  const t = run.targets;
+  const target = `Target ${t.h_deg}° H × ${t.v_deg}° V (−6 dB) over ${t.band_hz[0] / 1000}–${t.band_hz[1] / 1000} kHz`;
+  if (run.bounds) {
+    return `${target} · casting ${run.bounds.width.join("–")} × ${run.bounds.height.join("–")} mm, W/H ${run.bounds.ratio.join("–")} · two identical halves split through the throat.`;
+  }
+  return `${target}${run.search?.question ? ` · ${esc(run.search.question)}` : ""}`;
+}
+
+function searchCardHtml(): string {
+  const m = run.search;
+  if (!m) return "";
+  const B = m.builds?.[state.build];
+  const knobRow = ([k, lo, hi]: [string, number, number]) => `<tr><td><code>${esc(k)}</code></td><td>${lo} – ${hi}</td></tr>`;
+  return `<div class="card">
+    <h2>Search constraints <span class="dim">· ${esc(m.spec)}</span></h2>
+    <table class="data kv">${m.constraints.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>
+    <h3>Limits of this search</h3>
+    <ul class="notes">${m.limitations.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>
+    ${B ? `<details><summary>Knob ranges (unit-cube sampling)</summary>
+      <p class="hint">Shared by every family:</p><table class="data">${B.common_knobs.map(knobRow).join("")}</table>
+      ${Object.entries(B.family_knobs).filter(([, ks]) => ks.length).map(([f, ks]) => `<p class="hint">${esc(f)} ${esc(run.families[f]?.name)}:</p><table class="data">${ks.map(knobRow).join("")}</table>`).join("")}
+    </details>` : ""}
+  </div>`;
+}
+
+function frontStatsHtml(B: Build): string {
+  const fs = B.front_stats;
+  if (!fs || Object.keys(fs).length < 2) return "";
+  return `<table class="data"><tr><th>front</th><th>designs</th><th>median score</th><th>best score</th><th>median cov.</th><th>best cov.</th></tr>
+    ${Object.entries(fs).map(([k, v]) => `<tr><td>${esc(FRONT_LABEL[k] ?? k)}</td><td>${v.n}</td><td>${f1(v.median_score)}</td><td>${f1(v.best_score)}</td><td>${f3(v.median_cov)}</td><td>${f3(v.best_cov)}</td></tr>`).join("")}</table>
+    <p class="hint">All solved designs of this build (mostly Quick tier). The A/B rows under each candidate compare the same horn with the other front at the Full tier.</p>`;
+}
+
+
+// ------------------------------------------------------------------ searches
+function chipsHtml(tags?: SearchMeta["tags"]): string {
+  if (!tags) return "";
+  const out: string[] = [];
+  for (const m of tags.mounts ?? []) out.push(`<em class="t-mount">${esc(MOUNT_LABEL[m] ?? m)}</em>`);
+  for (const sh of tags.shapes ?? []) out.push(`<em>${esc(SHAPE_LABEL[sh] ?? sh)}</em>`);
+  for (const f of tags.fronts ?? []) out.push(`<em>${esc(FRONT_LABEL[f] ?? f)}</em>`);
+  for (const d of tags.drivers ?? []) out.push(`<em class="t-driver">${esc(d)}</em>`);
+  return `<p class="tags">${out.join("")}</p>`;
+}
+
+async function renderSearches() {
+  state.run = "";
+  history.replaceState(null, "", `${location.pathname}?view=searches`);
+  const list = [...runs].reverse();
+  app.innerHTML = `${navHtml("searches")}
+  <section class="fx-head"><div class="fx-title">
+    <p class="eyebrow">Waveguide searches</p>
+    <h1>Past searches</h1>
+    <p class="lede">Each search records the problem it was given (constraints), what it was allowed to vary, its budget and what limited it. Newest first.</p>
+  </div></section>
+  <section class="runs">${list.map(searchCard).join("")}</section>`;
+  // Shortlist thumbnails need each run's library; fill them in as they arrive.
+  for (const r of list) {
+    const lib = await library(r.id);
+    const host = app.querySelector<HTMLElement>(`[data-strip="${CSS.escape(r.id)}"]`);
+    if (!lib || !host) continue;
+    const rows = libRows(lib).filter((x) => x.candidate).sort((a, b) => a.build.localeCompare(b.build) || a.candidate - b.candidate);
+    host.innerHTML = rows.map((x) => `<a href="?run=${esc(r.id)}&build=${esc(x.build)}&id=${esc(x.id)}" data-go title="${esc(`${lib.builds[x.build]} · #${x.candidate} ${lib.families[x.family] ?? x.family} (${x.id})`)}">${thumbHtml(lib, x, 56)}</a>`).join("");
+  }
+}
+
+function searchCard(r: RunEntry): string {
+  const t = r.targets;
+  const dates = r.dates?.length ? r.dates.join(" – ") : r.generated;
+  const budget = r.budget ?? {};
+  return `<article class="card run-card">
+    <div class="run-head">
+      <div>
+        <p class="eyebrow">${esc(r.spec ?? r.id)} · ${esc(dates)} · ${r.n_designs ?? "?"} designs solved</p>
+        <h2><a href="?run=${esc(r.id)}" data-go>${esc(r.title)}</a></h2>
+        ${r.question ? `<p class="lede">${esc(r.question)}</p>` : ""}
+        ${chipsHtml(r.tags)}
+      </div>
+      <div class="actions">
+        <a class="btn primary" href="?run=${esc(r.id)}" data-go>Open search</a>
+        <a class="btn" href="?view=library&run=${esc(r.id)}" data-nav>Browse in library</a>
+      </div>
+    </div>
+    <div class="strip" data-strip="${esc(r.id)}"></div>
+    <div class="two">
+      <div>
+        <h3>Constraints</h3>
+        ${r.constraints?.length ? `<table class="data kv">${r.constraints.map(([k, v]) => `<tr><td>${esc(k)}</td><td>${esc(v)}</td></tr>`).join("")}</table>` : `<p class="hint">Not recorded.</p>`}
+      </div>
+      <div>
+        <h3>Search limits</h3>
+        ${r.limitations?.length ? `<ul class="notes">${r.limitations.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="hint">Not recorded.</p>`}
+        <table class="data kv">
+          ${t ? `<tr><td>Target</td><td>${t.h_deg}° H × ${t.v_deg}° V over ${t.band_hz[0] / 1000}–${t.band_hz[1] / 1000} kHz</td></tr>` : ""}
+          ${budget.samples_per_family ? `<tr><td>Budget</td><td>${budget.samples_per_family} samples per family (Quick) · ${budget.local_solves_per_run} local-search solves per run · ${budget.candidates ?? "?"} candidates, ≤ ${budget.max_per_family ?? 1} per family${budget.fine_mesh_scale ? ` · finalists re-solved at ${budget.fine_mesh_scale}× mesh` : ""}</td></tr>` : ""}
+          <tr><td>Solver</td><td>${esc(r.backend ?? "?")} · WaveOpt <code>${esc((r.waveopt_commit ?? "?").slice(0, 7))}</code></td></tr>
+          ${Object.entries(r.builds_detail ?? {}).map(([k, b]) => `<tr><td>${esc(k)}</td><td><a href="?run=${esc(r.id)}&build=${esc(k)}" data-go>${esc(b.title)}</a> · ${b.n_points} designs</td></tr>`).join("")}
+        </table>
+      </div>
+    </div>
+  </article>`;
+}
+
+// ------------------------------------------------------------------ library
+const lib = {
+  q: "",
+  run: "",
+  mount: "",
+  shape: "",
+  front: "",
+  tier: "",
+  sort: "score",
+  limit: 240,
+};
+
+async function renderLibrary() {
+  state.run = "";
+  const q = new URLSearchParams(location.search);
+  for (const k of ["q", "run", "mount", "shape", "front", "tier", "sort"] as const) lib[k] = q.get(k) ?? (k === "sort" ? "score" : "");
+  lib.limit = 240;
+  app.innerHTML = `${navHtml("library")}<p class="fx-status">Loading the library…</p>`;
+  const libs = (await Promise.all(runs.map((r) => library(r.id)))).filter((x): x is Library => !!x);
+  const all = libs.flatMap(libRows);
+  const byRun = new Map(libs.map((l) => [l.run, l]));
+  const opts = (vals: string[], cur: string, label: (v: string) => string) => vals.map((v) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(label(v))}</option>`).join("");
+  const uniq = (k: keyof LibRow) => [...new Set(all.map((x) => String(x[k])))].sort();
+  app.innerHTML = `${navHtml("library")}
+  <section class="fx-head"><div class="fx-title">
+    <p class="eyebrow">Design library</p>
+    <h1>Every searched waveguide</h1>
+    <p class="lede">${all.length} designs from ${libs.length} searches. Scores are Quick tier unless a Full-tier result exists. Thumbnails are the printable body from the WaveOpt geometry at publish time.</p>
+  </div></section>
+  <section class="card lib-filters">
+    <input type="search" id="lq" placeholder="Filter by id, family or build…" value="${esc(lib.q)}">
+    <select id="lrun"><option value="">All searches</option>${opts(libs.map((l) => l.run), lib.run, (v) => byRun.get(v)?.title ?? v)}</select>
+    <select id="lmount"><option value="">Any mount</option>${opts(uniq("mount"), lib.mount, (v) => MOUNT_LABEL[v] ?? v)}</select>
+    <select id="lshape"><option value="">Any mouth shape</option>${opts(uniq("shape"), lib.shape, (v) => SHAPE_LABEL[v] ?? v)}</select>
+    <select id="lfront"><option value="">Any front</option>${opts(uniq("front"), lib.front, (v) => FRONT_LABEL[v] ?? v)}</select>
+    <select id="ltier"><option value="">All designs</option><option value="full" ${lib.tier === "full" ? "selected" : ""}>Full-tier finalists</option><option value="cand" ${lib.tier === "cand" ? "selected" : ""}>Shortlisted candidates</option></select>
+    <select id="lsort">${opts(["score", "cov", "newest", "size"], lib.sort, (v) => ({ score: "Best score", cov: "Least coverage error", newest: "Newest search", size: "Largest mouth" })[v]!)}</select>
+    <span class="dim" id="lcount"></span>
+  </section>
+  <section class="lib" id="lib"></section>`;
+  const bind = (id: string, key: keyof typeof lib) => {
+    const el = $<HTMLInputElement>(id);
+    el.addEventListener(el.tagName === "INPUT" ? "input" : "change", () => {
+      (lib as any)[key] = el.value;
+      lib.limit = 240;
+      paint();
+    });
+  };
+  bind("#lq", "q"); bind("#lrun", "run"); bind("#lmount", "mount"); bind("#lshape", "shape"); bind("#lfront", "front"); bind("#ltier", "tier"); bind("#lsort", "sort");
+  const order = new Map(runs.map((r, i) => [r.id, i]));
+  const paint = () => {
+    const q = new URLSearchParams({ view: "library" });
+    for (const k of ["q", "run", "mount", "shape", "front", "tier"] as const) if (lib[k]) q.set(k, lib[k]);
+    if (lib.sort !== "score") q.set("sort", lib.sort);
+    history.replaceState(null, "", `${location.pathname}?${q}`);
+    const needle = lib.q.trim().toLowerCase();
+    const rows = all.filter((x) => (!lib.run || x.run === lib.run) && (!lib.mount || x.mount === lib.mount) && (!lib.shape || x.shape === lib.shape)
+      && (!lib.front || x.front === lib.front) && (!lib.tier || (lib.tier === "full" ? x.full_score != null : x.candidate > 0))
+      && (!needle || `${x.id} ${x.family} ${byRun.get(x.run)?.families[x.family] ?? ""} ${byRun.get(x.run)?.builds[x.build] ?? ""}`.toLowerCase().includes(needle)));
+    const sc = (x: LibRow) => x.full_score ?? x.score, cv = (x: LibRow) => x.full_cov ?? x.cov;
+    const cmp: Record<string, (a: LibRow, b: LibRow) => number> = {
+      score: (a, b) => sc(b) - sc(a),
+      cov: (a, b) => cv(a) - cv(b),
+      newest: (a, b) => (order.get(b.run)! - order.get(a.run)!) || sc(b) - sc(a),
+      size: (a, b) => b.w * b.hgt - a.w * a.hgt,
+    };
+    rows.sort(cmp[lib.sort] ?? cmp.score);
+    $("#lcount").textContent = `${rows.length} of ${all.length}`;
+    const shown = rows.slice(0, lib.limit);
+    $("#lib").innerHTML = shown.map((x) => libItem(x, byRun.get(x.run)!)).join("")
+      + (rows.length > shown.length ? `<button class="btn more" id="lmore">Show ${Math.min(240, rows.length - shown.length)} more</button>` : "")
+      + (rows.length ? "" : `<p class="fx-status">No designs match.</p>`);
+    $("#lmore")?.addEventListener("click", () => {
+      lib.limit += 240;
+      paint();
+    });
+  };
+  paint();
+}
+
+function libItem(x: LibRow, l: Library): string {
+  const full = x.full_score != null;
+  const frontTxt = x.front === "lip" ? `rolled lip R${f0(x.front_mm)}` : `flange ${f0(x.front_mm)} mm`;
+  return `<a class="lib-item" href="?run=${esc(x.run)}&build=${esc(x.build)}&id=${esc(x.id)}" data-go>
+    ${thumbHtml(l, x)}
+    <span class="li-main">
+      <span class="li-name">${esc(l.families[x.family] ?? x.family)}${x.candidate ? ` <em class="accent">#${x.candidate}</em>` : ""}</span>
+      <span class="li-sub">${esc(x.id)} · ${esc(l.run)} · ${esc(l.builds[x.build] ?? x.build)}</span>
+      <span class="li-tags"><em>${esc(SHAPE_LABEL[x.shape] ?? x.shape)}</em><em>${esc(frontTxt)}</em><em class="t-mount">${esc(MOUNT_LABEL[x.mount] ?? x.mount)}</em>${x.organic ? "<em>organic</em>" : ""}</span>
+    </span>
+    <span class="li-num"><b>${f1(full ? x.full_score : x.score)}</b><small>${full ? "Full" : "Quick"} score</small></span>
+    <span class="li-num"><b>${f3(full ? x.full_cov : x.cov)}</b><small>cov. error, oct</small></span>
+    <span class="li-num"><b>${f0(x.h)}° × ${f0(x.v)}°</b><small>mean H × V</small></span>
+    <span class="li-num"><b>${f0(x.w)} × ${f0(x.hgt)} × ${f0(x.depth)}</b><small>mouth W × H, depth mm</small></span>
+  </a>`;
 }
 
 // ------------------------------------------------------------------ page
@@ -209,13 +550,15 @@ async function render() {
   const pts = await points();
   const prov = run.provenance ?? {};
   const entry = runs.find((r) => r.id === state.run);
-  app.innerHTML = `
+  const lb = await library(state.run);
+  const lrows = new Map((lb ? libRows(lb) : []).filter((x) => x.build === state.build).map((x) => [x.id, x]));
+  candThumb = (id) => thumbHtml(lb, lrows.get(id), 40);
+  app.innerHTML = `${navHtml("run")}
   <section class="fx-head">
     <div class="fx-title">
       <p class="eyebrow">Waveguide search${runs.length > 1 ? ` · <select id="run">${runs.map((r) => `<option value="${esc(r.id)}" ${r.id === state.run ? "selected" : ""}>${esc(r.title)}</option>`).join("")}</select>` : ""}</p>
       <h1>${esc(run.title)}</h1>
-      <p class="lede">Target ${run.targets.h_deg}° H × ${run.targets.v_deg}° V (−6 dB) over ${run.targets.band_hz[0] / 1000}–${run.targets.band_hz[1] / 1000} kHz ·
-        casting ${run.bounds.width.join("–")} × ${run.bounds.height.join("–")} mm, W/H ${run.bounds.ratio.join("–")} · two identical halves split through the throat.</p>
+      <p class="lede">${ledeHtml()}</p>
       <p class="meta">Solved with WaveOpt <code>${esc((prov.waveopt_commit ?? "?").slice(0, 7))}</code> · ${esc(prov.backend_detail ?? prov.backend ?? "")} · published ${esc(run.generated)}</p>
     </div>
     <div class="fx-tabs" role="tablist">${Object.entries(run.builds).map(([k, b]) => `<button role="tab" data-build="${k}" aria-selected="${k === state.build}">${esc(b.title)}</button>`).join("")}</div>
@@ -225,6 +568,7 @@ async function render() {
     <div class="fx-col">
       <div class="card">
         <h2>Trade-off <span class="dim">· ${B.n_points} designs solved</span></h2>
+        ${B.front_stats && Object.keys(B.front_stats).length > 1 ? `<div class="chips" id="fronts">${Object.keys(B.front_stats).map((k) => `<button class="chip" data-front="${k}" aria-pressed="${state.fronts.has(k)}">${esc(FRONT_LABEL[k] ?? k)}</button>`).join("")}</div>` : ""}
         <div class="chips" id="fams">${Object.keys(B.sampling).map((k) => `<button class="chip" data-fam="${k}" aria-pressed="${state.families.has(k)}" title="${esc(run.families[k]?.blurb)}">${esc(k)} <span>${esc(run.families[k]?.name)}</span></button>`).join("")}</div>
         <div id="scatter" class="chart"></div>
         <div class="legend">
@@ -234,12 +578,14 @@ async function render() {
           <span><i class="dot" style="background:${CANDIDATE}"></i>candidate (Full), by rank</span>
         </div>
         <p class="hint">Up is a better WaveOpt score; left is closer to the coverage target. Click any point to inspect it and open it in the modeller.</p>
+        ${frontStatsHtml(B)}
       </div>
       <div class="card">
         <h2>Shortlist</h2>
         <p class="hint">${esc(B.rule)}</p>
         <div class="cands">${B.candidates.map(candCard).join("")}</div>
       </div>
+      ${searchCardHtml()}
       <div class="card">
         <h2>Assumptions</h2>
         <ul class="notes">${B.assumptions.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>
@@ -257,9 +603,17 @@ async function render() {
   </section>`;
 
   $("#run")?.addEventListener("change", (e) => loadRun((e.target as HTMLSelectElement).value));
+  app.querySelectorAll<HTMLButtonElement>("[data-front]").forEach((b) => (b.onclick = () => {
+    const k = b.dataset.front!;
+    if (state.fronts.has(k) && state.fronts.size > 1) state.fronts.delete(k);
+    else state.fronts.add(k);
+    app.querySelectorAll<HTMLButtonElement>("[data-front]").forEach((c) => c.setAttribute("aria-pressed", String(state.fronts.has(c.dataset.front!))));
+    scatter(B, pts);
+  }));
   app.querySelectorAll<HTMLButtonElement>("[data-build]").forEach((b) => (b.onclick = async () => {
     state.build = b.dataset.build!;
     state.families = new Set(Object.keys(run.builds[state.build].sampling));
+    state.fronts = new Set(Object.keys(run.builds[state.build].front_stats ?? { flange: 1 }));
     state.id = run.builds[state.build].candidates[0]?.id ?? "";
     await render();
   }));
@@ -276,13 +630,15 @@ async function render() {
   inspect();
 }
 
+let candThumb: (id: string) => string = () => "";
+
 function candCard(c: Candidate): string {
   const cov = c.full.coverage;
   return `<button class="cand" data-id="${esc(c.id)}" aria-pressed="${c.id === state.id}">
-    <span class="rank">#${c.rank}</span>
+    <span class="cand-top"><span class="rank">#${c.rank}</span>${candThumb(c.id)}</span>
     <span class="name">${esc(run.families[c.family]?.name ?? c.family)}</span>
     <span class="kv"><b>${f1(c.score)}</b> score · <b>${f3(c.coverage_error_oct)}</b> oct · ${f0(cov.h.geo_mean_deg)}°×${f0(cov.v.geo_mean_deg)}°</span>
-    <span class="tags">${c.pareto ? `<em>Pareto</em>` : ""}${c.unmet.length ? `<em class="warn">${c.unmet.length} target unmet</em>` : ""}${c.design.organic?.enabled ? `<em>organic</em>` : ""}</span>
+    <span class="tags">${c.pareto ? `<em>Pareto</em>` : ""}${c.unmet.length ? `<em class="warn">${c.unmet.length} target unmet</em>` : ""}${c.design.organic?.enabled ? `<em>organic</em>` : ""}${c.design.faceplate?.style === "roundover" ? `<em>rolled lip</em>` : ""}</span>
   </button>`;
 }
 
@@ -314,7 +670,12 @@ function scatter(B: Build, pts: Point[]) {
     const t = el("text", { x, y, fill: "#898781", "font-size": 11, ...a });
     t.textContent = s;
   };
-  const vis = (fam: string) => state.families.has(fam);
+  const byId = new Map(pts.map((p) => [p.id, p]));
+  const frontOk = (id: string, d?: Design) => {
+    const des = d ?? byId.get(id)?.design;
+    return !des || state.fronts.size === 0 || state.fronts.has(frontOf(des));
+  };
+  const vis = (fam: string, id = "", d?: Design) => state.families.has(fam) && frontOk(id, d);
   const fin = B.finalists;
   const all = [...pts.map((p) => [p.cov, p.score]), ...fin.map((f) => [f.full.coverage.error_oct, f.full.score])];
   const xmax = Math.max(...all.map((p) => p[0])) * 1.04;
@@ -352,19 +713,19 @@ function scatter(B: Build, pts: Point[]) {
   const finIds = new Set(fin.map((f) => f.id));
   const candIds = new Set(B.candidates.map((c) => c.id));
   for (const p of pts) {
-    if (!vis(p.family) || finIds.has(p.id)) continue;
+    if (!vis(p.family, p.id, p.design) || finIds.has(p.id)) continue;
     const local = p.origin !== "sample";
     dot(x(p.cov), y(p.score), 2.6, local ? "none" : SAMPLE, local ? LOCAL : "none", p.id,
       `${p.id}${local ? " · local search" : ""}\n${run.families[p.family]?.name}\nQuick ${f1(p.score)} · ${f3(p.cov)} oct`);
   }
   for (const f of fin) {
-    if (!vis(f.family) || candIds.has(f.id)) continue;
+    if (!vis(f.family, f.id) || candIds.has(f.id)) continue;
     dot(x(f.full.coverage.error_oct), y(f.full.score), 4.5, FINALIST, "#0d0d0d", f.id,
       `${f.id} · finalist${f.pareto ? " · Pareto" : ""}\n${run.families[f.family]?.name}\nFull ${f1(f.full.score)} · ${f3(f.full.coverage.error_oct)} oct`);
   }
   const labels: { x: number; y: number; s: string }[] = [];
   for (const c of B.candidates) {
-    if (!vis(c.family)) continue;
+    if (!vis(c.family, c.id, c.design)) continue;
     const cx = x(c.coverage_error_oct), cy = y(c.score);
     dot(cx, cy, 5.5, CANDIDATE, "#0d0d0d", c.id, `#${c.rank} ${c.id}\n${run.families[c.family]?.name}\nFull ${f1(c.score)} · ${f3(c.coverage_error_oct)} oct`);
     labels.push({ x: cx + 8, y: cy + 4, s: `#${c.rank}` });
@@ -440,7 +801,7 @@ function inspect() {
       ${quick ? `<div><dt>Score (Quick)</dt><dd>${f1(quick.score)}</dd></div>` : c ? `<div><dt>Score (Quick)</dt><dd>${f1(c.quick.score)}</dd></div>` : ""}
       <div><dt>Coverage error</dt><dd>${f3(cov?.error_oct ?? quick?.cov)} <small>oct${cov ? " Full" : " Quick"}</small></dd></div>
       <div><dt>Mean H × V</dt><dd>${f0(cov?.h.geo_mean_deg ?? quick?.geo[0])}° × ${f0(cov?.v.geo_mean_deg ?? quick?.geo[1])}°</dd></div>
-      ${c ? `<div><dt>Casting W×H×D</dt><dd>${c.checks.size_mm.map(f0).join(" × ")} <small>mm</small></dd></div>` : ""}
+      ${c ? `<div><dt>Casting W×H×D</dt><dd>${c.checks.size_mm.map(f0).join(" × ")} <small>mm</small></dd></div>` : `<div><dt>Mouth W×H, depth</dt><dd>${f0(s.design.rim.width)} × ${f0(s.design.rim.height)}, ${f0(s.design.depth)} <small>mm</small></dd></div>`}
     </dl>
     <h3>−6 dB beamwidth <span class="dim">${s.full ? "Full tier" : "Quick tier"}</span></h3>
     <div id="bw" class="chart"></div>
@@ -501,10 +862,11 @@ function beamwidth(s: Selected) {
   if (real) {
     series.push({ name: "H at real tweeter height", color: H_COLOR, dash: "5 4", emphasis: "ref", points: real.freqs.map((f, i) => [f, real.beamwidth_h[i]]) });
     series.push({ name: "V at real tweeter height", color: V_COLOR, dash: "5 4", emphasis: "ref", points: real.freqs.map((f, i) => [f, real.beamwidth_v[i]]) });
-  } else if (xc.rust_full) {
-    const r = xc.rust_full;
-    series.push({ name: "H horn-bem", color: H_COLOR, dash: "2 3", emphasis: "ref", points: r.freqs.map((f, i) => [f, r.beamwidth_h[i]]) });
-    series.push({ name: "V horn-bem", color: V_COLOR, dash: "2 3", emphasis: "ref", points: r.freqs.map((f, i) => [f, r.beamwidth_v[i]]) });
+  } else if (xc.rust_full || xc.fine_full) {
+    const r = (xc.rust_full ?? xc.fine_full)!;
+    const label = xc.rust_full ? "horn-bem" : `finer mesh ×${r.mesh_scale ?? ""}`;
+    series.push({ name: `H ${label}`, color: H_COLOR, dash: "2 3", emphasis: "ref", points: r.freqs.map((f, i) => [f, r.beamwidth_h[i]]) });
+    series.push({ name: `V ${label}`, color: V_COLOR, dash: "2 3", emphasis: "ref", points: r.freqs.map((f, i) => [f, r.beamwidth_v[i]]) });
   }
   lineChart($("#bw"), series, {
     height: 220, yDomain: [0, 200], yUnit: "°", yDigits: 0, xDomain: [250, 20000],
@@ -526,8 +888,11 @@ function candidateDetails(c: Candidate): string {
   const ref = c.refinement;
   const refRows = (ref?.lines ?? []).filter((l) => l.type === "refinement");
   const refSum = (ref?.lines ?? []).find((l) => l.type === "summary");
+  const mould = k.mould;
   const checks: [string, boolean][] = [
-    ["casting bounds", !!k.bounds_ok],
+    ...(k.bounds_ok !== undefined ? [["casting bounds", !!k.bounds_ok] as [string, boolean]] : []),
+    ...(mould ? [[`quadrant mould fits ${mould.envelope?.bed_mm?.slice(0, 2).join(" × ") ?? "the"} bed${mould.built ? "" : " (envelope; lip not exportable yet)"}`, !!mould.fits] as [string, boolean]] : []),
+    ...(mould?.release ? [["mould releases (no locked part)", !Object.values(mould.release as Record<string, { locked: boolean }>).some((r) => r.locked)] as [string, boolean]] : []),
     ["watertight", Object.values(k.watertight ?? {}).every(Boolean)],
     ["one body per half", k.components?.upper === 1 && k.components?.lower === 1],
     [`halves identical by 180° (${(k.c2_halves_mismatch_rel ?? 0).toExponential(1)})`, (k.c2_halves_mismatch_rel ?? 1) < 0.01],
@@ -543,6 +908,7 @@ function candidateDetails(c: Candidate): string {
         <tr><th></th><th>score</th><th>cov.</th></tr>
         <tr><td>search (${esc(run.provenance?.backend ?? "")})</td><td>${f1(c.full.score)}</td><td>${f3(cov.error_oct)}</td></tr>
         ${xc.rust_full ? `<tr><td>horn-bem (local)</td><td>${f1(xc.rust_full.score)}</td><td>${f3(xc.rust_full.coverage.error_oct)}</td></tr>` : ""}
+        ${xc.fine_full ? `<tr><td>finer mesh (×${xc.fine_full.mesh_scale})</td><td>${f1(xc.fine_full.score)}</td><td>${f3(xc.fine_full.coverage.error_oct)}</td></tr>` : ""}
         ${xc.real_position_full ? `<tr><td>real tweeter height</td><td>${f1(xc.real_position_full.score)}</td><td>${f3(xc.real_position_full.coverage.error_oct)}</td></tr>` : ""}
       </table>` : ""}
     </div>
@@ -550,8 +916,10 @@ function candidateDetails(c: Candidate): string {
       <h3>Casting</h3>
       <table class="data">
         <tr><td>Mouth W × H</td><td>${f1(c.design.rim.width)} × ${f1(c.design.rim.height)} mm</td></tr>
-        <tr><td>Depth + rear</td><td>${f1(c.design.depth)} + ${f1(k.size_mm[2] - c.design.depth)} mm (cap ${f0(k.depth_cap_mm)})</td></tr>
-        <tr><td>Half W × H × D</td><td>${(k.half_size_mm?.upper ?? []).map(f0).join(" × ")} mm</td></tr>
+        <tr><td>Depth + rear</td><td>${f1(c.design.depth)} + ${f1(k.size_mm[2] - c.design.depth)} mm${k.depth_cap_mm ? ` (cap ${f0(k.depth_cap_mm)})` : ""}</td></tr>
+        <tr><td>Casting W × H × D</td><td>${(k.size_mm ?? []).map(f0).join(" × ")} mm</td></tr>
+        ${mould ? `<tr><td>Mould quadrant</td><td>${mould.envelope.quad_mm.map(f0).join(" × ")} mm · core quarter ${f0(mould.envelope.core_mm[2])} mm tall · ${f1(mould.envelope.spare_mm)} mm spare</td></tr>` : `<tr><td>Half W × H × D</td><td>${(k.half_size_mm?.upper ?? []).map(f0).join(" × ")} mm</td></tr>`}
+        ${mould?.tpu_g ? `<tr><td>TPU (est.)</td><td>${(mould.tpu_g / 1000).toFixed(1)} kg for the 8 mould parts</td></tr>` : ""}
         <tr><td>Concrete</td><td>${f1(k.volume_cm3?.full)} cm³ · ${k.est_concrete_kg} kg</td></tr>
         ${k.cabinet ? `<tr><td>Baffle pocket</td><td>${k.cabinet.pocket_mm.map(f1).join(" × ")} mm</td></tr><tr><td>Screw ledge W / H</td><td class="${k.cabinet.screw_ledge_ok ? "" : "warn"}">${k.cabinet.screw_ledge_mm.map(f1).join(" / ")} mm</td></tr>` : ""}
       </table>
@@ -561,14 +929,28 @@ function candidateDetails(c: Candidate): string {
         <table class="data"><tr><th>step · f</th><th>Δp</th><th>ΔZ</th><th>Δbw</th></tr>${refRows.map((x) => `<tr class="${x.within_tolerances ? "" : "warn"}"><td>${x.from_scale}→${x.to_scale} · ${fmtHz(x.frequency_hz)}</td><td>${f1(100 * x.complex_pressure_relative_l2)}%</td><td>${f1(100 * x.complex_impedance_relative_error)}%</td><td>${f1(Math.max(x.beamwidth_change_deg.h, x.beamwidth_change_deg.v))}°</td></tr>`).join("")}</table>` : ""}
     </div>
   </div>
+  ${frontPairHtml(c)}
+  ${mould?.note ? `<p class="hint">${esc(mould.note)}</p>` : ""}
   ${c.unmet.length ? `<ul class="notes">${c.unmet.map((u) => `<li class="bad">${esc(u)}</li>`).join("")}</ul>` : ""}
   <p class="hint">Why a finalist: ${esc(c.why)}.</p>`;
+}
+
+function frontPairHtml(c: Candidate): string {
+  const fp = c.frontpair;
+  if (!fp) return "";
+  const a = fp.alt, ac = a.coverage, cc = c.full.coverage;
+  const desc = (d: Design) => d.faceplate.style === "roundover" ? `rolled lip R${f0(d.faceplate.lip_radius)}` : `flange ${f0(d.faceplate.margin)} mm`;
+  return `<h3>Front A/B <span class="dim">same horn, other front, Full tier</span></h3>
+  <table class="data"><tr><th>front</th><th>score</th><th>cov.</th><th>mean H × V</th><th></th></tr>
+    <tr><td>${esc(desc(c.design))} (this design)</td><td>${f1(c.full.score)}</td><td>${f3(cc.error_oct)}</td><td>${f0(cc.h.geo_mean_deg)}° × ${f0(cc.v.geo_mean_deg)}°</td><td></td></tr>
+    <tr><td>${esc(desc(fp.alt_design))}</td><td>${f1(a.score)} <small class="${a.score >= c.full.score ? "good" : "bad"}">${a.score >= c.full.score ? "+" : ""}${f1(a.score - c.full.score)}</small></td><td>${f3(ac.error_oct)}</td><td>${f0(ac.h.geo_mean_deg)}° × ${f0(ac.v.geo_mean_deg)}°</td><td><a href="${studioUrl(fp.alt_design)}" target="_blank" rel="noopener">open ↗</a></td></tr>
+  </table>${fp.alt_rejected?.length ? `<p class="hint warn">The alternative breaks a search rule: ${esc(fp.alt_rejected.join("; "))}</p>` : ""}`;
 }
 
 function paramTable(d: Design): string {
   const p = d.profile ?? {};
   const rows: [string, string][] = [
-    ["Rim", `${d.rim.shape} ${f1(d.rim.width)} × ${f1(d.rim.height)} mm · ${d.rim.shape === "rectangle" ? `corner ${f1(d.rim.corner_radius)}` : `n ${f1(d.rim.exponent)}`}`],
+    ["Rim", `${SHAPE_LABEL[d.rim.shape] ?? d.rim.shape} ${f1(d.rim.width)} × ${f1(d.rim.height)} mm${d.rim.shape === "rectangle" ? ` · corner ${f1(d.rim.corner_radius)}` : d.rim.shape === "superellipse" ? ` · n ${f1(d.rim.exponent)}` : ""}`],
     ["Depth", `${f1(d.depth)} mm`],
     ["Throat", `${f1(d.throat.diameter)} mm · ${f1(d.throat.angle_deg)}°`],
     ["Profile", `guide ${(p.guide_fraction ?? 0).toFixed(3)} · k ${f3(p.os_k)} · s ${f3(p.term_s)} (+${f3(p.term_s_hv)} H) · n ${f1(p.term_n)}`],
@@ -581,7 +963,7 @@ function paramTable(d: Design): string {
     rows.push(["Organic flow", `${o.symmetry} ${f3(o.flow)} ${o.curve} · progression ${f1(o.progression)} · swell ${f3(o.swell_position)} / ${f3(o.swell_width)} · taper ${f3(o.width_taper)}`]);
     if (o.petal_depth) rows.push(["Petals", `${o.petal_count} × ${f1(o.petal_depth)} mm · roundness ${f3(o.petal_roundness)}`]);
   }
-  rows.push(["Flange", `margin ${f1(d.faceplate.margin)} · ${f1(d.faceplate.thickness)} mm thick`]);
+  rows.push(d.faceplate.style === "roundover" ? ["Front", `rolled lip, radius ${f1(d.faceplate.lip_radius)} mm`] : ["Front", `flat flange, margin ${f1(d.faceplate.margin)} · ${f1(d.faceplate.thickness)} mm thick`]);
   rows.push(["Mount", d.mount.mode === "baffle" ? `baffle ${f1(d.mount.baffle_width)} × ${f1(d.mount.baffle_height)} × ${f1(d.mount.box_depth)} mm, axis +${f1(d.mount.axis_offset_y)}` : "free-standing"]);
   rows.push(["Driver", d.print?.driver?.kind === "dome_tweeter" ? `dome ${f1(d.print.tweeter.dome_diameter)} mm in a ${f1(d.print.tweeter.faceplate_diameter)} mm pocket` : "compression driver"]);
   return `<table class="data">${rows.map(([a, b]) => `<tr><td>${esc(a)}</td><td>${esc(b)}</td></tr>`).join("")}</table>`;
