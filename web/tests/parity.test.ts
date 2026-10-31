@@ -36,7 +36,7 @@ describe("browser solver parity", () => {
   it("horn-bem-wasm matches native horn-bem", async () => {
     await initGeom({ module_or_path: readFileSync(new URL("../src/pkg/horn_wasm_bg.wasm", import.meta.url)) });
     await initBem({ module_or_path: readFileSync(new URL("../src/pkg-bem/horn_bem_wasm_bg.wasm", import.meta.url)) });
-    const bem = JSON.parse(bem_problem(JSON.stringify(fx.design), tier.mesh));
+    const bem = JSON.parse(bem_problem(JSON.stringify(fx.design), tier.mesh, 1));
     expect(bem.summary.triangles).toBe(fx.mesh.triangles);
     const solver = new Solver(bemProblem(bem, tier.step));
     // Native structural sweeps must not silently become rigid-wall browser solves.

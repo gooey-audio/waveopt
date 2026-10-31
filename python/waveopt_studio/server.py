@@ -135,7 +135,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         design = payload["design"]
         tier = payload.get("tier", "lf-quick" if geometry.is_enclosure(design) else "quick")
         try:
-            return geometry.bem_mesh(design, tier)
+            return geometry.bem_mesh(design, tier, scale=payload.get("mesh_scale", 1.0))
         except (geometry.GeometryError, ValueError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
         except FileNotFoundError as exc:
@@ -316,7 +316,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     @app.post("/api/jobs")
     def submit(payload: dict = Body(...)):
         try:
-            job = manager.submit(payload["design"], payload.get("tier", "quick"), payload.get("backend", "beat-cpu"), payload.get("supersede", True))
+            job = manager.submit(payload["design"], payload.get("tier", "quick"), payload.get("backend", "beat-cpu"), payload.get("supersede", True), payload.get("mesh_scale", 1.0))
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc))
         return job.summary()

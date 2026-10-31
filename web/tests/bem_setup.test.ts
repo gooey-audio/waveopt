@@ -14,7 +14,7 @@ const presets: any[] = JSON.parse(presets_json());
 setUnits("mm");
 
 function setupFor(design: any, tier: string) {
-  const m = bem_mesh(JSON.stringify(design), tier);
+  const m = bem_mesh(JSON.stringify(design), tier, 1);
   const info: BemMeshInfo = JSON.parse(m.info);
   m.free();
   const secs = bemSetup(design, info, tier);
@@ -53,7 +53,7 @@ describe("bemSetup", () => {
     d.faceplate.margin = 0;
     d.faceplate.hole_count = 0;
     for (const tier of ["quick", "full"]) {
-      const bem = JSON.parse(bem_problem(JSON.stringify(d), tier));
+      const bem = JSON.parse(bem_problem(JSON.stringify(d), tier, 1));
       const solver = new Solver(bemProblem(bem, 5));
       expect(solver.unknowns).toBe(bem.mesh.triangles.length);
       solver.free();

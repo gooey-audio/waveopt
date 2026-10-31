@@ -3,7 +3,7 @@
 import { api, followJob, type JobEvent } from "./api";
 import { isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
-import { ARC_DISTANCE_M, TIERS } from "./bem/pipeline";
+import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS } from "./bem/pipeline";
 import { LocalExploration } from "./bem/explore";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
@@ -79,6 +79,7 @@ export class ResultsPanel {
   private dirTab: "h" | "v" = "h";
   // DOM
   private tierSel = h("select");
+  private scaleIn = h("input");
   private backendSel = h("select");
   private runBtn = h("button", "primary", "Simulate");
   private cancelBtn = h("button", "", "Cancel");
@@ -105,7 +106,7 @@ export class ResultsPanel {
   private varyThroat = h("input");
   private exploreTimer = 0;
   private applyDesign: (d: Design) => void;
-  /** Called when the solve tier changes (the Sim mesh view follows it). */
+  /** Called when the solve tier or mesh scale changes (the Sim mesh view follows it). */
   onTierChange: (() => void) | null = null;
 
   constructor(el: HTMLElement, getDesign: () => Design, applyDesign: (d: Design) => void) {
@@ -126,6 +127,12 @@ export class ResultsPanel {
     return this.tierSel.value || "quick";
   }
 
+  /** Element sizes × this for manual runs (1 = the tier's mesh, smaller is finer). */
+  get meshScale(): number {
+    const v = this.scaleIn.valueAsNumber;
+    return Number.isFinite(v) ? Math.min(1, Math.max(MIN_MESH_SCALE, v)) : 1;
+  }
+
   private build() {
     const [runCard, runBody] = card("Sound check", "BEM simulation");
     this.meshNote = runCard.querySelector(".sub") as HTMLSpanElement;
@@ -137,11 +144,22 @@ export class ResultsPanel {
     }
     this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. These are requested ranges, not validated accuracy limits; check mesh resolution.";
     this.tierSel.addEventListener("change", () => this.onTierChange?.());
+    Object.assign(this.scaleIn, { type: "number", min: String(MIN_MESH_SCALE), max: "1", step: "0.05", value: "1", className: "mesh-scale" });
+    this.scaleIn.title =
+      "Mesh scale: element sizes × this. Smaller is finer and more accurate at high frequencies but slower: " +
+      "scale s gives ~1/s² the unknowns, ~1/s⁴ the memory and ~1/s⁶ the solve time (0.7 ≈ 2× unknowns, 8× time; 0.5 ≈ 4×, 64×). " +
+      "Auto-run and Suggest tweaks always use 1.";
+    this.scaleIn.addEventListener("change", () => {
+      this.scaleIn.value = String(this.meshScale);
+      this.onTierChange?.();
+    });
+    const scale = h("label", "mesh-scale-label");
+    scale.append(document.createTextNode("mesh ×"), this.scaleIn);
     this.backendSel.title = "Where the BEM solve runs";
     this.runBtn.addEventListener("click", () => this.submit());
     this.cancelBtn.addEventListener("click", () => this.cancel());
     this.cancelBtn.disabled = true;
-    row.append(this.tierSel, this.backendSel, this.runBtn, this.cancelBtn);
+    row.append(this.tierSel, scale, this.backendSel, this.runBtn, this.cancelBtn);
     const auto = h("label", "chk");
     this.autoChk.type = "checkbox";
     auto.title = "Re-run a Quick simulation 1.5 s after you stop editing (cancels the previous run)";
@@ -263,6 +281,8 @@ export class ResultsPanel {
 
   async submit(tier?: string) {
     const design = structuredClone(this.getDesign());
+    // Explicit tiers come from auto-run, which stays a quick screening check.
+    const scale = tier ? 1 : this.meshScale;
     this.stop?.();
     this.stop = null;
     this.run = { rows: [], analysis: null, angles: [], design, meshSummary: null };
@@ -272,12 +292,12 @@ export class ResultsPanel {
     this.cancelBtn.disabled = false;
     if (this.isBrowser()) {
       this.jobId = null;
-      this.stop = runLocalJob(design, tier ?? this.tierSel.value, (e) => this.onEvent(e));
+      this.stop = runLocalJob(design, tier ?? this.tierSel.value, (e) => this.onEvent(e), scale);
       this.renderAll();
       return;
     }
     try {
-      const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value } });
+      const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value, mesh_scale: scale } });
       this.jobId = job.id;
       this.stop = followJob(job.id, (e) => this.onEvent(e));
     } catch (e: any) {

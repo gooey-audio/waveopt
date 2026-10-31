@@ -35,6 +35,7 @@ import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onU
 import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
 import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "./bem/setup";
+import { MATRIX_BUDGET } from "./bem/pool";
 
 type Kind = "waveguide" | "enclosure";
 
@@ -692,10 +693,10 @@ function renderBox(fine: boolean) {
 }
 
 /** The Sim mesh view's "BEM setup" panel: boundary, mesh, source, mics, solver, tag legend. */
-function renderBemSetup(info: BemMeshInfo, tier: string) {
+function renderBemSetup(info: BemMeshInfo, tier: string, scale = 1) {
   const body = $("bem-setup-body");
   body.replaceChildren();
-  for (const sec of bemSetup(design, info, tier)) {
+  for (const sec of bemSetup(design, info, tier, scale)) {
     const h = document.createElement("h4");
     h.textContent = sec.title;
     const dl = document.createElement("dl");
@@ -777,15 +778,20 @@ function render(fine: boolean, redraw = false) {
       clearTimeout(fineTimer);
       if (detail > 1) fineTimer = window.setTimeout(() => update(true), 220);
     } else {
-      // The mesh of the tier that Simulate will solve (quick while dragging).
+      // The mesh that Simulate will solve (quick, unscaled while dragging).
       const tier = dragging ? "quick" : results.tier;
-      const m = bem_mesh(json, tier);
+      const scale = dragging ? 1 : results.meshScale;
+      const m = bem_mesh(json, tier, scale);
       const info: BemMeshInfo = JSON.parse(m.info);
       viewer.setBemScene({ depth: info.depth, distance: 1000 * ARC_DISTANCE_M });
       viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, [], info.summary.symmetry);
-      $("mesh-info").textContent = `${tier} BEM: ${info.summary.triangles.toLocaleString()} tris (${info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full"} model) · source in orange`;
+      const n = info.summary.triangles;
+      const model = info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full";
+      // Dense f32 complex matrix per frequency; time grows ~1/scale⁶.
+      const cost = scale < 1 ? ` · ~${Math.round(scale ** -6)}× solve time · ${Math.round((8 * n * n) / 1e6)} MB matrix${8 * n * n * 1.25 > MATRIX_BUDGET ? " ⚠ over the browser memory budget (one worker, may fail)" : ""}` : "";
+      $("mesh-info").textContent = `${tier} BEM${scale < 1 ? ` × ${scale}` : ""}: ${n.toLocaleString()} tris (${model} model) · source in orange${cost}`;
       m.free();
-      renderBemSetup(info, tier);
+      renderBemSetup(info, tier, scale);
     }
   } catch (e: any) {
     errBox.hidden = false;

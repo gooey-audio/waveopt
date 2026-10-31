@@ -30,7 +30,7 @@ const MODEL: Record<string, [string, string]> = {
   xy: ["Quarter model", "mirror planes x = 0 and y = 0"],
 };
 
-export function bemSetup(design: any, info: BemMeshInfo, tier: string): SetupSection[] {
+export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1): SetupSection[] {
   const t = TIERS[tier] ?? TIERS.quick;
   const s = info.summary;
   const free = design.mount?.mode === "free";
@@ -52,7 +52,7 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string): SetupSec
   const [model, planes] = MODEL[s.symmetry] ?? MODEL.off;
   const res = meshResolution(s, Math.max(...t.freqs));
   const mesh: SetupRow[] = [
-    ["Tier", t.label],
+    ["Tier", scale === 1 ? t.label : `${t.label} · mesh × ${scale}`, scale === 1 ? undefined : "Target element sizes scaled from the tier's mesh."],
     ["Target edge", `throat ${mm(info.sizing.throat)} · mouth ${mm(info.sizing.mouth)} · baffle ${mm(info.sizing.baffle)} · rear ${mm(info.sizing.rear)}`, "Requested element sizes along the body; actual longest edges are below."],
     ["Symmetry", `${model} (${planes})`, "Mirror images stand in for the missing parts, so the solve is cheaper."],
     ["Triangles", `${s.triangles.toLocaleString()} (= unknowns) · ${s.source_triangles} on the source`],

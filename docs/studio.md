@@ -233,7 +233,9 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 | Quick | quick | 16 log-spaced, 400 Hz–16 kHz |
 | Full | full | 32 log-spaced, 250 Hz–20 kHz |
 
-These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
+These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores.
+
+**Mesh scale.** The "mesh ×" field next to the tier (0.5–1; `mesh_scale` in `/api/jobs` and `/api/bem-mesh`, `--scale` on `horn-cli wg bem`, down to 0.4) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Auto-run and Suggest tweaks always use 1. A finer mesh is not proof of convergence: compare runs at two scales, or use `scripts/dev/bem_convergence.py`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
 Measured times are in `docs/benchmarks.md`.
 
