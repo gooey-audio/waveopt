@@ -292,8 +292,12 @@ impl OuterBody {
                     req[i] = req[i].max(req[i + 1] - step);
                 }
             }
+            // Under a flat ledge the body stays BASE_GAP inside the plate
+            // edge, so the ledge never has zero width where the wall
+            // reaches the edge (a zero-area band in the BEM mesh).
+            let cap = if d.print.ledge == Ledge::Flat { (plate_r - BASE_GAP).max(0.0) } else { plate_r };
             for (i, r) in req.iter().enumerate() {
-                table[it * n_z + i] = r.min(plate_r);
+                table[it * n_z + i] = r.min(cap);
             }
         }
         let base = &d.print.base;
@@ -496,6 +500,10 @@ fn annulus<A: Fn(f64) -> f64, B: Fn(f64) -> f64>(
             (rb(t) - ra(t)).abs()
         })
         .fold(0.0, f64::max);
+    if width < 1e-6 {
+        // No band at all (a zero-width flange): the outlines coincide.
+        return from;
+    }
     if width < 0.75 * h0.min(h1) {
         // Narrow band: one quad strip with matching azimuths.
         let ring = m.ring_like(&from, range, h1, min_seg, |t| polar(rb(t), t, z));
@@ -1284,6 +1292,70 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The solver's mesh checks on the BEM body as it is sent (m, mouth at z = 0).
+    fn bem_check(d: &WaveguideDesign, sizing: &MeshSizing) -> Result<(), horn_bem::BemError> {
+        let m = bem_body(d, sizing);
+        let mesh = horn_bem::BemMesh {
+            vertices: m.vertices.iter().map(|v| [v[0] * 1e-3, v[1] * 1e-3, (v[2] - d.depth) * 1e-3]).collect(),
+            triangles: m.triangles,
+            tags: m.tags,
+        };
+        let symmetry = match m.symmetry {
+            Symmetry::Off => horn_bem::Symmetry::Off,
+            Symmetry::X => horn_bem::Symmetry::X,
+            Symmetry::Xy => horn_bem::Symmetry::XY,
+        };
+        horn_bem::check_mesh(&mesh, symmetry)
+    }
+
+    fn example_designs() -> Vec<WaveguideDesign> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/designs");
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let s = std::fs::read_to_string(e.unwrap().path()).unwrap();
+            out.push(serde_json::from_str(&s).unwrap());
+        }
+        out
+    }
+
+    /// Free-standing bodies pass the solver's own mesh checks at both solve
+    /// tiers, down to a zero-width flange and a wall that reaches the plate
+    /// edge (once "triangle N is degenerate").
+    #[test]
+    fn free_bodies_pass_bem_validation() {
+        let designs: Vec<_> = presets::all().into_iter().chain(example_designs()).collect();
+        let check = |d0: &WaveguideDesign| {
+            for margin in [None, Some(0.0), Some(1.0)] {
+                for ledge in [Ledge::Flat, Ledge::Chamfer] {
+                    for base in [BaseKind::None, BaseKind::Legs] {
+                        let mut d = d0.clone();
+                        d.mount.mode = MountMode::Free;
+                        d.print.ledge = ledge;
+                        d.print.base.kind = base;
+                        if let Some(m) = margin {
+                            d.faceplate.margin = m;
+                            d.faceplate.hole_count = 0;
+                        }
+                        if d.validate().is_err() {
+                            continue;
+                        }
+                        for (tier, sizing) in [("quick", MeshSizing::quick()), ("full", MeshSizing::full())] {
+                            if let Err(e) = bem_check(&d, &sizing) {
+                                panic!("{} {tier} margin {} {ledge:?} {base:?}: {e}", d.name, d.faceplate.margin);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get());
+        std::thread::scope(|sc| {
+            for chunk in designs.chunks(designs.len().div_ceil(n)) {
+                sc.spawn(move || chunk.iter().for_each(check));
+            }
+        });
     }
 
     #[test]

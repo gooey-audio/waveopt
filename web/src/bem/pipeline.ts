@@ -6,6 +6,11 @@
 import { RHO_C, analyze, splOf, type Cx } from "./metrics";
 
 export const C_SOUND = 343.0;
+/** Observation arcs: radius (m) from the mouth-plane centre, and the driven source tag and velocity (m/s). */
+export const ARC_DISTANCE_M = 2.0;
+export const SOURCE_TAG = 2;
+export const SOURCE_VELOCITY = 1.0;
+export const PRECISION = "F32";
 
 const geomspace = (lo: number, hi: number, n: number) =>
   Array.from({ length: n }, (_, i) => (i === 0 ? lo : i === n - 1 ? hi : lo * (hi / lo) ** (i / (n - 1))));
@@ -121,7 +126,7 @@ export function arcPoints(distance: number, step: number): number[][] {
 }
 
 /** horn-bem JSON problem for a waveguide body: mm → m, mouth plane at z = 0, throat (tag 2) driven at 1 m/s. */
-export function bemProblem(bem: BemBody, step: number, distance = 2.0): string {
+export function bemProblem(bem: BemBody, step: number, distance = ARC_DISTANCE_M): string {
   const d = bem.depth / 1000;
   const sym = { off: "Off", x: "X", xy: "XY" }[bem.mesh.symmetry];
   return JSON.stringify({
@@ -130,9 +135,9 @@ export function bemProblem(bem: BemBody, step: number, distance = 2.0): string {
       triangles: bem.mesh.triangles,
       tags: bem.mesh.tags,
     },
-    velocities: { "2": [1, 0] },
+    velocities: { [SOURCE_TAG]: [SOURCE_VELOCITY, 0] },
     observation_points: arcPoints(distance, step),
-    options: { symmetry: sym, precision: "F32" },
+    options: { symmetry: sym, precision: PRECISION },
   });
 }
 

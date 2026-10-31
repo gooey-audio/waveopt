@@ -3,6 +3,7 @@
 import { api, followJob, type JobEvent } from "./api";
 import { isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
+import { ARC_DISTANCE_M, TIERS } from "./bem/pipeline";
 import { LocalExploration } from "./bem/explore";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
@@ -101,6 +102,8 @@ export class ResultsPanel {
   private varyThroat = h("input");
   private exploreTimer = 0;
   private applyDesign: (d: Design) => void;
+  /** Called when the solve tier changes (the Sim mesh view follows it). */
+  onTierChange: (() => void) | null = null;
 
   constructor(el: HTMLElement, getDesign: () => Design, applyDesign: (d: Design) => void) {
     this.el = el;
@@ -109,6 +112,11 @@ export class ResultsPanel {
     this.build();
     this.refreshBackends();
     setInterval(() => this.refreshBackends(), 3000);
+  }
+
+  /** The selected solve tier ("quick" | "full"). */
+  get tier(): string {
+    return this.tierSel.value || "quick";
   }
 
   private build() {
@@ -121,6 +129,7 @@ export class ResultsPanel {
       this.tierSel.appendChild(o);
     }
     this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. These are requested ranges, not validated accuracy limits; check mesh resolution.";
+    this.tierSel.addEventListener("change", () => this.onTierChange?.());
     this.backendSel.title = "Where the BEM solve runs";
     this.runBtn.addEventListener("click", () => this.submit());
     this.cancelBtn.addEventListener("click", () => this.cancel());
@@ -131,7 +140,8 @@ export class ResultsPanel {
     auto.title = "Re-run a Quick simulation 1.5 s after you stop editing (cancels the previous run)";
     auto.append(this.autoChk, document.createTextNode(" Auto-run quick check after edits"));
     this.bar.appendChild(h("div"));
-    runBody.append(row, this.status, auto, this.bar, this.msg, this.meshResolution);
+    const where = h("p", "muted listen-note", `Listens on horizontal and vertical arcs ${ARC_DISTANCE_M} m from the mouth-plane centre, every ${TIERS.quick.step}°. Sim mesh → Mics and BEM setup show the full configuration.`);
+    runBody.append(row, this.status, auto, this.bar, this.msg, where, this.meshResolution);
     this.backendSel.addEventListener("change", () => this.renderStatus());
 
     const [scoreCard, sb] = card("Verdict", "heuristic score");
@@ -148,7 +158,7 @@ export class ResultsPanel {
     this.diBody = dib;
     const [zCard, zb] = card("Throat impedance", "normalized to ρc/S");
     this.zBody = zb;
-    const [polarCard, pb] = card("Polar", "normalized");
+    const [polarCard, pb] = card("Polar", `normalized · H/V arcs at ${ARC_DISTANCE_M} m`);
     this.polarBody = pb;
     const [printCard, prb] = card("Print report", "mouth-up, rear plate on the bed");
     this.printBody = prb;

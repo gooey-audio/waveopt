@@ -33,7 +33,7 @@ from .config import RUNS_DIR
 log = logging.getLogger(__name__)
 
 METRICS_VERSION = 6  # enclosure jobs (radiation load + lumped superposition)
-MESH_VERSION = 4  # cabinet meshes with imprinted radiators
+MESH_VERSION = 5  # free-standing waveguides: zero-width flanges and ledges
 
 
 def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:

@@ -40,6 +40,7 @@
             <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
             <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
             <label class="chk" title="Show a ~180 mm banana next to the part for scale"><input type="checkbox" id="banana" /> Banana</label>
+            <label class="chk bem-only off" title="Show where the solver listens: the horizontal and vertical observation arcs at true scale, centred on the mouth plane"><input type="checkbox" id="mics" /> Mics</label>
             <span class="finish" title="How the printed or cast part would look (view only)">
               <select id="finish"></select>
               <input type="color" id="finish-color" list="finish-swatches" title="Colour" />
@@ -47,6 +48,10 @@
             </span>
             <span id="mesh-info" class="muted"></span>
           </div>
+          <details id="bem-setup" class="bem-setup" hidden>
+            <summary>BEM setup</summary>
+            <div id="bem-setup-body"></div>
+          </details>
           <div id="view-error" class="view-error" hidden></div>
         </div>
         <div id="profile" class="profile"></div>

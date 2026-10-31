@@ -1,0 +1,96 @@
+// What the waveguide BEM solve is set up with, as label/value rows for the
+// Sim mesh view: boundary, mesh, source, observation points and solver.
+// Pure (no wasm, no DOM): fed by horn-wasm `bem_mesh` info and the design.
+
+import { fmtHz } from "../charts";
+import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, tagName } from "./pipeline";
+import { RHO_C } from "./metrics";
+
+/** horn-wasm `bem_mesh` info (mm). */
+export interface BemMeshInfo {
+  summary: { symmetry: "off" | "x" | "xy"; triangles: number; vertices: number; source_triangles: number; max_edge_mm_by_tag: Record<string, number> };
+  depth: number;
+  throat_radius: number;
+  source_radius: number;
+  sizing: { throat: number; mouth: number; baffle: number; rear: number };
+}
+
+export type SetupRow = [label: string, value: string, hint?: string];
+export interface SetupSection {
+  title: string;
+  rows: SetupRow[];
+}
+
+const mm = (x: number) => `${+x.toFixed(1)} mm`;
+
+const MODEL: Record<string, [string, string]> = {
+  off: ["Full model", "no mirror planes"],
+  x: ["Half model", "mirror plane x = 0 (YZ)"],
+  xy: ["Quarter model", "mirror planes x = 0 and y = 0"],
+};
+
+export function bemSetup(design: any, info: BemMeshInfo, tier: string): SetupSection[] {
+  const t = TIERS[tier] ?? TIERS.quick;
+  const s = info.summary;
+  const free = design.mount?.mode === "free";
+  const m = design.mount ?? {};
+  const boundary: SetupRow[] = free
+    ? [
+        ["Mounting", "Part alone (free)", "The closed body is the printed part with the driver filling the rear bore; it radiates into full space (4π). Baffle settings do not apply."],
+        ["Body", "Faceplate, outer wall and rear face of the printed part"],
+      ]
+    : [
+        ["Mounting", "Flush in a closed box", "The waveguide sits in the front baffle of a rigid closed box; the box radiates into full space (4π)."],
+        ["Baffle", `${mm(m.baffle_width)} × ${mm(m.baffle_height)}`],
+        ["Box depth", mm(m.box_depth)],
+        ["Edge radius", mm(m.edge_radius)],
+        ["Axis above centre", mm(m.axis_offset_y)],
+      ];
+  boundary.push(["Walls", "Rigid (∂p/∂n = 0) except the source"]);
+
+  const [model, planes] = MODEL[s.symmetry] ?? MODEL.off;
+  const res = meshResolution(s, Math.max(...t.freqs));
+  const mesh: SetupRow[] = [
+    ["Tier", t.label],
+    ["Target edge", `throat ${mm(info.sizing.throat)} · mouth ${mm(info.sizing.mouth)} · baffle ${mm(info.sizing.baffle)} · rear ${mm(info.sizing.rear)}`, "Requested element sizes along the body; actual longest edges are below."],
+    ["Symmetry", `${model} (${planes})`, "Mirror images stand in for the missing parts, so the solve is cheaper."],
+    ["Triangles", `${s.triangles.toLocaleString()} (= unknowns) · ${s.source_triangles} on the source`],
+    ...res.tags.map((r: any): SetupRow => [
+      `Longest edge · ${r.name}`,
+      `${r.max_edge_mm.toFixed(1)} mm → 6/λ up to ${fmtHz(r.guideline_frequency_hz)} Hz${r.underresolved ? " ⚠" : ""}`,
+      "Conservative 6 elements per wavelength guideline, not a validated accuracy limit.",
+    ]),
+  ];
+
+  const dome = design.print?.driver?.kind === "dome_tweeter";
+  const area = Math.PI * (info.source_radius / 1000) ** 2;
+  const source: SetupRow[] = [
+    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * info.source_radius)}, recessed in the throat` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)`],
+    ["Velocity", `${SOURCE_VELOCITY} m/s normal, in phase`],
+    ["Driven area", `${(area * 1e4).toFixed(2)} cm²`, "Normalises the throat impedance (ρc·S)."],
+  ];
+
+  const ang = arcAngles(t.step);
+  const obs: SetupRow[] = [
+    ["Reference", `Mouth-plane centre (z = ${mm(info.depth)} from the throat)`, "Angles are measured about this point; 0° is on the horn axis."],
+    ["Distance", `${ARC_DISTANCE_M} m`, "Every point sits on a sphere of this radius; SPL is computed at this distance."],
+    ["Horizontal arc", `XZ plane, ${ang[0]}° … ${ang[ang.length - 1]}° every ${t.step}°`],
+    ["Vertical arc", `YZ plane, ${ang[0]}° … ${ang[ang.length - 1]}° every ${t.step}°`],
+    ["Points", `${2 * ang.length} (${ang.length} per arc)`],
+  ];
+
+  const solver: SetupRow[] = [
+    ["Method", "Burton–Miller BEM (horn-bem), constant pressure per triangle"],
+    ["Frequencies", `${t.freqs.length} log-spaced, ${fmtHz(t.freqs[0])}–${fmtHz(t.freqs[t.freqs.length - 1])} Hz`],
+    ["Medium", `c = ${C_SOUND} m/s · ρc = ${RHO_C.toFixed(1)} Pa·s/m`],
+    ["Precision", PRECISION === "F32" ? "float32 matrix solve" : PRECISION],
+  ];
+
+  return [
+    { title: "Boundary", rows: boundary },
+    { title: "Mesh", rows: mesh },
+    { title: "Source", rows: source },
+    { title: "Observation (\"mics\")", rows: obs },
+    { title: "Solver", rows: solver },
+  ];
+}
