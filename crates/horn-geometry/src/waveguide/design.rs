@@ -226,16 +226,35 @@ pub enum DriverKind {
     DomeTweeter,
 }
 
+/// How the blind driver bolt holes take the bolts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoleStyle {
+    /// Plain holes of `hole_diameter` for heat-set inserts.
+    #[default]
+    Insert,
+    /// An ISO metric thread printed into the hole (`thread_diameter`): the
+    /// driver bolts screw straight into the part.
+    Thread,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DriverMount {
     pub kind: DriverKind,
     pub bolt_count: u32,
     pub bolt_circle: f64,
-    /// Hole diameter (sized for heat-set inserts by default).
+    /// Hole diameter for heat-set inserts (`HoleStyle::Insert`).
     pub hole_diameter: f64,
     pub hole_depth: f64,
     pub angle_deg: f64,
+    pub hole_style: HoleStyle,
+    /// Nominal metric thread size (mm) for `HoleStyle::Thread`: 6 = M6.
+    pub thread_diameter: f64,
+    /// Thread pitch (mm); 0 = ISO coarse for the size.
+    pub thread_pitch: f64,
+    /// Diametral clearance added to the printed thread (mm).
+    pub thread_clearance: f64,
     /// Driver body (magnet) outside diameter (mm): sizes the cradle stand
     /// and the clearance under steel brackets.
     pub body_diameter: f64,
@@ -528,7 +547,58 @@ impl Default for DriverMount {
         // The standard 1" pattern: 4 × M6 on a 76.2 mm circle (ES-800 style),
         // here as 8 mm holes for M6 heat-set inserts. At 45° the bolts stay
         // off the quarter seams, and a two-bolt driver uses two of the four.
-        Self { kind: DriverKind::Compression, bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0, body_diameter: 110.0, body_length: 50.0 }
+        Self {
+            kind: DriverKind::Compression,
+            bolt_count: 4,
+            bolt_circle: 76.2,
+            hole_diameter: 8.0,
+            hole_depth: 12.0,
+            angle_deg: 45.0,
+            hole_style: HoleStyle::Insert,
+            thread_diameter: 6.0,
+            thread_pitch: 0.0,
+            thread_clearance: 0.3,
+            body_diameter: 110.0,
+            body_length: 50.0,
+        }
+    }
+}
+
+/// ISO coarse pitch for a nominal metric size (mm).
+pub fn iso_coarse_pitch(d: f64) -> f64 {
+    const TABLE: [(f64, f64); 9] = [(2.0, 0.4), (2.5, 0.45), (3.0, 0.5), (4.0, 0.7), (5.0, 0.8), (6.0, 1.0), (8.0, 1.25), (10.0, 1.5), (12.0, 1.75)];
+    TABLE.iter().find(|&&(n, _)| d <= n + 0.25).map_or(1.75, |&(_, p)| p)
+}
+
+impl DriverMount {
+    pub fn is_thread(&self) -> bool {
+        self.hole_style == HoleStyle::Thread
+    }
+
+    /// Thread pitch: `thread_pitch`, or ISO coarse for the size.
+    pub fn pitch(&self) -> f64 {
+        if self.thread_pitch > 0.0 { self.thread_pitch } else { iso_coarse_pitch(self.thread_diameter) }
+    }
+
+    /// Printed thread major (outer) diameter, clearance included.
+    pub fn thread_major(&self) -> f64 {
+        self.thread_diameter + self.thread_clearance
+    }
+
+    /// Printed thread minor (core) diameter: the internal thread's minor
+    /// diameter D − 1.0825·P (ISO 68-1), clearance included.
+    pub fn thread_minor(&self) -> f64 {
+        self.thread_diameter - 1.0825 * self.pitch() + self.thread_clearance
+    }
+
+    /// Widest diameter the hole cuts: the insert hole or the thread's major.
+    pub fn hole_outer_diameter(&self) -> f64 {
+        if self.is_thread() { self.thread_major() } else { self.hole_diameter }
+    }
+
+    /// Whether the driver has bolt holes at all.
+    pub fn has_holes(&self) -> bool {
+        self.bolt_count > 0 && self.hole_outer_diameter() > 0.0
     }
 }
 
@@ -744,6 +814,21 @@ impl WaveguideDesign {
         }
         if !(45.0..=90.0).contains(&self.print.max_overhang_deg) {
             errs.push("print.max_overhang_deg must be within 45..90".into());
+        }
+        let drv = &self.print.driver;
+        if !self.is_dome() && drv.bolt_count > 0 && drv.is_thread() {
+            for (name, v, lo, hi) in [
+                ("print.driver.thread_diameter", drv.thread_diameter, 2.0, 12.0),
+                ("print.driver.thread_pitch", drv.thread_pitch, 0.0, 3.0),
+                ("print.driver.thread_clearance", drv.thread_clearance, 0.0, 1.0),
+            ] {
+                if !(lo..=hi).contains(&v) {
+                    errs.push(format!("{name} must be within {lo}..{hi}"));
+                }
+            }
+            if drv.thread_minor() <= 0.0 {
+                errs.push("print.driver.thread_pitch is too coarse for the thread diameter".into());
+            }
         }
         let sm = &self.print.seam;
         for (name, v, lo, hi) in [

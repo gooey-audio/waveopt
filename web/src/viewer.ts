@@ -21,6 +21,8 @@ export interface Hole {
   z0: number;
   z1: number;
   diameter: number;
+  /** Printed thread (major diameter, pitch); `diameter` is then the minor. */
+  thread?: [number, number];
 }
 
 const TAG_COLORS: Record<number, number> = {
@@ -437,7 +439,8 @@ export class Viewer {
         const blind = h.kind === "driver" || h.kind === "tweeter";
         const len = blind ? h.z1 - h.z0 : 1.2;
         const z = blind ? 0.5 * (h.z0 + h.z1) : h.z1 - 1 + 0.4;
-        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(h.diameter / 2, h.diameter / 2, len, 24), holeMat);
+        const r = (h.thread?.[0] ?? h.diameter) / 2;
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), holeMat);
         cyl.rotation.x = Math.PI / 2;
         cyl.position.set(h.center[0], h.center[1], z);
         this.group.add(cyl);

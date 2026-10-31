@@ -264,9 +264,9 @@ impl OuterBody {
             let z_mount = (z_bottom + tw.pocket_depth + screws + wall).min(z_top - 1.0);
             let r_screws = 0.5 * tw.screw_circle + 0.5 * tw.screw_diameter + wall;
             Some(((d.pocket_radius() + wall).max(r_screws), z_mount))
-        } else if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
+        } else if drv.has_holes() {
             let z_mount = (z_bottom + drv.hole_depth + wall).min(z_top - 1.0);
-            Some((0.5 * drv.bolt_circle + 0.5 * drv.hole_diameter + wall, z_mount))
+            Some((0.5 * drv.bolt_circle + 0.5 * drv.hole_outer_diameter() + wall, z_mount))
         } else {
             None
         };
@@ -934,6 +934,10 @@ pub struct HoleSpec {
     pub diameter: f64,
     /// Countersink (top diameter, depth) at z1.
     pub countersink: Option<[f64; 2]>,
+    /// Printed internal thread (major diameter, pitch): `diameter` is then
+    /// the thread's minor diameter and the bolt enters at z0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<[f64; 2]>,
 }
 
 /// A closed triangle mesh in mm (the channel between the legs).
@@ -1206,7 +1210,8 @@ pub(crate) fn heightfield(xs: &[f64], zs: &[f64], h: &[Vec<f64>], floor: f64) ->
     m
 }
 
-/// Faceplate screw holes plus driver insert holes or tweeter screw holes.
+/// Faceplate screw holes plus driver insert or threaded holes, or tweeter
+/// screw holes.
 pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
     let mut holes = Vec::new();
     let l = d.depth;
@@ -1225,6 +1230,7 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
                 z1: l + 1.0,
                 diameter: fp.hole_diameter,
                 countersink: if fp.countersink { Some([2.0 * fp.hole_diameter, fp.hole_diameter]) } else { None },
+                thread: None,
             });
         }
     }
@@ -1243,10 +1249,12 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
                     z1: zc + tw.screw_depth,
                     diameter: tw.screw_diameter,
                     countersink: None,
+                    thread: None,
                 });
             }
         }
-    } else if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
+    } else if drv.has_holes() {
+        let (diameter, thread) = if drv.is_thread() { (drv.thread_minor(), Some([drv.thread_major(), drv.pitch()])) } else { (drv.hole_diameter, None) };
         for i in 0..drv.bolt_count {
             let a = drv.angle_deg.to_radians() + 2.0 * PI * i as f64 / drv.bolt_count as f64;
             let r = 0.5 * drv.bolt_circle;
@@ -1255,8 +1263,9 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
                 center: [r * a.cos(), r * a.sin()],
                 z0: -d.rear_thickness() - 1.0,
                 z1: -d.rear_thickness() + drv.hole_depth,
-                diameter: drv.hole_diameter,
+                diameter,
                 countersink: None,
+                thread,
             });
         }
     }
@@ -1415,8 +1424,22 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
             "The tweeter pocket ceiling is a {:.0} mm bridge when printed rear-down. It is not acoustic; most printers bridge it cleanly, or add supports.",
             rp - r0
         ));
-    } else if drv.bolt_count > 0 && 0.5 * drv.bolt_circle - 0.5 * drv.hole_diameter < r0 + 1.0 {
-        notes.push("Driver bolt holes cut into the throat bore. Increase the bolt circle.".into());
+    } else if drv.has_holes() {
+        if 0.5 * drv.bolt_circle - 0.5 * drv.hole_outer_diameter() < r0 + 1.0 {
+            notes.push("Driver bolt holes cut into the throat bore. Increase the bolt circle.".into());
+        }
+        if drv.is_thread() {
+            let m = drv.thread_diameter;
+            notes.push(format!(
+                "Driver holes have printed M{m} threads. Print with at least 4 perimeters so the threads are solid plastic, and run a bolt in before fitting the driver."
+            ));
+            if m < 4.0 {
+                notes.push(format!("Printed M{m} threads are weak. Use M4 or larger, or heat-set inserts."));
+            }
+            if drv.hole_depth < 4.0 * drv.pitch() {
+                notes.push("The threaded driver holes are under 4 turns deep. Increase the hole depth.".into());
+            }
+        }
     }
     if holes.iter().any(|h| h.kind == "faceplate") && d.faceplate.margin < d.faceplate.hole_inset + 0.5 * d.faceplate.hole_diameter + 1.0 {
         notes.push("Faceplate holes are too close to the rim. Increase the margin or reduce the hole inset.".into());
@@ -1754,7 +1777,7 @@ mod tests {
         let d = presets::tritonia_tuned();
         assert_eq!(d.print.max_overhang_deg, 90.0);
         let p = print_body(&d, &MeshSizing::quick());
-        let rm = 0.5 * d.print.driver.bolt_circle + 0.5 * d.print.driver.hole_diameter + d.print.wall;
+        let rm = 0.5 * d.print.driver.bolt_circle + 0.5 * d.print.driver.hole_outer_diameter() + d.print.wall;
         for w in p.report.rear_footprint_mm {
             assert!((w - 2.0 * rm).abs() < 1.0, "{:?} vs boss Ø{}", p.report.rear_footprint_mm, 2.0 * rm);
         }
@@ -1812,7 +1835,30 @@ mod tests {
         assert!(p.report.horn_overhang_area_cm2 < 0.5, "{:?}", p.report);
     }
 
-    fn as_lip(d: &WaveguideDesign, rho: f64) -> WaveguideDesign {
+    #[test]
+    fn printed_thread_driver_holes() {
+        use horn_geometry::waveguide::design::HoleStyle;
+        let mut d = presets::tritonia_tuned();
+        let insert = print_body(&d, &MeshSizing::quick());
+        d.print.driver.hole_style = HoleStyle::Thread;
+        d.validate().unwrap();
+        let p = print_body(&d, &MeshSizing::quick());
+        let drv: Vec<_> = p.holes.iter().filter(|h| h.kind == "driver").collect();
+        assert_eq!(drv.len(), 4);
+        for h in &drv {
+            let [major, pitch] = h.thread.expect("thread");
+            assert!((major - 6.3).abs() < 1e-9 && (pitch - 1.0).abs() < 1e-9, "{major} {pitch}");
+            assert!((h.diameter - (6.0 - 1.0825 + 0.3)).abs() < 1e-9);
+        }
+        assert!(p.holes.iter().filter(|h| h.kind != "driver").all(|h| h.thread.is_none()));
+        // The M6 thread is narrower than the 8 mm insert hole: a smaller boss.
+        assert!(p.report.rear_footprint_mm[0] < insert.report.rear_footprint_mm[0]);
+        assert!(p.report.notes.iter().any(|n| n.contains("printed M6 threads")), "{:?}", p.report.notes);
+        // Insert holes serialize without a thread key (older consumers).
+        assert!(!serde_json::to_string(&insert.holes[0]).unwrap().contains("thread"));
+    }
+
+        fn as_lip(d: &WaveguideDesign, rho: f64) -> WaveguideDesign {
         let mut d = d.clone();
         d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Roundover;
         d.faceplate.lip_radius = rho.clamp(d.print.wall, 0.5 * d.depth);
