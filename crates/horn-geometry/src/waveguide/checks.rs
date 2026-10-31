@@ -5,8 +5,9 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
-use super::design::WaveguideDesign;
-use super::shapes::{base_floor, mount_axis_height, plate_size, rim_outline};
+use super::design::{FaceplateStyle, MountMode, WaveguideDesign};
+use super::lip::Lip;
+use super::shapes::{base_floor, front_top_z, mount_axis_height, plate_size, rim_outline};
 use super::surface::HornSurface;
 use super::symmetry::{detect, Symmetry};
 
@@ -41,7 +42,9 @@ pub struct InstantReport {
     pub min_flare_slope: f64,
     /// Smallest cross-section radius of curvature at 80% depth (mm).
     pub min_crease_radius_mm: f64,
+    /// Front width × height: the faceplate, or the rolled lip's outer edge.
     pub plate_size_mm: [f64; 2],
+    pub front_style: FaceplateStyle,
     pub overall_depth_mm: f64,
     pub fits_bed: bool,
     pub findings: Vec<Finding>,
@@ -97,7 +100,29 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         .iter()
         .map(|&th| s.wall_angle(d.depth * 0.9995, th).to_degrees())
         .fold(f64::INFINITY, f64::min);
-    if min_mouth_wall_angle_deg < 60.0 {
+    let lip = Lip::new(d);
+    if let Some(lip) = &lip {
+        // The lip carries the wall on smoothly, so a steep mouth only makes
+        // it stand proud of the rim plane.
+        if lip.protrusion() > 0.5 {
+            push(
+                Level::Info,
+                "lip_proud",
+                format!(
+                    "The wall leaves the rim at {:.0}° from the axis, so the rolled lip stands {:.1} mm in front of the rim plane.",
+                    min_mouth_wall_angle_deg,
+                    lip.protrusion()
+                ),
+            );
+        }
+        if d.mount.mode == MountMode::Baffle {
+            push(
+                Level::Warn,
+                "roundover_baffle",
+                "The rolled lip is meant for a free-standing part, but the simulation still sets it flush in a baffle box. Set Simulation boundary to Part alone.".into(),
+            );
+        }
+    } else if min_mouth_wall_angle_deg < 60.0 {
         push(
             Level::Warn,
             "mouth_angle",
@@ -175,7 +200,7 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     }
 
     let (pw, ph) = plate_size(d);
-    let overall_depth_mm = d.depth + d.rear_thickness();
+    let overall_depth_mm = d.depth + d.rear_thickness() + lip.as_ref().map_or(0.0, Lip::protrusion);
     let bed = d.print.bed;
     let fits_bed = (pw <= bed[0] && ph <= bed[1] || pw <= bed[1] && ph <= bed[0]) && overall_depth_mm <= bed[2];
     if !fits_bed {
@@ -203,7 +228,7 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         );
     }
     if base.kind.fills_body() {
-        let zl = d.depth - d.faceplate.thickness;
+        let zl = front_top_z(d);
         let below = s.depth_below(0.0, zl) + d.print.wall;
         let floor = base_floor(d);
         if below > floor + 0.05 {
@@ -225,6 +250,7 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         min_flare_slope,
         min_crease_radius_mm,
         plate_size_mm: [pw, ph],
+        front_style: d.faceplate.style,
         overall_depth_mm,
         fits_bed,
         findings,
@@ -244,5 +270,15 @@ mod tests {
             assert!(r.pattern_control_hz.iter().all(|v| v.is_finite() && *v > 100.0), "{}", d.name);
             assert!(!r.findings.iter().any(|f| f.level == Level::Error), "{}: {:?}", d.name, r.findings);
         }
+    }
+
+    #[test]
+    fn roundover_in_a_baffle_warns() {
+        let mut d = presets::round_os();
+        d.faceplate.style = crate::waveguide::design::FaceplateStyle::Roundover;
+        let codes = |d: &WaveguideDesign| instant_report(d).findings.into_iter().map(|f| f.code).collect::<Vec<_>>();
+        assert!(codes(&d).contains(&"roundover_baffle".to_string()));
+        d.mount.mode = MountMode::Free;
+        assert!(!codes(&d).contains(&"roundover_baffle".to_string()));
     }
 }

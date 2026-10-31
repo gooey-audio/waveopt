@@ -71,3 +71,11 @@ pub use types::{
     BemError, BemMesh, FrequencyResult, Precision, Problem, QuadratureOptions, SolveOptions,
     Symmetry, Timings,
 };
+
+/// Check a mesh exactly as [`PreparedProblem::new`] does with default
+/// options (snapping, degenerate triangles, manifoldness, orientation,
+/// closedness), without preparing the solve.
+pub fn check_mesh(mesh: &BemMesh, symmetry: Symmetry) -> Result<(), BemError> {
+    let o = SolveOptions::default();
+    mesh::validate_mesh(mesh, symmetry, o.snap_tolerance, o.allow_open_edges).map(|_| ())
+}

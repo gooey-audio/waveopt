@@ -418,7 +418,11 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     report. split=2: core and two halves; split=4: four core quarters and four
     shell quadrants."""
     from .export import _hole_solid, build_body
+    from .geometry import GeometryError
 
+    if (design.get("faceplate") or {}).get("style") == "roundover":
+        # The mould parts on the flat faceplate front; a rolled lip has none.
+        raise GeometryError("The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange.")
     body, pb = build_body(design, tier)
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])

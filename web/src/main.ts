@@ -32,7 +32,9 @@ import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
 import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
-import { Viewer, type MeshData, type ViewMode } from "./viewer";
+import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
+import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
+import { bemSetup, type BemMeshInfo } from "./bem/setup";
 
 type Kind = "waveguide" | "enclosure";
 
@@ -264,7 +266,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -272,6 +274,9 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
 
 let creaseHost: HTMLElement | null = null;
 let cabinetHost: HTMLElement | null = null;
+/** "Fit baffle to plate" (baffle mounting only) and the note shown instead when free. */
+let fitRow: HTMLElement | null = null;
+let freeNote: HTMLElement | null = null;
 const groupEls: { group: Group; el: HTMLElement }[] = [];
 
 function schema(): Group[] {
@@ -285,6 +290,7 @@ function buildParams() {
   groupEls.length = 0;
   creaseHost = null;
   cabinetHost = null;
+  fitRow = freeNote = null;
   builtKind = kind();
   for (const g of schema()) {
     const det = document.createElement("details");
@@ -333,7 +339,11 @@ function buildParams() {
         commit();
       });
       btns.appendChild(fit);
-      body.appendChild(btns);
+      freeNote = document.createElement("p");
+      freeNote.className = "muted mount-note";
+      freeNote.textContent = "Free: the BEM sees the printed part alone in open space, so there is no baffle to size. Sim mesh → BEM setup shows the full configuration.";
+      fitRow = btns;
+      body.append(btns, freeNote);
     }
     host.appendChild(det);
   }
@@ -515,6 +525,9 @@ function syncInputs() {
     }
   }
   ($("design-name") as HTMLInputElement).value = design.name ?? "";
+  const baffle = design.mount?.mode === "baffle";
+  if (fitRow) fitRow.hidden = !baffle;
+  if (freeNote) freeNote.hidden = baffle;
 }
 
 // ------------------------------------------------------------------ update
@@ -678,7 +691,51 @@ function renderBox(fine: boolean) {
   else sketch.render(host, design, lem);
 }
 
+/** The Sim mesh view's "BEM setup" panel: boundary, mesh, source, mics, solver, tag legend. */
+function renderBemSetup(info: BemMeshInfo, tier: string) {
+  const body = $("bem-setup-body");
+  body.replaceChildren();
+  for (const sec of bemSetup(design, info, tier)) {
+    const h = document.createElement("h4");
+    h.textContent = sec.title;
+    const dl = document.createElement("dl");
+    for (const [k, v, hint] of sec.rows) {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      if (hint) dt.title = hint;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    body.append(h, dl);
+  }
+  const h = document.createElement("h4");
+  h.textContent = "Surfaces";
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  for (const tag of Object.keys(info.summary.max_edge_mm_by_tag).map(Number)) {
+    const item = document.createElement("span");
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = `#${tagColor(tag).toString(16).padStart(6, "0")}`;
+    item.append(sw, document.createTextNode(tag === 2 ? "source (driven)" : tagName(tag)));
+    legend.appendChild(item);
+  }
+  body.append(h, legend);
+}
+
+/** Mics toggle and BEM setup belong to the waveguide Sim mesh view. */
+function updateBemUi() {
+  const on = viewMode === "bem" && kind() === "waveguide" && !isReference();
+  document.querySelectorAll(".bem-only").forEach((x) => x.classList.toggle("off", !on));
+  if (!on) {
+    ($("bem-setup") as HTMLElement).hidden = true;
+    viewer?.setBemScene(null);
+  }
+}
+
 function render(fine: boolean, redraw = false) {
+  updateBemUi();
   if (kind() === "enclosure") {
     renderBox(fine);
     return;
@@ -701,6 +758,7 @@ function render(fine: boolean, redraw = false) {
     return;
   }
   errBox.hidden = true;
+  ($("bem-setup") as HTMLElement).hidden = viewMode !== "bem";
   const t0 = performance.now();
   try {
     if (viewMode === "print") {
@@ -719,11 +777,15 @@ function render(fine: boolean, redraw = false) {
       clearTimeout(fineTimer);
       if (detail > 1) fineTimer = window.setTimeout(() => update(true), 220);
     } else {
-      const m = bem_mesh(json, "quick");
-      const info = JSON.parse(m.info);
+      // The mesh of the tier that Simulate will solve (quick while dragging).
+      const tier = dragging ? "quick" : results.tier;
+      const m = bem_mesh(json, tier);
+      const info: BemMeshInfo = JSON.parse(m.info);
+      viewer.setBemScene({ depth: info.depth, distance: 1000 * ARC_DISTANCE_M });
       viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, [], info.summary.symmetry);
-      $("mesh-info").textContent = `quick BEM: ${info.summary.triangles} tris (${info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full"} model) · source in orange`;
+      $("mesh-info").textContent = `${tier} BEM: ${info.summary.triangles.toLocaleString()} tris (${info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full"} model) · source in orange`;
       m.free();
+      renderBemSetup(info, tier);
     }
   } catch (e: any) {
     errBox.hidden = false;
@@ -925,6 +987,9 @@ async function main() {
     update(true);
     commit();
   });
+  results.onTierChange = () => {
+    if (viewMode === "bem") update(true);
+  };
   ensureKindUi();
 
   const presetSel = $("preset") as HTMLSelectElement;
@@ -1071,7 +1136,14 @@ async function main() {
     } catch {
       /* storage disabled */
     }
-    const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
+    // The TPU mould parts on a flat faceplate front, which a rolled lip lacks.
+    const noMould = design.faceplate?.style === "roundover";
+    for (const r of kinds()) {
+      const off = noMould && r.value === "mould";
+      r.disabled = off;
+      r.closest("label")!.title = off ? "The TPU mould needs a flat faceplate front (Faceplate > Front: Flat flange)" : "";
+    }
+    const pick = kinds().find((r) => r.value === last && !r.disabled) ?? kinds()[0];
     pick.checked = true;
     exportDialog.showModal();
     pick.focus();
@@ -1152,7 +1224,7 @@ async function main() {
       update(true);
     });
   }
-  for (const id of ["clip", "overhang", "wire", "banana"] as const) {
+  for (const id of ["clip", "overhang", "wire", "banana", "mics"] as const) {
     $(id).addEventListener("change", (e) => {
       (viewer.opts as any)[id] = (e.target as HTMLInputElement).checked;
       viewer.refresh();

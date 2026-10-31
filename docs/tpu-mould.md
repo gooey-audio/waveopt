@@ -2,7 +2,7 @@
 
 Silicone mould rubber costs about $250 a gallon. You can skip it by printing the **negative** straight in flexible TPU, bolting it together and pouring concrete into it. TPU is cheap and tough, and it peels off a cast. The mould is ready for the next pour as soon as the cast is out.
 
-In the Studio, open **Export…** and pick **TPU mould – halves** or **TPU mould – quadrants**. The download is a zip of print-ready STLs (3 for halves, 8 for quadrants) and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
+In the Studio, open **Export…** and pick **TPU mould – halves** or **TPU mould – quadrants**. The mould parts on the flat faceplate front, so it needs **Faceplate → Front** set to *Flat flange*; a rolled lip has no such face, and the export refuses it. The download is a zip of print-ready STLs (3 for halves, 8 for quadrants) and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
 
 ## The parts
 

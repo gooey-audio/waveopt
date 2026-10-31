@@ -3,6 +3,8 @@
 import io
 import zipfile
 
+import pytest
+
 from waveopt_studio import geometry, mould
 
 
@@ -136,3 +138,9 @@ def test_export_quadrant_mould_zip():
     assert "(quadrants)" in text and "M5" in text and "quad-1 diagonal (+x +y)" in text
     for n in QUADS:
         assert rep["parts"][n]["valid"] and rep["parts"][n]["fits_bed"], n
+
+
+def test_rolled_lip_has_no_mould():
+    # The mould parts on the flat faceplate front.
+    with pytest.raises(geometry.GeometryError, match="flat faceplate"):
+        mould.build_mould(_preset("Free-standing round"))

@@ -3,6 +3,7 @@
 use std::f64::consts::PI;
 
 use super::design::{RimShape, WaveguideDesign};
+use super::lip::Lip;
 
 /// A convex planar outline, star-shaped about the origin (the horn axis).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -149,27 +150,57 @@ pub fn rim_outline(d: &WaveguideDesign) -> Outline {
 pub fn plate_outline(d: &WaveguideDesign) -> Outline {
     let m = d.faceplate.margin;
     match rim_outline(d) {
-        Outline::RoundedRect { hw, hh, .. } => Outline::RoundedRect {
+        // A plate corner rounder than the rim corner grown by the margin
+        // would cut into the mouth: cap it so the flange is >= m wide.
+        // Without a flange the plate is the rim itself (no partial band).
+        Outline::RoundedRect { hw, hh, r, .. } => Outline::RoundedRect {
             cx: 0.0,
             cy: 0.0,
             hw: hw + m,
             hh: hh + m,
-            r: d.faceplate.corner_radius.clamp(0.0, (hw + m).min(hh + m)),
+            r: if m > 1e-6 { d.faceplate.corner_radius.clamp(0.0, (hw + m).min(hh + m)).min(r + m) } else { r },
         },
         other => other.offset(m),
     }
 }
 
-/// Faceplate overall size (width, height) in mm.
+/// Front size (width, height) in mm: the faceplate, or the rolled lip's
+/// outer edge (twice the larger half extent, so the horn axis stays centred).
 pub fn plate_size(d: &WaveguideDesign) -> (f64, f64) {
-    let (x, y) = plate_outline(d).half_extents();
-    (2.0 * x, 2.0 * y)
+    match Lip::new(d) {
+        Some(lip) => {
+            let (x, top, bottom) = lip.extents();
+            (2.0 * x, 2.0 * top.max(bottom))
+        }
+        None => {
+            let (x, y) = plate_outline(d).half_extents();
+            (2.0 * x, 2.0 * y)
+        }
+    }
+}
+
+/// Distance from the horn axis down to the front's bottom edge (mm): the
+/// faceplate edge, or the lowest point of the rolled lip.
+pub fn front_bottom(d: &WaveguideDesign) -> f64 {
+    match Lip::new(d) {
+        Some(lip) => lip.extents().2,
+        None => plate_outline(d).half_extents().1,
+    }
+}
+
+/// Height where the outer body starts below the front: the flange's ledge,
+/// or the join under the rolled lip.
+pub fn front_top_z(d: &WaveguideDesign) -> f64 {
+    match Lip::new(d) {
+        Some(lip) => lip.join_z(),
+        None => d.depth - d.faceplate.thickness,
+    }
 }
 
 /// Distance from the horn axis down to the base floor plane (mm): the
-/// faceplate's bottom edge plus `print.base.offset`. The cabinet top.
+/// front's bottom edge plus `print.base.offset`. The cabinet top.
 pub fn base_floor(d: &WaveguideDesign) -> f64 {
-    plate_outline(d).half_extents().1 + d.print.base.offset
+    front_bottom(d) + d.print.base.offset
 }
 
 /// The solid block of a `BaseKind::Box` mount, seen from the front: its

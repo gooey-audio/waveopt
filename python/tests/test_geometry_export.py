@@ -18,7 +18,7 @@ def test_presets_and_check():
     assert rep["symmetry"] in ("xy", "x", "off")
 
 
-@pytest.mark.parametrize("name", ["Tritonia", "Round", "Six-petal", "Vortex", "Dome tweeter"])
+@pytest.mark.parametrize("name", ["Tritonia", "Round", "Six-petal", "Vortex", "Dome tweeter", "Free-standing round"])
 def test_stl_export_is_watertight_with_holes(name):
     d = preset(name)
     data, rep = export.export_stl(d, tier="quick")
@@ -27,7 +27,8 @@ def test_stl_export_is_watertight_with_holes(name):
     assert rep["watertight"]
     # Driver + faceplate holes add one handle each to the throat-bore torus
     # (blind holes don't change genus).
-    n_through = sum(1 for _ in range(d["faceplate"]["hole_count"]))
+    # A rolled lip has no faceplate, so no faceplate holes.
+    n_through = 0 if d["faceplate"].get("style") == "roundover" else d["faceplate"]["hole_count"]
     assert rep["genus"] == 1 + n_through
     assert rep["final_volume_cm3"] < rep["volume_cm3"]
 
@@ -55,7 +56,7 @@ def test_dome_tweeter_mount_payloads():
 
 
 @pytest.mark.parametrize("kind", ["flat", "plinth", "legs"])
-@pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Vortex", "Dome tweeter"])
+@pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Vortex", "Dome tweeter", "Free-standing round"])
 def test_base_keeps_the_body_one_void_free_piece(name, kind):
     # Without faceplate holes the print body is a torus (the bore; the
     # driver holes are blind): genus 1. A base that trapped air, tunnelled
@@ -68,10 +69,15 @@ def test_base_keeps_the_body_one_void_free_piece(name, kind):
     assert (kind == "legs") == bool(pb["cuts"])
     assert solid.genus() == 1
     assert len(solid.decompose()) == 1
-    # The underside reaches the floor: the faceplate's bottom edge.
+    # The underside reaches the floor: the faceplate's bottom edge, or the
+    # rolled lip's lowest point.
     lo = solid.bounding_box()[1]
-    plate_bottom = min(v[1] for v in pb["mesh"]["vertices"] if abs(v[2] - d["depth"]) < 1e-6)
-    assert lo <= plate_bottom + 1e-3
+    if d["faceplate"].get("style") == "roundover":
+        # The lip's mesh sits a chord's sag inside its analytic extent.
+        plate_bottom, tol = -geometry.check(d)["plate_size_mm"][1] / 2, 0.05
+    else:
+        plate_bottom, tol = min(v[1] for v in pb["mesh"]["vertices"] if abs(v[2] - d["depth"]) < 1e-6), 1e-3
+    assert lo <= plate_bottom + tol
 
 
 @pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Biradial · box"])

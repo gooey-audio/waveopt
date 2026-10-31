@@ -11,7 +11,8 @@ use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
 use horn_geometry::waveguide::design::{BaseKind, Ledge, MountMode, WaveguideDesign};
-use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, plate_outline, plate_size, Outline};
+use horn_geometry::waveguide::lip::Lip;
+use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, front_bottom, front_top_z, plate_outline, plate_size, Outline};
 use horn_geometry::waveguide::surface::{interp, HornSurface};
 use horn_geometry::waveguide::symmetry::{detect, Symmetry};
 use serde::{Deserialize, Serialize};
@@ -219,8 +220,10 @@ pub struct OuterBody {
 /// the faceplate and carries the part).
 const BASE_GAP: f64 = 0.2;
 
-/// Fillet radius where a base's floor meets its sides (mm).
-const BASE_FILLET: f64 = 10.0;
+/// Radius of the rounded corner where a base's floor meets its sides (mm).
+/// Cosmetic only, and broad enough that the loft facets follow it smoothly
+/// as the corner moves across the azimuths with the body's width.
+const BASE_FILLET: f64 = 25.0;
 
 impl OuterBody {
     pub fn new(d: &WaveguideDesign, surface: &HornSurface, n_theta: usize, n_z: usize) -> Self {
@@ -229,11 +232,15 @@ impl OuterBody {
         let tb = d.rear_thickness();
         let wall = d.print.wall;
         let plate = plate_outline(d);
+        // A rolled lip replaces the plate: the body ends at the join under
+        // it and is bounded by the lip's outer edge.
+        let lip = Lip::new(d);
+        let front_r = |theta: f64| lip.as_ref().map_or_else(|| plate.radius(theta), |lip| lip.outer_radius(theta));
         let z_bottom = -tb;
-        let zl = l - tp;
-        let z_top = match d.print.ledge {
-            Ledge::Flat => zl,
-            Ledge::Chamfer => l,
+        let zl = lip.as_ref().map_or(l - tp, Lip::join_z);
+        let z_top = match (&lip, d.print.ledge) {
+            (Some(_), _) | (None, Ledge::Flat) => zl,
+            (None, Ledge::Chamfer) => l,
         };
         let zs: Vec<f64> = (0..n_z).map(|i| z_bottom + (z_top - z_bottom) * i as f64 / (n_z - 1) as f64).collect();
         let dz = (z_top - z_bottom) / (n_z - 1) as f64;
@@ -262,7 +269,7 @@ impl OuterBody {
         let mut cavity = vec![0.0; n_c];
         for it in 0..n_theta {
             let theta = it as f64 * 2.0 * PI / n_theta as f64;
-            let plate_r = plate.radius(theta);
+            let plate_r = front_r(theta);
             for (k, &z) in zc.iter().enumerate() {
                 cavity[k] = if z <= 0.0 { surface.r0 } else { surface.radius(z, theta) };
             }
@@ -284,7 +291,13 @@ impl OuterBody {
                     r
                 })
                 .collect();
-            if d.print.ledge == Ledge::Chamfer {
+            if let Some(lip) = &lip {
+                // 45° taper on from the end of the lip's arc.
+                let (re, ze) = lip.end(theta);
+                for (r, &z) in req.iter_mut().zip(&zs) {
+                    *r = r.max(re - (ze - z));
+                }
+            } else if d.print.ledge == Ledge::Chamfer {
                 // 45° chamfer from the plate edge down into the body.
                 for (r, &z) in req.iter_mut().zip(&zs) {
                     *r = r.max(plate_r - (zl - z).max(0.0));
@@ -295,8 +308,12 @@ impl OuterBody {
                     req[i] = req[i].max(req[i + 1] - step);
                 }
             }
+            // Under a flat ledge the body stays BASE_GAP inside the plate
+            // edge, so the ledge never has zero width where the wall
+            // reaches the edge (a zero-area band in the BEM mesh).
+            let cap = if d.print.ledge == Ledge::Flat { (plate_r - BASE_GAP).max(0.0) } else { plate_r };
             for (i, r) in req.iter().enumerate() {
-                table[it * n_z + i] = r.min(plate_r);
+                table[it * n_z + i] = r.min(cap);
             }
         }
         let base = &d.print.base;
@@ -321,7 +338,7 @@ impl OuterBody {
             // Fill the lower half down to the floor, between the body's
             // horizontal extents (Flat) or within the plinth / legs width: a
             // flat underside in line with the faceplate's bottom edge.
-            let floor = base_floor(d).max(plate.half_extents().1 + BASE_GAP);
+            let floor = base_floor(d).max(front_bottom(d) + BASE_GAP);
             let (w_plate, _) = plate_size(d);
             let half_width = match base.kind {
                 BaseKind::Plinth => 0.5 * if base.width > 0.0 { base.width } else { 0.6 * w_plate },
@@ -334,8 +351,11 @@ impl OuterBody {
                 if zs[i] > zl.min(z_end) + 1e-9 {
                     continue;
                 }
-                let x_pos = table[i].min(half_width);
-                let x_neg = lerp(table[half * n_z + i], table[(half + n_theta % 2) % n_theta * n_z + i], 0.5).min(half_width);
+                // The sides wrap the driver boss too, so the boss's cone does
+                // not cut a jagged crease across the fill.
+                let boss = mount.map_or(0.0, |(rm, zm)| rm - (zs[i] - zm).max(0.0));
+                let x_pos = table[i].max(boss).min(half_width);
+                let x_neg = lerp(table[half * n_z + i], table[(half + n_theta % 2) % n_theta * n_z + i], 0.5).max(boss).min(half_width);
                 for it in 0..n_theta {
                     let theta = it as f64 * 2.0 * PI / n_theta as f64;
                     let (s, c) = theta.sin_cos();
@@ -343,12 +363,13 @@ impl OuterBody {
                         continue;
                     }
                     let x = if c >= 0.0 { x_pos } else { x_neg };
-                    // The floor meets the sides in a fillet, so the loft
-                    // facets follow it as the body widens.
+                    // The floor meets the sides in a moderate rounded corner
+                    // (no acoustic role), so the loft facets follow it as the
+                    // body widens instead of stepping across a sharp crease.
                     let fillet = BASE_FILLET.min(0.5 * x).min(0.5 * floor);
                     let mut fill = Outline::RoundedRect { cx: 0.0, cy: 0.0, hw: x, hh: floor, r: fillet }.radius(theta);
                     let plate_r = plate.radius(theta);
-                    if (fill - plate_r).abs() < BASE_GAP {
+                    if lip.is_none() && (fill - plate_r).abs() < BASE_GAP {
                         fill = plate_r + BASE_GAP;
                     }
                     let v = &mut table[it * n_z + i];
@@ -510,6 +531,10 @@ fn annulus<A: Fn(f64) -> f64, B: Fn(f64) -> f64>(
             (rb(t) - ra(t)).abs()
         })
         .fold(0.0, f64::max);
+    if width < 1e-6 {
+        // No band at all (a zero-width flange): the outlines coincide.
+        return from;
+    }
     if width < 0.75 * h0.min(h1) {
         // Narrow band: one quad strip with matching azimuths.
         let ring = m.ring_like(&from, range, h1, min_seg, |t| polar(rb(t), t, z));
@@ -633,8 +658,8 @@ fn o_point(o: &Outline, t: f64, z: f64) -> [f64; 3] {
     polar(o.radius(t), t, z)
 }
 
-/// Faceplate front, plate edge, optional ledge and the outer body down to
-/// the rear plane. Returns the last ring (at z = z_bottom).
+/// Front (faceplate or rolled lip) and the outer body down to the rear
+/// plane. Returns the last ring (at z = z_bottom).
 #[allow(clippy::too_many_arguments)]
 fn plate_and_outer(
     m: &mut LoftMesh,
@@ -648,10 +673,32 @@ fn plate_and_outer(
     tag_front: u32,
     tag_outer: u32,
 ) -> Station {
-    let l = d.depth;
     if let Some(bx) = outer.prism {
-        return box_front_and_sides(m, s, &bx, outer.z_bottom, l, rim, range, sz, min_seg, tag_front, tag_outer);
+        return box_front_and_sides(m, s, &bx, outer.z_bottom, d.depth, rim, range, sz, min_seg, tag_front, tag_outer);
     }
+    let (prev, z0) = match Lip::new(d) {
+        Some(lip) => front_lip(m, &lip, outer, rim, range, sz, min_seg, tag_front, tag_outer),
+        None => front_flange(m, d, s, outer, rim, range, sz, min_seg, tag_front, tag_outer),
+    };
+    outer_down(m, outer, prev, z0, range, sz, min_seg, tag_outer)
+}
+
+/// Faceplate front, plate edge and optional flat ledge. Returns the last
+/// ring and the height where the outer body starts.
+#[allow(clippy::too_many_arguments)]
+fn front_flange(
+    m: &mut LoftMesh,
+    d: &WaveguideDesign,
+    s: &HornSurface,
+    outer: &OuterBody,
+    rim: Station,
+    range: ThetaRange,
+    sz: &MeshSizing,
+    min_seg: usize,
+    tag_front: u32,
+    tag_outer: u32,
+) -> (Station, f64) {
+    let l = d.depth;
     let tp = d.faceplate.thickness;
     let plate = plate_outline(d);
     let hb = sz.baffle;
@@ -681,26 +728,93 @@ fn plate_and_outer(
     } else if d.print.ledge == Ledge::Flat {
         prev = annulus(m, prev, |t| plate.radius(t), |t| outer.radius(zl, t), zl, range, hb, hb, min_seg, tag_outer);
     }
-    // Outer body (merged with the driver boss) from the ledge down to
-    // z_bottom, with a station on the boss shoulder so it stays sharp.
+    (prev, zl)
+}
+
+/// Rolled lip: the arc over the top to the outermost edge (front tag), on
+/// round to its 45° end, then a band down to the outer body's top row.
+/// Ring heights vary with azimuth. Returns the last ring and its height.
+#[allow(clippy::too_many_arguments)]
+fn front_lip(
+    m: &mut LoftMesh,
+    lip: &Lip,
+    outer: &OuterBody,
+    rim: Station,
+    range: ThetaRange,
+    sz: &MeshSizing,
+    min_seg: usize,
+    tag_front: u32,
+    tag_outer: u32,
+) -> (Station, f64) {
+    let hb = sz.baffle;
+    // At least ~8 segments per half turn of the lip.
+    let hf = sz.mouth.min(lip.radius() * PI / 8.0);
+    let point = |t: f64, phi: f64| {
+        let (r, z) = lip.rz(t, phi);
+        polar(r, t, z)
+    };
+    let mut prev = rim;
+    // Over the top to the outermost edge.
+    let st = meridian_stations(|t, u| { let (r, z) = lip.rz(t, u * lip.phi_out(t)); (r, z) }, range, hf, hf, false);
+    for &u in st.iter().skip(1) {
+        let ring = m.ring(range, hf, min_seg, |t| point(t, u * lip.phi_out(t)));
+        m.stitch(&prev, &ring, range, tag_front);
+        prev = ring;
+    }
+    // Underside of the arc, a constant eighth turn past the edge.
+    let arc = |t: f64, u: f64| lip.phi_out(t) + 0.25 * PI * u;
+    let st = meridian_stations(|t, u| lip.rz(t, arc(t, u)), range, hf, hb, false);
+    for (k, &u) in st.iter().enumerate().skip(1) {
+        let h = lerp(hf, hb, k as f64 / (st.len() - 1) as f64);
+        let ring = m.ring(range, h, min_seg, |t| point(t, arc(t, u)));
+        m.stitch(&prev, &ring, range, tag_outer);
+        prev = ring;
+    }
+    // Join band from the arc end to the body's top row.
+    let z0 = outer.z_top;
+    let band = |t: f64, u: f64| {
+        let (re, ze) = lip.end(t);
+        let z = lerp(ze, z0, u);
+        (lerp(re, outer.radius(z0, t), u), z)
+    };
+    // Same azimuths as the arc end, so the short band's facets do not run
+    // diagonally across tight rim corners (which would tilt them past 45°).
+    let st = meridian_stations(band, range, hb, hb, false);
+    for &u in st.iter().skip(1) {
+        let ring = m.ring_like(&prev, range, hb, min_seg, |t| { let (r, z) = band(t, u); polar(r, t, z) });
+        m.stitch(&prev, &ring, range, tag_outer);
+        prev = ring;
+    }
+    (prev, z0)
+}
+
+/// Outer body (merged with the driver boss) from `z0` down to z_bottom,
+/// with a station on the boss shoulder so it stays sharp.
+#[allow(clippy::too_many_arguments)]
+fn outer_down(
+    m: &mut LoftMesh,
+    outer: &OuterBody,
+    mut prev: Station,
+    z0: f64,
+    range: ThetaRange,
+    sz: &MeshSizing,
+    min_seg: usize,
+    tag_outer: u32,
+) -> Station {
+    let hb = sz.baffle;
     let zb = outer.z_bottom;
-    let mut st = meridian_stations(|t, u| { let z = lerp(zl, zb, u); (outer.radius(z, t), z) }, range, hb, sz.rear, false);
+    let mut st = meridian_stations(|t, u| { let z = lerp(z0, zb, u); (outer.radius(z, t), z) }, range, hb, sz.rear, false);
     if let Some((_, zm)) = outer.mount {
-        if zm > zb && zm < zl {
-            insert_station(&mut st, (zl - zm) / (zl - zb));
+        if zm > zb && zm < z0 {
+            insert_station(&mut st, (z0 - zm) / (z0 - zb));
         }
     }
-    // A base has a sharp corner where its floor meets the side: keep the
-    // same azimuths all the way down so the facets do not zigzag across it.
-    let keep = d.print.base.kind.fills_body();
+    // A base's floor meets its sides in a broad round, so the rings can
+    // resample their azimuths like the plain body.
     for (k, &u) in st.iter().enumerate().skip(1) {
-        let z = lerp(zl, zb, u);
+        let z = lerp(z0, zb, u);
         let h = lerp(hb, sz.rear, k as f64 / (st.len() - 1) as f64);
-        let ring = if keep {
-            m.ring_like(&prev, range, h, min_seg, |t| polar(outer.radius(z, t), t, z))
-        } else {
-            m.ring(range, h, min_seg, |t| polar(outer.radius(z, t), t, z))
-        };
+        let ring = m.ring(range, h, min_seg, |t| polar(outer.radius(z, t), t, z));
         m.stitch(&prev, &ring, range, tag_outer);
         prev = ring;
     }
@@ -997,7 +1111,7 @@ pub fn leg_channel(d: &WaveguideDesign, outer: &OuterBody) -> Option<SolidMesh> 
     let floor = -base_floor(d);
     let skin = 0.8;
     let zb = outer.z_bottom;
-    let zl = d.depth - d.faceplate.thickness;
+    let zl = front_top_z(d);
     let b = &d.print.base;
     // Up to the ledge, the channel ends on a short slope that passes under
     // the faceplate, so none of its faces lies in the ledge plane.
@@ -1022,7 +1136,7 @@ pub fn leg_channel(d: &WaveguideDesign, outer: &OuterBody) -> Option<SolidMesh> 
         col[0] = col[0].min(col[1]);
     }
     if to_ledge {
-        let under_plate = (-plate_outline(d).half_extents().1 - 0.1).max(bottom + 0.5);
+        let under_plate = (-front_bottom(d) - 0.1).max(bottom + 0.5);
         zs.push(zl + 0.5);
         for col in &mut h {
             let last = *col.last().unwrap();
@@ -1085,7 +1199,7 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
     let mut holes = Vec::new();
     let l = d.depth;
     let fp = &d.faceplate;
-    if fp.hole_count > 0 && fp.hole_diameter > 0.0 && d.print.base.kind != BaseKind::Box {
+    if !d.is_roundover() && fp.hole_count > 0 && fp.hole_diameter > 0.0 && d.print.base.kind != BaseKind::Box {
         let plate = plate_outline(d);
         let inset = plate.offset(-fp.hole_inset);
         // With a base under the flange the holes stop just behind the plate
@@ -1205,7 +1319,8 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
     let mut area = 0.0;
     let mut over = 0.0;
     let mut horn_over = 0.0;
-    let lim = -(45f64.to_radians().sin());
+    // Facets at exactly 45° (chamfers, the lip's taper) are not overhangs.
+    let lim = -(45f64.to_radians().sin()) - 1e-6;
     for (t, &tag) in mesh.triangles.iter().zip(&mesh.tags) {
         let a = mesh.vertices[t[0] as usize];
         let b = mesh.vertices[t[1] as usize];
@@ -1241,7 +1356,7 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
             horn_over / 100.0
         ));
     }
-    if d.print.ledge == Ledge::Flat && over - horn_over > 1.0 {
+    if !d.is_roundover() && d.print.ledge == Ledge::Flat && over - horn_over > 1.0 {
         notes.push("The flat ledge under the faceplate needs supports, but only on non-acoustic surfaces. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.".into());
     }
     if d.print.max_overhang_deg > 45.5 && over - horn_over > 1.0 {
@@ -1253,7 +1368,7 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
     match d.print.base.kind {
         BaseKind::Flat | BaseKind::Plinth | BaseKind::Legs => {
             let s = HornSurface::new(d);
-            let poke = s.depth_below(0.0, d.depth - d.faceplate.thickness) + d.print.wall - base_floor(d);
+            let poke = s.depth_below(0.0, front_top_z(d)) + d.print.wall - base_floor(d);
             if poke > 0.05 {
                 notes.push(format!("The horn wall dips {poke:.1} mm below the flat base. Raise the base offset or the faceplate margin."));
             }
@@ -1293,6 +1408,14 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
     }
     if holes.iter().any(|h| h.kind == "faceplate") && d.faceplate.margin < d.faceplate.hole_inset + 0.5 * d.faceplate.hole_diameter + 1.0 {
         notes.push("Faceplate holes are too close to the rim. Increase the margin or reduce the hole inset.".into());
+    }
+    if let Some(lip) = Lip::new(d) {
+        if lip.protrusion() > 0.5 {
+            notes.push(format!(
+                "The rolled lip stands {:.1} mm in front of the rim plane, because the wall meets the rim short of tangent to it.",
+                lip.protrusion()
+            ));
+        }
     }
     if !fits_bed {
         notes.push(format!("At {:.0}×{:.0}×{:.0} mm the part does not fit the build volume.", size[0], size[1], size[2]));
@@ -1414,6 +1537,70 @@ mod tests {
         }
     }
 
+    /// The solver's mesh checks on the BEM body as it is sent (m, mouth at z = 0).
+    fn bem_check(d: &WaveguideDesign, sizing: &MeshSizing) -> Result<(), horn_bem::BemError> {
+        let m = bem_body(d, sizing);
+        let mesh = horn_bem::BemMesh {
+            vertices: m.vertices.iter().map(|v| [v[0] * 1e-3, v[1] * 1e-3, (v[2] - d.depth) * 1e-3]).collect(),
+            triangles: m.triangles,
+            tags: m.tags,
+        };
+        let symmetry = match m.symmetry {
+            Symmetry::Off => horn_bem::Symmetry::Off,
+            Symmetry::X => horn_bem::Symmetry::X,
+            Symmetry::Xy => horn_bem::Symmetry::XY,
+        };
+        horn_bem::check_mesh(&mesh, symmetry)
+    }
+
+    fn example_designs() -> Vec<WaveguideDesign> {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/designs");
+        let mut out = Vec::new();
+        for e in std::fs::read_dir(dir).unwrap() {
+            let s = std::fs::read_to_string(e.unwrap().path()).unwrap();
+            out.push(serde_json::from_str(&s).unwrap());
+        }
+        out
+    }
+
+    /// Free-standing bodies pass the solver's own mesh checks at both solve
+    /// tiers, down to a zero-width flange and a wall that reaches the plate
+    /// edge (once "triangle N is degenerate").
+    #[test]
+    fn free_bodies_pass_bem_validation() {
+        let designs: Vec<_> = presets::all().into_iter().chain(example_designs()).collect();
+        let check = |d0: &WaveguideDesign| {
+            for margin in [None, Some(0.0), Some(1.0)] {
+                for ledge in [Ledge::Flat, Ledge::Chamfer] {
+                    for base in [BaseKind::None, BaseKind::Legs] {
+                        let mut d = d0.clone();
+                        d.mount.mode = MountMode::Free;
+                        d.print.ledge = ledge;
+                        d.print.base.kind = base;
+                        if let Some(m) = margin {
+                            d.faceplate.margin = m;
+                            d.faceplate.hole_count = 0;
+                        }
+                        if d.validate().is_err() {
+                            continue;
+                        }
+                        for (tier, sizing) in [("quick", MeshSizing::quick()), ("full", MeshSizing::full())] {
+                            if let Err(e) = bem_check(&d, &sizing) {
+                                panic!("{} {tier} margin {} {ledge:?} {base:?}: {e}", d.name, d.faceplate.margin);
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        let n = std::thread::available_parallelism().map_or(4, |n| n.get());
+        std::thread::scope(|sc| {
+            for chunk in designs.chunks(designs.len().div_ceil(n)) {
+                sc.spawn(move || chunk.iter().for_each(check));
+            }
+        });
+    }
+
     #[test]
     fn symmetry_planes_hold_exact_vertices() {
         let d = presets::tritonia_like();
@@ -1454,8 +1641,39 @@ mod tests {
                 // The underside reaches the floor plane (plus the ledge gap).
                 let y_min = p.mesh.vertices.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min);
                 assert!(y_min <= -base_floor(&d) + 1e-6, "{}: {y_min}", d.name);
-                assert!(y_min >= -base_floor(&d) - BASE_GAP - 1e-6 || !p.report.notes.is_empty(), "{}: {y_min}", d.name);
+                // A rolled lip spreads the flat underside further round the
+                // body's θ samples, so allow a little chord sag there.
+                let sag = if d.is_roundover() { 0.1 } else { 1e-6 };
+                assert!(y_min >= -base_floor(&d) - BASE_GAP - sag || !p.report.notes.is_empty(), "{}: {y_min}", d.name);
             }
+        }
+    }
+
+    #[test]
+    fn flat_base_corner_is_rounded() {
+        let d = presets::biradial_flat();
+        assert_eq!(d.print.base.kind, BaseKind::Flat);
+        let s = HornSurface::new(&d);
+        let outer = OuterBody::new(&d, &s, 192, 110);
+        let floor = base_floor(&d).max(plate_outline(&d).half_extents().1 + BASE_GAP);
+        // A table row near the mouth, where the body is wide: the side sits at
+        // the body's width there.
+        let z = outer.zs[outer.zs.len() * 9 / 10];
+        let x = outer.upper(z, 0.0);
+        let r = BASE_FILLET.min(0.5 * x).min(0.5 * floor);
+        assert!(r > 0.8 * BASE_FILLET, "{r}");
+        // On the corner bisector the body sits r(√2 − 1) inside the sharp corner.
+        let k = r * (1.0 - std::f64::consts::FRAC_1_SQRT_2);
+        let (px, py) = (x - k, -floor + k);
+        let theta = py.atan2(px);
+        let got = outer.upper(z, theta);
+        let want = px.hypot(py);
+        assert!((got - want).abs() < 1.0, "corner radius {got} vs {want}");
+        // The fill wraps the driver boss in the lower half (no boss/fill crease).
+        let zb = outer.z_bottom;
+        for k in 1..32 {
+            let theta = -PI * k as f64 / 32.0;
+            assert!(outer.upper(zb, theta) >= outer.boss_profile(zb) - 1e-6, "{theta}");
         }
     }
 
@@ -1464,6 +1682,8 @@ mod tests {
         for d in presets::all() {
             let mut d = d.clone();
             d.print.base.kind = BaseKind::Box;
+            // The box has its own flat front, so a rolled lip goes back to the flange.
+            d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Flange;
             for (width, height, offset) in [(0.0, 0.0, 0.0), (0.0, 0.0, 15.0), (2.0 * plate_size(&d).0, 0.0, 5.0)] {
                 d.print.base.width = width;
                 d.print.base.height = height;
@@ -1561,6 +1781,133 @@ mod tests {
         assert!((p.report.size_mm[0] - 208.0).abs() < 0.5, "{:?}", p.report.size_mm);
         assert!((p.report.size_mm[2] - (d.depth + d.print.rear_thickness)).abs() < 1e-6);
         assert!(p.report.horn_overhang_area_cm2 < 0.5, "{:?}", p.report);
+    }
+
+    fn as_lip(d: &WaveguideDesign, rho: f64) -> WaveguideDesign {
+        let mut d = d.clone();
+        d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Roundover;
+        d.faceplate.lip_radius = rho.clamp(d.print.wall, 0.5 * d.depth);
+        d.mount.mode = MountMode::Free;
+        // The box mount has its own flat front.
+        if d.print.base.kind == BaseKind::Box {
+            d.print.base.kind = BaseKind::None;
+        }
+        d.validate().unwrap_or_else(|e| panic!("{}: {:?}", d.name, e));
+        d
+    }
+
+    #[test]
+    fn roundover_bodies_are_closed_and_watertight() {
+        for d in presets::all() {
+            for rho in [0.0, 12.0, 25.0] {
+                let d = as_lip(&d, rho);
+                let m = bem_body(&d, &MeshSizing::quick());
+                assert!(m.edge_report().is_closed(), "{} ρ{rho}: {:?}", d.name, m.edge_report());
+                assert!(m.signed_volume() > 0.0, "{} ρ{rho}", d.name);
+                assert_eq!(m.size_stats().slivers, 0, "{} ρ{rho} BEM slivers", d.name);
+                for overhang in [45.0, 90.0] {
+                    let mut d = d.clone();
+                    d.print.max_overhang_deg = overhang;
+                    let p = print_body(&d, &MeshSizing::quick());
+                    assert!(p.report.watertight, "{} ρ{rho} {overhang}: {:?}", d.name, p.mesh.edge_report());
+                    assert!(p.report.volume_cm3 > 10.0, "{}", d.name);
+                    assert_eq!(p.mesh.size_stats().slivers, 0, "{} ρ{rho} {overhang} slivers", d.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn roundover_bases_are_watertight_and_flat() {
+        for d in presets::all() {
+            for kind in [BaseKind::Flat, BaseKind::Plinth, BaseKind::Legs] {
+                let mut d = as_lip(&d, 12.0);
+                d.print.base.kind = kind;
+                for overhang in [45.0, 90.0] {
+                    d.print.max_overhang_deg = overhang;
+                    let p = print_body(&d, &MeshSizing::quick());
+                    assert!(p.report.watertight, "{} {kind:?} {overhang}: {:?}", d.name, p.mesh.edge_report());
+                    assert_eq!(p.mesh.size_stats().slivers, 0, "{} {kind:?} {overhang} slivers", d.name);
+                    let y_min = p.mesh.vertices.iter().map(|v| v[1]).fold(f64::INFINITY, f64::min);
+                    assert!(y_min <= -base_floor(&d) + 1e-6, "{}: {y_min}", d.name);
+                    // Chord sag, as in flat_base_bodies_are_watertight_and_flat.
+                    assert!(y_min >= -base_floor(&d) - BASE_GAP - 0.1 || !p.report.notes.is_empty(), "{}: {y_min}", d.name);
+                }
+                if kind == BaseKind::Legs {
+                    assert_eq!(print_body(&d, &MeshSizing::quick()).cuts.len(), 1, "{}", d.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn roundover_has_no_faceplate_holes() {
+        let d = as_lip(&presets::tritonia_like(), 12.0);
+        assert_eq!(d.faceplate.hole_count, 8);
+        let p = print_body(&d, &MeshSizing::quick());
+        assert_eq!(p.holes.iter().filter(|h| h.kind == "faceplate").count(), 0);
+        assert_eq!(p.holes.iter().filter(|h| h.kind == "driver").count(), 4);
+    }
+
+    #[test]
+    fn roundover_lip_fits_its_extents_and_prints_support_free() {
+        for d in presets::all() {
+            let mut d = as_lip(&d, 15.0);
+            d.print.max_overhang_deg = 45.0;
+            let lip = Lip::new(&d).unwrap();
+            let p = print_body(&d, &MeshSizing::quick());
+            let z_max = p.mesh.vertices.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max);
+            assert!(z_max >= d.depth - 1e-9 && z_max <= d.depth + lip.protrusion() + 1e-6, "{}: front at {z_max}", d.name);
+            let (w, _) = plate_size(&d);
+            assert!((p.report.size_mm[0] - w).abs() < 0.5, "{}: {:?} vs {w}", d.name, p.report.size_mm);
+            let (_, top, bottom) = lip.extents();
+            assert!((p.report.size_mm[1] - (top + bottom)).abs() < 0.5, "{}: {:?}", d.name, p.report.size_mm);
+            // Nothing on the lip or the join band overhangs past 45°, give or
+            // take faceting (the 45° body below facets a few degrees past it,
+            // as with the chamfer ledge).
+            let lim = -(48f64.to_radians().sin());
+            let mut over = 0.0;
+            for (t, &tag) in p.mesh.triangles.iter().zip(&p.mesh.tags) {
+                let [a, b, c] = t.map(|i| p.mesh.vertices[i as usize]);
+                if tag == TAG_HORN || a[2].min(b[2]).min(c[2]) < lip.join_z() - 1e-9 {
+                    continue;
+                }
+                let n = cross(sub(b, a), sub(c, a));
+                if n[2] / norm(n) < lim {
+                    over += 0.5 * norm(n);
+                }
+            }
+            assert!(over < 1.0, "{}: {over} mm² of lip overhang", d.name);
+        }
+        // A wall tangent to the baffle leaves the lip flush with the rim plane.
+        let d = presets::free_round_lip();
+        assert!(Lip::new(&d).unwrap().protrusion() < 0.5);
+    }
+
+    #[test]
+    fn roundover_keeps_the_wall() {
+        for d in presets::all() {
+            let d = as_lip(&d, 0.0);
+            let s = HornSurface::new(&d);
+            let lip = Lip::new(&d).unwrap();
+            let outer = OuterBody::new(&d, &s, 192, 110);
+            let wall = d.print.wall;
+            for k in 0..64 {
+                let t = (k as f64 + 0.5) * PI / 32.0;
+                for i in 1..40 {
+                    let z = outer.z_top * i as f64 / 40.0;
+                    assert!(outer.radius(z, t) >= s.radius(z, t) + wall - 0.05, "{}: z {z} θ {t}", d.name);
+                }
+                // The join band from the arc end down to the body.
+                let (re, ze) = lip.end(t);
+                for i in 0..=20 {
+                    let u = i as f64 / 20.0;
+                    let z = lerp(ze, outer.z_top, u);
+                    let r = lerp(re, outer.radius(outer.z_top, t), u);
+                    assert!(r >= s.radius(z, t) + 0.5 * wall, "{}: band at z {z} θ {t}", d.name);
+                }
+            }
+        }
     }
 
     fn as_dome(d: &WaveguideDesign) -> WaveguideDesign {

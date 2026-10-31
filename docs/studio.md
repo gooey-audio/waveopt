@@ -171,7 +171,7 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
 5. **Morph onto the rim.** `r = r_osse(z) + w(t)·(R_rim(θ) − r_osse(L))`, with `w = ((t − fixed)/(1 − fixed))^rate`.
 6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact.
 7. **ES-800-like (parametric).** An editable stand-in for Joseph Crowe's ES-800 bi-radial horn. It uses the published 300×152 mm outline and the 1" throat on 4 × M6 / 76 mm, and is the closest fit of this family to the real horn's simulated beamwidth. For exact comparison use the real-geometry reference (see Reference horns; needs blob access).
-8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
+8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes. For a part that stands free, **Faceplate → Front** (`faceplate.style`) can be *Rolled lip* (`roundover`) instead: there is no plate, and the wall rolls over the rim into a rounded edge of radius `faceplate.lip_radius`. The lip starts tangent to the wall at the rim, so there is no crease. It rolls past the outermost point to a 45° underside, then a 45° taper runs into the body. Each azimuth is worked in its own meridian plane, so on rectangle corners the lip is narrower in plan than its radius (exact on circles). Where the wall meets the rim at β from the axis, the lip stands ρ(1 − sin β) in front of the rim plane; it is flush when the wall is tangent to the baffle. The lip radius must be at least `print.wall` and at most half the depth. A lip can't be combined with the *Box* base, which has its own flat front. Choosing the lip in the UI also sets the simulation to *Part alone*; in a baffle box the instant checks warn, because the BEM would still set the part flush in the box.
 
 ### More starting points
 
@@ -183,6 +183,7 @@ These presets reuse the same model. They are starting points, not tuned designs;
 | Biradial · box | The same horn carved into a solid block 10 mm above the faceplate's bottom edge, to print split or to cast in concrete. |
 | Round deep · cradle stand | The deep round horn on a printed cradle stand: a saddle under the driver, screw feet and a pad under the horn behind the flange. |
 | Round deep · JMLC-like | A 220 mm round, 110 mm deep horn with a rolled-back mouth (80° manual coverage, k = 1.2, s = 0.8, n = 4). |
+| Free-standing round · rolled lip | Round OS with a 15 mm rolled lip instead of the faceplate, simulated as the part alone, and a 45° body, so the whole part prints mouth-up without supports. |
 | Elliptical shallow · SEOS-like | A 300 × 230 superellipse (exponent 2.4), 70 mm deep, 100° × 80°. |
 | Narrow PA 60°×40° | A 200 × 130 rectangle, 120 mm deep, for narrow PA-style coverage. |
 | C4 · Square Twister, C4 · Cross Ribs | The C4 example designs from `examples/designs/` as presets: four identical quarters, so one print or mould file serves every quadrant. |
@@ -349,12 +350,13 @@ The printable solid prints with the rear plate on the bed and the mouth up:
 - **Printing → Max overhang** (`print.max_overhang_deg`, 45–90°, default 90) sets how steeply the body may step outward per layer. At 90° the shell follows the horn and the rear footprint is just the driver boss (about Ø92 mm for a 1" driver, instead of up to 175 mm for a wide part). A whole-body print then needs supports on the outer, non-acoustic surface, and the print report says so; print halves or quarters on a cut face to avoid them. At 45° the body grows out to the faceplate and prints support-free, as before.
 - A driver boss carries blind holes for heat-set inserts and tapers into the body at 45°. The default is the standard 1" pattern, 4 × M6 on a 76.2 mm circle at 45°: the bolts stay off the quarter seams, and a two-bolt driver such as the DE250 uses two of the four holes. **Printing → Driver pattern** fills in other common flanges (2-bolt 76.2 mm, 3-bolt 57 mm, 4-bolt 101.6 mm for 1.4"/2" drivers).
 - The flat ledge under the faceplate needs supports, on a non-acoustic surface only. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.
+- A rolled lip (**Faceplate → Front**) needs no supports: its underside stops at 45° and a 45° taper joins the body. Below the taper, **Max overhang** applies as usual. A lip has no faceplate holes, and the TPU mould is not available for it.
 
 The holes are cut with `manifold3d` booleans at export. The print report includes `rear_footprint_mm`, the size of the rear face on the bed.
 
 ### Sitting on a cabinet: flat bottom, plinth, legs, stand, box, brackets
 
-A waveguide that sits on top of a cabinet rather than in a baffle needs something under its rear. **Printing → Base** (`print.base`) adds it. The floor is the faceplate's bottom edge, lowered by `offset`.
+A waveguide that sits on top of a cabinet rather than in a baffle needs something under its rear. **Printing → Base** (`print.base`) adds it. The floor is the faceplate's bottom edge (or the rolled lip's lowest point), lowered by `offset`.
 
 - *Flat bottom* fills the lower half of the outer body down to the floor, between the body's sides, so the underside is flat and in line with the faceplate. The fill reaches 0.2 mm below the faceplate edge, so the body carries the weight.
 - *Plinth* is the same fill, limited to a central band `width` wide (default 60% of the faceplate) and optionally `length` long from the bed face.
