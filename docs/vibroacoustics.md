@@ -13,6 +13,15 @@ driver/port/passive-radiator circuit together. **Calculate wall-only SPL** sends
 wall velocities into the native BEM solver (`cargo build --release -p horn-bem`).
 The existing rigid-cabinet radiation card and cone/port results remain separate.
 
+The solver is the Rust crate `horn-fem`, run by the server through
+`horn-cli box vibration [--progress] [--check]` (and, next, in the browser via
+`horn-fem-wasm`). It also accepts per-wall thickness/material/grain
+(`structure.panels`), orthotropic plates and material presets
+(`horn-cli box materials`, `GET /api/materials`), extra force/motor excitations
+(`structure.excitations`) and shelf/window braces (`structure.shelves`); the UI
+for these lands with the Physics tab. Results are schema `version: 2`, a superset
+of version 1 with per-panel energies, a u16 velocity field and a display mesh.
+
 ## Settings
 
 The optional top-level `structure` object persists in saved/shared designs. Older
@@ -64,7 +73,7 @@ Basket mass and load are distributed around the front opening. Sparse generalize
 eigenvectors are mass-normalized. The reduced harmonic stiffness is
 `D_s = diag(ω_mode² (1 + jη) − ω²)`, with material loss factor η.
 
-`vibroacoustics.py` uses normalized cosine modes for a rectangular air cavity.
+`horn-fem` (`crates/horn-fem/src/cavity.rs`; Python reference `vibro_reference.py`) uses normalized cosine modes for a rectangular air cavity.
 With outward volume flows `Q`, wall modal coordinates `q`, cavity pressure `p`,
 source projection `A`, and pressure/wall coupling `B`, it solves
 `p = T (A Q + jω B q)` and `Q = Q_free + Y Aᵀ p` simultaneously with the
@@ -122,7 +131,8 @@ remain compatible. BEAT explicitly rejects per-element frequency velocities.
 
 ```sh
 cargo test -p horn-lem -p horn-bem
-python/.venv/bin/pytest python/tests/test_vibroacoustics.py
+cargo test --release -p horn-fem
+python/.venv/bin/pytest python/tests/test_vibroacoustics.py python/tests/test_vibro_reference.py python/tests/test_fem_parity.py
 cd web
 npm run wasm && npm run build
 node tests/vibration_smoke.mjs http://127.0.0.1:8765/studio
