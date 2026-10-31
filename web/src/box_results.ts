@@ -6,6 +6,7 @@ import { featureNote, isServerAvailable } from "./server";
 import { fmtHz, lineChart, polarChart, type Series } from "./charts";
 import type { LemResponse } from "./lem";
 import type { Design } from "./params";
+import { fmtArea, fmtDist, fmtLen, fmtVol } from "./units";
 import { VibrationPanel } from "./vibration";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
@@ -261,7 +262,7 @@ export class BoxResultsPanel {
     if (x.fc != null) stat("Fc · Qtc", `${fmt(x.fc, "", 0)} · ${fmt(x.qtc, "", 2)}`, "Closed-box resonance and total Q");
     stat("F3", fmt(x.f3, " Hz"), "−3 dB point relative to the passband (lumped, half space)");
     stat("Sensitivity", fmt(x.sensitivity_2v83_db, " dB"), "2.83 V / 1 m, half space, from η0");
-    stat("Max SPL", fmt(x.max_spl_passband_db, " dB", 0), `Passband average at the Xmax/thermal limit, ${d.sim.distance} m`);
+    stat("Max SPL", fmt(x.max_spl_passband_db, " dB", 0), `Passband average at the Xmax/thermal limit, ${fmtDist(d.sim.distance)}`);
     b.appendChild(hero);
     const kv = h("div", "kv");
     const add = (k: string, v: string, title?: string) => {
@@ -272,8 +273,8 @@ export class BoxResultsPanel {
     add("Fs · Qts · Vas", `${fmt(x.fs, " Hz")} · ${fmt(x.qts, "", 3)} · ${fmt(x.vas, " L")}`);
     add("Qes · Qms · EBP", `${fmt(x.qes, "", 3)} · ${fmt(x.qms, "", 2)} · ${fmt(x.ebp, "", 0)}`, "EBP = Fs/Qes: > 100 suits vented boxes, < 50 closed");
     add("Bl · Mms · Cms", `${fmt(x.bl, " T·m", 2)} · ${fmt(x.mms, " g")} · ${fmt(x.cms, " mm/N", 3)}`);
-    if (type !== "infinite_baffle") add("Vb effective · α", `${fmt(x.vb_eff, " L")} · ${fmt(x.alpha, "", 2)}`, "α = Vas / Vb");
-    if (x.port_length != null) add("Port length · area", `${fmt(x.port_length, " mm", 0)} · ${fmt(x.sp, " cm²", 0)}`);
+    if (type !== "infinite_baffle") add("Vb effective · α", `${fmtVol(x.vb_eff)} · ${fmt(x.alpha, "", 2)}`, "α = Vas / Vb");
+    if (x.port_length != null) add("Port length · area", `${fmtLen(x.port_length)} · ${fmtArea(x.sp)}`);
     if (x.fp != null) add("Radiator Fp", fmt(x.fp, " Hz"), "Free-air resonance of the passive radiator: the response notch");
     if (x.port_velocity_peak_ms != null) add("Peak port velocity", fmt(x.port_velocity_peak_ms, " m/s"));
     add("Peak excursion", fmt(x.excursion_peak_mm, " mm", 2), `at ${d.sim.voltage} V`);
@@ -315,7 +316,7 @@ export class BoxResultsPanel {
     }
     if (r.spl_bem) spl.push({ name: "Cabinet (BEM, 4π)", color: C.s4, points: pts(f, r.spl_bem) });
     const top = Math.max(...r.spl.filter(Number.isFinite), ...(r.spl_bem ?? []).filter((v): v is number => v != null));
-    lineChart(this.splBody, spl, { yLabel: `dB SPL @ ${d.sim.voltage} V, ${d.sim.distance} m`, yDomain: [top - 45, top + 5], yUnit: " dB", xDomain: xd, height: 200 });
+    lineChart(this.splBody, spl, { yLabel: `dB SPL @ ${d.sim.voltage} V, ${fmtDist(d.sim.distance)}`, yDomain: [top - 45, top + 5], yUnit: " dB", xDomain: xd, height: 200 });
     lineChart(this.maxBody, [
       { name: "Max SPL", color: C.s1, points: pts(f, r.max_spl) },
       { name: "SPL at drive level", color: C.ref, points: pts(f, r.spl), emphasis: "ref" },

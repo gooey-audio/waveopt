@@ -21,6 +21,8 @@ The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates
 
 The finish menu in the viewer toolbar shows the print part as matte or silk PLA, translucent PETG/resin, cast concrete or cast epoxy, with a colour picker. It is view-only: the choice is kept in the browser (localStorage), not in the design. The sim mesh always keeps its per-surface colours.
 
+The **in | mm** switch in the top bar sets the display units. Inches are the default; the imperial view also shows volumes in ft³, areas in in² and the listening distance in ft. Driver and passive-radiator datasheet values (Xmax, Cms, Sd, Vas, Sp, Vap) and the excursion chart stay metric. Like the finish, the choice is view-only and kept in localStorage: designs, share links, STL exports and the API stay in mm.
+
 ## Organic flow
 
 Choose **Petal · botanical swell**, **Current · mirrored flow**, or **Shell · spiral growth**

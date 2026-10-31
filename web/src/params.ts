@@ -24,11 +24,13 @@ export type Field =
       log?: boolean;
       /** Decimals shown in the number box (derived values). */
       digits?: number;
+      /** Keep the metric unit in imperial display (datasheet values). */
+      fixedUnit?: boolean;
     } & Access)
   | ({ kind: "select"; path: string; label: string; options: [string, string][]; hint: string; when?: (d: Design) => boolean; numeric?: boolean } & Access)
   | ({ kind: "toggle"; path: string; label: string; hint: string; when?: (d: Design) => boolean } & Access)
   /** Read-only value derived from other parameters. */
-  | ({ kind: "readout"; path: string; label: string; hint: string; unit?: string; digits?: number; when?: (d: Design) => boolean } & Access);
+  | ({ kind: "readout"; path: string; label: string; hint: string; unit?: string; digits?: number; fixedUnit?: boolean; when?: (d: Design) => boolean } & Access);
 
 export interface Group {
   id: string;

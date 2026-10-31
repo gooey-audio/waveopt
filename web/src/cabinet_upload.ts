@@ -4,6 +4,7 @@
 import { api, upload } from "./api";
 import { featureNote, hasFeature } from "./server";
 import type { Design } from "./params";
+import { dispDigits, fmtSize, fmtVol, fromDisp, toDisp, unitLabel } from "./units";
 import type { Overlay, Viewer } from "./viewer";
 
 interface Opts {
@@ -136,9 +137,9 @@ export class CabinetUpload {
       kv.append(s, h("b", "", v));
     };
     add("Model", m.name);
-    add("Size", `${m.bounds_mm.map((v) => v.toFixed(0)).join(" × ")} mm`, "Width × height × depth after orienting the baffle to +Z");
+    add("Size", fmtSize(m.bounds_mm), "Width × height × depth after orienting the baffle to +Z");
     const vol = this.volume(m);
-    add(vol.measured ? "Inner volume (measured)" : "Inner volume (estimate)", `${vol.litres.toFixed(1)} L`, vol.measured ? "From the inner shell of the model" : "Outer volume minus wall thickness × surface area");
+    add(vol.measured ? "Inner volume (measured)" : "Inner volume (estimate)", fmtVol(vol.litres), vol.measured ? "From the inner shell of the model" : "Outer volume minus wall thickness × surface area");
     add("Symmetry", m.symmetry === "x" ? "left/right" : m.symmetry === "xy" ? "quarter" : "none");
     box.appendChild(kv);
     // The net volume follows the model's inner volume.
@@ -165,22 +166,22 @@ export class CabinetUpload {
       });
       const dia = h("input");
       dia.type = "number";
-      dia.step = "0.5";
-      dia.min = "5";
-      dia.value = String(r.diameter_mm ?? "");
-      dia.title = "Diameter (mm)";
+      dia.step = unitLabel("mm") === "mm" ? "0.5" : "0.01";
+      dia.min = String(+toDisp(5, "mm").toFixed(2));
+      dia.value = r.diameter_mm == null ? "" : String(+toDisp(r.diameter_mm, "mm").toFixed(dispDigits("mm", 1)));
+      dia.title = `Diameter (${unitLabel("mm")})`;
       dia.addEventListener("change", () => {
-        r.diameter_mm = +dia.value;
+        r.diameter_mm = fromDisp(+dia.value, "mm");
         this.save();
       });
-      const at = h("span", "muted", `(${r.centre_mm.map((v: number) => v.toFixed(0)).join(", ")})`);
+      const at = h("span", "muted", `(${r.centre_mm.map((v: number) => toDisp(v, "mm").toFixed(dispDigits("mm", 0))).join(", ")})`);
       const rm = h("button", "small-btn", "✕");
       rm.title = "Remove";
       rm.addEventListener("click", () => {
         c.radiators.splice(i, 1);
         this.save();
       });
-      row.append(role, dia, h("span", "muted", "mm"), at, rm);
+      row.append(role, dia, h("span", "muted", unitLabel("mm")), at, rm);
       list.appendChild(row);
     });
     box.appendChild(list);
@@ -197,7 +198,7 @@ export class CabinetUpload {
       for (const s of m.suggestions) {
         const chip = h("span", "chip");
         chip.title = `circularity ${s.circularity.toFixed(2)}`;
-        chip.appendChild(document.createTextNode(`Ø${(2 * s.equivalent_radius).toFixed(0)} at (${s.centre[0].toFixed(0)}, ${s.centre[1].toFixed(0)})`));
+        chip.appendChild(document.createTextNode(`Ø${fmtSize([2 * s.equivalent_radius], 0, "")} at (${[s.centre[0], s.centre[1]].map((v: number) => toDisp(v, "mm").toFixed(dispDigits("mm", 0))).join(", ")})`));
         for (const role of ["cone", "port"] as const) {
           const b = h("button", "small-btn", role);
           b.addEventListener("click", () => {
@@ -307,7 +308,7 @@ export class CabinetUpload {
     const add = (k: string, v: string) => kv.append(h("span", "", k), h("b", "", v));
     const m = c.upload ? this.meta.get(c.upload) : undefined;
     add("Model", m?.name ?? (c.upload ? "loading…" : "none"));
-    if (m) add("Inner volume", `${this.volume(m).litres.toFixed(1)} L`);
+    if (m) add("Inner volume", fmtVol(this.volume(m).litres));
     add("Cones placed", String(cones));
     add("Ports / radiators placed", String(portsN));
     a.appendChild(kv);

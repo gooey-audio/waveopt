@@ -15,6 +15,8 @@ const browser = await chromium.launch({
   args: ["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--no-sandbox"],
 });
 const page = await browser.newPage({ viewport: { width: 1680, height: 1000 } });
+// The checks below type and read metric values; the studio defaults to inches.
+await page.addInitScript(() => localStorage.setItem("waveopt.units", "mm"));
 const errors = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 await page.goto(url);
