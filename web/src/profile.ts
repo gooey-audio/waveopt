@@ -13,6 +13,9 @@ export interface ProfileData {
   d: [number, number][];
   rim: [number, number][];
   plate: [number, number][];
+  /** Rolled-lip side sections (z, r) at θ = 0 and 90°; empty for a flange. */
+  lip_h?: [number, number][];
+  lip_v?: [number, number][];
   sections: [number, number][][];
   coverage: [number, number][];
   depth: number;
@@ -134,8 +137,9 @@ export class ProfileEditor {
 
   private renderSide(d: Design, p: ProfileData) {
     const [svg, W, H] = this.svgFor(this.side, "Side profile · H up, V down · drag the dots");
-    const maxR = Math.max(...p.rim.map((q) => Math.hypot(q[0], q[1])), ...p.h.map((q) => q[1])) * 1.08;
-    const span = Math.max(p.depth * 1.12, 10);
+    const lipH = p.lip_h ?? [], lipV = p.lip_v ?? [];
+    const maxR = Math.max(...p.rim.map((q) => Math.hypot(q[0], q[1])), ...p.h.map((q) => q[1]), ...lipH.map((q) => q[1]), ...lipV.map((q) => q[1])) * 1.08;
+    const span = Math.max(p.depth * 1.12, ...lipH.map((q) => q[0] * 1.04), ...lipV.map((q) => q[0] * 1.04), 10);
     const m = { l: 34, r: 18, t: 24, b: 18 };
     const s = Math.min((W - m.l - m.r) / span, (H - m.t - m.b) / (2 * maxR));
     const ox = m.l, oy = m.t + (H - m.t - m.b) / 2;
@@ -147,8 +151,10 @@ export class ProfileEditor {
       label(svg, ox + z * s, H - 4, `${z}`, "middle");
     }
     label(svg, W - m.r, H - 4, "mm", "end");
-    // Baffle plane
-    el("line", { x1: ox + p.depth * s, x2: ox + p.depth * s, y1: m.t - 6, y2: H - m.b + 2, stroke: INK2, "stroke-width": 1 }, svg);
+    // Baffle plane (just the rim plane, dimmed, with a rolled lip)
+    el("line", { x1: ox + p.depth * s, x2: ox + p.depth * s, y1: m.t - 6, y2: H - m.b + 2, stroke: INK2, "stroke-width": 1, opacity: lipH.length ? 0.35 : 1 }, svg);
+    if (lipH.length) el("path", { d: poly(lipH, mapH), fill: "none", stroke: C1, "stroke-width": 1.5, opacity: 0.7 }, svg);
+    if (lipV.length) el("path", { d: poly(lipV, mapV), fill: "none", stroke: C2, "stroke-width": 1.5, opacity: 0.7 }, svg);
     el("path", { d: poly(p.h, mapH), fill: "none", stroke: C1, "stroke-width": 2 }, svg);
     el("path", { d: poly(p.v, mapV), fill: "none", stroke: C2, "stroke-width": 2 }, svg);
     el("path", { d: poly(p.d, mapH), fill: "none", stroke: C3, "stroke-width": 1.5, opacity: 0.8 }, svg);
@@ -174,7 +180,7 @@ export class ProfileEditor {
   }
 
   private renderFront(d: Design, p: ProfileData) {
-    const [svg, W, H] = this.svgFor(this.front, "Front · rim, plate & sections");
+    const [svg, W, H] = this.svgFor(this.front, d.faceplate?.style === "roundover" ? "Front · rim, lip & sections" : "Front · rim, plate & sections");
     const ext = Math.max(...p.plate.map((q) => Math.max(Math.abs(q[0]), Math.abs(q[1])))) * 1.06;
     const s = Math.min((W - 20) / (2 * ext), (H - 34) / (2 * ext));
     const cx = W / 2, cy = 18 + (H - 24) / 2;

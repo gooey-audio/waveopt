@@ -15,7 +15,7 @@
 
 import { zipSync } from "fflate";
 import type { Manifold, Mat4, Vec3 } from "manifold-3d";
-import { type Hole, type M3D, buildBody, holeSolid, stlBytes } from "./print.js";
+import { GeometryError, type Hole, type M3D, buildBody, holeSolid, stlBytes } from "./print.js";
 import { partReport } from "./split.js";
 
 export const MOULD = {
@@ -331,6 +331,10 @@ export type Seam = "x" | "y";
 
 /** The three mould parts in cast position (design coordinates), the cast, and the report. */
 export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"]): MouldResult {
+  // The mould parts on the flat faceplate front; a rolled lip has none.
+  if (design?.faceplate?.style === "roundover") {
+    throw new GeometryError("The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange.");
+  }
   const { body, info } = buildBody(M, design);
   const zFront = body.boundingBox().max[2];
   const zRear = body.boundingBox().min[2];

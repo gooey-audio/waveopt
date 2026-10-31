@@ -216,3 +216,9 @@ def test_export_parts_reports_the_key():
         assert (rep["rails"] > 0) == (key == "rail")
         assert (rep["pins"]["count"] > 0) == (key != "rail")
         assert len(rep["parts"]) == 4 and all(p["valid"] for p in rep["parts"].values())
+
+
+def test_rolled_lip_splits_into_valid_parts():
+    for n in (2, 4):
+        data, rep = split.export_parts(_preset("Free-standing round"), n)
+        assert len(rep["parts"]) == n and all(p["valid"] for p in rep["parts"].values())

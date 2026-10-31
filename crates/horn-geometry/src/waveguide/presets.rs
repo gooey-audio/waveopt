@@ -21,6 +21,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         es800_approx(),
         biradial_flat(),
         round_deep(),
+        free_round_lip(),
         elliptical_shallow(),
         narrow_pa(),
         square_twister_c4(),
@@ -312,6 +313,18 @@ pub fn round_deep() -> WaveguideDesign {
     })
 }
 
+/// Round OS standing free: no faceplate, the wall rolls over into a
+/// rounded lip with a 45° underside, and a 45° body, so the whole part
+/// prints mouth-up without supports.
+pub fn free_round_lip() -> WaveguideDesign {
+    let mut d = round_os();
+    d.name = "Free-standing round · rolled lip".into();
+    d.faceplate = Faceplate { style: FaceplateStyle::Roundover, lip_radius: 15.0, hole_count: 0, ..Faceplate::default() };
+    d.mount.mode = MountMode::Free;
+    d.print.max_overhang_deg = 45.0;
+    d
+}
+
 /// Wide, shallow elliptical guide in the spirit of the SEOS family.
 pub fn elliptical_shallow() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
@@ -387,7 +400,7 @@ pub fn square_twister_c4() -> WaveguideDesign {
         crease_twist_deg: 47.98,
         morph: Morph { fixed_part: 0.0, rate: 2.049 },
         flutes: Flutes { count: 16, depth: 3.011, sharpness: 2.0, start: 0.0, end: 0.92, phase_deg: 0.0 },
-        faceplate: Faceplate { margin: 18.0, thickness: 12.0, corner_radius: 12.0, hole_count: 8, hole_diameter: 5.5, hole_inset: 9.0, countersink: true },
+        faceplate: Faceplate { margin: 18.0, thickness: 12.0, corner_radius: 12.0, hole_count: 8, hole_diameter: 5.5, hole_inset: 9.0, countersink: true, ..Faceplate::default() },
         print: c4_print(12.0),
         ..base()
     })
@@ -415,7 +428,7 @@ pub fn cross_ribs_c4() -> WaveguideDesign {
         crease_twist_deg: 0.0,
         morph: Morph { fixed_part: 0.0, rate: 3.345 },
         flutes: Flutes { count: 8, depth: 4.331, sharpness: 1.5, start: 0.0, end: 0.92, phase_deg: 22.5 },
-        faceplate: Faceplate { margin: 18.0, thickness: 12.0, corner_radius: 12.0, hole_count: 12, hole_diameter: 5.5, hole_inset: 9.0, countersink: true },
+        faceplate: Faceplate { margin: 18.0, thickness: 12.0, corner_radius: 12.0, hole_count: 12, hole_diameter: 5.5, hole_inset: 9.0, countersink: true, ..Faceplate::default() },
         print: c4_print(12.0),
         ..base()
     })
@@ -501,5 +514,23 @@ mod tests {
         assert_eq!(d.print.driver.kind, DriverKind::Compression);
         assert_eq!(d.print.driver.bolt_count, 4);
         assert_eq!(d.print.tweeter, Tweeter::default());
+        // Designs saved before the rolled lip keep their faceplate.
+        let d: WaveguideDesign = serde_json::from_str(r#"{"faceplate": {"margin": 20}}"#).unwrap();
+        assert_eq!(d.faceplate.style, FaceplateStyle::Flange);
+        assert_eq!(d.faceplate.margin, 20.0);
+    }
+
+    #[test]
+    fn lip_radius_is_validated() {
+        let mut d = free_round_lip();
+        d.faceplate.lip_radius = 0.5 * d.print.wall;
+        assert!(d.validate().unwrap_err().iter().any(|e| e.contains("lip_radius must be at least")));
+        d.faceplate.lip_radius = 0.6 * d.depth;
+        assert!(d.validate().unwrap_err().iter().any(|e| e.contains("at most half the depth")));
+        // The flange fields are ignored for a lip.
+        d.faceplate.lip_radius = 10.0;
+        d.faceplate.thickness = 0.0;
+        d.faceplate.margin = -1.0;
+        d.validate().unwrap();
     }
 }

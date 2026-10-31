@@ -3,6 +3,8 @@
 import io
 import zipfile
 
+import pytest
+
 from waveopt_studio import geometry, mould
 
 
@@ -56,3 +58,9 @@ def test_export_mould_zip():
         assert "M5" in zf.read("xs-mould-README.txt").decode()
     for n in ("core", "half-L", "half-R"):
         assert rep["parts"][n]["valid"] and rep["parts"][n]["fits_bed"], n
+
+
+def test_rolled_lip_has_no_mould():
+    # The mould parts on the flat faceplate front.
+    with pytest.raises(geometry.GeometryError, match="flat faceplate"):
+        mould.build_mould(_preset("Free-standing round"))

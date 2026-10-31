@@ -69,6 +69,8 @@ const isAuto = (d: Design) => d.profile?.coverage_mode === "auto";
 const isManual = (d: Design) => d.profile?.coverage_mode === "manual";
 const hasFlutes = (d: Design) => (d.flutes?.count ?? 0) > 0;
 const isBaffle = (d: Design) => d.mount?.mode === "baffle";
+const isRoundover = (d: Design) => d.faceplate?.style === "roundover";
+const isFlange = (d: Design) => !isRoundover(d);
 const isDome = (d: Design) => d.print?.driver?.kind === "dome_tweeter";
 const isCompression = (d: Design) => !isDome(d);
 const hasOrganic = (d: Design) => !!d.organic?.enabled;
@@ -191,15 +193,29 @@ export const GROUPS: Group[] = [
   {
     id: "faceplate",
     title: "Faceplate",
-    hint: "baffle flange",
+    hint: "baffle flange or rolled lip",
     fields: [
-      { kind: "range", path: "faceplate.margin", label: "Flange width", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Flat flange around the rim. The front face sits flush with the baffle." },
-      { kind: "range", path: "faceplate.thickness", label: "Thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Faceplate thickness, which is also the depth of the baffle rebate for flush mounting." },
-      { kind: "range", path: "faceplate.corner_radius", label: "Plate corner", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Outer corner radius of a rectangular plate.", when: isRect },
-      { kind: "range", path: "faceplate.hole_count", label: "Screw holes", min: 0, max: 16, step: 1, int: true, hint: "Mounting screw holes through the flange (corners first on rectangles)." },
-      { kind: "range", path: "faceplate.hole_diameter", label: "Hole Ø", min: 2, max: 8, step: 0.1, unit: "mm", hint: "Screw clearance diameter (4.5 mm suits M4 or #8 wood screws)." },
-      { kind: "range", path: "faceplate.hole_inset", label: "Hole inset", min: 3, max: 30, step: 0.5, unit: "mm", hint: "Distance from the plate edge to the hole centre." },
-      { kind: "toggle", path: "faceplate.countersink", label: "Countersink", hint: "Countersink for flat-head screws." },
+      {
+        kind: "select",
+        path: "faceplate.style",
+        label: "Front",
+        options: [["flange", "Flat flange (baffle mount)"], ["roundover", "Rolled lip (free-standing)"]],
+        hint: "Flange: a flat plate around the rim that sits flush in a baffle, with screw holes. Rolled lip: no faceplate; the wall rolls over the rim into a rounded edge, for a part that stands free. Choosing the lip also sets Simulation boundary to Part alone.",
+        get: (d) => d.faceplate?.style ?? "flange",
+        set: (d, v) => {
+          setPath(d, "faceplate.style", v);
+          // A lip only makes sense on a part that stands free.
+          if (v === "roundover") setPath(d, "mount.mode", "free");
+        },
+      },
+      { kind: "range", path: "faceplate.lip_radius", label: "Lip radius", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Radius of the rolled lip. It starts tangent to the wall at the rim and rolls round to a 45° underside, then a 45° taper into the body, so it prints mouth-up without supports. It stands R(1 − sin β) in front of the rim where the wall meets the rim at β from the axis. At least the min wall, at most half the depth.", when: isRoundover },
+      { kind: "range", path: "faceplate.margin", label: "Flange width", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Flat flange around the rim. The front face sits flush with the baffle.", when: isFlange },
+      { kind: "range", path: "faceplate.thickness", label: "Thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Faceplate thickness, which is also the depth of the baffle rebate for flush mounting.", when: isFlange },
+      { kind: "range", path: "faceplate.corner_radius", label: "Plate corner", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Outer corner radius of a rectangular plate.", when: (d) => isRect(d) && isFlange(d) },
+      { kind: "range", path: "faceplate.hole_count", label: "Screw holes", min: 0, max: 16, step: 1, int: true, hint: "Mounting screw holes through the flange (corners first on rectangles).", when: isFlange },
+      { kind: "range", path: "faceplate.hole_diameter", label: "Hole Ø", min: 2, max: 8, step: 0.1, unit: "mm", hint: "Screw clearance diameter (4.5 mm suits M4 or #8 wood screws).", when: isFlange },
+      { kind: "range", path: "faceplate.hole_inset", label: "Hole inset", min: 3, max: 30, step: 0.5, unit: "mm", hint: "Distance from the plate edge to the hole centre.", when: isFlange },
+      { kind: "toggle", path: "faceplate.countersink", label: "Countersink", hint: "Countersink for flat-head screws.", when: isFlange },
     ],
   },
   {
@@ -223,7 +239,7 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "print.wall", label: "Min wall", min: 1.2, max: 12, step: 0.1, unit: "mm", hint: "Minimum material around the horn cavity, measured along the wall (so it holds where the flare turns flat)." },
       { kind: "range", path: "print.max_overhang_deg", label: "Max overhang", min: 45, max: 90, step: 1, unit: "°", hint: "How steeply the outer body may step out when printed mouth-up. 90° is a slim shell that follows the horn: the back is just the driver boss, but a whole-body print needs supports on the outer (non-acoustic) surface, or print halves/quarters on a cut face. 45° grows the body outward to the faceplate so it prints without supports, at the cost of a much wider back." },
       { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver: must exceed the insert hole depth.", when: isCompression },
-      { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: a 45° chamfer under the flange that prints without supports, but needs a chamfered baffle cutout." },
+      { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: a 45° chamfer under the flange that prints without supports, but needs a chamfered baffle cutout.", when: isFlange },
       {
         kind: "select",
         path: "print.driver.pattern",
@@ -268,7 +284,7 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "print.seam.rail_depth", label: "Rail height", min: 2, max: 8, step: 0.5, unit: "mm", hint: "Tongue height (groove depth) on each side of the seam.", when: isRail },
       { kind: "range", path: "print.seam.fit", label: "Key fit", min: 0, max: 1, step: 0.05, unit: "mm", hint: "Clearance added to sockets and grooves. 0.2–0.3 mm suits most FDM printers; use 0 for a press fit." },
       { kind: "select", path: "print.base.kind", label: "Base", options: [["none", "None"], ["flat", "Flat bottom"], ["plinth", "Plinth"], ["legs", "Legs"]], hint: "For a waveguide that sits on top of a cabinet. Flat bottom: the body is filled down to a flat underside in line with the faceplate's bottom edge. Plinth: the same, limited to a central band. Legs: the plinth with a channel cut out between two legs at export (the preview shows the channel in black). All start on the bed face, so they print without supports.", get: baseKind },
-      { kind: "range", path: "print.base.offset", label: "Base below plate", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Drop the floor below the faceplate's bottom edge (0 = flush with it).", when: hasBase },
+      { kind: "range", path: "print.base.offset", label: "Base below plate", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Drop the floor below the faceplate's (or rolled lip's) bottom edge (0 = flush with it).", when: hasBase },
       { kind: "range", path: "print.base.width", label: "Base width", min: 0, max: 400, step: 1, unit: "mm", hint: "Plinth width, or the width of each leg (0 = auto: 60% of the faceplate, 20 mm per leg).", when: isPlinthOrLegs },
       { kind: "range", path: "print.base.length", label: "Base length", min: 0, max: 300, step: 1, unit: "mm", hint: "Length from the bed face towards the mouth (0 = up to the flange).", when: isPlinthOrLegs },
       { kind: "range", path: "print.base.leg_spacing", label: "Leg spacing", min: 0, max: 400, step: 1, unit: "mm", hint: "Centre distance between the legs (0 = auto: under the edges of the rear face, at most half the faceplate width).", when: isLegs },

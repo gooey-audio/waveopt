@@ -178,6 +178,31 @@ duringExport("/api/export/stl", () => {
     }
   }, 120_000);
 
+  it("exports a rolled lip whole and in halves, but not as a mould", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const design = JSON.parse(wasm.presets_json()).find((d: any) => d.name.startsWith("Free-standing round"));
+    expect(design.faceplate.style).toBe("roundover");
+    const post = (split: number | string) => POST(req(`/api/export/stl?split=${split}`, { method: "POST", body: JSON.stringify(design) }));
+
+    const whole = await post(1);
+    expect(whole.status).toBe(200);
+    const report = JSON.parse(whole.headers.get("x-print-report")!);
+    expect(report.watertight).toBe(true);
+    // No faceplate holes: the driver inserts are blind, so just the bore.
+    expect(report.genus).toBe(1);
+
+    const halves = await post(2);
+    expect(halves.status).toBe(200);
+    const parts = JSON.parse(halves.headers.get("x-print-report")!).parts;
+    expect(Object.values(parts).every((p: any) => p.valid)).toBe(true);
+
+    const mould = await post("mould");
+    expect(mould.status).toBe(422);
+    expect((await mould.json()).detail).toMatch(/flat faceplate/);
+  }, 120_000);
+
   it("quarters with each seam key, older designs without print.seam included", async () => {
     const { POST } = await import("../../api/export/stl");
     const { createRequire } = await import("node:module");
