@@ -4,7 +4,7 @@
 
 const MAX_WORKERS = 6;
 /** Budget for the dense matrices held at once across workers (f32 complex). */
-const MATRIX_BUDGET = 1.5e9;
+export const MATRIX_BUDGET = 1.5e9;
 
 export class Cancelled extends Error {
   constructor() {

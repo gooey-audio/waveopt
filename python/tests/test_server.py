@@ -82,7 +82,7 @@ def test_mesh_resolution_calculations():
 
 def test_resolution_survives_disk_cache_and_report(tmp_path, monkeypatch):
     # The pipeline test needs no external mesher or solver binary.
-    monkeypatch.setattr(geometry, "bem_mesh", lambda *args: {
+    monkeypatch.setattr(geometry, "bem_mesh", lambda *args, **kw: {
         "summary": {"triangles": 3, "symmetry": "xy", "max_edge_mm_by_tag": {"1": 10.0, "2": 2.0, "3": 50.0}},
         "mesh": {"symmetry": "xy"}, "sizing": {}, "throat_radius": 12.7,
     })
@@ -98,7 +98,7 @@ def test_resolution_survives_disk_cache_and_report(tmp_path, monkeypatch):
     assert resolution["warning"] in job.analysis["notes_bad"]
     assert sorted(r["freq"] for r in job.results) == TIERS["quick"]["freqs"]
     # A new manager must replay the warning from disk, without meshing again.
-    monkeypatch.setattr(geometry, "bem_mesh", lambda *args: pytest.fail("cached job remeshed"))
+    monkeypatch.setattr(geometry, "bem_mesh", lambda *args, **kw: pytest.fail("cached job remeshed"))
     again = JobManager({"fake": fb}, cache_dir=tmp_path).submit({}, "quick", "fake")
     assert again.cached and fb.calls == 1
     assert again.analysis["mesh_resolution"] == resolution
@@ -122,6 +122,25 @@ def test_job_runs_and_caches(tmp_path):
     wait(again)
     assert again.cached and fb.calls == 1
     assert again.analysis["score"] == job.analysis["score"]
+
+
+def test_mesh_scale_refines_and_keys_cache(tmp_path):
+    fb = FakeBackend()
+    mgr = JobManager({"fake": fb}, cache_dir=tmp_path)
+    base = mgr.submit(preset(), "quick", "fake")
+    wait(base)
+    fine = mgr.submit(preset(), "quick", "fake", mesh_scale=0.7)
+    wait(fine)
+    assert fine.state == "done" and not fine.cached and fb.calls == 2
+    assert fine.key != base.key and fine.summary()["mesh_scale"] == 0.7
+    mesh = {e["type"]: e for e in base.events}["mesh"], {e["type"]: e for e in fine.events}["mesh"]
+    assert mesh[1]["sizing"]["mouth"] == pytest.approx(0.7 * mesh[0]["sizing"]["mouth"])
+    assert mesh[1]["summary"]["triangles"] > 1.5 * mesh[0]["summary"]["triangles"]
+    for bad in (0.2, 1.5):
+        with pytest.raises(ValueError):
+            mgr.submit(preset(), "quick", "fake", mesh_scale=bad)
+    with pytest.raises(ValueError, match="parametric waveguides"):
+        geometry.check_mesh_scale({"reference": "x"}, 0.8)
 
 
 def test_server_endpoints(tmp_path, monkeypatch):

@@ -27,6 +27,9 @@ pub enum WgCommand {
         /// Override sizes: throat,mouth,baffle,rear (mm)
         #[arg(long)]
         sizes: Option<String>,
+        /// Multiply all sizes by this (0.4..=1; smaller is finer and slower)
+        #[arg(long, default_value_t = 1.0)]
+        scale: f64,
         /// Write the mesh as STL instead of JSON
         #[arg(long)]
         stl: Option<String>,
@@ -83,12 +86,12 @@ pub fn run(cmd: WgCommand) -> Result<()> {
             let d = read_design(&design)?;
             emit(serde_json::to_value(checks::instant_report(&d))?)
         }
-        WgCommand::Bem { design, tier, sizes, stl } => {
+        WgCommand::Bem { design, tier, sizes, scale, stl } => {
             let d = read_design(&design)?;
             if let Err(e) = d.validate() {
                 anyhow::bail!("invalid design: {}", e.join("; "));
             }
-            let sz = sizing(&tier, sizes.as_deref())?;
+            let sz = sizing(&tier, sizes.as_deref())?.refined(scale).map_err(anyhow::Error::msg)?;
             let m = bem_body(&d, &sz);
             if let Some(path) = stl {
                 horn_mesh::write_stl_file(&m.to_horn_mesh(), &path).map_err(|e| anyhow::anyhow!("{e}"))?;

@@ -126,6 +126,7 @@ class Job:
     tier: str
     backend: str
     key: str
+    mesh_scale: float = 1.0
     state: str = "queued"  # queued | meshing | solving | done | error | cancelled
     created: float = field(default_factory=time.time)
     events: list[dict] = field(default_factory=list)
@@ -146,6 +147,7 @@ class Job:
             "id": self.id,
             "state": self.state,
             "tier": self.tier,
+            "mesh_scale": self.mesh_scale,
             "backend": self.backend,
             "cached": self.cached,
             "error": self.error,
@@ -196,9 +198,10 @@ class JobManager:
         self._queue("vibration").put(job)
         return job
 
-    def submit(self, design: dict, tier: str, backend: str, supersede: bool = True) -> Job:
+    def submit(self, design: dict, tier: str, backend: str, supersede: bool = True, mesh_scale: float = 1.0) -> Job:
         if tier not in TIERS:
             raise ValueError(f"unknown tier {tier}")
+        mesh_scale = geometry.check_mesh_scale(design, mesh_scale)
         if backend not in self.backends:
             raise ValueError(f"unknown backend {backend}")
         kind = geometry.kind_of(design)
@@ -206,8 +209,9 @@ class JobManager:
             raise ValueError(f"tier {tier} is for {TIERS[tier].get('kind')} designs, not {kind}")
         family = getattr(self.backends[backend], "family", backend)
         what = radiation_key(design) if kind == "enclosure" else design
-        key = geometry.design_hash(what, tier, family, METRICS_VERSION, MESH_VERSION, TIERS[tier])
-        job = Job(id=uuid.uuid4().hex[:12], design=design, tier=tier, backend=backend, key=key)
+        extra = () if mesh_scale == 1.0 else (mesh_scale,)  # keeps existing cache keys valid
+        key = geometry.design_hash(what, tier, family, METRICS_VERSION, MESH_VERSION, TIERS[tier], *extra)
+        job = Job(id=uuid.uuid4().hex[:12], design=design, tier=tier, backend=backend, key=key, mesh_scale=mesh_scale)
         with self._lock:
             if supersede:
                 for other in self.jobs.values():
@@ -299,7 +303,7 @@ class JobManager:
         tier = TIERS[job.tier]
         job.state = "meshing"
         job.emit("status", stage="meshing", message="Meshing BEM body…")
-        bem = geometry.bem_mesh(job.design, tier["mesh"])
+        bem = geometry.bem_mesh(job.design, tier["mesh"], scale=job.mesh_scale)
         bem["summary"]["resolution"] = mesh_resolution(bem["summary"], max(tier["freqs"]))
         job.emit("mesh", summary=bem["summary"], sizing=bem["sizing"])
         backend = self.backends[job.backend]

@@ -74,12 +74,12 @@ pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue
 /// The BEM body that the solver sees (reduced by symmetry), with the
 /// `bem_problem` fields (depth, throat/source radii, sizing) except the mesh.
 #[wasm_bindgen]
-pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
+pub fn bem_mesh(design_json: &str, tier: &str, scale: f64) -> Result<MeshBuffers, JsValue> {
     let d = parse(design_json)?;
     if let Err(e) = d.validate() {
         return Err(JsValue::from_str(&e.join("; ")));
     }
-    let sizing = MeshSizing::by_name(tier).unwrap_or_else(MeshSizing::quick);
+    let sizing = MeshSizing::by_name(tier).unwrap_or_else(MeshSizing::quick).refined(scale).map_err(|e| JsValue::from_str(&e))?;
     let m = bem_body(&d, &sizing);
     Ok(buffers(
         &m,
@@ -96,12 +96,15 @@ pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
 /// The BEM body with depth, throat/source radii and sizing (JSON, mm, f64
 /// vertices): the same payload as `horn-cli wg bem`, for the browser solver.
 #[wasm_bindgen]
-pub fn bem_problem(design_json: &str, tier: &str) -> Result<String, JsValue> {
+pub fn bem_problem(design_json: &str, tier: &str, scale: f64) -> Result<String, JsValue> {
     let d = parse(design_json)?;
     if let Err(e) = d.validate() {
         return Err(JsValue::from_str(&format!("invalid design: {}", e.join("; "))));
     }
-    let sizing = MeshSizing::by_name(tier).ok_or_else(|| JsValue::from_str(&format!("unknown tier {tier}")))?;
+    let sizing = MeshSizing::by_name(tier)
+        .ok_or_else(|| JsValue::from_str(&format!("unknown tier {tier}")))?
+        .refined(scale)
+        .map_err(|e| JsValue::from_str(&e))?;
     let m = bem_body(&d, &sizing);
     Ok(horn_mesh::waveguide_mesh::bem_payload(&d, &sizing, &m).to_string())
 }

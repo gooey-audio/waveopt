@@ -80,9 +80,26 @@ def check(design: dict) -> dict:
     return _run(["check", "-"], design)  # type: ignore[return-value]
 
 
-def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None) -> dict:
+#: Smallest BEM mesh scale (horn-mesh `MIN_BEM_SCALE`).
+MIN_MESH_SCALE = 0.4
+
+
+def check_mesh_scale(design: dict, scale: float) -> float:
+    """Validate a BEM mesh scale (element sizes × scale); parametric waveguides only."""
     from . import references
 
+    scale = float(scale)
+    if not MIN_MESH_SCALE <= scale <= 1.0:
+        raise ValueError(f"mesh scale {scale:g} outside {MIN_MESH_SCALE:g}..1")
+    if scale != 1.0 and (is_enclosure(design) or references.is_reference(design)):
+        raise ValueError("mesh scale applies to parametric waveguides only")
+    return scale
+
+
+def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None, scale: float = 1.0) -> dict:
+    from . import references
+
+    check_mesh_scale(design, scale)
     if is_enclosure(design):
         from . import cabinet
 
@@ -92,6 +109,8 @@ def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None
     args = ["bem", "-", "--tier", tier]
     if sizes:
         args += ["--sizes", ",".join(str(s) for s in sizes)]
+    if scale != 1.0:
+        args += ["--scale", str(scale)]
     return _run(args, design)  # type: ignore[return-value]
 
 

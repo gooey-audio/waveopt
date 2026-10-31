@@ -76,7 +76,19 @@ impl MeshSizing {
     pub fn scaled(self, k: f64) -> Self {
         Self { throat: self.throat * k, mouth: self.mouth * k, baffle: self.baffle * k, rear: self.rear * k }
     }
+
+    /// Finer BEM mesh: all sizes times `scale` in [`MIN_BEM_SCALE`, 1].
+    /// Unknowns grow ~1/scale², dense-solver memory ~1/scale⁴, time ~1/scale⁶.
+    pub fn refined(self, scale: f64) -> Result<Self, String> {
+        if !(MIN_BEM_SCALE..=1.0).contains(&scale) {
+            return Err(format!("mesh scale {scale} outside {MIN_BEM_SCALE}..=1"));
+        }
+        Ok(self.scaled(scale))
+    }
 }
+
+/// Smallest accepted BEM mesh scale (≈6× the unknowns, ≈240× the solve time).
+pub const MIN_BEM_SCALE: f64 = 0.4;
 
 /// A tagged triangle mesh in millimetres.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1510,6 +1522,23 @@ mod tests {
         assert_eq!(summary.max_edge_mm_by_tag[&TAG_HORN], 160f64.sqrt());
         assert_eq!(summary.max_edge_mm_by_tag[&TAG_SOURCE], 5.0);
         assert_eq!(summary.max_edge_mm, summary.max_edge_mm_by_tag[&TAG_HORN]);
+    }
+
+    #[test]
+    fn refined_bem_meshes_are_finer_and_closed() {
+        assert!(MeshSizing::full().refined(0.3).is_err());
+        assert!(MeshSizing::full().refined(1.1).is_err());
+        assert!(MeshSizing::full().refined(f64::NAN).is_err());
+        for d in presets::all() {
+            let base = bem_body(&d, &MeshSizing::full());
+            let fine = bem_body(&d, &MeshSizing::full().refined(0.7).unwrap());
+            assert!(fine.edge_report().is_closed(), "{}: {:?}", d.name, fine.edge_report());
+            assert!(fine.signed_volume() > 0.0, "{}", d.name);
+            assert!(fine.triangles.len() as f64 > 1.5 * base.triangles.len() as f64, "{}", d.name);
+            // Only the horn: some baffle/box edges are set by features, not the target size.
+            let horn = |m: &TaggedMesh| bem_summary(m).max_edge_mm_by_tag[&TAG_HORN];
+            assert!(horn(&fine) < horn(&base), "{}", d.name);
+        }
     }
 
     #[test]
