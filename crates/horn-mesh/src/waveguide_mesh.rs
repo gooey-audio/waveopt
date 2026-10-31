@@ -983,6 +983,34 @@ pub struct PrintReport {
 }
 
 /// Watertight printable solid (full model, no symmetry reduction).
+/// Dummy of the compression driver for the 3D view only: a closed cylinder
+/// (`print.driver.body_diameter` x `body_length`) behind the rear plate on
+/// the horn axis. Never printed or simulated.
+pub fn driver_dummy(d: &WaveguideDesign) -> TaggedMesh {
+    const N: u32 = 64;
+    let drv = &d.print.driver;
+    let r = 0.5 * drv.body_diameter.max(1.0);
+    let z0 = -d.rear_thickness();
+    let z1 = z0 - drv.body_length.max(1.0);
+    let mut vertices = vec![[0.0, 0.0, z0], [0.0, 0.0, z1]];
+    for i in 0..N {
+        let t = 2.0 * PI * i as f64 / N as f64;
+        vertices.push([r * t.cos(), r * t.sin(), z0]);
+        vertices.push([r * t.cos(), r * t.sin(), z1]);
+    }
+    let mut triangles = Vec::new();
+    for i in 0..N {
+        let j = (i + 1) % N;
+        let (a0, a1, b0, b1) = (2 + 2 * i, 3 + 2 * i, 2 + 2 * j, 3 + 2 * j);
+        triangles.push([0, b0, a0]);
+        triangles.push([1, a1, b1]);
+        triangles.push([a0, b0, b1]);
+        triangles.push([a0, b1, a1]);
+    }
+    let tags = vec![TAG_ENCLOSURE; triangles.len()];
+    TaggedMesh { vertices, triangles, tags, symmetry: Symmetry::Off }
+}
+
 pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let s = HornSurface::new(d);
     let range = ThetaRange::full();

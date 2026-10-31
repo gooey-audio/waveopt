@@ -5,7 +5,7 @@
 
 use horn_geometry::enclosure::{drivers, presets as box_presets, EnclosureDesign};
 use horn_geometry::waveguide::{checks, lip::Lip, presets, shapes, HornSurface, WaveguideDesign};
-use horn_mesh::waveguide_mesh::{bem_body, print_body, MeshSizing, TaggedMesh};
+use horn_mesh::waveguide_mesh::{bem_body, driver_dummy, print_body, MeshSizing, TaggedMesh};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
 
@@ -69,6 +69,13 @@ pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue
     }
     let p = print_body(&d, &MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)));
     Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets })))
+}
+
+/// Compression-driver dummy (cylinder behind the rear plate) for the 3D view.
+#[wasm_bindgen]
+pub fn driver_mesh(design_json: &str) -> Result<MeshBuffers, JsValue> {
+    let d = parse(design_json)?;
+    Ok(buffers(&driver_dummy(&d), json!({})))
 }
 
 /// The BEM body that the solver sees (reduced by symmetry), with the
