@@ -31,6 +31,7 @@ import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type F
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
+import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
 import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
 import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "./bem/setup";
@@ -173,43 +174,57 @@ interface Bound {
 }
 const bound: Bound[] = [];
 
+/** The unit a field converts through (none for datasheet values kept metric). */
+const convUnit = (f: { unit?: string; fixedUnit?: boolean }) => (f.fixedUnit ? "" : (f.unit ?? ""));
+const shownUnit = (f: { unit?: string; fixedUnit?: boolean }) => (f.unit ? (f.fixedUnit ? f.unit : unitLabel(f.unit)) : "");
+
 function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) => void): Bound {
   const row = document.createElement("div");
   row.className = `param ${field.kind}`;
   const lab = document.createElement("label");
   lab.textContent = field.label;
   lab.title = field.hint;
+  const unit = field.kind === "range" ? shownUnit(field) : "";
+  if (unit) {
+    const us = document.createElement("span");
+    us.className = "unit";
+    us.textContent = unit;
+    lab.appendChild(us);
+  }
   row.appendChild(lab);
   const b: Bound = { field, path, row, inputs: [] };
   if (field.kind === "range") {
-    const log = !!field.log && field.min > 0;
+    // Bounds and steps in the display units; values are stored metric.
+    const cu = convUnit(field);
+    const r = dispRange({ ...field, unit: cu });
+    const log = !!field.log && r.min > 0;
     const num = document.createElement("input");
     num.type = "number";
-    num.min = String(field.min);
-    num.max = String(field.max);
-    num.step = String(field.step);
-    num.title = field.hint + (field.unit ? ` (${field.unit})` : "");
+    num.min = String(r.min);
+    num.max = String(r.max);
+    num.step = String(r.step);
+    num.title = field.hint + (unit ? ` (${unit})` : "");
     const rng = document.createElement("input");
     rng.type = "range";
-    rng.min = log ? "0" : String(field.min);
-    rng.max = log ? String(LOG_STEPS) : String(field.max);
-    rng.step = log ? "1" : String(field.step);
+    rng.min = log ? "0" : String(r.min);
+    rng.max = log ? String(LOG_STEPS) : String(r.max);
+    rng.step = log ? "1" : String(r.step);
     rng.title = field.hint;
     const parse = (s: string) => (field.int ? Math.round(+s) : +s);
-    const fromSlider = (s: string) => {
+    const toSlider = (s: string) => {
       if (!log) return parse(s);
-      const v = field.min * (field.max / field.min) ** (+s / LOG_STEPS);
-      return +(Math.round(v / field.step) * field.step).toFixed(6);
+      const v = r.min * (r.max / r.min) ** (+s / LOG_STEPS);
+      return +(Math.round(v / r.step) * r.step).toFixed(6);
     };
+    const fromSlider = (s: string) => fromDisp(toSlider(s), cu);
     rng.addEventListener("input", () => {
-      const v = fromSlider(rng.value);
-      num.value = String(v);
-      onSet(v, false);
+      num.value = String(toSlider(rng.value));
+      onSet(fromSlider(rng.value), false);
     });
     rng.addEventListener("change", () => onSet(fromSlider(rng.value), true));
     num.addEventListener("change", () => {
       const v = parse(num.value);
-      if (Number.isFinite(v)) onSet(v, true);
+      if (Number.isFinite(v)) onSet(fromDisp(v, cu), true);
     });
     row.append(num, rng);
     b.inputs = [num, rng];
@@ -459,8 +474,9 @@ function buildCreases() {
   syncInputs();
 }
 
-/** Draw the solids cut at export (the channel between the legs) in dark, like the holes. */
-function withCuts(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[]): MeshData {
+/** Append closed solids to the preview mesh with one tag: the solids cut at export (the
+ * channel between the legs) in dark, the cradle stand in wood, steel brackets in grey. */
+function withExtras(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[], tag: number): MeshData {
   if (!legs.length) return mesh;
   const nv = legs.reduce((n, l) => n + l.vertices.length, 0);
   const nt = legs.reduce((n, l) => n + l.triangles.length, 0);
@@ -476,7 +492,7 @@ function withCuts(mesh: MeshData, legs: { vertices: number[][]; triangles: numbe
     for (const tri of l.triangles) {
       indices.set([tri[0] + v, tri[1] + v, tri[2] + v], at);
       at += 3;
-      tags[t++] = 8; // cut
+      tags[t++] = tag;
     }
     v += l.vertices.length;
   }
@@ -490,10 +506,13 @@ function syncInputs() {
     const v = getField(design, f, b.path);
     b.row.hidden = f.when ? !f.when(design) : false;
     if (f.kind === "range") {
-      const s = v == null ? "" : String(+(+v).toFixed(f.digits ?? 4));
-      const log = !!f.log && f.min > 0;
+      const cu = convUnit(f);
+      const r = dispRange({ ...f, unit: cu });
+      const dv = v == null ? null : toDisp(+v, cu);
+      const s = dv == null ? "" : String(+dv.toFixed(dispDigits(cu, f.digits ?? 4)));
+      const log = !!f.log && r.min > 0;
       for (const inp of b.inputs) {
-        if (inp.type === "range" && log) inp.value = v == null ? "0" : String(Math.round((LOG_STEPS * Math.log(Math.max(f.min, Math.min(f.max, +v)) / f.min)) / Math.log(f.max / f.min)));
+        if (inp.type === "range" && log) inp.value = dv == null ? "0" : String(Math.round((LOG_STEPS * Math.log(Math.max(r.min, Math.min(r.max, dv)) / r.min)) / Math.log(r.max / r.min)));
         else if (document.activeElement !== inp || inp.type === "range") inp.value = s;
       }
     } else if (f.kind === "select" && b.select) {
@@ -501,7 +520,8 @@ function syncInputs() {
     } else if (f.kind === "toggle") {
       b.inputs[0].checked = !!v;
     } else if (f.kind === "readout" && b.output) {
-      b.output.textContent = v == null || !Number.isFinite(+v) ? "–" : `${(+v).toFixed(f.digits ?? 1)}${f.unit ? ` ${f.unit}` : ""}`;
+      const cu = convUnit(f);
+      b.output.textContent = v == null || !Number.isFinite(+v) ? "–" : `${toDisp(+v, cu).toFixed(dispDigits(cu, f.digits ?? 1))}${f.unit ? ` ${shownUnit(f)}` : ""}`;
     }
   }
   ($("design-name") as HTMLInputElement).value = design.name ?? "";
@@ -714,7 +734,7 @@ function updateBemUi() {
   }
 }
 
-function render(fine: boolean) {
+function render(fine: boolean, redraw = false) {
   updateBemUi();
   if (kind() === "enclosure") {
     renderBox(fine);
@@ -745,8 +765,13 @@ function render(fine: boolean) {
       const detail = fine && !dragging ? 1 : 2.4;
       const m = print_mesh(json, detail);
       const info = JSON.parse(m.info);
-      viewer.show(withCuts({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? []), info.holes);
-      results.renderPrint(info.report);
+      let mesh: MeshData = withExtras({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? [], 8);
+      for (const part of info.parts ?? []) mesh = withExtras(mesh, part.solids, 9);
+      if (info.brackets) mesh = withExtras(mesh, info.brackets.preview, 30);
+      // Stand screw holes are vertical solids: draw them like the other cuts.
+      for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
+      viewer.show(mesh, info.holes);
+      results.renderPrint(info.report, info.brackets?.svg);
       $("mesh-info").textContent = `${(m.indices.length / 3).toLocaleString()} tris · ${(performance.now() - t0).toFixed(0)} ms`;
       m.free();
       clearTimeout(fineTimer);
@@ -776,7 +801,7 @@ function render(fine: boolean) {
   } catch (e: any) {
     results.renderChecks(null, String(e));
   }
-  if (fine) results.designChanged();
+  if (fine && !redraw) results.designChanged();
 }
 
 // -------------------------------------------------------------------- boot
@@ -973,6 +998,16 @@ async function main() {
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#kind-mode button"))) {
     b.addEventListener("click", () => switchKind(b.dataset.kind as Kind));
   }
+  const unitButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("#units button"));
+  const syncUnitButtons = () => unitButtons.forEach((b) => b.classList.toggle("on", b.dataset.units === getUnits()));
+  syncUnitButtons();
+  for (const b of unitButtons) b.addEventListener("click", () => setUnits(b.dataset.units as Units));
+  onUnitsChange(() => {
+    syncUnitButtons();
+    buildParams();
+    // Redraw only: a unit change is not a design change, so no auto-simulate.
+    render(true, true);
+  });
   presetSel.addEventListener("change", () => {
     if (presetSel.value === "") return;
     if (presetSel.value.startsWith("ref:")) {
@@ -1075,10 +1110,9 @@ async function main() {
       await loadReferences();
       fillPresets();
       openReference(entry.id, entry.name);
-      const [w, hh, d] = entry.size_mm.map((v) => v.toFixed(0));
       const sym = { xy: "quarter model", x: "half model", off: "full model" }[entry.symmetry];
       const notes = entry.notes.length ? ` · ${entry.notes.join("; ")}` : "";
-      toast(`Imported ${entry.name}: ${w}×${hh}×${d} mm · throat Ø${(2 * entry.throat_radius).toFixed(1)} mm · ${sym}${notes}`, 7000);
+      toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · throat Ø${fmtLen(2 * entry.throat_radius, 1)} · ${sym}${notes}`, 7000);
     },
   });
   $("import-mesh").addEventListener("click", () => {
@@ -1131,18 +1165,24 @@ async function main() {
       const stem = (design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould" }[split]}.zip`;
+      // A stand or brackets turn a single STL into a kit zip: trust the server's file name.
+      const named = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
+      a.download = named ?? (split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould" }[split]}.zip`);
       a.click();
       URL.revokeObjectURL(a.href);
-      const mm = (s?: number[]) => s?.map((v) => v.toFixed(0)).join("×");
+      const size = (s?: number[]) => fmtSize(s, 0, "×");
+      const extras = [
+        rep.extras?.stand ? ` · + stand ${size(rep.extras.stand.size_mm)}` : "",
+        rep.extras?.brackets ? ` · + ${rep.extras.brackets.patterns.length} steel bracket drawings (SVG, DXF)` : "",
+      ].join("");
       if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
-        toast(`STL ready: ${mm(rep.size_mm)} mm · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}`, 6000);
+        toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
       } else if (split === "mould") {
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
         const stuck = Object.entries(rep.release ?? {})
           .filter(([, r]: [string, any]) => r.locked)
-          .map(([n, r]: [string, any]) => `${n} ${r.undercut_cm3_per_mm.toFixed(1)} cm³/mm`);
+          .map(([n, r]: [string, any]) => `${n} ${fmtQty(r.undercut_cm3_per_mm, "cm³/mm", 1)}`);
         const fit = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false) ? "" : " · some parts are too big for the bed";
         const warn = stuck.length ? ` · undercut (must flex): ${stuck.join(", ")}` : " · all parts slide straight off";
         toast(
@@ -1156,7 +1196,7 @@ async function main() {
         const same = rep.c4 ? " · identical quarters" : "";
         const n = rep.pins?.count ?? 0;
         const keys = rep.pins?.key === "rail" ? `${rep.rails ?? 0} rails${n ? ` + ${n} pegs` : ""}` : `${n} ${rep.pins?.key === "dowels" ? "dowel sockets" : "pegs"}`;
-        toast(`${parts.length} parts ready (zip): largest ${mm(largest.size_mm)} mm · ${keys} · ${fit}${same}`, 7000);
+        toast(`${parts.length} parts ready (zip): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
       }
     } catch (e: any) {
       toast(`Export failed: ${e.message}`);

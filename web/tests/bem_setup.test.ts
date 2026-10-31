@@ -6,10 +6,12 @@ import initGeom, { bem_mesh, bem_problem, presets_json } from "../src/pkg/horn_w
 import initBem, { Solver } from "../src/pkg-bem/horn_bem_wasm";
 import { ARC_DISTANCE_M, bemProblem } from "../src/bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "../src/bem/setup";
+import { fmtDist, setUnits } from "../src/units";
 
 await initGeom({ module_or_path: readFileSync(new URL("../src/pkg/horn_wasm_bg.wasm", import.meta.url)) });
 await initBem({ module_or_path: readFileSync(new URL("../src/pkg-bem/horn_bem_wasm_bg.wasm", import.meta.url)) });
 const presets: any[] = JSON.parse(presets_json());
+setUnits("mm");
 
 function setupFor(design: any, tier: string) {
   const m = bem_mesh(JSON.stringify(design), tier);
@@ -26,8 +28,9 @@ describe("bemSetup", () => {
     d.mount.mode = "baffle";
     const { info, rows } = setupFor(d, "quick");
     expect(info.depth).toBe(d.depth);
-    expect(rows["Baffle"]).toContain(`${d.mount.baffle_width} mm`);
-    expect(rows["Distance"]).toBe(`${ARC_DISTANCE_M} m`);
+    expect(rows["Baffle"]).toBe(`${d.mount.baffle_width} × ${d.mount.baffle_height} mm`);
+    expect(rows["Distance"]).toBe(fmtDist(ARC_DISTANCE_M));
+    expect(rows["Distance"]).toBe("2.00 m");
     expect(rows["Horizontal arc"]).toContain("XZ plane");
     expect(rows["Points"]).toBe("146 (73 per arc)");
     expect(rows["Triangles"]).toContain(info.summary.triangles.toLocaleString());

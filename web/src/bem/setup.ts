@@ -5,6 +5,7 @@
 import { fmtHz } from "../charts";
 import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, tagName } from "./pipeline";
 import { RHO_C } from "./metrics";
+import { fmtArea, fmtDist, fmtLen, fmtSize } from "../units";
 
 /** horn-wasm `bem_mesh` info (mm). */
 export interface BemMeshInfo {
@@ -21,7 +22,7 @@ export interface SetupSection {
   rows: SetupRow[];
 }
 
-const mm = (x: number) => `${+x.toFixed(1)} mm`;
+const mm = (x: number) => fmtLen(x, 1);
 
 const MODEL: Record<string, [string, string]> = {
   off: ["Full model", "no mirror planes"],
@@ -41,7 +42,7 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string): SetupSec
       ]
     : [
         ["Mounting", "Flush in a closed box", "The waveguide sits in the front baffle of a rigid closed box; the box radiates into full space (4π)."],
-        ["Baffle", `${mm(m.baffle_width)} × ${mm(m.baffle_height)}`],
+        ["Baffle", fmtSize([m.baffle_width, m.baffle_height])],
         ["Box depth", mm(m.box_depth)],
         ["Edge radius", mm(m.edge_radius)],
         ["Axis above centre", mm(m.axis_offset_y)],
@@ -57,7 +58,7 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string): SetupSec
     ["Triangles", `${s.triangles.toLocaleString()} (= unknowns) · ${s.source_triangles} on the source`],
     ...res.tags.map((r: any): SetupRow => [
       `Longest edge · ${r.name}`,
-      `${r.max_edge_mm.toFixed(1)} mm → 6/λ up to ${fmtHz(r.guideline_frequency_hz)} Hz${r.underresolved ? " ⚠" : ""}`,
+      `${mm(r.max_edge_mm)} → 6/λ up to ${fmtHz(r.guideline_frequency_hz)} Hz${r.underresolved ? " ⚠" : ""}`,
       "Conservative 6 elements per wavelength guideline, not a validated accuracy limit.",
     ]),
   ];
@@ -67,13 +68,13 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string): SetupSec
   const source: SetupRow[] = [
     [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * info.source_radius)}, recessed in the throat` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)`],
     ["Velocity", `${SOURCE_VELOCITY} m/s normal, in phase`],
-    ["Driven area", `${(area * 1e4).toFixed(2)} cm²`, "Normalises the throat impedance (ρc·S)."],
+    ["Driven area", fmtArea(area * 1e4, 2), "Normalises the throat impedance (ρc·S)."],
   ];
 
   const ang = arcAngles(t.step);
   const obs: SetupRow[] = [
     ["Reference", `Mouth-plane centre (z = ${mm(info.depth)} from the throat)`, "Angles are measured about this point; 0° is on the horn axis."],
-    ["Distance", `${ARC_DISTANCE_M} m`, "Every point sits on a sphere of this radius; SPL is computed at this distance."],
+    ["Distance", fmtDist(ARC_DISTANCE_M), "Every point sits on a sphere of this radius; SPL is computed at this distance."],
     ["Horizontal arc", `XZ plane, ${ang[0]}° … ${ang[ang.length - 1]}° every ${t.step}°`],
     ["Vertical arc", `YZ plane, ${ang[0]}° … ${ang[ang.length - 1]}° every ${t.step}°`],
     ["Points", `${2 * ang.length} (${ang.length} per arc)`],

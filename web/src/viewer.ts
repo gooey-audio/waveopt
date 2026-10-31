@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { finishById, finishColor, loadFinish, valueNoise, type FinishState } from "./finish";
+import { fmtDist } from "./units";
 
 export interface MeshData {
   positions: Float32Array;
@@ -31,10 +32,13 @@ const TAG_COLORS: Record<number, number> = {
   6: 0x2f6fbf, // cone (enclosure preview)
   7: 0xd95926, // port / passive radiator (enclosure preview)
   8: 0x141414, // solid cut at export (channel between the legs)
+  9: 0xc89a64, // cradle stand (separate part)
+  30: 0x6f7780, // steel bracket (preview only)
 };
 
 /** Colour for a tag; cabinet BEM meshes use 10+i for cones, 20+j for ports. */
 export function tagColor(tag: number): number {
+  if (tag in TAG_COLORS && (tag < 10 || tag >= 30)) return TAG_COLORS[tag];
   if (tag >= 10 && tag < 20) return TAG_COLORS[6];
   if (tag >= 20 && tag < 30) return TAG_COLORS[7];
   return TAG_COLORS[tag] ?? 0xcccccc;
@@ -152,7 +156,7 @@ function bemSceneGroup(scene: BemScene, box: THREE.Box3, mirror: string, mics: b
       }
     }
   }
-  const t = textSprite(`${+(R / 1000).toFixed(2)} m`, "#c3c2b7", label);
+  const t = textSprite(fmtDist(R / 1000), "#c3c2b7", label);
   t.position.set(0, 0, scene.depth + 0.5 * R).add(new THREE.Vector3(label, label, 0));
   g.add(t);
   return g;

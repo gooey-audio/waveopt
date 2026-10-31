@@ -11,7 +11,7 @@
 
 import { zipSync } from "fflate";
 import type { CrossSection, Manifold, Mat4 } from "manifold-3d";
-import { type M3D, buildSolid, stlBytes } from "./print.js";
+import { type M3D, buildSolid, extraFiles, stlBytes } from "./print.js";
 
 type Seam = "x" | "y";
 type Vec3 = [number, number, number];
@@ -795,6 +795,8 @@ export function exportParts(M: M3D, design: any, parts: number, stem: string): P
     partReports[name] = partReport(m, bed);
   }
   for (const [, m] of pieces) m.delete();
+  const extra = extraFiles(M, info, stem);
+  Object.assign(files, extra.files);
 
   const pins: Record<string, any> = {
     key: s.key,
@@ -816,6 +818,7 @@ export function exportParts(M: M3D, design: any, parts: number, stem: string): P
       pins,
       rails: seams.reduce((n, x) => n + keys.rails[x].length, 0),
       parts: partReports,
+      ...(Object.keys(extra.reports).length ? { extras: extra.reports } : {}),
     },
   };
 }

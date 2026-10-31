@@ -3,6 +3,7 @@
 
 import type { LemResponse } from "./lem";
 import type { Design } from "./params";
+import { fmtLen, fmtSize, fmtVol } from "./units";
 
 const NS = "http://www.w3.org/2000/svg";
 const INK2 = "#c3c2b7";
@@ -103,7 +104,7 @@ export class BoxSketch {
       if (rear) e.appendChild(el("title")).textContent = "On the rear panel (seen through)";
       this.grab(e, ["cabinet.port_x", "cabinet.port_y"], [c.port_x ?? 0, c.port_y], scale);
     }
-    el("text", { x: X(0), y: Y(-c.height / 2) + 14, fill: MUTED, "font-size": 11, "text-anchor": "middle" }, svg).textContent = `${c.width.toFixed(0)} × ${c.height.toFixed(0)} mm`;
+    el("text", { x: X(0), y: Y(-c.height / 2) + 14, fill: MUTED, "font-size": 11, "text-anchor": "middle" }, svg).textContent = fmtSize([c.width, c.height]);
   }
 
   private side(host: HTMLElement, d: Design, lem: LemResponse | null) {
@@ -128,13 +129,13 @@ export class BoxSketch {
       const z1 = rear ? -c.depth + len : -len;
       const over = len > c.depth - 2 * wall;
       el("rect", { x: Math.min(Z(z0), Z(z1)), y: Y(c.port_y + h / 2), width: Math.abs(len) * scale, height: h * scale, fill: "rgba(217,89,38,0.18)", stroke: over ? "#d03b3b" : PORT, "stroke-width": 1.5 }, svg);
-      el("text", { x: (Z(z0) + Z(z1)) / 2, y: Y(c.port_y - h / 2) + 13, fill: over ? "#ec835a" : INK2, "font-size": 11, "text-anchor": "middle" }, svg).textContent = `port ${len.toFixed(0)} mm${over ? " · too long" : ""}`;
+      el("text", { x: (Z(z0) + Z(z1)) / 2, y: Y(c.port_y - h / 2) + 13, fill: over ? "#ec835a" : INK2, "font-size": 11, "text-anchor": "middle" }, svg).textContent = `port ${fmtLen(len)}${over ? " · too long" : ""}`;
     } else if (d.box.type === "passive_radiator" && ps.length) {
       const z = rear ? -c.depth : 0;
       const h = ps[0].h;
       el("rect", { x: Z(z) - 4, y: Y(c.port_y + h / 2), width: 8, height: h * scale, fill: "rgba(217,89,38,0.3)", stroke: PORT }, svg);
     }
-    el("text", { x: Z(-c.depth / 2), y: Y(-c.height / 2) + 14, fill: MUTED, "font-size": 11, "text-anchor": "middle" }, svg).textContent = `depth ${c.depth.toFixed(0)} mm`;
+    el("text", { x: Z(-c.depth / 2), y: Y(-c.height / 2) + 14, fill: MUTED, "font-size": 11, "text-anchor": "middle" }, svg).textContent = `depth ${fmtLen(c.depth)}`;
   }
 
   private info(host: HTMLElement, d: Design, lem: LemResponse | null) {
@@ -155,16 +156,16 @@ export class BoxSketch {
     };
     const c = d.cabinet, t2 = 2 * (c.wall ?? 18);
     const inner = Math.max(0, ((c.width - t2) * (c.height - t2) * (c.depth - t2)) / 1e6);
-    add("Cabinet inside", `${inner.toFixed(1)} L`, "Internal volume from the outside size and wall thickness");
+    add("Cabinet inside", fmtVol(inner), "Internal volume from the outside size and wall thickness");
     if (d.box.type !== "infinite_baffle") {
       const disp = +(d.box.displacement ?? 0);
       const port = Math.max(0, inner - disp - +d.box.vb);
-      add("Net volume Vb", `${(+d.box.vb).toFixed(1)} L`, `${inner.toFixed(2)} L inside − ${port.toFixed(2)} L port − ${disp.toFixed(2)} L displacement`);
+      add("Net volume Vb", fmtVol(+d.box.vb), `${fmtVol(inner, 2)} inside − ${fmtVol(port, 2)} port − ${fmtVol(disp, 2)} displacement`);
     }
     if (lem) {
       const r = lem.derived;
       if (r.fb != null) add(d.box.type === "passive_radiator" ? "Tuning Fb" : "Port tuning Fb", `${r.fb.toFixed(1)} Hz`);
-      if (r.port_length != null) add("Port length", `${r.port_length.toFixed(0)} mm`);
+      if (r.port_length != null) add("Port length", fmtLen(r.port_length));
       if (r.fc != null) add("Fc / Qtc", `${r.fc.toFixed(1)} Hz / ${r.qtc!.toFixed(2)}`);
       add("Baffle step (≈)", `${(115 / (Math.min(c.width, c.height) / 1000)).toFixed(0)} Hz`, "Rule of thumb f ≈ 115 / baffle width (m); Simulate for the real shape");
     }

@@ -9,6 +9,8 @@ const browser=await chromium.launch({executablePath:process.env.CHROME ?? "/Appl
   args:["--use-gl=angle","--use-angle=swiftshader","--enable-unsafe-swiftshader","--no-sandbox"]});
 try {
   const page=await browser.newPage({viewport:{width:1680,height:1100}});
+  // The checks below type and read metric values; the studio defaults to inches.
+  await page.addInitScript(() => localStorage.setItem("waveopt.units", "mm"));
   const errors=[];page.on("pageerror",e=>errors.push(String(e)));
   await page.goto(`${process.argv[2] ?? "http://127.0.0.1:8876/studio"}?mode=enclosure`);
   await page.waitForFunction(()=>window.__studio?.lem?.derived);

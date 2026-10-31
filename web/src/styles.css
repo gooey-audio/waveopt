@@ -266,6 +266,12 @@ input:focus-visible {
   text-overflow: ellipsis;
 }
 
+.param label .unit {
+  margin-left: 5px;
+  color: var(--text-muted);
+  font-size: 0.9em;
+}
+
 .param input[type="number"] {
   width: 74px;
   background: var(--surface-2);
