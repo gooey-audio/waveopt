@@ -9,7 +9,7 @@ export function GET(): Response {
     ok: true,
     hosted: true,
     // "export" = STL export (api/export/stl.ts): whole body, halves,
-    // quarters and the TPU casting mould. Cabinet BEM still needs the local
+    // quarters and the TPU casting mould (halves or quadrants). Cabinet BEM still needs the local
     // studio server.
     features: designs ? ["export", "designs"] : ["export"],
     notes: designs ? {} : { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" },

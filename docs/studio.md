@@ -103,7 +103,8 @@ from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node 
 mounting holes cut with `manifold3d`, and for `split=2|4` the seam cuts and seam keys of
 `split.py`, zipped. Pin counts, part sizes and part volumes match a local export. `split=mould`
 zips a TPU concrete-casting mould (a core and two bolted halves; see [tpu-mould.md](tpu-mould.md)),
-built by `api/_lib/mould.ts` here and `mould.py` locally.
+and `split=mould4` the same mould in quadrants (four core quarters and four bolted quadrants) for
+smaller beds, built by `api/_lib/mould.ts` here and `mould.py` locally.
 
 **Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
@@ -419,7 +420,7 @@ Measuring both in the same box tests whether the BEM tracks size. In the Full so
 
 ### TPU concrete-casting mould
 
-Export → **TPU mould (concrete)** prints the negative directly in TPU instead of pouring silicone: a core and two bolted halves that cast the whole body in concrete, mouth down. [tpu-mould.md](tpu-mould.md) covers the parts, printing, the pour and the release check.
+Export → **TPU mould – halves** prints the negative directly in TPU instead of pouring silicone: a core and two bolted halves that cast the whole body in concrete, mouth down. **TPU mould – quadrants** cuts the same mould on both seams into four core quarters and four bolted quadrants, about a quarter of the footprint each, that print without supports. `waveopt-studio export design --split mould|mould4` writes the same zips. [tpu-mould.md](tpu-mould.md) covers the parts, printing, the pour and the release check.
 
 ### Simple silicone mould for a C4 quadrant
 

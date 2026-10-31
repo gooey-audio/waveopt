@@ -241,19 +241,19 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     @app.post("/api/export/stl")
     def export_stl(
         design: dict = Body(...),
-        split: str = Query("1", description="1 = whole body; 2 = halves, 4 = quarters, mould = TPU casting mould (zip)"),
+        split: str = Query("1", description="1 = whole body; 2 = halves, 4 = quarters, mould / mould4 = TPU casting mould in halves / quadrants (zip)"),
     ):
         _no_enclosure(design, "STL export")
-        if split not in ("1", "2", "4", "mould"):
-            raise HTTPException(422, "split must be 1, 2, 4 or mould")
+        if split not in ("1", "2", "4", "mould", "mould4"):
+            raise HTTPException(422, "split must be 1, 2, 4, mould or mould4")
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
         try:
             if split == "1":
                 data, report = export.export_stl(design, "preview", stem=name)
-            elif split == "mould":
+            elif split in ("mould", "mould4"):
                 from . import mould
 
-                data, report = mould.export_mould(design, "preview", stem=name)
+                data, report = mould.export_mould(design, "preview", stem=name, split=4 if split == "mould4" else 2)
             else:
                 from . import split as splitter
 
@@ -265,7 +265,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         elif split == "1":
             media, filename = "model/stl", f"{name}.stl"
         else:
-            kit = {"2": "halves", "4": "quarters", "mould": "tpu-mould"}[split]
+            kit = {"2": "halves", "4": "quarters", "mould": "tpu-mould", "mould4": "tpu-mould-quadrants"}[split]
             media, filename = "application/zip", f"{name}-{kit}.zip"
         return Response(
             data,

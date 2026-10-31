@@ -2,7 +2,7 @@
 
 Silicone mould rubber costs about $250 a gallon. You can skip it by printing the **negative** straight in flexible TPU, bolting it together and pouring concrete into it. TPU is cheap and tough, and it peels off a cast. The mould is ready for the next pour as soon as the cast is out.
 
-In the Studio, pick **TPU mould (concrete)** next to **Export STL**. The mould parts on the flat faceplate front, so it needs **Faceplate → Front** set to *Flat flange*; a rolled lip has no such face, and the export refuses it. The download is a zip with three print-ready STLs and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
+In the Studio, open **Export…** and pick **TPU mould – halves** or **TPU mould – quadrants**. The mould parts on the flat faceplate front, so it needs **Faceplate → Front** set to *Flat flange*; a rolled lip has no such face, and the export refuses it. The download is a zip of print-ready STLs (3 for halves, 8 for quadrants) and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
 
 ## The parts
 
@@ -14,6 +14,35 @@ A whole horn can't come out of two halves alone. The outer body slides off sidew
 | `half-R`, `half-L` | Wrap the outer body. They split on the x = 0 or y = 0 plane, whichever leaves less undercut, and slide off sideways. | Outer face on the bed, parting face up |
 
 Cast **mouth down**. The rear (driver) face is the open top: fill to the brim and screed it flat.
+
+## Halves or quadrants
+
+The mould is much bigger than the horn: 12 mm of wall, plus 20 mm clamp ears and the slab. In halves, the core slab is as wide as the whole mould, and each half is as long as the fill height and as wide as the mould. Most presets need a bed over 256 mm. **Quadrants** cut the same mould on both x = 0 and y = 0, so every part is about a quarter of the footprint. ES-800-like goes from 364 mm to 185 mm, and SEOS-like from 352 mm to 199 mm.
+
+| Part | What it does | Print |
+|---|---|---|
+| `core-1` … `core-4` | A quarter of the slab with its quarter of the plug and pins. Each pulls straight out of the mouth. | Slab on the bed |
+| `quad-1` … `quad-4` | A quarter of the shell. Each slides off diagonally, away from both seams. | Rear (open-top) face on the bed, lips up |
+
+Quarters are numbered counter-clockwise from +x +y, seen from the mouth. `core-N` sits under `quad-N`.
+
+**Bolting:**
+- Seam ears and M5 bolts run on both seams.
+- The bottom lip goes all round. Each quadrant has two hold-down bolts through its own lip and the slab quarter under it, so every piece is clamped on its own.
+
+**Keys:**
+- Each part has a bump on its clockwise seam face and a socket on the other, the same rule as the printed quarters.
+- A C4 body therefore gives four identical parts.
+- The slab has two keys per seam: one under the ears and one halfway to the axis.
+
+**Printing without supports:**
+- The quadrants print rear face down. The cavity opens upward like a bowl, and the ears, vents and parting faces are vertical walls.
+- A 45° collar under the lip carries it, with wells for the hold-down nuts.
+- The only flat ceilings are the 14 mm nut wells, which bridge.
+
+**Trade-offs:**
+- Quadrants use a little more TPU (the extra ears and the collar).
+- The core seams cross the faceplate front and the flare: seal them with Vaseline and sand off any fin.
 
 **Clamping:**
 - M5 bolts across the seam flanges hold the halves together.
@@ -37,9 +66,10 @@ Cast **mouth down**. The rear (driver) face is the open top: fill to the brim an
 1. Coat every cavity face with release: form oil, vegetable oil or Vaseline.
 2. Seal the parting faces with a thin film of Vaseline.
 3. Stand the core on a level surface. Close the halves round it, then bolt the seam flanges and the lips.
+   With quadrants, lay the four core quarters keys-engaged, tape across the plug's top face, stand each `quad-N` on `core-N`, then bolt both seams and the lips.
 4. Pour a fine concrete mix at pancake-batter consistency. Tap or vibrate to raise air, and watch for concrete in the vents. Screed the top flat.
 5. Cure for 24–48 h, kept damp.
-6. Unbolt, slide the halves off and lift the cast off the core. Snap off the vent sprues.
+6. Unbolt, slide the halves off and lift the cast off the core. Snap off the vent sprues. Quadrants come off along their pulls (the README lists them), then the core quarters come out of the mouth one at a time.
 
 ## The release check
 
@@ -47,6 +77,7 @@ The export slides each part 1 mm and 5 mm along its pull direction and measures 
 
 - `release.<part>.undercut_cm3_per_mm`: how much is in the way per mm of pull.
 - `locked`: the part does not slide straight off.
+- `pulls_tried` (quadrants): the 5 mm overlap for a diagonal pull and for each seam axis. The diagonal wins unless an axis is clearly better, because only the diagonal moves away from both neighbours.
 
 TPU flexes past shallow undercuts, such as the ~0.6 cm³/mm on the halves of some rectangular horns. A few cm³/mm or more will trap the part. A dome tweeter's pocket is wider than the bore, so it traps the core.
 
