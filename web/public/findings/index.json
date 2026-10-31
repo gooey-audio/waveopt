@@ -1,0 +1,15 @@
+{
+ "runs": [
+  {
+   "id": "wgs2",
+   "title": "Waveguide search 2.0 \u00b7 rev 2 (002 DE250 + 006 SB26ADC)",
+   "generated": "2026-10-31",
+   "builds": [
+    "002",
+    "006"
+   ],
+   "waveopt_commit": "76a19e8d2ddf525937d868fbfdd102765647bd44",
+   "backend": "beat-cloud"
+  }
+ ]
+}

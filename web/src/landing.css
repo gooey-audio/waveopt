@@ -301,3 +301,43 @@ footer a:hover {
     gap: 8px;
   }
 }
+
+.findings-link {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2px 16px;
+  align-items: center;
+  margin-top: 18px;
+  padding: 16px 20px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface-1);
+  text-decoration: none;
+}
+
+.findings-link:hover {
+  border-color: rgba(57, 135, 229, 0.5);
+}
+
+.findings-link .eyebrow {
+  margin: 0;
+  grid-column: 1;
+}
+
+.findings-link .title {
+  grid-column: 1;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.findings-link .desc {
+  grid-column: 1;
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+
+.findings-link .go {
+  grid-column: 2;
+  grid-row: 1 / span 3;
+  padding-top: 0;
+}

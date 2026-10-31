@@ -76,7 +76,9 @@ target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 
 ### Hosted build (Vercel)
 
-`vercel.json` deploys the modeller picker at `/` and the studio at `/studio`. The build
+`vercel.json` deploys the modeller picker at `/`, the studio at `/studio` and the search
+findings explorer at `/findings` (static data in `web/public/findings`, see
+[waveguide-search.md](waveguide-search.md)). The build
 command, `scripts/vercel-build.sh`, does the following:
 
 - installs Rust when the build image has none and adds the `wasm32-unknown-unknown` target
@@ -98,6 +100,7 @@ Two other pieces deploy alongside the static site:
 | **Suggest tweaks** in the browser | |
 | Enclosure lumped model | |
 | Saved designs (Blob store) | |
+| Search findings explorer (`/findings`) | |
 
 **Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
 from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime), the
