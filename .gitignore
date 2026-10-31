@@ -44,3 +44,4 @@ references/
 
 # Test fixtures
 !web/tests/fixtures/*.stl
+.context/
