@@ -257,7 +257,11 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y")) -> dict:
     """The three mould parts in cast position (design coordinates), the cast,
     the mould envelope, the chosen seam and a report."""
     from .export import _hole_solid, build_body
+    from .geometry import GeometryError
 
+    if (design.get("faceplate") or {}).get("style") == "roundover":
+        # The mould parts on the flat faceplate front; a rolled lip has none.
+        raise GeometryError("The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange.")
     body, pb = build_body(design, tier)
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])

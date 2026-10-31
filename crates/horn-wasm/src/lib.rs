@@ -4,7 +4,7 @@
 //! the server, so what you see is what gets simulated.
 
 use horn_geometry::enclosure::{drivers, presets as box_presets, EnclosureDesign};
-use horn_geometry::waveguide::{checks, presets, shapes, HornSurface, WaveguideDesign};
+use horn_geometry::waveguide::{checks, lip::Lip, presets, shapes, HornSurface, WaveguideDesign};
 use horn_mesh::waveguide_mesh::{bem_body, print_body, MeshSizing, TaggedMesh};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -167,12 +167,28 @@ pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
         })
         .collect();
     let sections: Vec<Vec<[f64; 2]>> = [0.25, 0.5, 0.75, 0.9].iter().map(|&f| section(f)).collect();
+    // A rolled lip replaces the plate: its outer edge, and side sections
+    // (z, r) of the arc for the meridian views.
+    let lip = Lip::new(&d);
+    let plate: Vec<[f64; 2]> = match &lip {
+        Some(lip) => (0..=180)
+            .map(|i| {
+                let t = i as f64 * 2.0 * pi / 180.0;
+                let r = lip.outer_radius(t);
+                [r * t.cos(), r * t.sin()]
+            })
+            .collect(),
+        None => outline(&shapes::plate_outline(&d)),
+    };
+    let lip_section = |theta: f64| -> Vec<[f64; 2]> { lip.as_ref().map_or_else(Vec::new, |lip| lip.section(theta, 24)) };
     Ok(json!({
         "h": meridian(0.0),
         "v": meridian(0.5 * pi),
         "d": meridian(0.25 * pi),
         "rim": outline(&shapes::rim_outline(&d)),
-        "plate": outline(&shapes::plate_outline(&d)),
+        "plate": plate,
+        "lip_h": lip_section(0.0),
+        "lip_v": lip_section(0.5 * pi),
         "sections": sections,
         "coverage": alpha,
         "depth": d.depth,

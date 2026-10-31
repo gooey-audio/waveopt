@@ -5,7 +5,7 @@
 use std::f64::consts::PI;
 
 use horn_geometry::waveguide::design::{BaseKind, WaveguideDesign};
-use horn_geometry::waveguide::shapes::{base_floor, mount_axis_height};
+use horn_geometry::waveguide::shapes::{base_floor, front_top_z, mount_axis_height};
 use serde::{Deserialize, Serialize};
 
 use crate::waveguide_mesh::{heightfield, underside_grid, SolidMesh};
@@ -75,7 +75,7 @@ pub fn stand_part(d: &WaveguideDesign) -> Option<Part> {
 
     // Arm and pad under the horn.
     if st.arm {
-        let zl = d.depth - d.faceplate.thickness;
+        let zl = front_top_z(d);
         let z_pe = if st.pad_reach > 0.0 { zb + st.pad_reach } else { zl - 2.0 }.clamp(zb + 2.0, d.depth - 1.0);
         let z_ps = (z_pe - st.pad_length).max(zb + 1.0);
         let za = z1 - 2.0;

@@ -266,7 +266,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -1136,7 +1136,14 @@ async function main() {
     } catch {
       /* storage disabled */
     }
-    const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
+    // The TPU mould parts on a flat faceplate front, which a rolled lip lacks.
+    const noMould = design.faceplate?.style === "roundover";
+    for (const r of kinds()) {
+      const off = noMould && r.value === "mould";
+      r.disabled = off;
+      r.closest("label")!.title = off ? "The TPU mould needs a flat faceplate front (Faceplate > Front: Flat flange)" : "";
+    }
+    const pick = kinds().find((r) => r.value === last && !r.disabled) ?? kinds()[0];
     pick.checked = true;
     exportDialog.showModal();
     pick.focus();

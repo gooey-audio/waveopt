@@ -151,10 +151,26 @@ pub struct Flutes {
     pub phase_deg: f64,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FaceplateStyle {
+    /// Flat flange around the rim, flush with the baffle, with screw holes.
+    #[default]
+    Flange,
+    /// No faceplate: the wall rolls over the rim in a rounded lip
+    /// (`lip_radius`) for parts that stand free instead of in a baffle.
+    Roundover,
+}
+
 /// Front mounting plate surrounding the rim.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Faceplate {
+    /// Flange, or a rolled lip in place of the plate. The flange fields
+    /// below are kept but ignored for `Roundover`.
+    pub style: FaceplateStyle,
+    /// Radius of the rolled lip (mm), `Roundover` only.
+    pub lip_radius: f64,
     /// Flange width beyond the rim (mm).
     pub margin: f64,
     pub thickness: f64,
@@ -481,6 +497,8 @@ impl Default for Flutes {
 impl Default for Faceplate {
     fn default() -> Self {
         Self {
+            style: FaceplateStyle::Flange,
+            lip_radius: 12.0,
             margin: 14.0,
             thickness: 8.0,
             corner_radius: 10.0,
@@ -607,6 +625,11 @@ impl WaveguideDesign {
         self.print.driver.kind == DriverKind::DomeTweeter
     }
 
+    /// Rolled lip instead of a faceplate flange.
+    pub fn is_roundover(&self) -> bool {
+        self.faceplate.style == FaceplateStyle::Roundover
+    }
+
     /// Radius of the driven surface: the throat piston, or the dome base.
     pub fn source_radius(&self) -> f64 {
         if self.is_dome() { 0.5 * self.print.tweeter.dome_diameter } else { self.throat_radius() }
@@ -694,11 +717,24 @@ impl WaveguideDesign {
         if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
             errs.push("flutes window must satisfy 0 <= start < end <= 1".into());
         }
-        if self.faceplate.thickness <= 0.0 || self.faceplate.thickness >= self.depth {
-            errs.push("faceplate.thickness must be within (0, depth)".into());
-        }
-        if self.faceplate.margin < 0.0 {
-            errs.push("faceplate.margin must be >= 0".into());
+        if self.is_roundover() {
+            let rho = self.faceplate.lip_radius;
+            if !rho.is_finite() || rho < self.print.wall {
+                errs.push("faceplate.lip_radius must be at least print.wall".into());
+            }
+            if rho > 0.5 * self.depth {
+                errs.push("faceplate.lip_radius must be at most half the depth".into());
+            }
+            if self.print.base.kind == BaseKind::Box {
+                errs.push("a rolled lip cannot sit in a box mount (the box has its own flat front)".into());
+            }
+        } else {
+            if self.faceplate.thickness <= 0.0 || self.faceplate.thickness >= self.depth {
+                errs.push("faceplate.thickness must be within (0, depth)".into());
+            }
+            if self.faceplate.margin < 0.0 {
+                errs.push("faceplate.margin must be >= 0".into());
+            }
         }
         if self.print.wall <= 0.4 {
             errs.push("print.wall must be > 0.4 mm".into());

@@ -381,7 +381,7 @@ export class ResultsPanel {
     add("Wall angle at rim", `${rep.min_mouth_wall_angle_deg.toFixed(0)}°`, "90° = tangent to the baffle (smooth). Below ~60° expect mouth diffraction.");
     add("Sharpest crease radius", fmtLen(rep.min_crease_radius_mm, 1), "Cross-section curvature at 80% depth");
     add("Symmetry", `${rep.symmetry === "xy" ? "quarter" : rep.symmetry === "x" ? "half" : "none"} · ${rep.solve_cost_factor}× cost`, "Mirror symmetry lets the solver simulate a quarter or half model");
-    add("Plate size", fmtSize([rep.plate_size_mm[0], rep.plate_size_mm[1], rep.overall_depth_mm]));
+    add(rep.front_style === "roundover" ? "Outer size" : "Plate size", fmtSize([rep.plate_size_mm[0], rep.plate_size_mm[1], rep.overall_depth_mm]));
     b.appendChild(kv);
     const ul = h("ul", "notes findings");
     for (const f of rep.findings) {
