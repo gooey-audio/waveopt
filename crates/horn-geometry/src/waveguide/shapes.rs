@@ -149,12 +149,15 @@ pub fn rim_outline(d: &WaveguideDesign) -> Outline {
 pub fn plate_outline(d: &WaveguideDesign) -> Outline {
     let m = d.faceplate.margin;
     match rim_outline(d) {
-        Outline::RoundedRect { hw, hh, .. } => Outline::RoundedRect {
+        // A plate corner rounder than the rim corner grown by the margin
+        // would cut into the mouth: cap it so the flange is >= m wide.
+        // Without a flange the plate is the rim itself (no partial band).
+        Outline::RoundedRect { hw, hh, r, .. } => Outline::RoundedRect {
             cx: 0.0,
             cy: 0.0,
             hw: hw + m,
             hh: hh + m,
-            r: d.faceplate.corner_radius.clamp(0.0, (hw + m).min(hh + m)),
+            r: if m > 1e-6 { d.faceplate.corner_radius.clamp(0.0, (hw + m).min(hh + m)).min(r + m) } else { r },
         },
         other => other.offset(m),
     }

@@ -71,7 +71,8 @@ pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue
     Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets })))
 }
 
-/// The BEM body that the solver sees (reduced by symmetry).
+/// The BEM body that the solver sees (reduced by symmetry), with the
+/// `bem_problem` fields (depth, throat/source radii, sizing) except the mesh.
 #[wasm_bindgen]
 pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
     let d = parse(design_json)?;
@@ -80,7 +81,16 @@ pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
     }
     let sizing = MeshSizing::by_name(tier).unwrap_or_else(MeshSizing::quick);
     let m = bem_body(&d, &sizing);
-    Ok(buffers(&m, json!({ "summary": horn_mesh::waveguide_mesh::bem_summary(&m) })))
+    Ok(buffers(
+        &m,
+        json!({
+            "summary": horn_mesh::waveguide_mesh::bem_summary(&m),
+            "depth": d.depth,
+            "throat_radius": d.throat_radius(),
+            "source_radius": d.source_radius(),
+            "sizing": sizing,
+        }),
+    ))
 }
 
 /// The BEM body with depth, throat/source radii and sizing (JSON, mm, f64
