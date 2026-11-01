@@ -57,6 +57,9 @@ try {
   assert.match(await freq.innerText(), /band/);
   await view.getByLabel("Frequency steps", { exact: true }).selectOption("freq");
   await view.getByRole("button", { name: "Expand", exact: true }).click();
+  await view.getByLabel("Frequency", { exact: true }).fill("17");
+  await page.waitForTimeout(300);
+  await page.screenshot({ path: "../.context/vibration-3d-contours.png" });
   await view.getByLabel("X-ray", { exact: true }).check();
   // Focus is on the checkbox now: arrows still step the frequency.
   const before = await freq.innerText();

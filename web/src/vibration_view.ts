@@ -1,6 +1,8 @@
 // Interactive cabinet vibration view: the analysed cabinet in 3D, its walls
 // coloured by RMS normal velocity at one frequency (or ⅓-octave band), with
-// each side labelled by its velocity and share of the kinetic energy. Arrow
+// each side labelled by its velocity and share of the kinetic energy, drawn
+// like a classic FEM result plot: blue→red contour bands over the element
+// grid with a banded legend. Arrow
 // keys step through the sweep; Expand opens it full screen; X-ray shows the
 // braces, shelves and the far walls through the near ones.
 
@@ -8,11 +10,30 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import { lineChart, type Series } from "./charts";
-import { colorAt, cssGradient, dbWindow } from "./colormap";
+import { BANDS, colorAt, css, dbWindow } from "./colormap";
 import { Field } from "./fem/field";
 
-const SPAN_DB = 40;
-const CUTOUT = new THREE.Color(0x20201e);
+/** Colour window below the top of the scale: nine 4 dB contour bands. */
+const SPAN_DB = 36;
+const CUTOUT = 0x55595e;
+
+/** Contour lookup: u = position in the dB window. Nearest sampling gives crisp bands. */
+function contourTexture(banded: boolean): THREE.DataTexture {
+  const n = banded ? BANDS : 256;
+  const data = new Uint8Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const c = banded ? colorAt((i + 0.5) / n, true) : colorAt(i / (n - 1));
+    data.set([...c.map((v) => Math.round(v * 255)), 255], i * 4);
+  }
+  const tex = new THREE.DataTexture(data, n, 1);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.magFilter = tex.minFilter = banded ? THREE.NearestFilter : THREE.LinearFilter;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/** dB re 1 µm/s → mm/s. */
+const dbToMmS = (db: number) => 1e-3 * 10 ** (db / 20);
 const PANEL_COLORS: Record<string, string> = {
   front: "#3987e5", rear: "#d95926", left: "#199e70", right: "#c98500", bottom: "#9b6bd6", top: "#e0577c",
 };
@@ -45,8 +66,9 @@ export class VibrationView {
   private scaleSel = el("select");
   private xray = el("input");
   private expandBtn = el("button", "", "Expand");
-  private legendLo = el("span");
-  private legendHi = el("span");
+  private contourSel = el("select");
+  private legend = el("div", "vib3d-legend");
+  private maxTag = el("div", "vib3d-max", "Max");
   private side = el("div", "vib3d-side");
   private bars = el("div", "vib3d-bars");
   private chartHost = el("div");
@@ -57,10 +79,12 @@ export class VibrationView {
   private group = new THREE.Group();
   private walls: THREE.Mesh | null = null;
   private wallCorners: Int32Array = new Int32Array();
-  private wallSolid: Uint8Array = new Uint8Array();
   private shelves: { mesh: THREE.Mesh; nodes: Int32Array }[] = [];
+  private surfaces: THREE.MeshBasicMaterial[] = [];
+  private grid: THREE.LineSegments | null = null;
+  private textures = { banded: contourTexture(true), smooth: contourTexture(false) };
   private interior = new THREE.Group();
-  private hot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  private hot = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff, depthTest: false }));
   private faces: Face[] = [];
   private result: any = null;
   private fields: Record<string, Field> = {};
@@ -74,6 +98,7 @@ export class VibrationView {
     this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
     this.renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
     this.stage.append(this.renderer.domElement, this.labels);
+    this.labels.append(this.maxTag);
     this.stage.tabIndex = 0;
     this.stage.setAttribute("aria-label", "Cabinet vibration view: arrow keys change frequency, drag to orbit");
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -97,11 +122,19 @@ export class VibrationView {
       o.value = v;
       this.scaleSel.append(o);
     }
+    this.contourSel.setAttribute("aria-label", "Contours");
+    for (const [v, t] of [["banded", "Contour bands"], ["smooth", "Smooth contours"]]) {
+      const o = el("option", "", t);
+      o.value = v;
+      this.contourSel.append(o);
+    }
     const xr = el("label", "vib3d-check");
     this.xray.type = "checkbox";
     this.xray.setAttribute("aria-label", "X-ray");
     xr.append(this.xray, document.createTextNode("X-ray"));
-    bar.append(this.variantSel, this.modeSel, this.scaleSel, xr, this.expandBtn);
+    const tail = el("span", "vib3d-tail");
+    tail.append(xr, this.expandBtn);
+    bar.append(this.variantSel, this.modeSel, this.scaleSel, this.contourSel, tail);
 
     const freqRow = el("div", "vib3d-freqrow");
     this.slider.type = "range";
@@ -116,11 +149,7 @@ export class VibrationView {
     next.onclick = () => this.step(1);
     freqRow.append(prev, this.slider, next, this.freqLabel);
 
-    const legend = el("div", "vib3d-legend");
-    const ramp = el("div", "vib3d-ramp");
-    ramp.style.background = cssGradient();
-    legend.append(this.legendLo, ramp, this.legendHi, el("span", "muted", "dB re 1 µm/s"));
-    this.stage.append(legend);
+    this.stage.append(this.legend);
 
     const hint = el("p", "muted vib3d-hint", "← → (or ↑ ↓) step the frequency, Shift steps ×5, Home/End jump. Drag to orbit, scroll to zoom. Labels: RMS velocity and share of the panels' kinetic energy.");
     this.side.append(el("h4", "", "Energy by panel"), this.bars, this.chartHost);
@@ -135,6 +164,10 @@ export class VibrationView {
       this.update();
     };
     this.scaleSel.onchange = () => this.update();
+    this.contourSel.onchange = () => {
+      for (const m of this.surfaces) m.map = this.textures[this.contourSel.value as "banded" | "smooth"];
+      this.update();
+    };
     this.xray.onchange = () => this.applyXray();
     this.expandBtn.onclick = () => this.setExpanded(!this.element.classList.contains("expanded"));
     // Arrow keys work anywhere in the view (except in selects / the slider,
@@ -177,6 +210,8 @@ export class VibrationView {
     document.removeEventListener("keydown", this.docKeys);
     this.resizer.disconnect();
     this.controls.dispose();
+    this.textures.banded.dispose();
+    this.textures.smooth.dispose();
     this.renderer.dispose();
     this.renderer.forceContextLoss();
   }
@@ -194,30 +229,33 @@ export class VibrationView {
     const v = this.variant();
     for (const o of [...this.group.children]) if (o !== this.interior && o !== this.hot) this.group.remove(o);
     this.interior.clear();
-    this.labels.replaceChildren();
+    this.labels.replaceChildren(this.maxTag);
     this.faces = [];
     this.shelves = [];
+    this.surfaces = [];
     const mesh = v.mesh;
-    const nTri = mesh.triangles.length;
-    const pos = new Float32Array(nTri * 9);
-    this.wallCorners = new Int32Array(nTri * 3);
-    this.wallSolid = new Uint8Array(nTri);
-    mesh.triangles.forEach((tri: number[], t: number) => {
-      for (let c = 0; c < 3; c++) {
-        const p = mesh.vertices_mm[tri[c]];
-        pos.set(p, (t * 3 + c) * 3);
-        this.wallCorners[t * 3 + c] = mesh.nodes[t][c];
-      }
-      this.wallSolid[t] = mesh.tags[t] === 3 ? 1 : 0;
-    });
+    const solid: number[] = [], holes: number[] = [];
+    mesh.tags.forEach((tag: number, t: number) => (tag === 3 ? solid : holes).push(t));
+    const positions = (tris: number[]) => {
+      const pos = new Float32Array(tris.length * 9);
+      tris.forEach((t, i) => mesh.triangles[t].forEach((vtx: number, c: number) => pos.set(mesh.vertices_mm[vtx], (i * 3 + c) * 3)));
+      return pos;
+    };
+    this.wallCorners = new Int32Array(solid.length * 3);
+    solid.forEach((t, i) => this.wallCorners.set(mesh.nodes[t], i * 3));
     const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-    geo.setAttribute("color", new THREE.BufferAttribute(new Float32Array(nTri * 9), 3));
-    this.walls = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
-    this.group.add(this.walls);
+    geo.setAttribute("position", new THREE.BufferAttribute(positions(solid), 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(solid.length * 6), 2));
+    this.walls = new THREE.Mesh(geo, this.surface());
+    const holeGeo = new THREE.BufferGeometry();
+    holeGeo.setAttribute("position", new THREE.BufferAttribute(positions(holes), 3));
+    const holeMesh = new THREE.Mesh(holeGeo, new THREE.MeshBasicMaterial({ color: CUTOUT, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
+    holeMesh.userData.wall = true;
+    this.grid = this.elementGrid(mesh);
+    this.group.add(this.walls, holeMesh, this.grid);
 
     // Cabinet outline and per-side labels.
-    const box = new THREE.Box3().setFromBufferAttribute(geo.getAttribute("position") as THREE.BufferAttribute);
+    const box = new THREE.Box3().setFromArray(mesh.vertices_mm.flat());
     const size = box.getSize(new THREE.Vector3());
     const centre = box.getCenter(new THREE.Vector3());
     const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z)), new THREE.LineBasicMaterial({ color: 0x111111 }));
@@ -267,8 +305,8 @@ export class VibrationView {
           }
         }
       g.setAttribute("position", new THREE.BufferAttribute(sp.slice(0, k * 3), 3));
-      g.setAttribute("color", new THREE.BufferAttribute(new Float32Array(k * 3), 3));
-      const mesh3 = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+      g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(k * 2), 2));
+      const mesh3 = new THREE.Mesh(g, this.surface());
       this.interior.add(mesh3);
       this.shelves.push({ mesh: mesh3, nodes: nodes.slice(0, k) });
     }
@@ -289,15 +327,73 @@ export class VibrationView {
 
   private applyXray() {
     const on = this.xray.checked;
-    if (this.walls) {
-      const m = this.walls.material as THREE.MeshBasicMaterial;
+    for (const o of this.group.children) {
+      if (!(o === this.walls || o.userData.wall)) continue;
+      const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
       m.transparent = on;
-      m.opacity = on ? 0.28 : 1;
+      m.opacity = on ? 0.3 : 1;
       m.depthWrite = !on;
       m.needsUpdate = true;
     }
+    if (this.grid) (this.grid.material as THREE.LineBasicMaterial).opacity = on ? 0.12 : 0.4;
     this.interior.visible = on;
     this.requestRender();
+  }
+
+  /** A contour-mapped surface (its uv.x is the position in the dB window). */
+  private surface(): THREE.MeshBasicMaterial {
+    const m = new THREE.MeshBasicMaterial({
+      map: this.textures[this.contourSel.value as "banded" | "smooth"],
+      side: THREE.DoubleSide,
+      // Keep the element grid lines in front of their faces.
+      polygonOffset: true,
+      polygonOffsetFactor: 1,
+      polygonOffsetUnits: 1,
+    });
+    this.surfaces.push(m);
+    return m;
+  }
+
+  /** Element edges: each quad is two triangles; drop the shared diagonal. */
+  private elementGrid(mesh: any): THREE.LineSegments {
+    const seen = new Set<string>();
+    const pts: number[] = [];
+    for (let t = 0; t + 1 < mesh.triangles.length; t += 2) {
+      const count = new Map<string, [number, number]>();
+      for (const tri of [mesh.triangles[t], mesh.triangles[t + 1]])
+        for (let c = 0; c < 3; c++) {
+          const a = tri[c], b = tri[(c + 1) % 3];
+          const key = a < b ? `${a},${b}` : `${b},${a}`;
+          count.set(key, count.has(key) ? [-1, -1] : [a, b]);
+        }
+      for (const [key, [a, b]] of count) {
+        if (a < 0 || seen.has(key)) continue;
+        seen.add(key);
+        pts.push(...mesh.vertices_mm[a], ...mesh.vertices_mm[b]);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
+    return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4 }));
+  }
+
+  /** Banded legend, top value first: mm/s at each band edge (log spaced, 4 dB per band). */
+  private drawLegend(top: number) {
+    const banded = this.contourSel.value === "banded";
+    const rows: HTMLElement[] = [el("b", "", "RMS velocity"), el("span", "vib3d-legend-unit", "mm/s, normal to the wall")];
+    const swatches = el("div", "vib3d-legend-scale");
+    for (let i = 0; i < BANDS; i++) {
+      const hi = 1 - i / BANDS, lo = 1 - (i + 1) / BANDS;
+      const row = el("div");
+      const sw = el("i");
+      sw.style.background = banded ? css(colorAt((hi + lo) / 2, true)) : `linear-gradient(${css(colorAt(hi))}, ${css(colorAt(lo))})`;
+      row.append(sw, el("span", "", `${fmtV(dbToMmS(top - SPAN_DB * (1 - hi)))}${i === 0 ? " Max" : ""}`));
+      swatches.append(row);
+    }
+    const last = el("div", "vib3d-legend-last");
+    last.append(el("i"), el("span", "", `${fmtV(dbToMmS(top - SPAN_DB))}`));
+    swatches.append(last);
+    this.legend.replaceChildren(...rows, swatches);
   }
 
   // ------------------------------------------------------------- frequency
@@ -380,28 +476,18 @@ export class VibrationView {
       this.scaleSel.value === "frame"
         ? Math.max(...Object.values(this.fields).map((f) => Field.peak(f.frame(Math.min(this.index, (bands ? f.nBands : f.nFreqs) - 1), bands), f.floor).db))
         : Math.max(...Object.values(this.fields).map((f) => f.maxDb));
-    this.legendHi.textContent = `${top.toFixed(0)}`;
-    this.legendLo.textContent = `${(top - SPAN_DB).toFixed(0)}`;
-    const color = new THREE.Color();
-    if (this.walls) {
-      const attr = this.walls.geometry.getAttribute("color") as THREE.BufferAttribute;
-      for (let t = 0; t < this.wallSolid.length; t++)
-        for (let c = 0; c < 3; c++) {
-          const k = t * 3 + c;
-          if (this.wallSolid[t]) color.setRGB(...colorAt(dbWindow(frame[this.wallCorners[k]], top, SPAN_DB)));
-          else color.copy(CUTOUT);
-          attr.setXYZ(k, color.r, color.g, color.b);
-        }
+    const legendWidth = this.legend.offsetWidth;
+    this.drawLegend(top);
+    if (this.legend.offsetWidth !== legendWidth) this.resize();
+    // uv.x: position in the window, kept inside the texture so the ends stay blue / red.
+    const u = (node: number) => Math.min(0.9999, Math.max(0.0001, dbWindow(frame[node], top, SPAN_DB)));
+    const paint = (m: THREE.Mesh, nodes: Int32Array) => {
+      const attr = m.geometry.getAttribute("uv") as THREE.BufferAttribute;
+      nodes.forEach((node, k) => attr.setXY(k, u(node), 0.5));
       attr.needsUpdate = true;
-    }
-    for (const s of this.shelves) {
-      const attr = s.mesh.geometry.getAttribute("color") as THREE.BufferAttribute;
-      s.nodes.forEach((node, k) => {
-        color.setRGB(...colorAt(dbWindow(frame[node], top, SPAN_DB)));
-        attr.setXYZ(k, color.r, color.g, color.b);
-      });
-      attr.needsUpdate = true;
-    }
+    };
+    if (this.walls) paint(this.walls, this.wallCorners);
+    for (const s of this.shelves) paint(s.mesh, s.nodes);
     this.placeHotSpot(peak.node);
 
     // Per-panel numbers at this frequency (band: energy-weighted fractions).
@@ -411,7 +497,7 @@ export class VibrationView {
     const share = (p: any) => (bands ? p.band_energy_fraction[this.index] : p.energy_fraction[this.index]);
     for (const f of this.faces) {
       const p = v.panels.find((q: any) => q.name === f.name);
-      f.label.replaceChildren(el("b", "", f.name), el("span", "", `${fmtV(vel(p))} mm/s`), el("span", "", `${(100 * share(p)).toFixed(0)}% energy`));
+      f.label.replaceChildren(el("b", "", f.name), el("span", "", `avg ${fmtV(vel(p))} mm/s`), el("span", "", `${(100 * share(p)).toFixed(0)}% energy`));
     }
     this.bars.replaceChildren();
     const maxShare = Math.max(...all.map(share), 1e-9);
@@ -440,6 +526,7 @@ export class VibrationView {
 
   private placeHotSpot(node: number) {
     this.hot.visible = false;
+    this.maxTag.hidden = true;
     if (node < 0 || !this.walls) return;
     // The loudest node on the walls: the first triangle corner that uses it.
     const k = this.wallCorners.indexOf(node);
@@ -447,6 +534,7 @@ export class VibrationView {
     const pos = this.walls.geometry.getAttribute("position") as THREE.BufferAttribute;
     this.hot.position.set(pos.getX(k), pos.getY(k), pos.getZ(k));
     this.hot.visible = true;
+    this.maxTag.hidden = false;
   }
 
   private queueChart() {
@@ -477,6 +565,10 @@ export class VibrationView {
     if (!w || !h) return;
     this.renderer.setSize(w, h, false);
     this.camera.aspect = w / h;
+    // Centre the cabinet in the space right of the legend.
+    const lw = this.legend.offsetWidth + 10;
+    if (lw < w / 2) this.camera.setViewOffset(w, h, -lw / 2, 0, w, h);
+    else this.camera.clearViewOffset();
     this.camera.updateProjectionMatrix();
     this.requestRender();
   }
@@ -502,6 +594,10 @@ export class VibrationView {
       f.label.hidden = !visible;
       f.label.classList.toggle("behind", !facing);
       f.label.style.transform = `translate(${((p.x + 1) / 2) * w}px, ${((1 - p.y) / 2) * h}px) translate(-50%, -50%)`;
+    }
+    if (this.hot.visible) {
+      p.copy(this.hot.position).project(this.camera);
+      this.maxTag.style.transform = `translate(${((p.x + 1) / 2) * w + 8}px, ${((1 - p.y) / 2) * h - 8}px) translate(0, -100%)`;
     }
   }
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Field, decodeU16 } from "../src/fem/field";
-import { colorAt, dbWindow } from "../src/colormap";
+import { BANDS, colorAt, dbWindow } from "../src/colormap";
 
 describe("vibration field", () => {
   it("decodes little-endian u16 base64", () => {
@@ -22,11 +22,15 @@ describe("vibration field", () => {
     expect(f.frame(0, true)[1]).toBeCloseTo(20);
   });
 
-  it("colour ramp is clamped and monotone in brightness", () => {
-    expect(colorAt(-1)).toEqual(colorAt(0));
-    expect(colorAt(2)).toEqual(colorAt(1));
-    const lum = (c: number[]) => 0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2];
-    for (let t = 0; t < 1; t += 0.1) expect(lum(colorAt(t + 0.1))).toBeGreaterThan(lum(colorAt(t)));
-    expect(dbWindow(30, 40)).toBeCloseTo(0.75);
+  it("colour ramp runs blue to red, clamped, with discrete bands", () => {
+    expect(colorAt(-1)).toEqual([0, 0, 1]);
+    expect(colorAt(2)).toEqual([1, 0, 0]);
+    expect(colorAt(0.5)).toEqual([0, 1, 0]);
+    expect(colorAt(0.5, true)).toEqual([0, 1, 0]);
+    // Banded: every value inside a band gets the band's colour.
+    expect(colorAt(0.01, true)).toEqual(colorAt(0.1, true));
+    expect(colorAt(1, true)).toEqual([1, 0, 0]);
+    expect(new Set([...Array(90)].map((_, i) => colorAt(i / 89, true).join())).size).toBe(BANDS);
+    expect(dbWindow(30, 40, 40)).toBeCloseTo(0.75);
   });
 });
