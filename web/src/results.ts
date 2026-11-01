@@ -6,6 +6,7 @@ import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
 import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS, tiersFor } from "./bem/pipeline";
 import { bem_mesh } from "./pkg/horn_wasm";
 import { LocalExploration } from "./bem/explore";
+import { beamwidth, meshDelta, normalize, type FreqRow } from "./bem/convergence";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
 import { fmtArea, fmtDist, fmtLen, fmtSize, onUnitsChange } from "./units";
@@ -26,19 +27,22 @@ function autoRunTooBig(design: Design): boolean {
   }
 }
 
-interface FreqRow {
-  freq: number;
-  spl_h: number[];
-  spl_v: number[];
-  z_norm: [number, number] | null;
-}
-
 interface RunState {
   rows: FreqRow[];
   analysis: any | null;
   angles: number[];
   design: Design | null;
   meshSummary: any | null;
+  tier: string;
+  meshScale: number;
+}
+
+const emptyRun = (design: Design | null = null, tier = "quick", meshScale = 1): RunState => ({ rows: [], analysis: null, angles: [], design, meshSummary: null, tier, meshScale });
+
+/** "full × 0.5 (5,210 tris)" */
+function meshLabel(r: RunState): string {
+  const tris = r.meshSummary ? ` (${r.meshSummary.triangles.toLocaleString()} tris)` : "";
+  return `${r.tier} × ${r.meshScale}${tris}`;
 }
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, txt?: string): HTMLElementTagNameMap[K] {
@@ -59,33 +63,14 @@ function card(title: string, sub?: string): [HTMLDivElement, HTMLDivElement] {
   return [c, body];
 }
 
-function beamwidth(row: number[], angles: number[], level = -6): number {
-  const i0 = angles.indexOf(0) >= 0 ? angles.indexOf(0) : Math.floor(angles.length / 2);
-  const edge = (dir: number) => {
-    let i = i0;
-    while (i + dir >= 0 && i + dir < angles.length) {
-      const j = i + dir;
-      if (row[j] <= level) {
-        const t = row[j] === row[i] ? 0 : (level - row[i]) / (row[j] - row[i]);
-        return Math.abs(angles[i] + t * (angles[j] - angles[i]));
-      }
-      i = j;
-    }
-    return 180;
-  };
-  return edge(1) + edge(-1);
-}
-
-function normalize(row: number[], angles: number[]): number[] {
-  const i0 = angles.indexOf(0);
-  return row.map((v) => v - row[i0]);
-}
-
 export class ResultsPanel {
   private el: HTMLElement;
   private getDesign: () => Design;
-  private run: RunState = { rows: [], analysis: null, angles: [], design: null, meshSummary: null };
-  private ref: { rows: FreqRow[]; analysis: any; name: string } | null = null;
+  private run: RunState = emptyRun();
+  private ref: { rows: FreqRow[]; analysis: any; name: string; mesh: string } | null = null;
+  /** The latest finished run and the one before it, for the mesh-convergence card. */
+  private lastDone: RunState | null = null;
+  private prevRun: RunState | null = null;
   private stop: (() => void) | null = null;
   private jobId: string | null = null;
   private autoTimer = 0;
@@ -109,6 +94,8 @@ export class ResultsPanel {
   private spinBody!: HTMLDivElement;
   private diBody!: HTMLDivElement;
   private zBody!: HTMLDivElement;
+  private convCard!: HTMLDivElement;
+  private convBody!: HTMLDivElement;
   private polarBody!: HTMLDivElement;
   private printBody!: HTMLDivElement;
   private exploreBody!: HTMLDivElement;
@@ -161,7 +148,8 @@ export class ResultsPanel {
     Object.assign(this.scaleIn, { type: "number", min: String(MIN_MESH_SCALE), max: "1", step: "0.05", value: "1", className: "mesh-scale" });
     this.scaleIn.title =
       "Mesh scale: element sizes × this. Smaller is finer and more accurate at high frequencies but slower: " +
-      "scale s gives ~1/s² the unknowns, ~1/s⁴ the memory and ~1/s⁶ the solve time (0.7 ≈ 2× unknowns, 8× time; 0.5 ≈ 4×, 64×). " +
+      "scale s gives ~1/s² the unknowns, ~1/s⁴ the memory and ~1/s⁶ the solve time (0.7 ≈ 2× unknowns, 8× time; 0.5 ≈ 4×, 64×; 0.25 ≈ 16×, 4096×). " +
+      "Meshes too big for memory are refused; the Sim mesh view shows the size first. " +
       "Auto-run and Suggest tweaks always use 1.";
     this.scaleIn.addEventListener("change", () => {
       this.scaleIn.value = String(this.meshScale);
@@ -190,6 +178,10 @@ export class ResultsPanel {
     this.dirBody = db;
     const [bwCard, bb] = card("Beamwidth", "−6 dB");
     this.bwBody = bb;
+    const [convCard, cvb] = card("Mesh convergence", "vs the previous run at another mesh");
+    this.convCard = convCard;
+    this.convBody = cvb;
+    convCard.hidden = true;
     const [spinCard, spb] = card("Response curves", "CTA-2034 style, from H/V orbits");
     this.spinBody = spb;
     const [diCard, dib] = card("Directivity index");
@@ -204,7 +196,7 @@ export class ResultsPanel {
     const [exCard, exb] = card("Suggest tweaks", "keeps rim & creases, nudges the profile");
     this.exploreBody = exb;
     this.renderExplore(null);
-    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, spinCard, diCard, zCard, polarCard, printCard);
+    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, printCard);
     this.renderListenNotes();
     this.renderAll();
   }
@@ -325,7 +317,7 @@ export class ResultsPanel {
     const scale = tier ? 1 : this.meshScale;
     this.stop?.();
     this.stop = null;
-    this.run = { rows: [], analysis: null, angles: [], design, meshSummary: null };
+    this.run = emptyRun(design, tier ?? this.tierSel.value, scale);
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
@@ -390,6 +382,11 @@ export class ResultsPanel {
         break;
       case "done":
         this.cancelBtn.disabled = true;
+        if (this.run.analysis && this.run !== this.lastDone) {
+          this.prevRun = this.lastDone;
+          this.lastDone = this.run;
+          this.renderConvergence();
+        }
         break;
     }
   }
@@ -583,6 +580,53 @@ export class ResultsPanel {
   private renderAll() {
     this.renderScore();
     this.renderResults();
+    this.renderConvergence();
+  }
+
+  /** How far the results moved from the previous finished run of the same design at another mesh. */
+  private renderConvergence() {
+    const prev = this.prevRun;
+    const cur = this.run;
+    const show = !!prev && cur === this.lastDone && JSON.stringify(prev.design) === JSON.stringify(cur.design) && (prev.tier !== cur.tier || prev.meshScale !== cur.meshScale);
+    this.convCard.hidden = !show;
+    if (!show || !prev) return;
+    const b = this.convBody;
+    b.replaceChildren();
+    const ds = cur.analysis.score - prev.analysis.score;
+    b.appendChild(h("div", "", `${meshLabel(prev)} → ${meshLabel(cur)} · score ${prev.analysis.score.toFixed(1)} → ${cur.analysis.score.toFixed(1)} (${ds >= 0 ? "+" : ""}${ds.toFixed(1)})`));
+    const d = prev.angles.length === cur.angles.length ? meshDelta(prev.rows, cur.rows, cur.angles) : null;
+    if (!d) {
+      b.appendChild(h("div", "empty", "No shared frequencies or angles: compare two runs of the same tier."));
+    } else {
+      const bw = Number.isNaN(d.median_bw) ? "Beamwidth undefined (never −6 dB)" : `Beamwidth change: median ${d.median_bw.toFixed(1)}°, max ${d.max_bw.toFixed(1)}°`;
+      b.appendChild(h("div", "muted", `${bw} · polar RMS change up to ${d.max_rms.toFixed(2)} dB at ${fmtHz(d.max_rms_freq)} Hz. Small changes suggest the coarser mesh was already adequate.`));
+      const chart = h("div");
+      b.appendChild(chart);
+      const pts = (k: "bw_h" | "bw_v" | "rms_h" | "rms_v"): [number, number][] => d.rows.map((r) => [r.freq, r[k]]);
+      lineChart(chart, [
+        { name: "Δ beamwidth H", color: C.s1, points: pts("bw_h") },
+        { name: "Δ beamwidth V", color: C.s2, points: pts("bw_v") },
+      ], {
+        yLabel: "Δ degrees",
+        yUnit: "°",
+        yDigits: 1,
+        xDomain: [d.rows[0].freq, d.rows[d.rows.length - 1].freq],
+        y2: { label: "polar RMS Δ, dB", unit: " dB", digits: 2, series: [
+          { name: "Polar RMS H", color: C.s1, points: pts("rms_h"), dash: "4 3" },
+          { name: "Polar RMS V", color: C.s2, points: pts("rms_v"), dash: "4 3" },
+        ] },
+      });
+      const z = d.rows.filter((r) => r.z_rel !== null).map((r) => r.z_rel!);
+      if (z.length) b.appendChild(h("div", "muted", `Throat impedance |ΔZ|/|Z|: up to ${(100 * Math.max(...z)).toFixed(1)}%.`));
+    }
+    const row = h("div", "compare-row");
+    const clr = h("button", "small-btn", "Clear");
+    clr.addEventListener("click", () => {
+      this.prevRun = null;
+      this.renderConvergence();
+    });
+    row.appendChild(clr);
+    b.appendChild(row);
   }
 
   private renderScore() {
@@ -632,13 +676,13 @@ export class ResultsPanel {
     const pin = h("button", "small-btn", "Pin as reference");
     pin.title = "Keep this result to compare the next designs against (grey curves)";
     pin.addEventListener("click", () => {
-      this.ref = { rows: structuredClone(this.run.rows), analysis: a, name: this.run.design?.name ?? "reference" };
+      this.ref = { rows: structuredClone(this.run.rows), analysis: a, name: this.run.design?.name ?? "reference", mesh: meshLabel(this.run) };
       this.renderResults();
       this.renderScore();
     });
     cmp.appendChild(pin);
     if (this.ref) {
-      cmp.appendChild(h("span", "", `Reference: ${this.ref.name}, score ${this.ref.analysis.score.toFixed(0)} (${a.score - this.ref.analysis.score >= 0 ? "+" : ""}${(a.score - this.ref.analysis.score).toFixed(0)})`));
+      cmp.appendChild(h("span", "", `Reference: ${this.ref.name} · ${this.ref.mesh}, score ${this.ref.analysis.score.toFixed(0)} (${a.score - this.ref.analysis.score >= 0 ? "+" : ""}${(a.score - this.ref.analysis.score).toFixed(0)})`));
       const clr = h("button", "small-btn", "Clear");
       clr.addEventListener("click", () => {
         this.ref = null;

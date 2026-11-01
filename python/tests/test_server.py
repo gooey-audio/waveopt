@@ -136,11 +136,24 @@ def test_mesh_scale_refines_and_keys_cache(tmp_path):
     mesh = {e["type"]: e for e in base.events}["mesh"], {e["type"]: e for e in fine.events}["mesh"]
     assert mesh[1]["sizing"]["mouth"] == pytest.approx(0.7 * mesh[0]["sizing"]["mouth"])
     assert mesh[1]["summary"]["triangles"] > 1.5 * mesh[0]["summary"]["triangles"]
-    for bad in (0.2, 1.5):
+    for bad in (0.05, 1.5):
         with pytest.raises(ValueError):
             mgr.submit(preset(), "quick", "fake", mesh_scale=bad)
     with pytest.raises(ValueError, match="parametric waveguides"):
         geometry.check_mesh_scale({"reference": "x"}, 0.8)
+
+
+def test_mesh_scale_rejects_matrices_over_the_memory_limit(tmp_path, monkeypatch):
+    fb = FakeBackend()
+    mgr = JobManager({"fake": fb}, cache_dir=tmp_path)
+    monkeypatch.setenv("WAVEOPT_MAX_MATRIX_GB", "1e-6")  # 1 kB: any real mesh is over
+    job = mgr.submit(preset(), "quick", "fake", mesh_scale=0.5)
+    wait(job)
+    assert job.state == "error" and fb.calls == 0
+    assert "triangles needs a" in job.error and "WAVEOPT_MAX_MATRIX_GB" in job.error
+    monkeypatch.delenv("WAVEOPT_MAX_MATRIX_GB")
+    assert geometry.max_matrix_bytes() > 1e9
+    assert geometry.matrix_too_large(1000) is None
 
 
 def test_server_endpoints(tmp_path, monkeypatch):

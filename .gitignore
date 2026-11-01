@@ -32,6 +32,7 @@ web/node_modules/
 web/dist/
 web/src/pkg/
 web/src/pkg-bem/
+web/src/pkg-fem/
 api/_lib/wasm/
 python/.venv/
 *.egg-info/

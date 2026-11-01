@@ -28,11 +28,8 @@ export function tiersFor(design: any): string[] {
   return design?.lens?.enabled ? ["lens-quick", "lens-full", "quick", "full"] : ["quick", "full"];
 }
 
-/** Largest dense problem the browser solver takes (wasm32 memory). */
-export const BROWSER_MAX_UNKNOWNS = 12000;
-
-/** Finest mesh scale offered in the UI (horn-mesh accepts down to 0.4). */
-export const MIN_MESH_SCALE = 0.5;
+/** Finest mesh scale (horn-mesh `MIN_BEM_SCALE`); memory limits bite first on big designs. */
+export const MIN_MESH_SCALE = 0.1;
 
 /** horn-cli `wg bem` / horn-wasm `bem_problem` output (mm). */
 export interface BemBody {

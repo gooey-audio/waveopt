@@ -22,7 +22,7 @@ from .solvers import LocalBeat
 log = logging.getLogger(__name__)
 
 # What /api/health advertises; the hosted build lists only what it supports.
-FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem"]
+FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics"]
 
 
 def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
@@ -110,6 +110,12 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             k: {"label": v["label"], "kind": v.get("kind", "waveguide"), "n_freqs": len(v["freqs"]), "f_min": v["freqs"][0], "f_max": v["freqs"][-1]}
             for k, v in TIERS.items()
         }
+
+    @app.get("/api/materials")
+    def materials():
+        from . import vibroacoustics
+
+        return vibroacoustics.materials()
 
     @app.post("/api/box/vibration")
     def box_vibration(payload: dict = Body(...)):

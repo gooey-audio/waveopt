@@ -182,14 +182,11 @@ class JobManager:
     # -- public API ------------------------------------------------------
     def submit_vibration(self, design: dict) -> Job:
         from .vibroacoustics import VERSION, validate
-        from .rust_bem import RustBem
         import copy
 
         settings = validate(design)
-        if settings.radiation and not RustBem().available():
-            raise ValueError("wall radiation requires horn-bem; build with cargo build --release -p horn-bem")
         design = copy.deepcopy(design)
-        design["structure"] = settings.model_dump()
+        design["structure"] = settings
         key = geometry.design_hash(design, "vibration", VERSION)
         job = Job(id=uuid.uuid4().hex[:12], design=design, tier="vibration", backend="vibration", key=key)
         with self._lock:
@@ -266,7 +263,6 @@ class JobManager:
             return
         if job.tier == "vibration":
             from .vibroacoustics import run
-            from .rust_bem import RustBem
             from .beat.worker import Cancelled
             job.state = "solving"
             try:
@@ -281,7 +277,7 @@ class JobManager:
                     job.analysis = data
                     job.cached = True
                 else:
-                    job.analysis = run(job.design, job.emit, job.cancel, RustBem())
+                    job.analysis = run(job.design, job.emit, job.cancel)
                     # A read-only/full cache must not discard a successful solve.
                     encoded = json.dumps(job.analysis, allow_nan=False)
                     try:
@@ -307,15 +303,14 @@ class JobManager:
         job.state = "meshing"
         job.emit("status", stage="meshing", message="Meshing BEM body…")
         bem = geometry.bem_mesh(job.design, tier["mesh"], scale=job.mesh_scale)
-        n_tri = bem["summary"]["triangles"]
-        limit = getattr(self.backends[job.backend], "max_unknowns", None)
-        if limit and n_tri > limit:
-            raise ValueError(
-                f"{n_tri} triangles is over this backend's limit of {limit} (dense solve memory): "
-                "use a coarser tier or mesh scale, fewer or smaller lens plates, or the GPU backend"
-            )
         bem["summary"]["resolution"] = mesh_resolution(bem["summary"], max(tier["freqs"]))
         job.emit("mesh", summary=bem["summary"], sizing=bem["sizing"])
+        too_large = geometry.matrix_too_large(bem["summary"]["triangles"], job.mesh_scale)
+        if too_large:
+            job.state = "error"
+            job.error = too_large
+            job.emit("error", message=too_large)
+            return
         backend = self.backends[job.backend]
         freqs = tier["freqs"]
         ordered = [freqs[i] for i in progressive_order(len(freqs))]

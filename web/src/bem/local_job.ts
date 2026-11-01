@@ -5,9 +5,8 @@
 
 import { bem_problem } from "../pkg/horn_wasm";
 import type { JobEvent } from "../api";
-import { Cancelled, solveFrequencies } from "./pool";
+import { Cancelled, WORKER_MATRIX_LIMIT, solveFrequencies } from "./pool";
 import {
-  BROWSER_MAX_UNKNOWNS,
   TIERS,
   analyzeSweep,
   arcAngles,
@@ -64,11 +63,9 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
   const nArc = arcAngles(t.step).length;
   const ordered = progressiveOrder(t.freqs.length).map((i) => t.freqs[i]);
   const unknowns = bem.mesh.triangles.length;
-  if (unknowns > BROWSER_MAX_UNKNOWNS) {
-    throw new Error(
-      `${unknowns} unknowns is over the browser solver's limit of ${BROWSER_MAX_UNKNOWNS}: ` +
-        "use a coarser tier or mesh scale, fewer or smaller lens plates, or the local server's GPU backend",
-    );
+  if (8 * unknowns * unknowns > WORKER_MATRIX_LIMIT) {
+    const gb = ((8 * unknowns * unknowns) / 1e9).toFixed(1);
+    throw new Error(`mesh × ${scale}: ${unknowns.toLocaleString()} triangles needs a ${gb} GB matrix, too large for the browser solver; use a local server backend or a coarser mesh`);
   }
   keep("status", { stage: "solving", message: `Solving ${t.freqs.length} frequencies in this browser (${unknowns} unknowns)…` });
   const results: SolvedFreq[] = [];

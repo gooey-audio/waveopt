@@ -27,7 +27,7 @@ pub enum WgCommand {
         /// Override sizes: throat,mouth,baffle,rear (mm)
         #[arg(long)]
         sizes: Option<String>,
-        /// Multiply all sizes by this (0.4..=1; smaller is finer and slower)
+        /// Multiply all sizes by this (0.1..=1; smaller is finer and slower)
         #[arg(long, default_value_t = 1.0)]
         scale: f64,
         /// Write the mesh as STL instead of JSON

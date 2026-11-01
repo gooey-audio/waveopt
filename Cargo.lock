@@ -765,6 +765,7 @@ dependencies = [
  "anyhow",
  "clap",
  "env_logger",
+ "horn-fem",
  "horn-geometry",
  "horn-lem",
  "horn-mesh",
@@ -773,6 +774,28 @@ dependencies = [
  "serde",
  "serde_json",
  "toml",
+]
+
+[[package]]
+name = "horn-fem"
+version = "0.1.0"
+dependencies = [
+ "faer",
+ "horn-bem",
+ "horn-geometry",
+ "horn-lem",
+ "num-complex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "horn-fem-wasm"
+version = "0.1.0"
+dependencies = [
+ "horn-fem",
+ "serde_json",
+ "wasm-bindgen",
 ]
 
 [[package]]

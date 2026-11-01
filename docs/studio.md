@@ -240,7 +240,9 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 
 These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores.
 
-**Mesh scale.** The "mesh ×" field next to the tier (0.5–1; `mesh_scale` in `/api/jobs` and `/api/bem-mesh`, `--scale` on `horn-cli wg bem`, down to 0.4) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Auto-run and Suggest tweaks always use 1. A finer mesh is not proof of convergence: compare runs at two scales, or use `scripts/dev/bem_convergence.py`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
+**Mesh scale.** The "mesh ×" field next to the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 3 GB (about 19k triangles), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
+
+A finer mesh is not proof of convergence. Run the same design twice at different scales (same tier) and the **Mesh convergence** card shows how far the results moved: beamwidth change per frequency, polar RMS change (normalized SPL, dB) and throat-impedance change, plus the score change. Small changes mean the coarser mesh was already adequate there. For complex-pressure comparisons over several levels, use `scripts/dev/bem_convergence.py --scales 1 0.7 0.5 0.35`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
 Measured times are in `docs/benchmarks.md`.
 
@@ -266,7 +268,7 @@ The presets reproduce the published lens depths: HL91-style is 62 mm against the
 | Preset | Lens | Mesh size |
 |---|---|---|
 | JBL HL91-style · slant-plate lens | 10 plates at 45°, 250 × 150 mm | ≈5.4k triangles on Lens quick |
-| JBL HL89-style · serpentine lens | 10 plates in a 45° waveform, 505 × 178 mm | ≈15k triangles on Lens quick: GPU, or a long CPU run |
+| JBL HL89-style · serpentine lens | 10 plates in a 45° waveform, 505 × 178 mm | ≈15k triangles on Lens quick (a 1.8 GB matrix): GPU, or a long CPU run |
 | Lens demo · compact slant | 6 plates, 180 × 96 mm | ≈2.1k triangles, about 10 s in the browser |
 
 Ticking **Enable lens** on any design adds a slant-plate lens sized to its mouth.
@@ -286,7 +288,7 @@ Ticking **Enable lens** on any design adds a slant-plate lens sized to its mouth
 | **Lens full** | 24 frequencies, 250 Hz–8 kHz | 7 mm |
 
 - The score is judged over the tier's band, for example "1–5 kHz".
-- Problem-size limits: the Rust backend refuses meshes above 16k triangles and the browser above 12k. Use the GPU backend for full-size HL89 runs.
+- Problem size: the usual dense-matrix memory limits apply (half the RAM on the server, 3 GB in the browser). Full-size HL89 runs are best on the GPU backend.
 - Auto-run uses Lens quick and is skipped above 6k triangles.
 - **Plate gap.** A gap g between plates carries cross modes above c/2g, so the checks warn when that falls below 12 kHz.
 

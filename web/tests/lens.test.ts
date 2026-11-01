@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BROWSER_MAX_UNKNOWNS, TIERS, tagName, tiersFor } from "../src/bem/pipeline";
+import { TIERS, tagName, tiersFor } from "../src/bem/pipeline";
 
 // Mirrors python/waveopt_studio/jobs.py TIERS (python/tests/test_lens.py).
 describe("lens tiers", () => {
@@ -19,8 +19,7 @@ describe("lens tiers", () => {
     expect(tiersFor({})).toEqual(["quick", "full"]);
   });
 
-  it("name the lens tag and cap browser problems", () => {
+  it("name the lens tag", () => {
     expect(tagName(31)).toBe("lens");
-    expect(BROWSER_MAX_UNKNOWNS).toBeGreaterThan(5000);
   });
 });

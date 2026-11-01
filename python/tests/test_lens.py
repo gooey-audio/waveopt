@@ -56,15 +56,16 @@ def test_lens_job_scores_against_the_lens_band(tmp_path):
     assert "1–5 kHz" in notes and "1–16 kHz" not in notes
 
 
-def test_backend_unknown_limit_rejects_big_lens_meshes(tmp_path):
-    small = FakeBackend()
-    small.max_unknowns = 500
-    mgr = JobManager({"fake": small}, cache_dir=tmp_path)
+def test_matrix_limit_rejects_big_lens_meshes(tmp_path, monkeypatch):
+    # The demo lens is ~2.1k triangles: a 34 MB matrix, over a 10 MB limit.
+    monkeypatch.setenv("WAVEOPT_MAX_MATRIX_GB", "0.01")
+    fb = FakeBackend()
+    mgr = JobManager({"fake": fb}, cache_dir=tmp_path)
     job = mgr.submit(lens_preset("Lens demo"), "lens-quick", "fake")
     wait(job)
     assert job.state == "error"
-    assert "over this backend's limit" in job.error
-    assert small.calls == 0
+    assert "GB matrix" in job.error
+    assert fb.calls == 0
 
 
 def test_analyze_defaults_are_unchanged():

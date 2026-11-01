@@ -5,6 +5,8 @@
 const MAX_WORKERS = 6;
 /** Budget for the dense matrices held at once across workers (f32 complex). */
 export const MATRIX_BUDGET = 1.5e9;
+/** Largest dense matrix one wasm32 worker can hold (4 GB address space, LU and scratch on top). */
+export const WORKER_MATRIX_LIMIT = 3e9;
 
 export class Cancelled extends Error {
   constructor() {

@@ -1,12 +1,15 @@
 import { api, followJob } from "./api";
 import { lineChart, type Series } from "./charts";
-import { isServerAvailable } from "./server";
+import { hasFeature, isServerAvailable } from "./server";
+import { runLocalVibration } from "./fem/local_job";
+import { FEM_DOF_BUDGET, femDofs, femSeconds } from "./fem/budget";
+import { VibrationView } from "./vibration_view";
 import type { Design } from "./params";
 
 const defaults = {
   material: { young_pa: 3e9, poisson: .3, density_kg_m3: 750, loss_factor: .04 },
   support: "clamped", edge_rotation_stiffness: 1000, driver_mass_kg: 1.5,
-  braces: [] as any[], divisions: 10, modes: 64, pressure: "uniform", cavity_order: 3,
+  braces: [] as any[], divisions: 16, modes: 64, pressure: "uniform", cavity_order: 3,
   cavity_loss_factor: .04, f_min: 20, f_max: 1000, n_freqs: 64, radiation: false, compare_unbraced: true,
 };
 
@@ -30,22 +33,42 @@ export class VibrationPanel {
   private controlsKey = "";
   private result: any = null;
   private request = 0;
+  private localStop: (() => void) | null = null;
+  private view: VibrationView | null = null;
 
   constructor(private getDesign: () => Design, private changed: () => void) {
     const title = el("h3", "Cabinet vibration");
     const row = el("div", "", "run-row");
     row.append(this.run, this.cancel);
     this.cancel.disabled = true;
-    this.element.append(title, el("p", "Rectangular panels and axial tie braces. Panel edges are supported; cabinet rocking and plywood grain are not modelled.", "muted"), this.controls, row, this.status, this.output);
+    this.element.append(title, el("p", "Rectangular panels and axial tie braces. Panel edges are supported; cabinet rocking is not modelled. Runs in this browser, or on the local studio server when it is running.", "muted"), this.controls, row, this.status, this.output);
     this.run.onclick = () => this.submit();
-    this.cancel.onclick = () => { if (this.job) api(`/api/jobs/${this.job}`, { method: "DELETE" }).catch(() => {}); };
+    this.cancel.onclick = () => {
+      if (this.localStop) this.localStop();
+      else if (this.job) api(`/api/jobs/${this.job}`, { method: "DELETE" }).catch(() => {});
+    };
+  }
+
+  /** The local studio server runs the solver (and wall radiation); otherwise this browser does. */
+  private useServer(): boolean {
+    return isServerAvailable() && hasFeature("physics");
   }
 
   refresh() {
     const d = this.getDesign();
     const available = d.cabinet?.source !== "upload" && d.box?.type !== "infinite_baffle";
-    this.run.disabled = !available || !isServerAvailable() || this.job !== null;
-    this.run.title = !available ? "Use a rectangular parametric enclosure" : !isServerAvailable() ? "Start the local studio server to analyze vibration" : "";
+    const st = this.settings();
+    const dofs = femDofs(st);
+    const browser = !this.useServer();
+    const tooBig = browser && dofs > FEM_DOF_BUDGET;
+    this.run.disabled = !available || tooBig || this.job !== null;
+    this.run.title = !available
+      ? "Use a rectangular parametric enclosure"
+      : tooBig
+        ? `${dofs} DOF exceeds the in-browser budget of ${FEM_DOF_BUDGET}`
+        : browser
+          ? `Runs in this browser (WebAssembly) · ≈ ${dofs} DOF · est. ${Math.max(1, Math.round(femSeconds(st)))} s`
+          : "Runs on the local studio server";
     const ck = JSON.stringify(d.structure ?? {});
     if (ck !== this.controlsKey) { this.controlsKey = ck; this.buildControls(); }
     if (this.result && JSON.stringify(d) !== this.key) {
@@ -140,35 +163,43 @@ export class VibrationPanel {
     number(sg,"Cavity order per axis",settings,"cavity_order",0,4,1);
     number(sg,"Cavity loss factor",settings,"cavity_loss_factor",.005,.5,.005);
     solver.append(sg);
-    toggle(solver,"Calculate wall-only SPL with horn-bem (slower)","radiation");
+    toggle(solver,"Calculate wall-only SPL with horn-bem (slower, local studio server only)","radiation");
     solver.append(el("p","Repeat with finer meshes, more modes and a denser frequency sweep before choosing a brace layout. Net box volume is held fixed in the comparison.","muted"));
     this.controls.append(details,solver);
   }
 
   private async submit() {
     const design=structuredClone(this.getDesign()), token=++this.request;
-    this.stop?.(); this.result=null; this.output.replaceChildren(); this.key=JSON.stringify(design);
+    this.stop?.(); this.localStop?.(); this.localStop=null; this.result=null; this.output.replaceChildren(); this.key=JSON.stringify(design);
     this.job="submitting";this.run.disabled=true; this.status.textContent="Submitting vibration analysis…";
+    if(!this.useServer()){
+      this.cancel.disabled=false;
+      this.localStop=runLocalVibration(design,(event)=>this.onEvent(event,token));
+      return;
+    }
     try {
       const job=await api<any>("/api/box/vibration",{json:{design}});
       if(token!==this.request)return;
       this.job=job.id;this.cancel.disabled=false;
-      this.stop=followJob(job.id,(event)=>{
-        if(token!==this.request)return;
-        if(event.type==="status")this.status.textContent=event.message;
-        if(event.type==="freq")this.status.textContent=`${event.stage}: ${event.done}/${event.total} frequencies`;
-        if(event.type==="analysis"){
-          this.result=event.analysis;this.status.textContent=`Vibration analysis complete${event.cached ? " (cached)" : ""}.`;
-          this.renderResult();
-        }
-        if(["done","error","cancelled"].includes(event.type)){
-          this.job=null;this.cancel.disabled=true;
-          if(event.type==="error")this.status.textContent=`Analysis failed: ${event.message}`;
-          if(event.type==="cancelled")this.status.textContent="Analysis cancelled.";
-          this.refresh();
-        }
-      });
+      this.stop=followJob(job.id,(event)=>this.onEvent(event,token));
     } catch(error:any){ this.status.textContent=`Analysis failed: ${error.message}`;this.job=null;this.refresh(); }
+  }
+
+  private onEvent(event: any, token: number) {
+    if(token!==this.request)return;
+    if(event.type==="status")this.status.textContent=event.message;
+    if(event.type==="freq")this.status.textContent=`${event.stage}: ${event.done}/${event.total} frequencies`;
+    if(event.type==="analysis"){
+      this.result=event.analysis;
+      this.status.textContent=`Vibration analysis complete${event.cached ? " (cached)" : event.solve_s ? ` in ${event.solve_s} s (this browser)` : ""}.`;
+      this.renderResult();
+    }
+    if(["done","error","cancelled"].includes(event.type)){
+      this.job=null;this.localStop=null;this.cancel.disabled=true;
+      if(event.type==="error")this.status.textContent=`Analysis failed: ${event.message}`;
+      if(event.type==="cancelled")this.status.textContent="Analysis cancelled.";
+      this.refresh();
+    }
   }
 
   private renderResult() {
@@ -176,6 +207,9 @@ export class VibrationPanel {
     const variants=Object.entries(this.result.variants) as [string,any][];
     const braced=this.result.variants.braced;
     this.output.append(el("p",`Braces: ${braced.brace_mass_kg.toFixed(3)} kg · ${braced.brace_volume_l.toFixed(3)} L displaced. Net volume remains as entered.`));
+    this.view??=new VibrationView();
+    this.output.append(el("h4","Wall vibration"),this.view.element);
+    this.view.setResult(this.result);
     const makeChart=(title:string,key:string,unit:string,scale=1)=>{
       this.output.append(el("h4",title));const host=el("div");this.output.append(host);
       const series:Series[]=variants.filter(([,v])=>v[key]).map(([name,v],i)=>({name:name==="braced" ? "Current cabinet" : "Without braces",color:i===0 ? "#3987e5" : "#d95926",points:v.frequencies_hz.map((f:number,j:number)=>[f,v[key][j]*scale])}));

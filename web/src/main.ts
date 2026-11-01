@@ -37,7 +37,7 @@ import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onU
 import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
 import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "./bem/setup";
-import { MATRIX_BUDGET } from "./bem/pool";
+import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
 
 type Kind = "waveguide" | "enclosure";
 
@@ -790,8 +790,13 @@ function render(fine: boolean, redraw = false) {
       viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, [], info.summary.symmetry);
       const n = info.summary.triangles;
       const model = info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full";
-      // Dense f32 complex matrix per frequency; time grows ~1/scale⁶.
-      const cost = scale < 1 ? ` · ~${Math.round(scale ** -6)}× solve time · ${Math.round((8 * n * n) / 1e6)} MB matrix${8 * n * n * 1.25 > MATRIX_BUDGET ? " ⚠ over the browser memory budget (one worker, may fail)" : ""}` : "";
+      // Dense f32 complex matrix per frequency; unknowns ~1/scale², time ~1/scale⁶.
+      const bytes = 8 * n * n;
+      const size = bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+      const fit = bytes > WORKER_MATRIX_LIMIT
+        ? " ✕ too large for the browser solver (server backends only)"
+        : bytes * 1.25 > MATRIX_BUDGET ? " ⚠ over the browser memory budget (one worker)" : "";
+      const cost = scale < 1 ? ` · ~${Math.round(scale ** -2)}× tris · ~${Math.round(scale ** -6).toLocaleString()}× solve time · ${size} matrix${fit}` : "";
       $("mesh-info").textContent = `${tier} BEM${scale < 1 ? ` × ${scale}` : ""}: ${n.toLocaleString()} tris (${model} model) · source in orange${cost}`;
       m.free();
       renderBemSetup(info, tier, scale);
