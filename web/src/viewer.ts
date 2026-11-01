@@ -436,7 +436,7 @@ export class Viewer {
     if (this.mode === "print") {
       const holeMat = new THREE.MeshBasicMaterial({ color: 0x050505, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] });
       for (const h of holes) {
-        const blind = h.kind === "driver" || h.kind === "tweeter";
+        const blind = h.kind === "driver" || h.kind === "driver_nut" || h.kind === "tweeter";
         const len = blind ? h.z1 - h.z0 : 1.2;
         const z = blind ? 0.5 * (h.z0 + h.z1) : h.z1 - 1 + 0.4;
         const r = (h.thread?.[0] ?? h.diameter) / 2;

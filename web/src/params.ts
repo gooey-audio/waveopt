@@ -76,7 +76,8 @@ const isFlange = (d: Design) => !isRoundover(d);
 const isDome = (d: Design) => d.print?.driver?.kind === "dome_tweeter";
 const isCompression = (d: Design) => !isDome(d);
 const isThread = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "thread";
-const isInsert = (d: Design) => isCompression(d) && !isThread(d);
+const isThrough = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "through";
+const isInsert = (d: Design) => isCompression(d) && !isThread(d) && !isThrough(d);
 const hasOrganic = (d: Design) => !!d.organic?.enabled;
 const seamKey = (d: Design) => d.print?.seam?.key ?? "pegs";
 const isPinKey = (d: Design) => seamKey(d) !== "rail";
@@ -157,15 +158,18 @@ export const GROUPS: Group[] = [
         kind: "select",
         path: "print.driver.hole_style",
         label: "Bolt holes",
-        options: [["insert", "Heat-set inserts"], ["thread", "Printed thread"]],
-        hint: "Heat-set inserts: plain holes you melt brass inserts into (strongest). Printed thread: an ISO metric thread modelled into each hole, so the driver bolts screw straight into the part. Either way the hole is part of the model, so the slicer wraps it in solid perimeters instead of sparse infill.",
+        options: [["insert", "Heat-set inserts"], ["thread", "Printed thread"], ["through", "Through-bolt + nut"]],
+        hint: "Heat-set inserts: plain holes you melt brass inserts into (strongest). Printed thread: an ISO metric thread modelled into each hole, so the driver bolts screw straight into the part. Through-bolt: clearance holes through a flat flange around the throat, for studs or bolts fixed in the driver, with a washer and nut on the horn side (the body above must be slim enough to reach them; see Max overhang and Lip taper). Either way the hole is part of the model, so the slicer wraps it in solid perimeters instead of sparse infill.",
         get: (d) => d.print?.driver?.hole_style ?? "insert",
         when: isCompression,
       },
       { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4.", when: isInsert },
       { kind: "select", path: "print.driver.thread_diameter", label: "Thread", numeric: true, options: [["3", "M3"], ["4", "M4"], ["5", "M5"], ["6", "M6"], ["8", "M8"]], hint: "Metric thread for the driver bolts (ISO coarse pitch). 1\" drivers usually take M6; use M4 or larger, as finer printed threads strip easily.", get: (d) => d.print?.driver?.thread_diameter ?? 6, when: isThread },
+      { kind: "select", path: "print.driver.thread_diameter", label: "Bolt size", numeric: true, options: [["3", "M3"], ["4", "M4"], ["5", "M5"], ["6", "M6"], ["8", "M8"]], hint: "Metric size of the driver's studs or bolts (1\" drivers usually take M6). Sets the clearance hole (1.1 × size) and the flat nut seat (2 × size + 5 mm).", get: (d) => d.print?.driver?.thread_diameter ?? 6, when: isThrough },
       { kind: "range", path: "print.driver.thread_clearance", label: "Thread clearance", min: 0, max: 0.8, step: 0.05, unit: "mm", hint: "Extra diameter on the printed thread. 0.2–0.4 mm suits most FDM printers; print a test hole to tune it. Print with at least 4 perimeters so the threads are solid.", get: (d) => d.print?.driver?.thread_clearance ?? 0.3, when: isThread },
-      { kind: "range", path: "print.driver.hole_depth", label: "Hole depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth into the rear plate and driver boss. For printed threads, at least 1.5 × the bolt diameter.", when: isCompression },
+      { kind: "range", path: "print.driver.thread_clearance", label: "Hole clearance", min: 0, max: 0.8, step: 0.05, unit: "mm", hint: "Extra diameter on the through holes, on top of the standard 1.1 × size clearance, for FDM shrinkage.", get: (d) => d.print?.driver?.thread_clearance ?? 0.3, when: isThrough },
+      { kind: "range", path: "print.driver.hole_depth", label: "Hole depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth into the rear plate and driver boss. For printed threads, at least 1.5 × the bolt diameter.", when: (d) => isCompression(d) && !isThrough(d) },
+      { kind: "range", path: "print.driver.hole_depth", label: "Flange thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Thickness of the flat flange the bolts pass through, from the rear face. The studs must stand this much plus about 1.1 × size + 1.5 mm (washer and nut) proud of the driver. Keep it under the rear thickness so the throat column stays slim above it.", when: isThrough },
       { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
     ],
   },
@@ -253,7 +257,8 @@ export const GROUPS: Group[] = [
           if (v === "roundover") setPath(d, "mount.mode", "free");
         },
       },
-      { kind: "range", path: "faceplate.lip_radius", label: "Lip radius", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Radius of the rolled lip. It starts tangent to the wall at the rim and rolls round to a 45° underside, then a 45° taper into the body, so it prints mouth-up without supports. It stands R(1 − sin β) in front of the rim where the wall meets the rim at β from the axis. At least the min wall, at most half the depth.", when: isRoundover },
+      { kind: "range", path: "faceplate.lip_radius", label: "Lip radius", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Radius of the rolled lip. It starts tangent to the wall at the rim and rolls round to a 45° underside, then a taper into the body (45° by default, so it prints mouth-up without supports). It stands R(1 − sin β) in front of the rim where the wall meets the rim at β from the axis. At least the min wall, at most half the depth.", when: isRoundover },
+      { kind: "range", path: "faceplate.lip_taper_deg", label: "Lip taper", min: 45, max: 90, step: 1, unit: "°", hint: "Slope of the taper under the lip, from vertical. 45° prints support-free but fills the body out to a cone down to the rear face. Steeper lets the body follow Max overhang instead (needs supports under the lip and shell), leaving room around the throat, for example for through-bolt nuts.", get: (d) => d.faceplate?.lip_taper_deg ?? 45, when: isRoundover },
       { kind: "range", path: "faceplate.margin", label: "Flange width", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Flat flange around the rim. The front face sits flush with the baffle.", when: isFlange },
       { kind: "range", path: "faceplate.thickness", label: "Thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Faceplate thickness, which is also the depth of the baffle rebate for flush mounting.", when: isFlange },
       { kind: "range", path: "faceplate.corner_radius", label: "Plate corner", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Outer corner radius of a rectangular plate.", when: (d) => isRect(d) && isFlange(d) },

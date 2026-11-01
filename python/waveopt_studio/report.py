@@ -173,9 +173,12 @@ def _wrap(fig, x, y, text, width=60, size=9, color=INK2, line=0.024):
 
 
 def _driver_holes(drv: dict) -> str:
-    """What the driver bolts go into: printed threads or heat-set inserts."""
+    """What the driver bolts go into: printed threads, heat-set inserts or
+    through holes with nuts."""
     if drv.get("hole_style") == "thread":
         return f"M{drv.get('thread_diameter', 6):g} printed threads"
+    if drv.get("hole_style") == "through":
+        return f"M{drv.get('thread_diameter', 6):g} through-bolts with nuts"
     return "M6 heat-set inserts"
 
 
@@ -593,6 +596,8 @@ def build(
             (
                 f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} bolts for the driver, straight into the printed threads ({drv['hole_depth']:g} mm deep). Run a bolt in to clean each thread after gluing."
                 if drv.get("hole_style") == "thread"
+                else f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} studs or bolts in the driver, through the {drv['hole_depth']:g} mm flange, each with a washer and nut on the horn side."
+                if drv.get("hole_style") == "through"
                 else f"{drv['bolt_count']} × M6 heat-set inserts (Ø{drv['hole_diameter']:g} mm holes, {drv['hole_depth']:g} mm deep) and M6 bolts for the driver. Install them after gluing."
             ),
             *([] if lip or not fp.get("hole_count") else [f"{fp['hole_count']} × M4 or #8 countersunk screws through the faceplate into the baffle."]),
