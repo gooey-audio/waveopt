@@ -67,12 +67,18 @@ function kindFromUrl(): Kind | null {
   return m === "enclosure" || m === "waveguide" ? m : null;
 }
 
-function toast(msg: string, ms = 3500) {
+/**
+ * A message at the bottom of the window. `busy` stays up with a spinner until
+ * the next toast replaces it; `error` stays up until clicked away.
+ */
+function toast(msg: string, ms = 3500, kind: "info" | "busy" | "error" = "info") {
   const t = $("toast");
   t.textContent = msg;
+  t.className = `toast ${kind}`;
+  t.title = kind === "error" ? "Click to dismiss" : "";
   t.hidden = false;
   clearTimeout((t as any)._timer);
-  (t as any)._timer = setTimeout(() => (t.hidden = true), ms);
+  if (kind === "info") (t as any)._timer = setTimeout(() => (t.hidden = true), ms);
 }
 
 // ------------------------------------------------------------ design state
@@ -1147,17 +1153,26 @@ async function main() {
     } catch {
       /* storage disabled */
     }
-    // The TPU mould parts on a flat faceplate front, which a rolled lip lacks.
-    const noMould = design.faceplate?.style === "roundover";
+    // The TPU mould parts on a flat faceplate front, which a rolled lip lacks;
+    // a cradle stand still gets its own cup.
+    const rolled = design.faceplate?.style === "roundover";
+    const stand = design.print?.base?.kind === "stand";
     for (const r of kinds()) {
-      const off = noMould && r.value === "mould";
-      r.disabled = off;
-      r.closest("label")!.title = off ? "The TPU mould needs a flat faceplate front (Faceplate > Front: Flat flange)" : "";
+      const mould = r.value === "mould" || r.value === "mould4";
+      r.disabled = rolled && mould && !stand;
+      r.closest("label")!.title = !(rolled && mould)
+        ? ""
+        : stand
+          ? "Rolled lip: only the cradle stand's cup. The body mould needs a flat faceplate front (Faceplate > Front: Flat flange)"
+          : "The TPU mould needs a flat faceplate front (Faceplate > Front: Flat flange)";
     }
     const pick = kinds().find((r) => r.value === last && !r.disabled) ?? kinds()[0];
     pick.checked = true;
     exportDialog.showModal();
     pick.focus();
+  });
+  $("toast").addEventListener("click", () => {
+    if ($("toast").classList.contains("error")) $("toast").hidden = true;
   });
   exportDialog.addEventListener("close", () => {
     if (exportDialog.returnValue !== "export") return;
@@ -1171,13 +1186,28 @@ async function main() {
   });
   // Double-clicking an option downloads it straight away.
   for (const r of kinds()) r.closest("label")!.addEventListener("dblclick", () => exportDialog.close("export"));
+  const EXPORT_NAMES: Record<string, string> = { "1": "whole body", "2": "halves", "4": "quarters", mould: "TPU mould – halves", mould4: "TPU mould – quadrants" };
   async function exportStl(split: string) {
     const btn = $("export") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "Exporting…";
+    const what = EXPORT_NAMES[split] ?? "STL";
+    const started = performance.now();
+    const busy = () => toast(`Exporting ${what}… ${Math.round((performance.now() - started) / 1000)} s`, 0, "busy");
+    busy();
+    const ticker = setInterval(busy, 1000);
     try {
       const r = await fetch(`/api/export/stl?split=${split}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
-      if (!r.ok) throw new Error((await r.json()).detail ?? r.statusText);
+      if (!r.ok) {
+        const body = await r.text();
+        let detail = "";
+        try {
+          detail = JSON.parse(body).detail ?? "";
+        } catch {
+          detail = body.slice(0, 200);
+        }
+        throw new Error(detail || `${r.status} ${r.statusText}`.trim());
+      }
       const rep = JSON.parse(r.headers.get("X-Print-Report") ?? "{}");
       const blob = await r.blob();
       const stem = (design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-");
@@ -1193,7 +1223,15 @@ async function main() {
         rep.extras?.stand ? ` · + stand ${size(rep.extras.stand.size_mm)}` : "",
         rep.extras?.brackets ? ` · + ${rep.extras.brackets.patterns.length} steel bracket drawings (SVG, DXF)` : "",
       ].join("");
-      if (split === "1") {
+      clearInterval(ticker);
+      if ((split === "mould" || split === "mould4") && rep.body_mould === false) {
+        const cup = rep.extras?.stand;
+        const thin = cup?.thin ? ` · thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : "";
+        toast(
+          `Stand cup ready (zip): ~${cup?.concrete?.kg?.toFixed(2)} kg concrete · ~${cup?.tpu?.est_grams?.toFixed(0)} g TPU${thin} · no body mould: a rolled lip needs Faceplate > Front: Flat flange`,
+          10000,
+        );
+      } else if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
         toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
       } else if (split === "mould" || split === "mould4") {
@@ -1205,8 +1243,12 @@ async function main() {
         const fits = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false);
         const fit = fits ? "" : ` · some parts are too big for the bed${quads ? "" : ": try TPU mould – quadrants"}`;
         const warn = stuck.length ? ` · undercut (must flex): ${stuck.join(", ")}` : " · all parts slide straight off";
+        const cup = rep.extras?.stand;
+        const stand = cup
+          ? ` · + stand cup (~${cup.concrete.kg.toFixed(2)} kg concrete)${cup.thin ? `: thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : ""}`
+          : "";
         toast(
-          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${fit}`,
+          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
           9000,
         );
       } else {
@@ -1219,8 +1261,10 @@ async function main() {
         toast(`${parts.length} parts ready (zip): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
       }
     } catch (e: any) {
-      toast(`Export failed: ${e.message}`);
+      clearInterval(ticker);
+      toast(`Export (${what}) failed: ${e.message}`, 0, "error");
     } finally {
+      clearInterval(ticker);
       btn.disabled = false;
       btn.textContent = EXPORT_LABEL;
     }

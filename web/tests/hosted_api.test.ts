@@ -466,6 +466,58 @@ duringExport("TPU casting mould", () => {
     expect(text).toMatch(/\(quadrants\)/);
     expect(text).toMatch(/quad-1 diagonal \(\+x \+y\)/);
   }, 120_000);
+
+  // A cradle stand casts upside down in one TPU cup next to the body mould.
+  it("adds a one-piece cup for a cradle stand", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould, CUP } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const design = await preset(/cradle stand/);
+    const { parts, cast, envelope, extras, report } = buildMould(M, design);
+    expect(extras.map((e) => e.name)).toEqual(["stand"]);
+    const { cup, cast: stand } = extras[0];
+    const r = report.extras.stand;
+    expect(String(cup.status())).toContain("NoError");
+    expect(r.pieces).toBe(1);
+    expect(r.release.locked).toBe(false);
+    expect(r.release.overlap_5mm_cm3).toBeLessThan(1e-3);
+    const both = cup.intersect(stand);
+    expect(both.volume()).toBeLessThan(1);
+    expect(cup.boundingBox().min[2]).toBeCloseTo(0, 6);
+    expect(stand.boundingBox().max[2]).toBeCloseTo(cup.boundingBox().max[2], 6);
+    expect(stand.boundingBox().min[2]).toBeCloseTo(CUP.floor, 6);
+    expect(r.holes_cast).toBe(design.print.base.stand?.screw_count ?? 2);
+    expect(r.concrete.volume_cm3).toBeCloseTo(stand.volume() / 1000, 6);
+    for (const m of [...parts.map(([, m]) => m), cast, envelope, cup, stand, both]) m.delete();
+
+    const { POST } = await import("../../api/export/stl");
+    const { unzipSync } = await import("fflate");
+    const res = await POST(req("/api/export/stl?split=mould4", { method: "POST", body: JSON.stringify(design) }));
+    expect(res.status).toBe(200);
+    const stem = res.headers.get("content-disposition")!.match(/filename="(.+)-tpu-mould-quadrants\.zip"/)![1];
+    const rep = JSON.parse(res.headers.get("x-print-report")!);
+    expect(rep.parts.stand).toMatchObject({ valid: true, fits_bed: true, genus: 0 });
+    const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    expect(Object.keys(files)).toContain(`${stem}-mould-stand.stl`);
+    expect(Object.keys(files).length).toBe(QUADS.length + 2);
+    expect(new TextDecoder().decode(files[`${stem}-mould-README.txt`])).toMatch(/Cradle stand mould/);
+  }, 120_000);
+
+  it("casts only the stand cup for a rolled lip", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { unzipSync } = await import("fflate");
+    const design = structuredClone(await preset(/cradle stand/));
+    design.faceplate.style = "roundover";
+    const res = await POST(req("/api/export/stl?split=mould4", { method: "POST", body: JSON.stringify(design) }));
+    expect(res.status).toBe(200);
+    const stem = res.headers.get("content-disposition")!.match(/filename="(.+)-tpu-mould-quadrants\.zip"/)![1];
+    const rep = JSON.parse(res.headers.get("x-print-report")!);
+    expect(rep.body_mould).toBe(false);
+    expect(Object.keys(rep.parts)).toEqual(["stand"]);
+    const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual([`${stem}-mould-README.txt`, `${stem}-mould-stand.stl`]);
+    expect(new TextDecoder().decode(files[`${stem}-mould-README.txt`])).toMatch(/cradle stand only/);
+  }, 120_000);
 });
 
 describe("admin password middleware", () => {

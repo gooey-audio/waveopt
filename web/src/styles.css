@@ -888,6 +888,37 @@ input:focus-visible {
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
 }
 
+.toast.busy::before {
+  content: "";
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  border: 2px solid var(--text-muted);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.8s linear infinite;
+}
+
+.toast.error {
+  border-color: var(--critical);
+  cursor: pointer;
+  max-width: min(720px, calc(100vw - 32px));
+}
+
+.toast.error::after {
+  content: "×";
+  margin-left: 12px;
+  color: var(--text-muted);
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 /* ---------------------------------------------------------------- dialogs */
 .dialog {
   width: min(460px, calc(100vw - 32px));
