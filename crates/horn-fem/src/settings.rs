@@ -333,7 +333,7 @@ impl Default for Settings {
             edge_rotation_stiffness: 1000.0,
             driver_mass_kg: 1.5,
             braces: vec![],
-            divisions: 10,
+            divisions: 16,
             modes: 64,
             pressure: Pressure::Uniform,
             cavity_order: 3,

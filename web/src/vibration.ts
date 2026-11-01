@@ -9,7 +9,7 @@ import type { Design } from "./params";
 const defaults = {
   material: { young_pa: 3e9, poisson: .3, density_kg_m3: 750, loss_factor: .04 },
   support: "clamped", edge_rotation_stiffness: 1000, driver_mass_kg: 1.5,
-  braces: [] as any[], divisions: 10, modes: 64, pressure: "uniform", cavity_order: 3,
+  braces: [] as any[], divisions: 16, modes: 64, pressure: "uniform", cavity_order: 3,
   cavity_loss_factor: .04, f_min: 20, f_max: 1000, n_freqs: 64, radiation: false, compare_unbraced: true,
 };
 

@@ -408,6 +408,11 @@ impl Variant {
                 "height_mm": panel.b * 1000.0,
                 "divisions": panel.n,
                 "tags": panel.tags,
+                // Exact opening outlines (the mesh resolves them per element).
+                "holes": panel.holes.iter().map(|h| json!({
+                    "cx_mm": h.cx * 1000.0, "cy_mm": h.cy * 1000.0, "rx_mm": h.rx * 1000.0, "ry_mm": h.ry * 1000.0,
+                    "round": h.round, "tag": h.tag,
+                })).collect::<Vec<_>>(),
                 "mode_shapes": visual.iter().map(|v| &v[start..start + panel.nodes()]).collect::<Vec<_>>(),
                 "node_offset": start,
                 "thickness_mm": thickness * 1000.0,

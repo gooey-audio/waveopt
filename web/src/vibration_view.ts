@@ -12,6 +12,7 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { lineChart, type Series } from "./charts";
 import { BANDS, colorAt, css, dbWindow } from "./colormap";
 import { Field } from "./fem/field";
+import { holeOutline, refinePanel } from "./fem/display_mesh";
 
 /** Colour window below the top of the scale: nine 4 dB contour bands. */
 const SPAN_DB = 36;
@@ -77,9 +78,10 @@ export class VibrationView {
   private camera = new THREE.PerspectiveCamera(32, 1, 1, 100000);
   private controls: OrbitControls;
   private group = new THREE.Group();
-  private walls: THREE.Mesh | null = null;
-  private wallCorners: Int32Array = new Int32Array();
-  private shelves: { mesh: THREE.Mesh; nodes: Int32Array }[] = [];
+  /** Contour surfaces (walls and shelves): per vertex 4 field nodes and weights. */
+  private painted: { mesh: THREE.Mesh; nodes: Int32Array; weights: Float32Array }[] = [];
+  /** Field node → display position, per panel. */
+  private nodeAt: { offset: number; n: number; a: number; b: number; world: (x: number, y: number) => THREE.Vector3 }[] = [];
   private surfaces: THREE.MeshBasicMaterial[] = [];
   private grid: THREE.LineSegments | null = null;
   private textures = { banded: contourTexture(true), smooth: contourTexture(false) };
@@ -231,33 +233,52 @@ export class VibrationView {
     this.interior.clear();
     this.labels.replaceChildren(this.maxTag);
     this.faces = [];
-    this.shelves = [];
+    this.painted = [];
+    this.nodeAt = [];
     this.surfaces = [];
+    // Panels are given on the inner box; the walls are drawn on the outer one.
     const mesh = v.mesh;
-    const solid: number[] = [], holes: number[] = [];
-    mesh.tags.forEach((tag: number, t: number) => (tag === 3 ? solid : holes).push(t));
-    const positions = (tris: number[]) => {
-      const pos = new Float32Array(tris.length * 9);
-      tris.forEach((t, i) => mesh.triangles[t].forEach((vtx: number, c: number) => pos.set(mesh.vertices_mm[vtx], (i * 3 + c) * 3)));
-      return pos;
-    };
-    this.wallCorners = new Int32Array(solid.length * 3);
-    solid.forEach((t, i) => this.wallCorners.set(mesh.nodes[t], i * 3));
-    const geo = new THREE.BufferGeometry();
-    geo.setAttribute("position", new THREE.BufferAttribute(positions(solid), 3));
-    geo.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(solid.length * 6), 2));
-    this.walls = new THREE.Mesh(geo, this.surface());
-    const holeGeo = new THREE.BufferGeometry();
-    holeGeo.setAttribute("position", new THREE.BufferAttribute(positions(holes), 3));
-    const holeMesh = new THREE.Mesh(holeGeo, new THREE.MeshBasicMaterial({ color: CUTOUT, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 }));
-    holeMesh.userData.wall = true;
-    this.grid = this.elementGrid(mesh);
-    this.group.add(this.walls, holeMesh, this.grid);
+    const outer = new THREE.Box3().setFromArray(mesh.vertices_mm.flat());
+    const raw = (p: any, x: number, y: number) =>
+      new THREE.Vector3(...(p.origin_mm as [number, number, number]))
+        .addScaledVector(new THREE.Vector3(...(p.u as [number, number, number])), x)
+        .addScaledVector(new THREE.Vector3(...(p.v as [number, number, number])), y);
+    const inner = new THREE.Box3();
+    for (const p of v.panels) inner.expandByPoint(raw(p, 0, 0)).expandByPoint(raw(p, p.width_mm, p.height_mm));
+    const scale = outer.getSize(new THREE.Vector3()).divide(inner.getSize(new THREE.Vector3()));
+    const onWall = (p: any) => (x: number, y: number) => raw(p, x, y).sub(inner.min).multiply(scale).add(outer.min);
+    const grid: number[] = [];
+    for (const p of v.panels) {
+      const world = onWall(p);
+      this.addSurface(p, world, this.group).userData.wall = true;
+      const n = p.divisions, a = p.width_mm, b = p.height_mm;
+      for (let k = 0; k <= n; k++) {
+        grid.push(...world((k * a) / n, 0).toArray(), ...world((k * a) / n, b).toArray());
+        grid.push(...world(0, (k * b) / n).toArray(), ...world(a, (k * b) / n).toArray());
+      }
+      // Driver / port openings: their exact outline, just proud of the wall.
+      const lift = new THREE.Vector3(...(p.normal as [number, number, number]));
+      for (const h of p.holes ?? []) {
+        const ring = holeOutline(h).map(([x, y]) => world(x, y));
+        const centre = world(h.cx_mm, h.cy_mm);
+        const fan: number[] = [];
+        ring.forEach((q, i) => fan.push(...centre.clone().addScaledVector(lift, 0.3).toArray(), ...q.clone().addScaledVector(lift, 0.3).toArray(), ...ring[(i + 1) % ring.length].clone().addScaledVector(lift, 0.3).toArray()));
+        const g = new THREE.BufferGeometry();
+        g.setAttribute("position", new THREE.Float32BufferAttribute(fan, 3));
+        const disc = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: CUTOUT, side: THREE.DoubleSide }));
+        disc.userData.wall = true;
+        const edge = new THREE.LineLoop(new THREE.BufferGeometry().setFromPoints(ring.map((q) => q.addScaledVector(lift, 0.6))), new THREE.LineBasicMaterial({ color: 0x111111 }));
+        this.group.add(disc, edge);
+      }
+    }
+    const gridGeo = new THREE.BufferGeometry();
+    gridGeo.setAttribute("position", new THREE.Float32BufferAttribute(grid, 3));
+    this.grid = new THREE.LineSegments(gridGeo, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4 }));
+    this.group.add(this.grid);
 
     // Cabinet outline and per-side labels.
-    const box = new THREE.Box3().setFromArray(mesh.vertices_mm.flat());
-    const size = box.getSize(new THREE.Vector3());
-    const centre = box.getCenter(new THREE.Vector3());
+    const size = outer.getSize(new THREE.Vector3());
+    const centre = outer.getCenter(new THREE.Vector3());
     const outline = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(size.x, size.y, size.z)), new THREE.LineBasicMaterial({ color: 0x111111 }));
     outline.position.copy(centre);
     this.group.add(outline);
@@ -287,29 +308,7 @@ export class VibrationView {
         this.interior.add(bar);
       }
     }
-    for (const s of v.shelves ?? []) {
-      const n = s.divisions;
-      const g = new THREE.BufferGeometry();
-      const sp = new Float32Array(n * n * 18);
-      const nodes = new Int32Array(n * n * 6);
-      let k = 0;
-      for (let j = 0; j < n; j++)
-        for (let i = 0; i < n; i++) {
-          if (s.tags[j * n + i] !== 3) continue;
-          const q = [j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i];
-          for (const c of [0, 1, 2, 0, 2, 3]) {
-            const node = q[c];
-            const p = at(s, (node % (n + 1)) / n, Math.floor(node / (n + 1)) / n);
-            sp.set([p.x, p.y, p.z], k * 3);
-            nodes[k++] = s.node_offset + node;
-          }
-        }
-      g.setAttribute("position", new THREE.BufferAttribute(sp.slice(0, k * 3), 3));
-      g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(k * 2), 2));
-      const mesh3 = new THREE.Mesh(g, this.surface());
-      this.interior.add(mesh3);
-      this.shelves.push({ mesh: mesh3, nodes: nodes.slice(0, k) });
-    }
+    for (const sh of v.shelves ?? []) this.addSurface(sh, (x, y) => raw(sh, x, y), this.interior);
     const r = Math.max(size.x, size.y, size.z) * 0.018;
     this.hot.scale.setScalar(r);
 
@@ -328,7 +327,7 @@ export class VibrationView {
   private applyXray() {
     const on = this.xray.checked;
     for (const o of this.group.children) {
-      if (!(o === this.walls || o.userData.wall)) continue;
+      if (!o.userData.wall) continue;
       const m = (o as THREE.Mesh).material as THREE.MeshBasicMaterial;
       m.transparent = on;
       m.opacity = on ? 0.3 : 1;
@@ -354,27 +353,21 @@ export class VibrationView {
     return m;
   }
 
-  /** Element edges: each quad is two triangles; drop the shared diagonal. */
-  private elementGrid(mesh: any): THREE.LineSegments {
-    const seen = new Set<string>();
-    const pts: number[] = [];
-    for (let t = 0; t + 1 < mesh.triangles.length; t += 2) {
-      const count = new Map<string, [number, number]>();
-      for (const tri of [mesh.triangles[t], mesh.triangles[t + 1]])
-        for (let c = 0; c < 3; c++) {
-          const a = tri[c], b = tri[(c + 1) % 3];
-          const key = a < b ? `${a},${b}` : `${b},${a}`;
-          count.set(key, count.has(key) ? [-1, -1] : [a, b]);
-        }
-      for (const [key, [a, b]] of count) {
-        if (a < 0 || seen.has(key)) continue;
-        seen.add(key);
-        pts.push(...mesh.vertices_mm[a], ...mesh.vertices_mm[b]);
-      }
-    }
+  /** A panel's refined contour surface (see fem/display_mesh.ts). */
+  private addSurface(p: any, world: (x: number, y: number) => THREE.Vector3, parent: THREE.Object3D): THREE.Mesh {
+    const d = refinePanel(p);
+    const count = d.xy.length / 2;
+    const pos = new Float32Array(count * 3);
+    for (let k = 0; k < count; k++) pos.set(world(d.xy[2 * k], d.xy[2 * k + 1]).toArray(), 3 * k);
     const g = new THREE.BufferGeometry();
-    g.setAttribute("position", new THREE.Float32BufferAttribute(pts, 3));
-    return new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4 }));
+    g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    g.setAttribute("uv", new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    g.setIndex(new THREE.BufferAttribute(d.index, 1));
+    const mesh = new THREE.Mesh(g, this.surface());
+    parent.add(mesh);
+    this.painted.push({ mesh, nodes: d.nodes, weights: d.weights });
+    this.nodeAt.push({ offset: p.node_offset, n: p.divisions, a: p.width_mm, b: p.height_mm, world });
+    return mesh;
   }
 
   /** Banded legend, top value first: mm/s at each band edge (log spaced, 4 dB per band). */
@@ -480,14 +473,16 @@ export class VibrationView {
     this.drawLegend(top);
     if (this.legend.offsetWidth !== legendWidth) this.resize();
     // uv.x: position in the window, kept inside the texture so the ends stay blue / red.
-    const u = (node: number) => Math.min(0.9999, Math.max(0.0001, dbWindow(frame[node], top, SPAN_DB)));
-    const paint = (m: THREE.Mesh, nodes: Int32Array) => {
-      const attr = m.geometry.getAttribute("uv") as THREE.BufferAttribute;
-      nodes.forEach((node, k) => attr.setXY(k, u(node), 0.5));
+    // Interpolate dB (the colour scale is logarithmic) from each vertex's nodes.
+    for (const { mesh, nodes, weights } of this.painted) {
+      const attr = mesh.geometry.getAttribute("uv") as THREE.BufferAttribute;
+      for (let k = 0; k < attr.count; k++) {
+        let db = 0;
+        for (let c = 4 * k; c < 4 * k + 4; c++) db += weights[c] * frame[nodes[c]];
+        attr.setXY(k, Math.min(0.9999, Math.max(0.0001, dbWindow(db, top, SPAN_DB))), 0.5);
+      }
       attr.needsUpdate = true;
-    };
-    if (this.walls) paint(this.walls, this.wallCorners);
-    for (const s of this.shelves) paint(s.mesh, s.nodes);
+    }
     this.placeHotSpot(peak.node);
 
     // Per-panel numbers at this frequency (band: energy-weighted fractions).
@@ -527,12 +522,10 @@ export class VibrationView {
   private placeHotSpot(node: number) {
     this.hot.visible = false;
     this.maxTag.hidden = true;
-    if (node < 0 || !this.walls) return;
-    // The loudest node on the walls: the first triangle corner that uses it.
-    const k = this.wallCorners.indexOf(node);
-    if (k < 0) return;
-    const pos = this.walls.geometry.getAttribute("position") as THREE.BufferAttribute;
-    this.hot.position.set(pos.getX(k), pos.getY(k), pos.getZ(k));
+    const p = this.nodeAt.find((q) => node >= q.offset && node < q.offset + (q.n + 1) ** 2);
+    if (!p) return;
+    const k = node - p.offset;
+    this.hot.position.copy(p.world(((k % (p.n + 1)) * p.a) / p.n, (Math.floor(k / (p.n + 1)) * p.b) / p.n));
     this.hot.visible = true;
     this.maxTag.hidden = false;
   }

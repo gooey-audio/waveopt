@@ -41,7 +41,7 @@ designs use defaults. Example (all fields are optional):
       {"axis": "x", "u": 0.4, "v": 0.5, "width_mm": 25,
        "depth_mm": 25, "joint_stiffness_n_m": 100000000}
     ],
-    "divisions": 10, "modes": 64,
+    "divisions": 16, "modes": 64,
     "pressure": "coupled", "cavity_order": 3, "cavity_loss_factor": 0.04,
     "f_min": 20, "f_max": 1000, "n_freqs": 64,
     "radiation": false, "compare_unbraced": true
