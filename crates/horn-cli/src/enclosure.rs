@@ -32,6 +32,19 @@ pub enum BoxCommand {
         #[arg(long)]
         piston: bool,
     },
+    /// Cabinet panel vibration (horn-fem): `{design, structure}` or a design
+    /// with `structure`. Prints the analysis JSON; with `--progress`, NDJSON
+    /// `status` / `freq` lines then `{"type":"analysis","analysis":...}`.
+    Vibration {
+        design: String,
+        #[arg(long)]
+        progress: bool,
+        /// Only validate: print `{errors, structure}` (normalised settings)
+        #[arg(long)]
+        check: bool,
+    },
+    /// Print the structural material presets (JSON array)
+    Materials,
     /// Cabinet preview mesh (mm): rounded box plus cone/port disks
     Preview {
         design: String,
@@ -102,6 +115,34 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
             };
             let r = horn_lem::solve(&d, load).map_err(|e| anyhow::anyhow!("{e}"))?;
             emit(serde_json::to_value(r)?)
+        }
+        BoxCommand::Materials => emit(horn_fem::materials_json()),
+        BoxCommand::Vibration { design, progress, check } => {
+            let v: serde_json::Value = if let Some(name) = design.strip_prefix("preset:") {
+                serde_json::to_value(presets::by_name(name).with_context(|| format!("unknown preset {name}"))?)?
+            } else {
+                serde_json::from_str(&read_text(&design)?).context("parsing vibration JSON")?
+            };
+            if check {
+                let (errors, structure) = horn_fem::check(&v);
+                return emit(json!({ "errors": errors, "structure": structure }));
+            }
+            let analysis = horn_fem::run(&v, |e| {
+                if progress {
+                    let line = match e {
+                        horn_fem::Event::Status(message) => json!({ "type": "status", "message": message }),
+                        horn_fem::Event::Freq { stage, done, total, freq } => json!({ "type": "freq", "stage": stage, "done": done, "total": total, "freq": freq }),
+                    };
+                    emit(line).map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            })
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
+            if progress {
+                emit(json!({ "type": "analysis", "analysis": analysis }))
+            } else {
+                emit(analysis)
+            }
         }
         BoxCommand::Preview { design, detail, stl } => {
             let d = read_design(&design)?;

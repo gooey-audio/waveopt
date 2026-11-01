@@ -179,14 +179,11 @@ class JobManager:
     # -- public API ------------------------------------------------------
     def submit_vibration(self, design: dict) -> Job:
         from .vibroacoustics import VERSION, validate
-        from .rust_bem import RustBem
         import copy
 
         settings = validate(design)
-        if settings.radiation and not RustBem().available():
-            raise ValueError("wall radiation requires horn-bem; build with cargo build --release -p horn-bem")
         design = copy.deepcopy(design)
-        design["structure"] = settings.model_dump()
+        design["structure"] = settings
         key = geometry.design_hash(design, "vibration", VERSION)
         job = Job(id=uuid.uuid4().hex[:12], design=design, tier="vibration", backend="vibration", key=key)
         with self._lock:
@@ -263,7 +260,6 @@ class JobManager:
             return
         if job.tier == "vibration":
             from .vibroacoustics import run
-            from .rust_bem import RustBem
             from .beat.worker import Cancelled
             job.state = "solving"
             try:
@@ -278,7 +274,7 @@ class JobManager:
                     job.analysis = data
                     job.cached = True
                 else:
-                    job.analysis = run(job.design, job.emit, job.cancel, RustBem())
+                    job.analysis = run(job.design, job.emit, job.cancel)
                     # A read-only/full cache must not discard a successful solve.
                     encoded = json.dumps(job.analysis, allow_nan=False)
                     try:

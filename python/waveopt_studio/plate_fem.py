@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import numpy as np
 from scipy import sparse
-from scipy.sparse.linalg import eigsh
+from scipy.linalg import eigh
 
 
 def shape(x, y, a, b):
@@ -220,15 +220,25 @@ class Assembly:
         self.brace_volume += area * length
 
     def modes(self, count):
-        k, m = self.k[self.free][:, self.free], self.m[self.free][:, self.free]
+        """Lowest modes by a dense generalised eigensolve.
+
+        A single-vector Lanczos (`eigsh(sigma=0, v0=ones)`) finds only one
+        vector of each repeated eigenvalue, and mirror-identical walls make
+        every wall mode a pair, so the reference stays dense (and slow).
+        A repeated eigenvalue cut by the truncation is kept whole (as in
+        horn-fem): part of a degenerate pair makes the modal sum depend on
+        which eigenspace vectors the solver returned.
+        """
+        k = self.k[self.free][:, self.free].toarray()
+        m = self.m[self.free][:, self.free].toarray()
         count = min(count, len(self.free) - 2)
-        values, vectors = eigsh(
-            k, k=count, M=m, sigma=0, which="LM", v0=np.ones(len(self.free))
-        )
-        order = np.argsort(values)
-        values, vectors = values[order], vectors[:, order]
+        want = min(count + 8, len(self.free) - 2)
+        values, vectors = eigh(k, m, subset_by_index=[0, want - 1])
+        while count < want and values[count] - values[count - 1] <= 1e-6 * values[count]:
+            count += 1
+        values, vectors = values[:count], vectors[:, :count]
         if np.any(values <= 0):
             raise ValueError("structural mesh has an unconstrained mechanism")
-        full = np.zeros((self.ndof, count))
+        full = np.zeros((self.ndof, len(values)))
         full[self.free] = vectors
         return np.sqrt(values) / (2 * np.pi), full
