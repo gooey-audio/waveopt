@@ -89,6 +89,7 @@ With **Base** set to *Cradle stand*, both mould zips (halves and quadrants) also
 - The cup follows the stand's outline with 6 mm walls and has at least 5 mm under the deepest point. It prints flat-bottom down with the cavity up, so it needs no supports.
 - The screw holes and countersinks are cast in, as TPU pins standing from the cup floor.
 - The walls have no draft. The release check (`extras.stand.release`) confirms that the cast lifts straight out. Oil the cup well, then flex the walls out to free the cast.
+- A rolled-lip faceplate has no body mould, because the body mould parts on a flat faceplate front. With a stand, the export still returns a zip containing only the stand's cup and a README (`body_mould: false` in the report).
 - The report gives `extras.stand.thinnest_mm`, the thinnest concrete section (usually the feet, the arm or the saddle bottom). Below 10 mm (`thin`), the README warns: concrete that thin chips and cracks. Raise **Foot thickness**, **Arm height** or **Base below plate**.
 
 ## Sources

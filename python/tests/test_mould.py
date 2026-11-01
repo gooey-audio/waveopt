@@ -201,3 +201,20 @@ def test_thin_stand_is_flagged_and_bodies_without_a_stand_have_no_cup():
 
     built = mould.build_mould(_preset("Compact XS"))
     assert built["extras"] == [] and "extras" not in built["report"]
+
+
+def test_rolled_lip_with_a_stand_exports_the_stand_cup_alone():
+    import copy
+
+    design = copy.deepcopy(_preset("Round deep · cradle stand"))
+    design["faceplate"]["style"] = "roundover"
+    built = mould.build_mould(design, split=4)
+    assert built["parts"] == [] and built["cast"] is None
+    assert built["report"]["body_mould"] is False
+    assert [n for n, _, _ in built["extras"]] == ["stand"]
+    data, rep = mould.export_mould(design, stem="s", split=4)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        assert sorted(zf.namelist()) == ["s-mould-README.txt", "s-mould-stand.stl"]
+        text = zf.read("s-mould-README.txt").decode()
+    assert "cradle stand only" in text and "Flat flange" in text and "Cradle stand mould" in text
+    assert rep["parts"]["stand"]["valid"]

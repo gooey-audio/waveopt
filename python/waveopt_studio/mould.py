@@ -58,6 +58,8 @@ CUP = {
 }
 CONCRETE_MIN_MM = 10.0  # thinner concrete sections chip and crack
 
+NEEDS_FLAT = "The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange."
+
 # Design -> frame: the y seam builds in a frame turned -90 degrees about z
 # (design y -> frame x), so the halves always split on frame x = 0.
 _TURN = {"x": 0.0, "y": -90.0}
@@ -494,10 +496,17 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     from .export import _hole_solid, build_body
     from .geometry import GeometryError
 
-    if (design.get("faceplate") or {}).get("style") == "roundover":
+    rolled = (design.get("faceplate") or {}).get("style") == "roundover"
+    stand = ((design.get("print") or {}).get("base") or {}).get("kind") == "stand"
+    if rolled and not stand:
         # The mould parts on the flat faceplate front; a rolled lip has none.
-        raise GeometryError("The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange.")
+        raise GeometryError(NEEDS_FLAT)
     body, pb = build_body(design, tier)
+    if rolled:
+        # No body mould, but the stand still casts in its own cup.
+        report = dict(pb["report"])
+        report.update({"mould": True, "split": split, "body_mould": False, "parts": {}})
+        return {"parts": [], "cast": None, "envelope": None, "seam": None, "report": report, "extras": _cups(pb, report)}
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])
 
@@ -574,13 +583,17 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     })
     if split == 4:
         report["keys"] = {"shell": 4, "core": 8, "radius_mm": MOULD["key"], "fit_mm": MOULD["key_fit"]}
-    # Separate parts (the cradle stand) each get a cup of their own.
+    return {"parts": parts, "cast": cast, "envelope": envelope, "seam": seam, "report": report, "extras": _cups(pb, report)}
+
+
+def _cups(pb: dict, report: dict) -> list:
+    """Separate parts (the cradle stand) each get a cup of their own: (name, cup, cast)."""
     extras = []
     for part in pb.get("parts") or []:
         cup = _part_cup(part)
         extras.append((part["name"], cup["cup"], cup["cast"]))
         report.setdefault("extras", {})[part["name"]] = cup["report"]
-    return {"parts": parts, "cast": cast, "envelope": envelope, "seam": seam, "report": report, "extras": extras}
+    return extras
 
 
 def _print_pose(name: str, m, seam: str):
@@ -604,6 +617,18 @@ def _pull_label(v) -> str:
 
 
 def readme(stem: str, rep: dict) -> str:
+    if rep.get("body_mould") is False:
+        lines = [
+            f"TPU concrete mould for {stem}: cradle stand only",
+            "",
+            "The waveguide body has a rolled lip, and its mould parts on a flat faceplate front:",
+            "set Faceplate > Front to Flat flange for the body mould.",
+            "",
+            "Print: TPU 95A (85A demoulds easier but prints harder), 2-3 walls, 10-15% gyroid.",
+        ]
+        for name, r in (rep.get("extras") or {}).items():
+            lines += ["", *_cup_readme(stem, name, r)]
+        return "\n".join(lines) + "\n"
     locked = [n for n, r in rep["release"].items() if r["locked"]]
     drill = rep["holes_drill"]
     quads = rep.get("split") == 4

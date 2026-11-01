@@ -54,19 +54,21 @@ export const CUP = {
 };
 const CONCRETE_MIN_MM = 10.0; // thinner concrete sections chip and crack
 
+const NEEDS_FLAT = "The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange.";
+
 type Named = [string, Manifold];
 
 export type MouldSplit = 2 | 4;
 
 export interface MouldResult {
-  /** core, half-R, half-L (or core-1..4, quad-1..4) in cast position (design coordinates). */
+  /** core, half-R, half-L (or core-1..4, quad-1..4) in cast position (design coordinates); none for a rolled lip. */
   parts: Named[];
-  /** The concrete cast: the print body with the cast-in holes. */
-  cast: Manifold;
-  /** The outer envelope of the mould (block, ears, slab), before any cuts. */
-  envelope: Manifold;
-  /** The plane the halves split on: x = 0 or y = 0; "xy" for quadrants. */
-  seam: Seam | "xy";
+  /** The concrete cast: the print body with the cast-in holes (null without a body mould). */
+  cast: Manifold | null;
+  /** The outer envelope of the mould (block, ears, slab), before any cuts (null without a body mould). */
+  envelope: Manifold | null;
+  /** The plane the halves split on: x = 0 or y = 0; "xy" for quadrants (null without a body mould). */
+  seam: Seam | "xy" | null;
   report: Record<string, any>;
   /** A cup and its cast per separate part (the cradle stand), in print position. */
   extras: { name: string; cup: Manifold; cast: Manifold }[];
@@ -563,11 +565,16 @@ export type Seam = "x" | "y";
  * quarters and four shell quadrants.
  */
 export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], split: MouldSplit = 2): MouldResult {
+  const rolled = design?.faceplate?.style === "roundover";
   // The mould parts on the flat faceplate front; a rolled lip has none.
-  if (design?.faceplate?.style === "roundover") {
-    throw new GeometryError("The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange.");
-  }
+  if (rolled && design?.print?.base?.kind !== "stand") throw new GeometryError(NEEDS_FLAT);
   const { body, info } = buildBody(M, design);
+  if (rolled) {
+    // No body mould, but the stand still casts in its own cup.
+    body.delete();
+    const report: Record<string, any> = { ...info.report, mould: true, split, body_mould: false, parts: {} };
+    return { parts: [], cast: null, envelope: null, seam: null, report, extras: cups(M, info.parts ?? [], report) };
+  }
   const zFront = body.boundingBox().max[2];
   const zRear = body.boundingBox().min[2];
 
@@ -668,14 +675,18 @@ export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], spli
     pour: { ...pourLoads(cast, zRear), fill_height_mm: zFront - zRear, vents: frame.vents, vent_diameter_mm: MOULD.vent },
   };
   if (split === 4) report.keys = { shell: 4, core: 8, radius_mm: MOULD.key, fit_mm: MOULD.keyFit };
-  // Separate parts (the cradle stand) each get a cup of their own.
+  return { parts, cast, envelope, seam, report, extras: cups(M, info.parts ?? [], report) };
+}
+
+/** Separate parts (the cradle stand) each get a cup of their own. */
+function cups(M: M3D, parts: Part[], report: Record<string, any>): MouldResult["extras"] {
   const extras: MouldResult["extras"] = [];
-  for (const part of info.parts ?? []) {
+  for (const part of parts) {
     const c = partCup(M, part);
     extras.push({ name: part.name, cup: c.cup, cast: c.cast });
     (report.extras ??= {})[part.name] = c.report;
   }
-  return { parts, cast, envelope, seam, report, extras };
+  return extras;
 }
 
 /** The part's shadow on the xy plane, holes filled in. */
@@ -799,6 +810,19 @@ function pullLabel(v: number[]): string {
 }
 
 function readme(stem: string, rep: Record<string, any>): string {
+  const standCups = Object.entries(rep.extras ?? {}).flatMap(([name, r]) => ["", ...cupReadme(stem, name, r)]);
+  if (rep.body_mould === false) {
+    return [
+      `TPU concrete mould for ${stem}: cradle stand only`,
+      "",
+      "The waveguide body has a rolled lip, and its mould parts on a flat faceplate front:",
+      "set Faceplate > Front to Flat flange for the body mould.",
+      "",
+      "Print: TPU 95A (85A demoulds easier but prints harder), 2-3 walls, 10-15% gyroid.",
+      ...standCups,
+      "",
+    ].join("\n");
+  }
   const f = (v: number, d = 0) => v.toFixed(d);
   const locked = Object.entries(rep.release).filter(([, r]: any) => r.locked).map(([n]) => n);
   const drill = rep.holes_drill as any[];
@@ -886,7 +910,7 @@ function readme(stem: string, rep: Record<string, any>): string {
     ...(drill.length
       ? [`Drill after casting (${drill.length}):`, ...drill.map((h) => `  ${h.kind} Ø${f(h.diameter, 1)} at (${f(h.center[0], 1)}, ${f(h.center[1], 1)}), z ${f(h.from_z, 1)}..${f(h.to_z, 1)}`)]
       : []),
-    ...Object.entries(rep.extras ?? {}).flatMap(([name, r]) => ["", ...cupReadme(stem, name, r)]),
+    ...standCups,
     "",
   ].join("\n");
 }
@@ -924,7 +948,7 @@ export function exportMould(M: M3D, design: any, stem: string, split: MouldSplit
   const bed: number[] = design?.print?.bed ?? report.bed ?? [256, 256, 256];
   const files: Record<string, Uint8Array> = {};
   for (const [name, m] of parts) {
-    const posed = printPose(name, m, seam);
+    const posed = printPose(name, m, seam!);
     const mesh = posed.getMesh();
     files[`${stem}-mould-${name}.stl`] = stlBytes(mesh.vertProperties, mesh.triVerts);
     report.parts[name] = partReport(posed, bed);
@@ -938,8 +962,8 @@ export function exportMould(M: M3D, design: any, stem: string, split: MouldSplit
     cup.delete();
     c.delete();
   }
-  cast.delete();
-  envelope.delete();
+  cast?.delete();
+  envelope?.delete();
   files[`${stem}-mould-README.txt`] = new TextEncoder().encode(readme(stem, report));
   return { zip: zipSync(files, { level: 6 }), report };
 }
