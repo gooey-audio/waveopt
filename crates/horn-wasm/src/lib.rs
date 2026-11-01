@@ -4,7 +4,7 @@
 //! the server, so what you see is what gets simulated.
 
 use horn_geometry::enclosure::{drivers, presets as box_presets, EnclosureDesign};
-use horn_geometry::waveguide::{checks, lip::Lip, presets, shapes, HornSurface, WaveguideDesign};
+use horn_geometry::waveguide::{checks, lens, lip::Lip, presets, shapes, HornSurface, WaveguideDesign};
 use horn_mesh::waveguide_mesh::{bem_body, print_body, MeshSizing, TaggedMesh};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -33,7 +33,7 @@ impl MeshBuffers {
         self.indices.clone()
     }
     /// Per-triangle physical tag (1 horn, 2 source, 3 enclosure, 4 front,
-    /// 5 outer, 6 cone, 7 port).
+    /// 5 outer, 6 cone, 7 port, 31 lens).
     #[wasm_bindgen(getter)]
     pub fn tags(&self) -> Vec<u8> {
         self.tags.clone()
@@ -68,7 +68,7 @@ pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue
         return Err(JsValue::from_str(&e.join("; ")));
     }
     let p = print_body(&d, &MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)));
-    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets })))
+    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets, "lens": p.lens })))
 }
 
 /// The BEM body that the solver sees (reduced by symmetry), with the
@@ -196,8 +196,24 @@ pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
         "coverage": alpha,
         "depth": d.depth,
         "throat_radius": d.throat_radius(),
+        "lens": lens::profile(&d, n),
     })
     .to_string())
+}
+
+/// An enabled lens sized to cover this design's mouth (JSON `Lens`).
+#[wasm_bindgen]
+pub fn lens_defaults_json(design_json: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    serde_json::to_string(&lens::Lens::sized_for(&d)).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Derived lens geometry (index, focus, depths, gaps, plan and plate
+/// sections), or `null` without a valid enabled lens.
+#[wasm_bindgen]
+pub fn lens_json(design_json: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    serde_json::to_string(&lens::profile(&d, 96)).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 // ----------------------------------------------------------- enclosures

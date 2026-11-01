@@ -7,6 +7,7 @@ import { getUnits, toDisp, unitLabel } from "./units";
 const NS = "http://www.w3.org/2000/svg";
 const C1 = "#3987e5", C2 = "#d95926", C3 = "#199e70";
 const GRID = "#2c2c2a", MUTED = "#898781", INK2 = "#c3c2b7";
+const LENS = "#b08d57";
 
 export interface ProfileData {
   h: [number, number][];
@@ -21,6 +22,8 @@ export interface ProfileData {
   coverage: [number, number][];
   depth: number;
   throat_radius: number;
+  /** Lens plan: rear plane and front edge (x, z) for x >= 0 (horn-wasm `lens::profile`). */
+  lens?: { z_back: number; plan: [number, number][]; thickness: number } | null;
 }
 
 type Change = (path: string, value: number, final: boolean) => void;
@@ -139,15 +142,21 @@ export class ProfileEditor {
   private renderSide(d: Design, p: ProfileData) {
     const [svg, W, H] = this.svgFor(this.side, "Side profile · H up, V down · drag the dots");
     const lipH = p.lip_h ?? [], lipV = p.lip_v ?? [];
-    const maxR = Math.max(...p.rim.map((q) => Math.hypot(q[0], q[1])), ...p.h.map((q) => q[1]), ...lipH.map((q) => q[1]), ...lipV.map((q) => q[1])) * 1.08;
-    const span = Math.max(p.depth * 1.12, ...lipH.map((q) => q[0] * 1.04), ...lipV.map((q) => q[0] * 1.04), 10);
+    // Lens plan in the H half: rear plane, then the front edge back to the axis.
+    const lens: [number, number][] = p.lens
+      ? [[p.lens.z_back, 0], ...p.lens.plan.map(([x]) => [p.lens!.z_back, x] as [number, number]).slice(-1), ...p.lens.plan.map(([x, z]) => [z, x] as [number, number]).reverse()]
+      : [];
+    const maxR = Math.max(...p.rim.map((q) => Math.hypot(q[0], q[1])), ...p.h.map((q) => q[1]), ...lipH.map((q) => q[1]), ...lipV.map((q) => q[1]), ...lens.map((q) => q[1])) * 1.08;
+    const span = Math.max(p.depth * 1.12, ...lipH.map((q) => q[0] * 1.04), ...lipV.map((q) => q[0] * 1.04), ...lens.map((q) => q[0] * 1.04), 10);
     const m = { l: 34, r: 18, t: 24, b: 18 };
     const s = Math.min((W - m.l - m.r) / span, (H - m.t - m.b) / (2 * maxR));
     const ox = m.l, oy = m.t + (H - m.t - m.b) / 2;
     const mapH = (q: [number, number]): [number, number] => [ox + q[0] * s, oy - q[1] * s];
     const mapV = (q: [number, number]): [number, number] => [ox + q[0] * s, oy + q[1] * s];
     el("line", { x1: ox, x2: W - m.r, y1: oy, y2: oy, stroke: GRID }, svg);
-    const tick = getUnits() === "in" ? 25.4 * (span > 150 ? 2 : 1) : span > 150 ? 50 : 20;
+    // About 40 px between labels at least (a lens can triple the span).
+    const steps = getUnits() === "in" ? [25.4, 50.8, 101.6, 203.2] : [20, 50, 100, 200];
+    const tick = steps.find((t) => t * s >= 40) ?? steps[steps.length - 1];
     for (let z = 0; z <= span; z += tick) {
       el("line", { x1: ox + z * s, x2: ox + z * s, y1: m.t, y2: H - m.b, stroke: GRID }, svg);
       label(svg, ox + z * s, H - 4, `${Math.round(toDisp(z, "mm"))}`, "middle");
@@ -157,6 +166,11 @@ export class ProfileEditor {
     el("line", { x1: ox + p.depth * s, x2: ox + p.depth * s, y1: m.t - 6, y2: H - m.b + 2, stroke: INK2, "stroke-width": 1, opacity: lipH.length ? 0.35 : 1 }, svg);
     if (lipH.length) el("path", { d: poly(lipH, mapH), fill: "none", stroke: C1, "stroke-width": 1.5, opacity: 0.7 }, svg);
     if (lipV.length) el("path", { d: poly(lipV, mapV), fill: "none", stroke: C2, "stroke-width": 1.5, opacity: 0.7 }, svg);
+    if (lens.length) {
+      el("path", { d: poly(lens, mapH) + "Z", fill: LENS, "fill-opacity": 0.18, stroke: LENS, "stroke-width": 1.5 }, svg);
+      const [lx, ly] = mapH([lens[0][0], 0]);
+      label(svg, lx + 4, ly - 4, "lens plan", "start", LENS);
+    }
     el("path", { d: poly(p.h, mapH), fill: "none", stroke: C1, "stroke-width": 2 }, svg);
     el("path", { d: poly(p.v, mapV), fill: "none", stroke: C2, "stroke-width": 2 }, svg);
     el("path", { d: poly(p.d, mapH), fill: "none", stroke: C3, "stroke-width": 1.5, opacity: 0.8 }, svg);

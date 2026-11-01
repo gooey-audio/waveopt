@@ -26,6 +26,8 @@ class RustBem:
     family = "horn-bem"
     label = "horn-bem · Rust, local CPU"
     kind = "local"
+    # Dense f32 matrix: 16k unknowns is ~2 GB and tens of minutes per frequency.
+    max_unknowns = 16000
 
     def __init__(self, threads: int | None = None, precision: str = "f32"):
         self.threads = threads

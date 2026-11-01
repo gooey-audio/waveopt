@@ -7,6 +7,7 @@ import { bem_problem } from "../pkg/horn_wasm";
 import type { JobEvent } from "../api";
 import { Cancelled, solveFrequencies } from "./pool";
 import {
+  BROWSER_MAX_UNKNOWNS,
   TIERS,
   analyzeSweep,
   arcAngles,
@@ -63,6 +64,12 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
   const nArc = arcAngles(t.step).length;
   const ordered = progressiveOrder(t.freqs.length).map((i) => t.freqs[i]);
   const unknowns = bem.mesh.triangles.length;
+  if (unknowns > BROWSER_MAX_UNKNOWNS) {
+    throw new Error(
+      `${unknowns} unknowns is over the browser solver's limit of ${BROWSER_MAX_UNKNOWNS}: ` +
+        "use a coarser tier or mesh scale, fewer or smaller lens plates, or the local server's GPU backend",
+    );
+  }
   keep("status", { stage: "solving", message: `Solving ${t.freqs.length} frequencies in this browser (${unknowns} unknowns)…` });
   const results: SolvedFreq[] = [];
   const t0 = performance.now();
@@ -78,7 +85,7 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
     },
   });
   const solveS = (performance.now() - t0) / 1000;
-  const analysis = analyzeSweep(results, t.step, area, bem.summary.resolution);
+  const analysis = analyzeSweep(results, t.step, area, bem.summary.resolution, t.fTop);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, { events: record, analysis });
   emit("analysis", { analysis, solve_s: Math.round(solveS * 10) / 10 });

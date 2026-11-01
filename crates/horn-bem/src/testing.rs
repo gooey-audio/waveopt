@@ -166,6 +166,62 @@ pub fn octasphere(radius: f64, n: usize, tag: u32) -> BemMesh {
     geodesic(&v, &f, radius, n, tag)
 }
 
+/// Closed thin box (a plate): `size` = [x, y, z] extents centred on
+/// `centre`, structured triangles about `h` on a side (at least one cell
+/// across each extent, an even count along x so x = 0 is a mesh line when
+/// the box is centred there). Normals point outward.
+pub fn thin_slab(centre: V3, size: V3, h: f64, tag: u32) -> BemMesh {
+    let n = [0, 1, 2].map(|d| {
+        let k = ((size[d] / h).round() as usize).max(1);
+        if d == 0 { k + k % 2 } else { k }
+    });
+    let mut index: std::collections::HashMap<[usize; 3], u32> = std::collections::HashMap::new();
+    let mut mesh = BemMesh::default();
+    let mut vid = |mesh: &mut BemMesh, ijk: [usize; 3]| -> u32 {
+        *index.entry(ijk).or_insert_with(|| {
+            let p = [0, 1, 2].map(|d| centre[d] + size[d] * (ijk[d] as f64 / n[d] as f64 - 0.5));
+            mesh.vertices.push(p);
+            (mesh.vertices.len() - 1) as u32
+        })
+    };
+    // Each face: fixed axis `a` at side 0 or n[a]; (u, v) the other two axes
+    // ordered so u × v points outward.
+    for a in 0..3 {
+        for side in [0usize, 1] {
+            let (mut u, mut v) = ((a + 1) % 3, (a + 2) % 3);
+            if side == 0 {
+                std::mem::swap(&mut u, &mut v);
+            }
+            for i in 0..n[u] {
+                for j in 0..n[v] {
+                    let corner = |di: usize, dj: usize| {
+                        let mut ijk = [0usize; 3];
+                        ijk[a] = side * n[a];
+                        ijk[u] = i + di;
+                        ijk[v] = j + dj;
+                        ijk
+                    };
+                    let q = [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)].map(|c| vid(&mut mesh, c));
+                    mesh.triangles.push([q[0], q[1], q[2]]);
+                    mesh.triangles.push([q[0], q[2], q[3]]);
+                    mesh.tags.extend([tag, tag]);
+                }
+            }
+        }
+    }
+    mesh
+}
+
+/// Union of meshes (vertices appended, indices shifted).
+pub fn merge(a: &BemMesh, b: &BemMesh) -> BemMesh {
+    let mut out = a.clone();
+    let base = out.vertices.len() as u32;
+    out.vertices.extend(&b.vertices);
+    out.triangles.extend(b.triangles.iter().map(|t| t.map(|i| i + base)));
+    out.tags.extend(&b.tags);
+    out
+}
+
 /// Keep only the triangles in the half/quarter space of the symmetry mode
 /// (by centroid: `x > 0`, and `y > 0` for XY) and compact the vertices.
 /// The mesh must already have edges along the symmetry planes.

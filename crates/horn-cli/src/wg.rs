@@ -65,8 +65,8 @@ fn read_design(path: &str) -> Result<WaveguideDesign> {
 fn sizing(tier: &str, sizes: Option<&str>) -> Result<MeshSizing> {
     if let Some(s) = sizes {
         let v: Vec<f64> = s.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
-        anyhow::ensure!(v.len() == 4, "--sizes needs throat,mouth,baffle,rear");
-        return Ok(MeshSizing { throat: v[0], mouth: v[1], baffle: v[2], rear: v[3] });
+        anyhow::ensure!(v.len() == 4 || v.len() == 5, "--sizes needs throat,mouth,baffle,rear[,lens]");
+        return Ok(MeshSizing { throat: v[0], mouth: v[1], baffle: v[2], rear: v[3], lens: v.get(4).copied().unwrap_or(v[1]) });
     }
     MeshSizing::by_name(tier).with_context(|| format!("unknown tier {tier}"))
 }
