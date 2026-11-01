@@ -6,6 +6,9 @@ For smaller beds the same mould comes in quadrants (split=4): the shell and
 the core are cut on both x = 0 and y = 0 into four bolted quadrants and four
 keyed core quarters (see _quad_frame).
 
+A cradle stand (print.base.kind = "stand") comes with its own one-piece cup
+(see _part_cup): the stand is cast upside down, its floor face the open top.
+
 Cast mouth-down. The core is a base slab under the faceplate front plus a plug
 that fills the flare and bore; it pulls out of the cast along +z (out of the
 mouth). The halves wrap the outer body, split on x = 0 or y = 0 (whichever
@@ -47,6 +50,13 @@ CONCRETE_G_CM3 = 2.3
 G = 9.81
 LOCKED_MM3 = 50.0  # release overlap above this means the piece is stuck
 CEILING_NUP = 0.7  # mould faces within ~45 degrees of facing straight down
+
+# The cup for a separate part (the cradle stand).
+CUP = {
+    "wall": 6.0,  # TPU around the part's outline
+    "floor": 5.0,  # TPU under the deepest point of the cavity
+}
+CONCRETE_MIN_MM = 10.0  # thinner concrete sections chip and crack
 
 # Design -> frame: the y seam builds in a frame turned -90 degrees about z
 # (design y -> frame x), so the halves always split on frame x = 0.
@@ -408,6 +418,70 @@ def _quad_release(parts, cast) -> dict:
     return release
 
 
+def _outline(m):
+    """The part's shadow on the xy plane, holes filled in."""
+    m3d = _m3d()
+    rings = []
+    for ring in m.project().to_polygons():
+        r = np.asarray(ring, float)
+        if np.sum(r[:, 0] * np.roll(r[:, 1], -1) - np.roll(r[:, 0], -1) * r[:, 1]) > 0:  # outer rings run CCW
+            rings.append(r)
+    return m3d.CrossSection(rings, m3d.FillRule.Positive)
+
+
+def _part_cup(part: dict) -> dict:
+    """A one-piece TPU cup for a separate part built floor-down (the cradle
+    stand). The stand is a heightfield over its floor with vertical holes, so
+    it casts upside down: the floor face is the open top (fill to the brim and
+    screed), every cavity face is under the concrete (no air traps, no
+    uplift), and the cast lifts straight out. The screw holes come out of the
+    cut as TPU pins standing up from the cup floor. The cup has a flat bottom
+    and its cavity faces up, so it prints as it is used, without supports.
+    Cup and cast are returned in that (print) position."""
+    from .export import build_part
+
+    m3d = _m3d()
+    upright = build_part(part)
+    lo, hi = _bbox(upright)
+    height = float(hi[2] - lo[2])
+    top = CUP["floor"] + height
+    cast = upright.rotate((180.0, 0.0, 0.0))
+    clo, chi = _bbox(cast)
+    cast = cast.translate((-(clo[0] + chi[0]) / 2, -(clo[1] + chi[1]) / 2, top - chi[2]))
+    outer = _outline(cast).offset(CUP["wall"], m3d.JoinType.Round).extrude(top)
+    cup = _solid(outer - cast)
+
+    # Thinnest concrete: the lowest face that looks up when the stand stands
+    # on its floor (the saddle bottom, the arm, the feet, the pad).
+    up, _, _ = _triangles(upright)
+    mesh = upright.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3]
+    t = np.asarray(mesh.tri_verts, dtype=np.int64)
+    flat = up < -0.75  # _triangles measures "up" along -z; skips 45 degree countersinks
+    thinnest = float(v[t[flat]][:, :, 2].min() - lo[2]) if flat.any() else height
+
+    at1, at5 = _overlap(cup, cast, (0.0, 0.0, -1.0), 1.0), _overlap(cup, cast, (0.0, 0.0, -1.0), 5.0)
+    cast_cm3, tpu_cm3 = cast.volume() / 1000, cup.volume() / 1000
+    report = {
+        "cup": {"wall_mm": CUP["wall"], "floor_mm": CUP["floor"]},
+        "fill_height_mm": height,
+        "concrete": {"volume_cm3": cast_cm3, "kg": cast_cm3 * CONCRETE_G_CM3 / 1000},
+        "tpu": {"solid_cm3": tpu_cm3, "est_grams": tpu_cm3 * TPU_G_CM3 * TPU_FILL},
+        "release": {
+            "undercut_cm3_per_mm": at1 / 1000,
+            "overlap_5mm_cm3": at5 / 1000,
+            "locked": bool(at5 > LOCKED_MM3),
+            "pull": [0.0, 0.0, 1.0],  # the cast lifts out of the cup
+        },
+        "pieces": len(cup.decompose()),
+        "holes_cast": int(upright.genus()),
+        "thinnest_mm": thinnest,
+        "thin": bool(thinnest < CONCRETE_MIN_MM),
+        "notes": list(part.get("notes") or []),
+    }
+    return {"cup": cup, "cast": cast, "report": report}
+
+
 def _design_pull(seam: str, v) -> list[float]:
     return list(v) if seam == "x" else [-v[1], v[0], v[2]]
 
@@ -500,7 +574,13 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     })
     if split == 4:
         report["keys"] = {"shell": 4, "core": 8, "radius_mm": MOULD["key"], "fit_mm": MOULD["key_fit"]}
-    return {"parts": parts, "cast": cast, "envelope": envelope, "seam": seam, "report": report}
+    # Separate parts (the cradle stand) each get a cup of their own.
+    extras = []
+    for part in pb.get("parts") or []:
+        cup = _part_cup(part)
+        extras.append((part["name"], cup["cup"], cup["cast"]))
+        report.setdefault("extras", {})[part["name"]] = cup["report"]
+    return {"parts": parts, "cast": cast, "envelope": envelope, "seam": seam, "report": report, "extras": extras}
 
 
 def _print_pose(name: str, m, seam: str):
@@ -615,7 +695,34 @@ def readme(stem: str, rep: dict) -> str:
             lines.append(
                 f"  {h['kind']} Ø{h['diameter']:.1f} at ({h['center'][0]:.1f}, {h['center'][1]:.1f}), z {h['from_z']:.1f}..{h['to_z']:.1f}"
             )
+    for name, r in (rep.get("extras") or {}).items():
+        lines += ["", *_cup_readme(stem, name, r)]
     return "\n".join(lines) + "\n"
+
+
+def _cup_readme(stem: str, name: str, r: dict) -> list[str]:
+    label = "cradle stand" if name == "stand" else name
+    lines = [
+        f"{label.capitalize()} mould: one piece, cast upside down",
+        f"  {stem}-mould-{name}.stl  flat bottom on the bed, cavity up; no supports needed",
+        f"  About {r['tpu']['est_grams']:.0f} g of TPU, same settings as above. No bolts.",
+        "  1. Coat the cavity and the pins with release; stand the cup on a level surface.",
+        f"  2. Pour {r['concrete']['kg']:.2f} kg of fine concrete to the brim, {r['fill_height_mm']:.0f} mm deep at the deepest.",
+        "     Tap/vibrate, then screed the top flat: it becomes the face that sits on the cabinet.",
+        "  3. Cure 24-48 h, keeping it damp. Flex the walls out and lift the cast straight up.",
+        f"  Screw holes cast in (TPU pins): {r['holes_cast']}.",
+    ]
+    if r["release"]["locked"]:
+        lines.append(
+            f"  Undercut: the cast does not lift straight out ({r['release']['undercut_cm3_per_mm']:.2f} cm³ in the way per mm); flex the cup off it."
+        )
+    if r["thin"]:
+        lines.append(
+            f"  Thin concrete: the thinnest section is {r['thinnest_mm']:.1f} mm (below {CONCRETE_MIN_MM:g} mm chips and cracks). "
+            "Raise Foot thickness, Arm height or Base below plate."
+        )
+    lines += [f"  {n}" for n in r["notes"]]
+    return lines
 
 
 def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", split: int = 2) -> tuple[bytes, dict]:
@@ -632,5 +739,8 @@ def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", s
             posed = _print_pose(name, m, seam)
             zf.writestr(f"{stem}-mould-{name}.stl", stl_bytes(posed))
             report["parts"][name] = part_report(posed, bed)
+        for name, cup, _ in built["extras"]:
+            zf.writestr(f"{stem}-mould-{name}.stl", stl_bytes(cup))  # already in print position
+            report["parts"][name] = part_report(cup, bed)
         zf.writestr(f"{stem}-mould-README.txt", readme(stem, report))
     return buf.getvalue(), report

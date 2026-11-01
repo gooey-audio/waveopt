@@ -16,10 +16,13 @@
 // For smaller beds the same mould comes in quadrants (split=4): the shell and
 // the core are cut on both x = 0 and y = 0 into four bolted quadrants and four
 // keyed core quarters (see quadFrame).
+//
+// A cradle stand (print.base.kind = "stand") comes with its own one-piece cup
+// (see partCup): the stand is cast upside down, its floor face the open top.
 
 import { zipSync } from "fflate";
 import type { Manifold, Mat4, Vec3 } from "manifold-3d";
-import { GeometryError, type Hole, type M3D, buildBody, holeSolid, stlBytes } from "./print.js";
+import { GeometryError, type Hole, type M3D, type Part, buildBody, buildPart, holeSolid, stlBytes } from "./print.js";
 import { partReport } from "./split.js";
 
 export const MOULD = {
@@ -44,6 +47,13 @@ const G = 9.81;
 const LOCKED_MM3 = 50; // release overlap above this means the piece is stuck
 const CEILING_NUP = 0.7; // mould faces within ~45° of facing straight down
 
+// The cup for a separate part (the cradle stand).
+export const CUP = {
+  wall: 6.0, // TPU around the part's outline
+  floor: 5.0, // TPU under the deepest point of the cavity
+};
+const CONCRETE_MIN_MM = 10.0; // thinner concrete sections chip and crack
+
 type Named = [string, Manifold];
 
 export type MouldSplit = 2 | 4;
@@ -58,6 +68,8 @@ export interface MouldResult {
   /** The plane the halves split on: x = 0 or y = 0; "xy" for quadrants. */
   seam: Seam | "xy";
   report: Record<string, any>;
+  /** A cup and its cast per separate part (the cradle stand), in print position. */
+  extras: { name: string; cup: Manifold; cast: Manifold }[];
 }
 
 function box(M: M3D, x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Manifold {
@@ -656,7 +668,96 @@ export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], spli
     pour: { ...pourLoads(cast, zRear), fill_height_mm: zFront - zRear, vents: frame.vents, vent_diameter_mm: MOULD.vent },
   };
   if (split === 4) report.keys = { shell: 4, core: 8, radius_mm: MOULD.key, fit_mm: MOULD.keyFit };
-  return { parts, cast, envelope, seam, report };
+  // Separate parts (the cradle stand) each get a cup of their own.
+  const extras: MouldResult["extras"] = [];
+  for (const part of info.parts ?? []) {
+    const c = partCup(M, part);
+    extras.push({ name: part.name, cup: c.cup, cast: c.cast });
+    (report.extras ??= {})[part.name] = c.report;
+  }
+  return { parts, cast, envelope, seam, report, extras };
+}
+
+/** The part's shadow on the xy plane, holes filled in. */
+function outline(M: M3D, m: Manifold) {
+  const shadow = m.project();
+  // Outer rings run counter-clockwise (positive area).
+  const rings = shadow.toPolygons().filter((r) => r.reduce((s, a, i) => {
+    const b = r[(i + 1) % r.length];
+    return s + a[0] * b[1] - b[0] * a[1];
+  }, 0) > 0);
+  shadow.delete();
+  return new M.CrossSection(rings, "Positive");
+}
+
+/**
+ * A one-piece TPU cup for a separate part built floor-down (the cradle
+ * stand). The stand is a heightfield over its floor with vertical holes, so it
+ * casts upside down: the floor face is the open top (fill to the brim and
+ * screed), every cavity face is under the concrete (no air traps, no uplift),
+ * and the cast lifts straight out. The screw holes come out of the cut as TPU
+ * pins standing up from the cup floor. The cup has a flat bottom and its
+ * cavity faces up, so it prints as it is used, without supports. Cup and cast
+ * are returned in that (print) position.
+ */
+function partCup(M: M3D, part: Part): { cup: Manifold; cast: Manifold; report: Record<string, any> } {
+  const upright = buildPart(M, part);
+  const { min: lo, max: hi } = upright.boundingBox();
+  const height = hi[2] - lo[2];
+  const top = CUP.floor + height;
+  const flipped = upright.rotate([180, 0, 0]);
+  const fb = flipped.boundingBox();
+  const cast = flipped.translate(-(fb.min[0] + fb.max[0]) / 2, -(fb.min[1] + fb.max[1]) / 2, top - fb.max[2]);
+  flipped.delete();
+  const shadow = outline(M, cast);
+  const ring = shadow.offset(CUP.wall, "Round");
+  const outer = ring.extrude(top);
+  const cup = solid(M, outer.subtract(cast));
+  for (const x of [shadow, ring, outer]) x.delete();
+
+  // Thinnest concrete: the lowest face that looks up when the stand stands on
+  // its floor (the saddle bottom, the arm, the feet, the pad).
+  const mesh = upright.getMesh();
+  const p = mesh.vertProperties;
+  const n = mesh.numProp;
+  const t = mesh.triVerts;
+  let lowest = Infinity;
+  for (let i = 0; i < t.length; i += 3) {
+    const [a, b, c] = [t[i] * n, t[i + 1] * n, t[i + 2] * n];
+    const u = [p[b] - p[a], p[b + 1] - p[a + 1], p[b + 2] - p[a + 2]];
+    const w = [p[c] - p[a], p[c + 1] - p[a + 1], p[c + 2] - p[a + 2]];
+    const nz = u[0] * w[1] - u[1] * w[0];
+    const len = Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], nz);
+    // Within ~40° of straight up: skips the 45° countersinks.
+    if (len > 1e-12 && nz / len > 0.75) lowest = Math.min(lowest, p[a + 2], p[b + 2], p[c + 2]);
+  }
+  const thinnest = Number.isFinite(lowest) ? lowest - lo[2] : height;
+  const holes = upright.genus();
+  upright.delete();
+
+  const down: Vec3 = [0, 0, -1];
+  const at1 = overlap(cup, cast, down, 1);
+  const at5 = overlap(cup, cast, down, 5);
+  const castCm3 = cast.volume() / 1000;
+  const tpuCm3 = cup.volume() / 1000;
+  const report = {
+    cup: { wall_mm: CUP.wall, floor_mm: CUP.floor },
+    fill_height_mm: height,
+    concrete: { volume_cm3: castCm3, kg: (castCm3 * CONCRETE_G_CM3) / 1000 },
+    tpu: { solid_cm3: tpuCm3, est_grams: tpuCm3 * TPU_G_CM3 * TPU_FILL },
+    release: {
+      undercut_cm3_per_mm: at1 / 1000,
+      overlap_5mm_cm3: at5 / 1000,
+      locked: at5 > LOCKED_MM3,
+      pull: [0, 0, 1], // the cast lifts out of the cup
+    },
+    pieces: count(cup),
+    holes_cast: holes,
+    thinnest_mm: thinnest,
+    thin: thinnest < CONCRETE_MIN_MM,
+    notes: [...(part.notes ?? [])],
+  };
+  return { cup, cast, report };
 }
 
 function disposeFrame(f: Frame): void {
@@ -785,8 +886,31 @@ function readme(stem: string, rep: Record<string, any>): string {
     ...(drill.length
       ? [`Drill after casting (${drill.length}):`, ...drill.map((h) => `  ${h.kind} Ø${f(h.diameter, 1)} at (${f(h.center[0], 1)}, ${f(h.center[1], 1)}), z ${f(h.from_z, 1)}..${f(h.to_z, 1)}`)]
       : []),
+    ...Object.entries(rep.extras ?? {}).flatMap(([name, r]) => ["", ...cupReadme(stem, name, r)]),
     "",
   ].join("\n");
+}
+
+function cupReadme(stem: string, name: string, r: any): string[] {
+  const f = (v: number, d = 0) => v.toFixed(d);
+  const label = name === "stand" ? "cradle stand" : name;
+  return [
+    `${label[0].toUpperCase()}${label.slice(1)} mould: one piece, cast upside down`,
+    `  ${stem}-mould-${name}.stl  flat bottom on the bed, cavity up; no supports needed`,
+    `  About ${f(r.tpu.est_grams)} g of TPU, same settings as above. No bolts.`,
+    "  1. Coat the cavity and the pins with release; stand the cup on a level surface.",
+    `  2. Pour ${f(r.concrete.kg, 2)} kg of fine concrete to the brim, ${f(r.fill_height_mm)} mm deep at the deepest.`,
+    "     Tap/vibrate, then screed the top flat: it becomes the face that sits on the cabinet.",
+    "  3. Cure 24-48 h, keeping it damp. Flex the walls out and lift the cast straight up.",
+    `  Screw holes cast in (TPU pins): ${r.holes_cast}.`,
+    ...(r.release.locked
+      ? [`  Undercut: the cast does not lift straight out (${f(r.release.undercut_cm3_per_mm, 2)} cm³ in the way per mm); flex the cup off it.`]
+      : []),
+    ...(r.thin
+      ? [`  Thin concrete: the thinnest section is ${f(r.thinnest_mm, 1)} mm (below ${CONCRETE_MIN_MM} mm chips and cracks). Raise Foot thickness, Arm height or Base below plate.`]
+      : []),
+    ...r.notes.map((n: string) => `  ${n}`),
+  ];
 }
 
 export interface MouldExport {
@@ -796,7 +920,7 @@ export interface MouldExport {
 
 /** The mould (halves or quadrants) as a zip of print-ready STLs plus a README. */
 export function exportMould(M: M3D, design: any, stem: string, split: MouldSplit = 2): MouldExport {
-  const { parts, cast, envelope, seam, report } = buildMould(M, design, undefined, split);
+  const { parts, cast, envelope, seam, report, extras } = buildMould(M, design, undefined, split);
   const bed: number[] = design?.print?.bed ?? report.bed ?? [256, 256, 256];
   const files: Record<string, Uint8Array> = {};
   for (const [name, m] of parts) {
@@ -806,6 +930,13 @@ export function exportMould(M: M3D, design: any, stem: string, split: MouldSplit
     report.parts[name] = partReport(posed, bed);
     posed.delete();
     m.delete();
+  }
+  for (const { name, cup, cast: c } of extras) {
+    const mesh = cup.getMesh(); // already in print position
+    files[`${stem}-mould-${name}.stl`] = stlBytes(mesh.vertProperties, mesh.triVerts);
+    report.parts[name] = partReport(cup, bed);
+    cup.delete();
+    c.delete();
   }
   cast.delete();
   envelope.delete();

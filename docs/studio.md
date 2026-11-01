@@ -379,7 +379,7 @@ Three more options leave the fill out:
 - *Box* carves the horn into a solid rectangular block (`width` × `height`, 0 = faceplate width / up to the faceplate's top edge, with `corner_radius`). Its bottom is on the floor, the mouth is flush with its front face, and the driver bolts to the flat rear. There are no faceplate holes. The block prints with slicer infill and splits into halves or quarters like any body, or it can be cast with the TPU mould. In *Free-standing* simulation, the block is the finite baffle the BEM sees.
 - *Steel brackets* are two bent L-brackets sandwiched between the driver flange and the horn's rear face by the driver bolts. Their feet bend back under the driver and screw to the cabinet. Each bracket takes the bolts on its side; a bolt on the vertical centre line is left to the driver alone. Export adds `<name>-brackets.svg` (1:1, for print-and-check) and `<name>-brackets.dxf` (CUT, BEND and NOTES layers, for a laser or waterjet shop). Flat lengths use K = 0.44 with the inside `bend_radius` (default: the sheet thickness). The driver moves back by the sheet thickness, so use bolts that much longer. The preview shows the bent brackets in grey.
 
-With a stand or brackets, *Whole* export returns a `<name>-kit.zip` (the body STL plus the extras). Halves and quarters zips include the same extras.
+With a stand or brackets, *Whole* export returns a `<name>-kit.zip` (the body STL plus the extras). Halves and quarters zips include the same extras. The TPU mould zips add a one-piece cup for casting the stand in concrete (see [tpu-mould.md](tpu-mould.md#cradle-stand)).
 
 ### Dome tweeter mount
 

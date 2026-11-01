@@ -81,6 +81,16 @@ The export slides each part 1 mm and 5 mm along its pull direction and measures 
 
 TPU flexes past shallow undercuts, such as the ~0.6 cm³/mm on the halves of some rectangular horns. A few cm³/mm or more will trap the part. A dome tweeter's pocket is wider than the bore, so it traps the core.
 
+## Cradle stand
+
+With **Base** set to *Cradle stand*, both mould zips (halves and quadrants) also contain `<name>-mould-stand.stl`. This is a one-piece cup for casting the stand in concrete, so it has no bolts and no seams.
+
+- The stand is cast upside down. Its floor face is the open top: fill to the brim and screed, and that face sits on the cabinet. Every cavity face is under the concrete, so there are no air traps and no uplift.
+- The cup follows the stand's outline with 6 mm walls and has at least 5 mm under the deepest point. It prints flat-bottom down with the cavity up, so it needs no supports.
+- The screw holes and countersinks are cast in, as TPU pins standing from the cup floor.
+- The walls have no draft. The release check (`extras.stand.release`) confirms that the cast lifts straight out. Oil the cup well, then flex the walls out to free the cast.
+- The report gives `extras.stand.thinnest_mm`, the thinnest concrete section (usually the feet, the arm or the saddle bottom). Below 10 mm (`thin`), the README warns: concrete that thin chips and cracks. Raise **Foot thickness**, **Arm height** or **Base below plate**.
+
 ## Sources
 
 - [Hackaday: casting concrete with a 3D-printed mould](https://hackaday.com/tag/tpu-mold)

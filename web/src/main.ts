@@ -1205,8 +1205,12 @@ async function main() {
         const fits = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false);
         const fit = fits ? "" : ` · some parts are too big for the bed${quads ? "" : ": try TPU mould – quadrants"}`;
         const warn = stuck.length ? ` · undercut (must flex): ${stuck.join(", ")}` : " · all parts slide straight off";
+        const cup = rep.extras?.stand;
+        const stand = cup
+          ? ` · + stand cup (~${cup.concrete.kg.toFixed(2)} kg concrete)${cup.thin ? `: thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : ""}`
+          : "";
         toast(
-          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${fit}`,
+          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
           9000,
         );
       } else {
