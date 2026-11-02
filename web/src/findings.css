@@ -666,3 +666,249 @@ details.table-view > summary {
   font-size: 12px;
   margin-top: 6px;
 }
+
+/* Views: searches list, library, run */
+.fx-views {
+  display: flex;
+  gap: 4px;
+  margin: 14px 0 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.fx-views a {
+  text-decoration: none;
+  color: var(--text-muted);
+  padding: 7px 12px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+
+.fx-views a:hover {
+  color: var(--text-primary);
+}
+
+.fx-views a[aria-current="true"] {
+  color: var(--text-primary);
+  border-bottom-color: var(--accent);
+}
+
+.fx-views a span {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin-left: 4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.runs {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.run-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 16px;
+}
+
+.run-head h2 {
+  font-size: 17px;
+  margin: 0 0 6px;
+}
+
+.run-head h2 a {
+  text-decoration: none;
+}
+
+.run-head h2 a:hover {
+  color: var(--accent);
+}
+
+.run-head .tags {
+  margin-top: 8px;
+}
+
+.tags em.t-mount {
+  border-color: rgba(57, 135, 229, 0.5);
+  color: #9cc3f2;
+}
+
+.tags em.t-driver {
+  color: var(--text-muted);
+}
+
+.strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 12px 0 4px;
+  min-height: 0;
+}
+
+.strip a {
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+
+.strip a:hover {
+  border-color: var(--accent);
+}
+
+table.kv td {
+  text-align: left;
+  line-height: 1.4;
+}
+
+table.kv td:first-child {
+  color: var(--text-muted);
+  white-space: nowrap;
+  vertical-align: top;
+  width: 1%;
+  padding-right: 14px;
+}
+
+.thumb {
+  display: inline-block;
+  flex: none;
+  background-repeat: no-repeat;
+  border-radius: 5px;
+}
+
+.thumb.empty {
+  background: var(--surface-3);
+}
+
+.cand-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+}
+
+.lib-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.lib-filters input,
+.lib-filters select {
+  font: inherit;
+  background: var(--surface-2);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 8px;
+}
+
+.lib-filters input {
+  flex: 1 1 220px;
+  min-width: 180px;
+}
+
+.lib {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lib-item {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr) 80px 92px 100px 150px;
+  align-items: center;
+  gap: 12px;
+  padding: 5px 10px 5px 6px;
+  background: var(--surface-1);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-decoration: none;
+  color: var(--text-secondary);
+}
+
+.lib-item:hover {
+  border-color: rgba(255, 255, 255, 0.25);
+  background: var(--surface-2);
+}
+
+.li-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.li-name {
+  color: var(--text-primary);
+}
+
+.li-name em.accent {
+  font-style: normal;
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.li-sub {
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.li-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.li-tags em {
+  font-style: normal;
+  font-size: 10.5px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 0 6px;
+}
+
+.li-tags em.t-mount {
+  border-color: rgba(57, 135, 229, 0.5);
+  color: #9cc3f2;
+}
+
+.li-num {
+  display: flex;
+  flex-direction: column;
+  text-align: right;
+}
+
+.li-num b {
+  color: var(--text-primary);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+.li-num small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.btn.more {
+  align-self: center;
+  margin-top: 10px;
+}
+
+@media (max-width: 900px) {
+  .lib-item {
+    grid-template-columns: 48px minmax(0, 1fr) 70px 80px;
+  }
+
+  .lib-item .li-num:nth-of-type(n + 5) {
+    display: none;
+  }
+
+  .run-head {
+    flex-direction: column;
+  }
+}
