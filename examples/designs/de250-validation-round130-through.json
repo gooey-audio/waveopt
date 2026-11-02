@@ -1,0 +1,153 @@
+{
+  "name": "DE250 validation \u00b7 Round 130 ALTERED \u00b7 through-bolt",
+  "throat": {
+    "diameter": 25.4,
+    "angle_deg": 0
+  },
+  "rim": {
+    "shape": "oval",
+    "width": 130,
+    "height": 130,
+    "corner_radius": 0,
+    "exponent": 2
+  },
+  "depth": 46,
+  "profile": {
+    "coverage_mode": "manual",
+    "coverage_h_deg": 90,
+    "coverage_v_deg": 90,
+    "guide_fraction": 0.82,
+    "os_k": 0.6,
+    "term_s": 0.2,
+    "term_s_hv": 0,
+    "term_n": 5,
+    "term_q": 0.996
+  },
+  "creases": [],
+  "crease_twist_deg": 0,
+  "morph": {
+    "fixed_part": 0,
+    "rate": 4
+  },
+  "flutes": {
+    "count": 0,
+    "depth": 0,
+    "sharpness": 2,
+    "start": 0.25,
+    "end": 0.95,
+    "phase_deg": 0
+  },
+  "organic": {
+    "enabled": false,
+    "symmetry": "mirrored",
+    "flow": 0,
+    "curve": "sweep",
+    "progression": 1,
+    "swell_position": 0.55,
+    "swell_width": 1,
+    "width_taper": 0,
+    "petal_count": 6,
+    "petal_depth": 0,
+    "petal_roundness": 1
+  },
+  "faceplate": {
+    "style": "roundover",
+    "lip_radius": 12,
+    "lip_taper_deg": 90,
+    "margin": 15,
+    "thickness": 8,
+    "corner_radius": 10,
+    "hole_count": 0,
+    "hole_diameter": 4.5,
+    "hole_inset": 7,
+    "countersink": true
+  },
+  "mount": {
+    "mode": "free",
+    "baffle_width": 258,
+    "baffle_height": 318,
+    "box_depth": 240,
+    "edge_radius": 12,
+    "axis_offset_y": 0
+  },
+  "print": {
+    "wall": 4,
+    "rear_thickness": 15.24,
+    "ledge": "chamfer",
+    "driver": {
+      "kind": "compression",
+      "bolt_count": 2,
+      "bolt_circle": 76.0,
+      "hole_diameter": 8,
+      "hole_depth": 8,
+      "angle_deg": 45,
+      "hole_style": "through",
+      "thread_diameter": 6,
+      "thread_pitch": 0,
+      "thread_clearance": 0.3,
+      "body_diameter": 120.396,
+      "body_length": 71.628
+    },
+    "tweeter": {
+      "faceplate_diameter": 104,
+      "pocket_depth": 4,
+      "clearance": 0.3,
+      "land": 2,
+      "screw_count": 3,
+      "screw_circle": 92,
+      "screw_diameter": 2.5,
+      "screw_depth": 8,
+      "screw_angle_deg": 90,
+      "dome_diameter": 30,
+      "dome_height": 6,
+      "dome_recess": 1.5
+    },
+    "bed": [
+      226.06,
+      228.092,
+      343.916
+    ],
+    "max_overhang_deg": 79,
+    "seam": {
+      "key": "pegs",
+      "pin_diameter": 4,
+      "pin_depth": 8,
+      "per_side": 3,
+      "fit": 0.25,
+      "rail_width": 6,
+      "rail_depth": 4
+    },
+    "base": {
+      "kind": "stand",
+      "offset": 5.08,
+      "width": 0,
+      "length": 0,
+      "leg_spacing": 0,
+      "height": 0,
+      "corner_radius": 3,
+      "stand": {
+        "fit": 0.5,
+        "wrap_deg": 50,
+        "cradle_length": 0,
+        "foot_width": 25,
+        "foot_thickness": 8,
+        "screw_count": 2,
+        "screw_diameter": 4.6228,
+        "arm": false,
+        "pad_reach": 0,
+        "pad_length": 20,
+        "arm_width": 20,
+        "arm_thickness": 10
+      },
+      "bracket": {
+        "thickness": 2,
+        "bend_radius": 0,
+        "foot_length": 40,
+        "bolt_clearance": 6.5,
+        "foot_holes": 2,
+        "foot_hole_diameter": 4.5,
+        "edge_margin": 0
+      }
+    }
+  }
+}

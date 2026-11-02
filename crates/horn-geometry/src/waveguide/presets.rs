@@ -658,6 +658,19 @@ mod tests {
     }
 
     #[test]
+    fn thread_pitch_is_iso_coarse_unless_set() {
+        use crate::waveguide::design::{iso_coarse_pitch, DriverMount};
+        for (d, p) in [(3.0, 0.5), (4.0, 0.7), (5.0, 0.8), (6.0, 1.0), (8.0, 1.25)] {
+            assert_eq!(iso_coarse_pitch(d), p);
+        }
+        let mut m = DriverMount { thread_diameter: 4.0, ..DriverMount::default() };
+        assert_eq!(m.pitch(), 0.7);
+        m.thread_pitch = 0.5;
+        assert_eq!(m.pitch(), 0.5);
+        assert!((m.thread_minor() - (4.0 - 1.0825 * 0.5 + 0.3)).abs() < 1e-12);
+    }
+
+    #[test]
     fn partial_json_uses_defaults() {
         let d: WaveguideDesign = serde_json::from_str(r#"{"depth": 80.0, "rim": {"width": 200}}"#).unwrap();
         assert_eq!(d.depth, 80.0);
@@ -667,6 +680,8 @@ mod tests {
         let d: WaveguideDesign = serde_json::from_str(r#"{"print": {"driver": {"bolt_count": 4}}}"#).unwrap();
         assert_eq!(d.print.driver.kind, DriverKind::Compression);
         assert_eq!(d.print.driver.bolt_count, 4);
+        assert_eq!(d.print.driver.hole_style, crate::waveguide::design::HoleStyle::Insert);
+        assert_eq!(d.print.driver.hole_outer_diameter(), d.print.driver.hole_diameter);
         assert_eq!(d.print.tweeter, Tweeter::default());
         // Designs saved before the rolled lip keep their faceplate.
         let d: WaveguideDesign = serde_json::from_str(r#"{"faceplate": {"margin": 20}}"#).unwrap();

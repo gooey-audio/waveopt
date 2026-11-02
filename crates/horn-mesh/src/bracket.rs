@@ -148,7 +148,7 @@ pub fn brackets(d: &WaveguideDesign) -> Option<Brackets> {
         return None;
     }
     notes.push(format!(
-        "The brackets sit between the driver and the horn: use driver bolts {t:.1} mm longer than usual (the threaded inserts are {:.0} mm deep).",
+        "The brackets sit between the driver and the horn: use driver bolts {t:.1} mm longer than usual (the threaded holes are {:.0} mm deep).",
         drv.hole_depth
     ));
     if h_axis > base_floor(d) + 0.05 {

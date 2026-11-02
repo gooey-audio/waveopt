@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import math
 import struct
 import zipfile
 
@@ -19,11 +20,55 @@ def _manifold_from(mesh: dict):
     return m3d.Manifold(m3d.Mesh(vert_properties=verts, tri_verts=tris))
 
 
+THREAD_SEGMENTS = 48  # points around a printed thread's cross-section
+THREAD_DIVISIONS = 24  # twist slices per turn
+
+
+def thread_radius(u: float, minor: float, major: float, pitch: float) -> float:
+    """Thread cutter radius (the bolt's ISO 60° profile, clearance included) at
+    axial phase u: 1/8 P flat at the major radius, 1/4 P flat at the minor and
+    straight flanks between (ISO 68-1). Twin of api/_lib/print.ts."""
+    t = (u / pitch) % 1.0
+    r_min, r_maj = 0.5 * minor, 0.5 * major
+    flank = 5 / 16
+    if t < 1 / 16:
+        return r_maj
+    if t < 1 / 16 + flank:
+        return r_maj - (t - 1 / 16) / flank * (r_maj - r_min)
+    if t < 1 / 16 + flank + 1 / 4:
+        return r_min
+    if t < 1 - 1 / 16:
+        return r_min + (t - 1 / 16 - flank - 1 / 4) / flank * (r_maj - r_min)
+    return r_maj
+
+
+def thread_solid(minor: float, major: float, pitch: float, height: float):
+    """Right-hand internal thread cutter along +z from z = 0: the section at
+    height z is the one at z = 0 turned by +360° z / pitch."""
+    import manifold3d as m3d
+
+    pts = []
+    for i in range(THREAD_SEGMENTS):
+        a = 2 * math.pi * i / THREAD_SEGMENTS
+        r = thread_radius(-pitch * a / (2 * math.pi), minor, major, pitch)
+        pts.append((r * math.cos(a), r * math.sin(a)))
+    turns = height / pitch
+    return m3d.Manifold.extrude(m3d.CrossSection([pts]), height, math.ceil(turns * THREAD_DIVISIONS), 360.0 * turns)
+
+
 def _hole_solid(h: dict, segments: int = 32):
     import manifold3d as m3d
 
     r = 0.5 * h["diameter"]
     height = h["z1"] - h["z0"]
+    if h.get("thread"):
+        # A 45° lead-in at the entry face (1 mm above z0), so the first turn
+        # starts cleanly and elephant's foot does not close it.
+        major, pitch = h["thread"]
+        at = (h["center"][0], h["center"][1], h["z0"])
+        thread = thread_solid(h["diameter"], major, pitch, height).translate(at)
+        lead = m3d.Manifold.cylinder(1.5, 0.5 * major + 1.5, 0.5 * major, segments).translate(at)
+        return thread + lead
     solid = m3d.Manifold.cylinder(height, r, r, segments).translate((h["center"][0], h["center"][1], h["z0"]))
     if h.get("countersink"):
         top_d, depth = h["countersink"]

@@ -175,6 +175,12 @@ pub struct Faceplate {
     pub style: FaceplateStyle,
     /// Radius of the rolled lip (mm), `Roundover` only.
     pub lip_radius: f64,
+    /// Slope of the taper from the lip's 45° underside down into the body,
+    /// in degrees from vertical (45..90), `Roundover` only. 45° prints
+    /// support-free but fills the body out to a cone; steeper lets the body
+    /// follow `print.max_overhang_deg` (the lip and shell then need
+    /// supports), leaving room around the throat for driver nuts.
+    pub lip_taper_deg: f64,
     /// Flange width beyond the rim (mm).
     pub margin: f64,
     pub thickness: f64,
@@ -230,16 +236,41 @@ pub enum DriverKind {
     DomeTweeter,
 }
 
+/// How the driver bolt holes take the bolts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoleStyle {
+    /// Plain holes of `hole_diameter` for heat-set inserts.
+    #[default]
+    Insert,
+    /// An ISO metric thread printed into the hole (`thread_diameter`): the
+    /// driver bolts screw straight into the part.
+    Thread,
+    /// Clearance holes through a flange `hole_depth` thick around the
+    /// throat column, for bolts or studs fixed in the driver: each takes a
+    /// washer and nut on a flat seat on the horn side, so the horn comes off
+    /// without tools inside it. `thread_diameter` is the bolt size.
+    Through,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DriverMount {
     pub kind: DriverKind,
     pub bolt_count: u32,
     pub bolt_circle: f64,
-    /// Hole diameter (sized for heat-set inserts by default).
+    /// Hole diameter for heat-set inserts (`HoleStyle::Insert`).
     pub hole_diameter: f64,
     pub hole_depth: f64,
     pub angle_deg: f64,
+    pub hole_style: HoleStyle,
+    /// Nominal metric size (mm) for `HoleStyle::Thread` and
+    /// `HoleStyle::Through`: 6 = M6.
+    pub thread_diameter: f64,
+    /// Thread pitch (mm); 0 = ISO coarse for the size.
+    pub thread_pitch: f64,
+    /// Diametral clearance added to the printed thread or the through hole (mm).
+    pub thread_clearance: f64,
     /// Driver body (magnet) outside diameter (mm): sizes the cradle stand
     /// and the clearance under steel brackets.
     pub body_diameter: f64,
@@ -503,6 +534,7 @@ impl Default for Faceplate {
         Self {
             style: FaceplateStyle::Flange,
             lip_radius: 12.0,
+            lip_taper_deg: 45.0,
             margin: 14.0,
             thickness: 8.0,
             corner_radius: 10.0,
@@ -532,7 +564,79 @@ impl Default for DriverMount {
         // The standard 1" pattern: 4 × M6 on a 76.2 mm circle (ES-800 style),
         // here as 8 mm holes for M6 heat-set inserts. At 45° the bolts stay
         // off the quarter seams, and a two-bolt driver uses two of the four.
-        Self { kind: DriverKind::Compression, bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0, body_diameter: 110.0, body_length: 50.0 }
+        Self {
+            kind: DriverKind::Compression,
+            bolt_count: 4,
+            bolt_circle: 76.2,
+            hole_diameter: 8.0,
+            hole_depth: 12.0,
+            angle_deg: 45.0,
+            hole_style: HoleStyle::Insert,
+            thread_diameter: 6.0,
+            thread_pitch: 0.0,
+            thread_clearance: 0.3,
+            body_diameter: 110.0,
+            body_length: 50.0,
+        }
+    }
+}
+
+/// ISO coarse pitch for a nominal metric size (mm).
+pub fn iso_coarse_pitch(d: f64) -> f64 {
+    const TABLE: [(f64, f64); 9] = [(2.0, 0.4), (2.5, 0.45), (3.0, 0.5), (4.0, 0.7), (5.0, 0.8), (6.0, 1.0), (8.0, 1.25), (10.0, 1.5), (12.0, 1.75)];
+    TABLE.iter().find(|&&(n, _)| d <= n + 0.25).map_or(1.75, |&(_, p)| p)
+}
+
+impl DriverMount {
+    pub fn is_thread(&self) -> bool {
+        self.hole_style == HoleStyle::Thread
+    }
+
+    /// Thread pitch: `thread_pitch`, or ISO coarse for the size.
+    pub fn pitch(&self) -> f64 {
+        if self.thread_pitch > 0.0 { self.thread_pitch } else { iso_coarse_pitch(self.thread_diameter) }
+    }
+
+    /// Printed thread major (outer) diameter, clearance included.
+    pub fn thread_major(&self) -> f64 {
+        self.thread_diameter + self.thread_clearance
+    }
+
+    /// Printed thread minor (core) diameter: the internal thread's minor
+    /// diameter D − 1.0825·P (ISO 68-1), clearance included.
+    pub fn thread_minor(&self) -> f64 {
+        self.thread_diameter - 1.0825 * self.pitch() + self.thread_clearance
+    }
+
+    pub fn is_through(&self) -> bool {
+        self.hole_style == HoleStyle::Through
+    }
+
+    /// Through-hole diameter: ISO 273 medium clearance (about 1.1 d) plus
+    /// `thread_clearance` for FDM shrinkage, 6.9 mm for M6.
+    pub fn clearance_diameter(&self) -> f64 {
+        1.1 * self.thread_diameter + self.thread_clearance
+    }
+
+    /// Flat nut seat diameter on the horn side of a through hole: a washer
+    /// (2 d) and room for a socket around the nut, 17 mm for M6.
+    pub fn seat_diameter(&self) -> f64 {
+        2.0 * self.thread_diameter + 5.0
+    }
+
+    /// Widest diameter the hole cuts: the insert hole, the thread's major or
+    /// a through hole's nut seat.
+    pub fn hole_outer_diameter(&self) -> f64 {
+        match self.hole_style {
+            HoleStyle::Insert => self.hole_diameter,
+            HoleStyle::Thread => self.thread_major(),
+            HoleStyle::Through => self.seat_diameter(),
+        }
+    }
+
+    /// Whether the driver has bolt holes at all.
+    pub fn has_holes(&self) -> bool {
+        self.bolt_count > 0 && self.hole_outer_diameter() > 0.0
     }
 }
 
@@ -730,6 +834,9 @@ impl WaveguideDesign {
             if rho > 0.5 * self.depth {
                 errs.push("faceplate.lip_radius must be at most half the depth".into());
             }
+            if !(45.0..=90.0).contains(&self.faceplate.lip_taper_deg) {
+                errs.push("faceplate.lip_taper_deg must be within 45..90".into());
+            }
             if self.print.base.kind == BaseKind::Box {
                 errs.push("a rolled lip cannot sit in a box mount (the box has its own flat front)".into());
             }
@@ -749,6 +856,21 @@ impl WaveguideDesign {
         }
         if !(45.0..=90.0).contains(&self.print.max_overhang_deg) {
             errs.push("print.max_overhang_deg must be within 45..90".into());
+        }
+        let drv = &self.print.driver;
+        if !self.is_dome() && drv.bolt_count > 0 && (drv.is_thread() || drv.is_through()) {
+            for (name, v, lo, hi) in [
+                ("print.driver.thread_diameter", drv.thread_diameter, 2.0, 12.0),
+                ("print.driver.thread_pitch", drv.thread_pitch, 0.0, 3.0),
+                ("print.driver.thread_clearance", drv.thread_clearance, 0.0, 1.0),
+            ] {
+                if !(lo..=hi).contains(&v) {
+                    errs.push(format!("{name} must be within {lo}..{hi}"));
+                }
+            }
+            if drv.is_thread() && drv.thread_minor() <= 0.0 {
+                errs.push("print.driver.thread_pitch is too coarse for the thread diameter".into());
+            }
         }
         let sm = &self.print.seam;
         for (name, v, lo, hi) in [
