@@ -25,6 +25,12 @@ Why this part:
 
   The ring prints driver-side down. Check the M6 thread depth in the driver before choosing the screw length.
 
+- **Through-bolt variant, no ring**: `examples/designs/de250-validation-round130-through.json`, saved in the shared library as *DE250 validation · Round 130 ALTERED · through-bolt*. This is a rolled-lip copy that bolts straight onto the DE250's own M6 screws, 2× on Ø76 at 180°. An 8 mm flat flange around the throat column has 6.9 mm through holes, and an M6 washer and nut go on each screw on the horn side. A 90° lip taper and a 4 mm wall keep the body slim, so the nuts can be reached from the side. That needs tree supports under the lip and the outer shell, which are non-acoustic. The screws must stand about 16 mm proud of the driver face; 1.5" (38 mm) screws are comfortable. Its outer body differs from the Round 130 above, so simulate this design itself for the comparison.
+
+  ```bash
+  python/.venv/bin/python -m waveopt_studio export examples/designs/de250-validation-round130-through.json -o horn_through.stl
+  ```
+
 - Slicer: 0.12 mm or variable layer height on the bowl, 4 walls, 15% gyroid infill. Check the 25.4 mm bore with a dowel. It is 14 mm long: 8 mm of rear plate plus 6 mm of ring.
 
 ## Reference runs

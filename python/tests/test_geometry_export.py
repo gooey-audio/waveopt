@@ -33,6 +33,33 @@ def test_stl_export_is_watertight_with_holes(name):
     assert rep["final_volume_cm3"] < rep["volume_cm3"]
 
 
+def test_printed_thread_driver_holes():
+    d = copy.deepcopy(preset("Tritonia"))
+    _, insert = export.export_stl(d, tier="quick")
+    d["print"]["driver"]["hole_style"] = "thread"
+    data, rep = export.export_stl(d, tier="quick")
+    assert rep["watertight"]
+    # The threads are blind like the insert holes, so the genus holds.
+    assert rep["genus"] == insert["genus"]
+    h = next(h for h in geometry.print_body(d, "quick")["holes"] if h["kind"] == "driver")
+    major, pitch = h["thread"]
+    assert (major, pitch) == pytest.approx((6.3, 1.0))
+    height = h["z1"] - h["z0"]
+    vol = export._hole_solid(h).volume()
+    assert np.pi / 4 * h["diameter"] ** 2 * height < vol < np.pi / 4 * major**2 * height + 20
+    # Same right-hand twist as the TypeScript cutter: a quarter pitch up turns
+    # the deepest groove +90°.
+    thread = export.thread_solid(h["diameter"], major, pitch, 4 * pitch)
+
+    def peak(z):
+        pts = np.concatenate([np.asarray(p) for p in thread.slice(z).to_polygons()])
+        x, y = pts[np.argmax(np.hypot(pts[:, 0], pts[:, 1]))]
+        return np.arctan2(y, x)
+
+    turn = (peak(1.25 * pitch) - peak(pitch) + 3 * np.pi) % (2 * np.pi) - np.pi
+    assert turn == pytest.approx(np.pi / 2, abs=0.1)
+
+
 def test_bem_mesh_payload():
     d = preset("Tritonia")
     bem = geometry.bem_mesh(d, "quick")

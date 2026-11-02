@@ -3,9 +3,9 @@
 //! Each azimuth is handled in its own meridian half-plane (r, z), like the
 //! horn wall and the outer body. A circle of radius ρ starts tangent to the
 //! wall at the rim, rolls over the top and past the outermost point, and
-//! stops where its tangent points 45° inward and back. A 45° taper runs on
-//! from there into the outer shell, so the part prints support-free
-//! mouth-up.
+//! stops where its tangent points 45° inward and back. A taper runs on
+//! from there into the outer shell: at the default 45° the part prints
+//! support-free mouth-up; `faceplate.lip_taper_deg` steepens it.
 //!
 //! With wall angle β at the mouth (from the axis), tangent t = (sinβ, cosβ)
 //! and centre c = (R + ρcosβ, L − ρsinβ):
@@ -29,6 +29,8 @@ pub struct Lip {
     surface: HornSurface,
     rho: f64,
     depth: f64,
+    /// Radius lost per mm down the taper: tan(lip_taper_deg), infinite at 90°.
+    taper_slope: f64,
     join_z: f64,
     /// (max |x|, max y, max −y) of the outermost edge.
     extents: (f64, f64, f64),
@@ -43,7 +45,9 @@ impl Lip {
 
     fn with_surface(d: &WaveguideDesign, surface: HornSurface) -> Self {
         let rho = d.faceplate.lip_radius.max(0.1);
-        let mut lip = Self { surface, rho, depth: d.depth, join_z: 0.0, extents: (0.0, 0.0, 0.0), protrusion: 0.0 };
+        let taper = d.faceplate.lip_taper_deg.clamp(45.0, 90.0);
+        let taper_slope = if taper > 89.99 { f64::INFINITY } else { taper.to_radians().tan() };
+        let mut lip = Self { surface, rho, depth: d.depth, taper_slope, join_z: 0.0, extents: (0.0, 0.0, 0.0), protrusion: 0.0 };
         let mut z_end = f64::INFINITY;
         let (mut x, mut y_top, mut y_bot, mut proud) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);
         for i in 0..N_SAMPLES {
@@ -100,17 +104,19 @@ impl Lip {
         r + self.rho * (1.0 + b.cos())
     }
 
-    /// End of the arc (r, z), where the 45° taper starts.
+    /// End of the arc (r, z), where the taper starts.
     pub fn end(&self, theta: f64) -> (f64, f64) {
         let (r, b) = self.rim(theta);
         let rho = self.rho;
         (r + rho * (b.cos() + FRAC_1_SQRT_2), self.depth - rho * (b.sin() + FRAC_1_SQRT_2))
     }
 
-    /// The 45° taper below the arc end: radius at height z.
+    /// The taper below the arc end: radius at height z (−∞ below the arc
+    /// end for a 90° taper, which leaves the body to the shell).
     pub fn taper(&self, theta: f64, z: f64) -> f64 {
         let (re, ze) = self.end(theta);
-        re - (ze - z)
+        let dz = ze - z;
+        if dz <= 0.0 { re } else { re - dz * self.taper_slope }
     }
 
     /// Height where the lip joins the outer body (below every arc end).

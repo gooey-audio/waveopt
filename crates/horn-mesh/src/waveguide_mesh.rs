@@ -10,7 +10,7 @@
 use std::collections::BTreeMap;
 use std::f64::consts::PI;
 
-use horn_geometry::waveguide::design::{BaseKind, Ledge, MountMode, WaveguideDesign};
+use horn_geometry::waveguide::design::{BaseKind, HoleStyle, Ledge, MountMode, WaveguideDesign};
 use horn_geometry::waveguide::lip::Lip;
 use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, front_bottom, front_top_z, plate_outline, plate_size, Outline};
 use horn_geometry::waveguide::surface::{interp, HornSurface};
@@ -220,6 +220,9 @@ pub struct OuterBody {
     /// Driver boss radius and top height (None without driver holes). For a
     /// dome tweeter the boss carries the faceplate pocket and screw holes.
     pub mount: Option<(f64, f64)>,
+    /// The boss ends in a flat flange instead of the 45° cone: through
+    /// bolts' nuts sit on it and a spanner reaches them from the side.
+    pub flat_mount: bool,
     /// Legs: half-widths of the filled band and of the channel between the
     /// legs (cut at export, see [`leg_channel`]).
     pub legs: Option<(f64, f64)>,
@@ -265,12 +268,19 @@ impl OuterBody {
             let z_mount = (z_bottom + tw.pocket_depth + screws + wall).min(z_top - 1.0);
             let r_screws = 0.5 * tw.screw_circle + 0.5 * tw.screw_diameter + wall;
             Some(((d.pocket_radius() + wall).max(r_screws), z_mount))
-        } else if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
-            let z_mount = (z_bottom + drv.hole_depth + wall).min(z_top - 1.0);
-            Some((0.5 * drv.bolt_circle + 0.5 * drv.hole_diameter + wall, z_mount))
+        } else if drv.has_holes() {
+            // Through holes leave no wall over them: the boss top is the
+            // flange the nuts sit on.
+            let cap = if drv.is_through() { 0.0 } else { wall };
+            let z_mount = (z_bottom + drv.hole_depth + cap).min(z_top - 1.0);
+            Some((0.5 * drv.bolt_circle + 0.5 * drv.hole_outer_diameter() + wall, z_mount))
         } else {
             None
         };
+        // A base fill wraps the boss's cone, so a through-bolt boss under
+        // one keeps the cone and gets nut pockets cut into it instead (as
+        // does one the body already covers, checked below).
+        let flat_mount = mount.is_some() && !d.is_dome() && drv.is_through() && !d.print.base.kind.fills_body() && d.print.base.kind != BaseKind::Box;
         let max_overhang = d.print.max_overhang_deg.clamp(45.0, 90.0);
         let grow = if max_overhang < 89.99 { Some(dz * max_overhang.to_radians().tan()) } else { None };
         // Cavity samples at half the table step, up to the mouth.
@@ -305,10 +315,9 @@ impl OuterBody {
                 })
                 .collect();
             if let Some(lip) = &lip {
-                // 45° taper on from the end of the lip's arc.
-                let (re, ze) = lip.end(theta);
+                // Taper on from the end of the lip's arc (45° by default).
                 for (r, &z) in req.iter_mut().zip(&zs) {
-                    *r = r.max(re - (ze - z));
+                    *r = r.max(lip.taper(theta, z));
                 }
             } else if d.print.ledge == Ledge::Chamfer {
                 // 45° chamfer from the plate edge down into the body.
@@ -336,7 +345,7 @@ impl OuterBody {
                 let r = o.radius(it as f64 * 2.0 * PI / n_theta as f64);
                 table[it * n_z..(it + 1) * n_z].fill(r);
             }
-            return Self { n_theta, zs, table, z_top, z_bottom, mount, legs: None, prism: Some(o) };
+            return Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs: None, prism: Some(o) };
         }
         let legs = (base.kind == BaseKind::Legs).then(|| {
             // By default the legs sit under the rear face, so they carry the
@@ -390,7 +399,12 @@ impl OuterBody {
                 }
             }
         }
-        Self { n_theta, zs, table, z_top, z_bottom, mount, legs, prism: None }
+        let mut out = Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs, prism: None };
+        if let (true, Some((rm, zm))) = (flat_mount, mount) {
+            // The flat top needs the body inside the boss all round.
+            out.flat_mount = (0..n_theta).all(|it| out.upper(zm, it as f64 * 2.0 * PI / n_theta as f64) < rm - 1.0);
+        }
+        out
     }
 
     /// Envelope radius ignoring the driver boss.
@@ -410,9 +424,11 @@ impl OuterBody {
     }
 
     /// Driver boss: a cylinder up to z_mount, then a 45° cone inward (an
-    /// inward slope going up is no overhang when printed rear-down).
+    /// inward slope going up is no overhang when printed rear-down), or a
+    /// flat top for through bolts.
     pub fn boss_profile(&self, z: f64) -> f64 {
         match self.mount {
+            Some((rm, zm)) if self.flat_mount => if z <= zm + 1e-9 { rm } else { 0.0 },
             Some((rm, zm)) => rm - (z - zm).max(0.0),
             None => 0.0,
         }
@@ -816,22 +832,33 @@ fn outer_down(
 ) -> Station {
     let hb = sz.baffle;
     let zb = outer.z_bottom;
-    let mut st = meridian_stations(|t, u| { let z = lerp(z0, zb, u); (outer.radius(z, t), z) }, range, hb, sz.rear, false);
-    if let Some((_, zm)) = outer.mount {
-        if zm > zb && zm < z0 {
-            insert_station(&mut st, (z0 - zm) / (z0 - zb));
-        }
-    }
     // A base's floor meets its sides in a broad round, so the rings can
     // resample their azimuths like the plain body.
-    for (k, &u) in st.iter().enumerate().skip(1) {
-        let z = lerp(z0, zb, u);
-        let h = lerp(hb, sz.rear, k as f64 / (st.len() - 1) as f64);
-        let ring = m.ring(range, h, min_seg, |t| polar(outer.radius(z, t), t, z));
-        m.stitch(&prev, &ring, range, tag_outer);
-        prev = ring;
+    let mut down = |m: &mut LoftMesh, mut prev: Station, za: f64, zz: f64, h0: f64, h1: f64, r: &dyn Fn(f64, f64) -> f64, shoulder: Option<f64>| {
+        let mut st = meridian_stations(|t, u| { let z = lerp(za, zz, u); (r(z, t), z) }, range, h0, h1, false);
+        if let Some(zm) = shoulder.filter(|&zm| zm > zz && zm < za) {
+            insert_station(&mut st, (za - zm) / (za - zz));
+        }
+        for (k, &u) in st.iter().enumerate().skip(1) {
+            let z = lerp(za, zz, u);
+            let h = lerp(h0, h1, k as f64 / (st.len() - 1) as f64);
+            let ring = m.ring(range, h, min_seg, |t| polar(r(z, t), t, z));
+            m.stitch(&prev, &ring, range, tag_outer);
+            prev = ring;
+        }
+        prev
+    };
+    match outer.mount {
+        Some((_, zm)) if outer.flat_mount && zm > zb && zm < z0 => {
+            // Body down to the flange, across its flat top, then the boss's
+            // side down to the rear face.
+            let hm = lerp(hb, sz.rear, (z0 - zm) / (z0 - zb));
+            prev = down(m, prev, z0, zm, hb, hm, &|z, t| outer.upper(z, t), None);
+            prev = annulus(m, prev, |t| outer.upper(zm, t), |t| outer.radius(zm, t), zm, range, hm, hm, min_seg, tag_outer);
+            down(m, prev, zm, zb, hm, sz.rear, &|z, t| outer.radius(z, t), None)
+        }
+        mount => down(m, prev, z0, zb, hb, sz.rear, &|z, t| outer.radius(z, t), mount.map(|(_, zm)| zm)),
     }
-    prev
 }
 
 /// Box mount: the front face from the rim out to the box outline in the
@@ -935,6 +962,10 @@ pub struct HoleSpec {
     pub diameter: f64,
     /// Countersink (top diameter, depth) at z1.
     pub countersink: Option<[f64; 2]>,
+    /// Printed internal thread (major diameter, pitch): `diameter` is then
+    /// the thread's minor diameter and the bolt enters at z0.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<[f64; 2]>,
 }
 
 /// A closed triangle mesh in mm (the channel between the legs).
@@ -1050,11 +1081,11 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     m.orient_outward();
 
     let mesh: TaggedMesh = (m, Symmetry::Off).into();
-    let holes = mounting_holes(d);
+    let holes = mounting_holes(d, &outer);
     let cuts: Vec<SolidMesh> = leg_channel(d, &outer).into_iter().collect();
     let parts: Vec<crate::stand::Part> = crate::stand::stand_part(d).into_iter().collect();
     let brackets = crate::bracket::brackets(d);
-    let mut report = print_report(d, &mesh, &holes);
+    let mut report = print_report(d, &mesh, &holes, &outer);
     report.notes.extend(parts.iter().flat_map(|p| p.notes.iter().cloned()));
     if let Some(b) = &brackets {
         report.notes.extend(b.report.notes.iter().cloned());
@@ -1207,8 +1238,9 @@ pub(crate) fn heightfield(xs: &[f64], zs: &[f64], h: &[Vec<f64>], floor: f64) ->
     m
 }
 
-/// Faceplate screw holes plus driver insert holes or tweeter screw holes.
-pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
+/// Faceplate screw holes plus driver insert, threaded or through holes (with
+/// their nut pockets), or tweeter screw holes.
+pub fn mounting_holes(d: &WaveguideDesign, outer: &OuterBody) -> Vec<HoleSpec> {
     let mut holes = Vec::new();
     let l = d.depth;
     let fp = &d.faceplate;
@@ -1226,6 +1258,7 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
                 z1: l + 1.0,
                 diameter: fp.hole_diameter,
                 countersink: if fp.countersink { Some([2.0 * fp.hole_diameter, fp.hole_diameter]) } else { None },
+                thread: None,
             });
         }
     }
@@ -1244,20 +1277,43 @@ pub fn mounting_holes(d: &WaveguideDesign) -> Vec<HoleSpec> {
                     z1: zc + tw.screw_depth,
                     diameter: tw.screw_diameter,
                     countersink: None,
+                    thread: None,
                 });
             }
         }
-    } else if drv.bolt_count > 0 && drv.hole_diameter > 0.0 {
+    } else if drv.has_holes() {
+        let (diameter, thread) = match drv.hole_style {
+            HoleStyle::Thread => (drv.thread_minor(), Some([drv.thread_major(), drv.pitch()])),
+            HoleStyle::Through => (drv.clearance_diameter(), None),
+            HoleStyle::Insert => (drv.hole_diameter, None),
+        };
         for i in 0..drv.bolt_count {
             let a = drv.angle_deg.to_radians() + 2.0 * PI * i as f64 / drv.bolt_count as f64;
             let r = 0.5 * drv.bolt_circle;
+            if let (true, Some((rm, zm))) = (drv.is_through(), outer.mount) {
+                // Clearance hole through the flange, then a flat-bottomed
+                // pocket for the washer and nut up through the boss's cone,
+                // stopping short of the horn wall.
+                let center = [r * a.cos(), r * a.sin()];
+                if outer.flat_mount {
+                    holes.push(HoleSpec { kind: "driver".into(), center, z0: -d.rear_thickness() - 1.0, z1: zm + 1.0, diameter, countersink: None, thread: None });
+                    continue;
+                }
+                let seat = drv.seat_diameter();
+                let z1 = zm + (rm - (r - 0.5 * seat)).max(0.0) + 1.0;
+                let z1 = nut_blocked(outer, center, seat, zm, z1).map_or(z1, |z| (z - 0.5).max(zm + 0.5));
+                holes.push(HoleSpec { kind: "driver".into(), center, z0: -d.rear_thickness() - 1.0, z1: zm + 0.5, diameter, countersink: None, thread: None });
+                holes.push(HoleSpec { kind: "driver_nut".into(), center, z0: zm, z1, diameter: seat, countersink: None, thread: None });
+                continue;
+            }
             holes.push(HoleSpec {
                 kind: "driver".into(),
                 center: [r * a.cos(), r * a.sin()],
                 z0: -d.rear_thickness() - 1.0,
                 z1: -d.rear_thickness() + drv.hole_depth,
-                diameter: drv.hole_diameter,
+                diameter,
                 countersink: None,
+                thread,
             });
         }
     }
@@ -1310,7 +1366,27 @@ fn hole_positions(o: &Outline, n: usize) -> Vec<[f64; 2]> {
         .collect()
 }
 
-fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> PrintReport {
+/// Height of the first point in [z0, z1] where the horn wall (the body
+/// without the driver boss) reaches into a vertical cylinder of diameter
+/// `dia` at `center`: where a through hole's nut pocket would break into
+/// the wall, or the wall closes in over the nut.
+fn nut_blocked(outer: &OuterBody, center: [f64; 2], dia: f64, z0: f64, z1: f64) -> Option<f64> {
+    let n = ((z1 - z0) / 0.25).ceil().max(1.0) as usize;
+    (0..=n).map(|k| z0 + (z1 - z0) * k as f64 / n as f64).find(|&z| {
+        (0..24).any(|j| {
+            let b = 2.0 * PI * j as f64 / 24.0;
+            let (x, y) = (center[0] + 0.5 * dia * b.cos(), center[1] + 0.5 * dia * b.sin());
+            outer.upper(z, y.atan2(x)) > x.hypot(y)
+        })
+    })
+}
+
+/// Clear height wanted over a through-bolt's nut seat: washer, nut and a
+/// spanner or fingers from the side (mm). The flare overhangs the nuts, so
+/// they are never reached straight down from the front.
+const NUT_ACCESS: f64 = 15.0;
+
+fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec], outer: &OuterBody) -> PrintReport {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
     for v in &mesh.vertices {
@@ -1416,8 +1492,42 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec]) -> P
             "The tweeter pocket ceiling is a {:.0} mm bridge when printed rear-down. It is not acoustic; most printers bridge it cleanly, or add supports.",
             rp - r0
         ));
-    } else if drv.bolt_count > 0 && 0.5 * drv.bolt_circle - 0.5 * drv.hole_diameter < r0 + 1.0 {
-        notes.push("Driver bolt holes cut into the throat bore. Increase the bolt circle.".into());
+    } else if drv.has_holes() {
+        let bore_d = if drv.is_through() { drv.clearance_diameter() } else { drv.hole_outer_diameter() };
+        if 0.5 * drv.bolt_circle - 0.5 * bore_d < r0 + 1.0 {
+            notes.push("Driver bolt holes cut into the throat bore. Increase the bolt circle.".into());
+        }
+        if let (true, Some((rm, zm))) = (drv.is_through(), outer.mount) {
+            let m = drv.thread_diameter;
+            let seat = drv.seat_diameter();
+            let t = zm - outer.z_bottom;
+            notes.push(format!(
+                "Driver bolts pass through a {t:.1} mm flange to M{m} nuts on Ø{seat:.0} mm flat seats. The studs or bolts must stand at least {:.0} mm proud of the driver face (flange, washer and nut).",
+                t + 1.1 * m + 1.5
+            ));
+            let r = 0.5 * drv.bolt_circle;
+            let full = zm + (rm - (r - 0.5 * seat)).max(0.0) + 1.0;
+            if holes.iter().any(|h| h.kind == "driver_nut" && h.z1 < full - 1e-6) {
+                notes.push("The nut pockets run into the horn wall, so the nut seats are buried in the body. Steepen the lip taper or raise Max overhang for a slim body, or widen the bolt circle.".into());
+            } else if let Some(z) = holes.iter().filter(|h| h.kind == "driver").find_map(|h| nut_blocked(outer, h.center, seat, zm, zm + NUT_ACCESS)) {
+                notes.push(format!(
+                    "Only {:.0} mm is clear over the driver nuts before the horn wall closes in; a nut and spanner need about {NUT_ACCESS:.0} mm. Reduce the flange or rear thickness, or slim the body.",
+                    z - zm
+                ));
+            }
+        }
+        if drv.is_thread() {
+            let m = drv.thread_diameter;
+            notes.push(format!(
+                "Driver holes have printed M{m} threads. Print with at least 4 perimeters so the threads are solid plastic, and run a bolt in before fitting the driver."
+            ));
+            if m < 4.0 {
+                notes.push(format!("Printed M{m} threads are weak. Use M4 or larger, or heat-set inserts."));
+            }
+            if drv.hole_depth < 4.0 * drv.pitch() {
+                notes.push("The threaded driver holes are under 4 turns deep. Increase the hole depth.".into());
+            }
+        }
     }
     if holes.iter().any(|h| h.kind == "faceplate") && d.faceplate.margin < d.faceplate.hole_inset + 0.5 * d.faceplate.hole_diameter + 1.0 {
         notes.push("Faceplate holes are too close to the rim. Increase the margin or reduce the hole inset.".into());
@@ -1755,7 +1865,7 @@ mod tests {
         let d = presets::tritonia_tuned();
         assert_eq!(d.print.max_overhang_deg, 90.0);
         let p = print_body(&d, &MeshSizing::quick());
-        let rm = 0.5 * d.print.driver.bolt_circle + 0.5 * d.print.driver.hole_diameter + d.print.wall;
+        let rm = 0.5 * d.print.driver.bolt_circle + 0.5 * d.print.driver.hole_outer_diameter() + d.print.wall;
         for w in p.report.rear_footprint_mm {
             assert!((w - 2.0 * rm).abs() < 1.0, "{:?} vs boss Ø{}", p.report.rear_footprint_mm, 2.0 * rm);
         }
@@ -1813,7 +1923,126 @@ mod tests {
         assert!(p.report.horn_overhang_area_cm2 < 0.5, "{:?}", p.report);
     }
 
-    fn as_lip(d: &WaveguideDesign, rho: f64) -> WaveguideDesign {
+    #[test]
+    fn printed_thread_driver_holes() {
+        use horn_geometry::waveguide::design::HoleStyle;
+        let mut d = presets::tritonia_tuned();
+        let insert = print_body(&d, &MeshSizing::quick());
+        d.print.driver.hole_style = HoleStyle::Thread;
+        d.validate().unwrap();
+        let p = print_body(&d, &MeshSizing::quick());
+        let drv: Vec<_> = p.holes.iter().filter(|h| h.kind == "driver").collect();
+        assert_eq!(drv.len(), 4);
+        for h in &drv {
+            let [major, pitch] = h.thread.expect("thread");
+            assert!((major - 6.3).abs() < 1e-9 && (pitch - 1.0).abs() < 1e-9, "{major} {pitch}");
+            assert!((h.diameter - (6.0 - 1.0825 + 0.3)).abs() < 1e-9);
+        }
+        assert!(p.holes.iter().filter(|h| h.kind != "driver").all(|h| h.thread.is_none()));
+        // The M6 thread is narrower than the 8 mm insert hole: a smaller boss.
+        assert!(p.report.rear_footprint_mm[0] < insert.report.rear_footprint_mm[0]);
+        assert!(p.report.notes.iter().any(|n| n.contains("printed M6 threads")), "{:?}", p.report.notes);
+        // Insert holes serialize without a thread key (older consumers).
+        assert!(!serde_json::to_string(&insert.holes[0]).unwrap().contains("thread"));
+    }
+
+    fn de250_through() -> WaveguideDesign {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/designs/de250-validation-round130-through.json");
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn through_bolt_driver_holes() {
+        let d = de250_through();
+        d.validate().unwrap();
+        let drv = &d.print.driver;
+        assert!(drv.is_through());
+        let p = print_body(&d, &MeshSizing::quick());
+        assert!(p.report.watertight);
+        let s = HornSurface::new(&d);
+        let outer = OuterBody::new(&d, &s, 192, 110);
+        let (rm, zm) = outer.mount.unwrap();
+        // A flat flange exactly hole_depth thick, wide enough for the seats.
+        assert!(outer.flat_mount);
+        assert!((zm - (outer.z_bottom + drv.hole_depth)).abs() < 1e-9);
+        assert!((rm - (0.5 * drv.bolt_circle + 0.5 * drv.seat_diameter() + d.print.wall)).abs() < 1e-9);
+        assert_eq!(outer.boss_profile(zm + 0.01), 0.0);
+        // The mesh has the flange's top face: vertices at z_mount well
+        // outside the body, out to the boss edge.
+        let top: Vec<f64> = p.mesh.vertices.iter().filter(|v| (v[2] - zm).abs() < 1e-6).map(|v| v[0].hypot(v[1])).collect();
+        assert!(top.iter().any(|&r| (r - rm).abs() < 0.5) && top.iter().any(|&r| r < 0.5 * drv.bolt_circle - 0.5 * drv.seat_diameter()));
+        let bolts: Vec<_> = p.holes.iter().filter(|h| h.kind == "driver").collect();
+        assert_eq!(bolts.len(), 2);
+        assert!(!p.holes.iter().any(|h| h.kind == "driver_nut"));
+        for b in &bolts {
+            // M6: 6.9 mm clearance right through the flange.
+            assert!((b.diameter - 6.9).abs() < 1e-9 && b.thread.is_none());
+            assert!(b.z0 < outer.z_bottom && b.z1 > zm);
+            // Nothing over the nut seat for the clear height.
+            assert!(nut_blocked(&outer, b.center, drv.seat_diameter(), zm, zm + NUT_ACCESS).is_none());
+        }
+        assert!(p.report.notes.iter().any(|n| n.contains("8.0 mm flange to M6 nuts")), "{:?}", p.report.notes);
+        assert!(!p.report.notes.iter().any(|n| n.contains("horn wall")), "{:?}", p.report.notes);
+    }
+
+    #[test]
+    fn through_bolt_under_a_base_gets_nut_pockets() {
+        // A flat base wraps the boss's cone, so the seats are pockets cut
+        // down through the cone to the flange instead.
+        let mut d = de250_through();
+        d.print.base.kind = BaseKind::Flat;
+        let p = print_body(&d, &MeshSizing::quick());
+        let s = HornSurface::new(&d);
+        let outer = OuterBody::new(&d, &s, 192, 110);
+        assert!(!outer.flat_mount);
+        let (_, zm) = outer.mount.unwrap();
+        let nuts: Vec<_> = p.holes.iter().filter(|h| h.kind == "driver_nut").collect();
+        assert_eq!(nuts.len(), 2);
+        for n in nuts {
+            assert!((n.diameter - 17.0).abs() < 1e-9 && n.z0 == zm);
+        }
+    }
+
+    #[test]
+    fn through_bolt_nuts_buried_in_a_45_degree_body() {
+        // The stock validation horn's chamfer grows the body at 45° from
+        // the flange, so the wall closes in right over the nuts.
+        let mut d = presets::de250_validation();
+        d.print.driver = de250_through().print.driver;
+        let p = print_body(&d, &MeshSizing::quick());
+        assert!(p.report.watertight);
+        assert!(p.report.notes.iter().any(|n| n.contains("mm is clear over the driver nuts")), "{:?}", p.report.notes);
+        // So does the rolled lip's default 45° taper.
+        let mut d = de250_through();
+        d.faceplate.lip_taper_deg = 45.0;
+        let p = print_body(&d, &MeshSizing::quick());
+        assert!(p.report.watertight);
+        assert!(p.report.notes.iter().any(|n| n.contains("mm is clear over the driver nuts")), "{:?}", p.report.notes);
+        // Under a base the boss keeps its cone: the pockets are cut down to
+        // the flange but run into the wall.
+        d.print.base.kind = BaseKind::Flat;
+        let p = print_body(&d, &MeshSizing::quick());
+        assert!(p.holes.iter().any(|h| h.kind == "driver_nut"));
+        assert!(p.report.notes.iter().any(|n| n.contains("nut seats are buried")), "{:?}", p.report.notes);
+    }
+
+    #[test]
+    fn lip_taper_slims_the_body() {
+        // At 45° the lip's taper fills the body out to a cone; at 90° the
+        // body follows max overhang and clears the space around the throat.
+        let mut d = de250_through();
+        let s = HornSurface::new(&d);
+        let slim = OuterBody::new(&d, &s, 64, 110);
+        d.faceplate.lip_taper_deg = 45.0;
+        let cone = OuterBody::new(&d, &s, 64, 110);
+        let zm = slim.mount.unwrap().1;
+        assert!(cone.upper(zm, 0.0) > 0.5 * d.print.driver.bolt_circle, "{}", cone.upper(zm, 0.0));
+        assert!(slim.upper(zm, 0.0) < 0.5 * (d.print.driver.bolt_circle - d.print.driver.seat_diameter()), "{}", slim.upper(zm, 0.0));
+        d.faceplate.lip_taper_deg = 30.0;
+        assert!(d.validate().unwrap_err().iter().any(|e| e.contains("lip_taper_deg")));
+    }
+
+        fn as_lip(d: &WaveguideDesign, rho: f64) -> WaveguideDesign {
         let mut d = d.clone();
         d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Roundover;
         d.faceplate.lip_radius = rho.clamp(d.print.wall, 0.5 * d.depth);

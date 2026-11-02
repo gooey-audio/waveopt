@@ -75,6 +75,9 @@ const isRoundover = (d: Design) => d.faceplate?.style === "roundover";
 const isFlange = (d: Design) => !isRoundover(d);
 const isDome = (d: Design) => d.print?.driver?.kind === "dome_tweeter";
 const isCompression = (d: Design) => !isDome(d);
+const isThread = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "thread";
+const isThrough = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "through";
+const isInsert = (d: Design) => isCompression(d) && !isThread(d) && !isThrough(d);
 const hasOrganic = (d: Design) => !!d.organic?.enabled;
 const seamKey = (d: Design) => d.print?.seam?.key ?? "pegs";
 const isPinKey = (d: Design) => seamKey(d) !== "rail";
@@ -89,18 +92,19 @@ const isBrackets = (d: Design) => baseKind(d) === "brackets";
 const holdsDriver = (d: Design) => isStand(d) || isBrackets(d);
 const isStandArm = (d: Design) => isStand(d) && d.print?.base?.stand?.arm !== false;
 
-/** Common compression-driver bolt patterns (UI only: writes print.driver). */
-const DRIVER_PATTERNS: Record<string, { bolt_count: number; bolt_circle: number; hole_diameter: number; angle_deg: number }> = {
-  "4x76": { bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8, angle_deg: 45 },
-  "2x76": { bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8, angle_deg: 45 },
-  "3x57": { bolt_count: 3, bolt_circle: 57, hole_diameter: 5.6, angle_deg: 90 },
-  "4x101": { bolt_count: 4, bolt_circle: 101.6, hole_diameter: 8, angle_deg: 45 },
+/** Common compression-driver bolt patterns (UI only: writes print.driver).
+ * Each sets the insert hole and the printed thread for its bolts. */
+const DRIVER_PATTERNS: Record<string, { bolt_count: number; bolt_circle: number; hole_diameter: number; thread_diameter: number; angle_deg: number }> = {
+  "4x76": { bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8, thread_diameter: 6, angle_deg: 45 },
+  "2x76": { bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8, thread_diameter: 6, angle_deg: 45 },
+  "3x57": { bolt_count: 3, bolt_circle: 57, hole_diameter: 5.6, thread_diameter: 4, angle_deg: 90 },
+  "4x101": { bolt_count: 4, bolt_circle: 101.6, hole_diameter: 8, thread_diameter: 6, angle_deg: 45 },
 };
 
 function driverPattern(d: Design): string {
   const drv = d.print?.driver ?? {};
   const hit = Object.entries(DRIVER_PATTERNS).find(
-    ([, p]) => drv.bolt_count === p.bolt_count && Math.abs(drv.bolt_circle - p.bolt_circle) < 0.05 && Math.abs(drv.hole_diameter - p.hole_diameter) < 0.05 && Math.abs(drv.angle_deg - p.angle_deg) < 0.5,
+    ([, p]) => drv.bolt_count === p.bolt_count && Math.abs(drv.bolt_circle - p.bolt_circle) < 0.05 && Math.abs(drv.angle_deg - p.angle_deg) < 0.5,
   );
   return hit ? hit[0] : "";
 }
@@ -129,6 +133,44 @@ export const GROUPS: Group[] = [
       { kind: "select", path: "print.driver.kind", label: "Driver", options: [["compression", "Compression driver (bolt flange)"], ["dome_tweeter", "Dome tweeter (faceplate pocket)"]], hint: "Compression driver: flat rear plate with blind holes for the driver bolts. Dome tweeter: the round tweeter faceplate nests in a pocket in the back (self-centring) and is screwed on through its own faceplate holes, like the SB Acoustics and Soma Sonus guides. The simulation then drives a recessed dome instead of a flat throat piston." },
       { kind: "range", path: "throat.diameter", label: "Diameter", min: 12, max: 60, step: 0.1, unit: "mm", hint: "Driver exit diameter: 25.4 (1\"), 35.5 (1.4\"), 50.8 (2\"). For a dome tweeter, match the faceplate opening (about 30–36 mm for a 1\" dome)." },
       { kind: "range", path: "throat.angle_deg", label: "Exit angle", min: 0, max: 20, step: 0.5, unit: "°", hint: "Initial wall angle. Match your compression driver's exit angle to avoid a step in the wavefront." },
+      {
+        kind: "select",
+        path: "print.driver.pattern",
+        label: "Driver pattern",
+        options: [
+          ["", "Custom"],
+          ["4x76", "1\" 4-bolt 76.2 mm (ES-800 / standard)"],
+          ["2x76", "1\" 2-bolt 76.2 mm (DE250 two-bolt)"],
+          ["3x57", "1\" 3-bolt 57 mm (B&C small pattern)"],
+          ["4x101", "1.4\"/2\" 4-bolt 101.6 mm (M6/M8)"],
+        ],
+        hint: "Fill in the bolt count, circle, hole size and rotation for a common driver flange. Bolts at 45° stay off the quarter seams; a two-bolt driver also fits two of the four holes of the 4-bolt pattern. Check your driver's datasheet.",
+        get: driverPattern,
+        set: (d, v) => {
+          const p = DRIVER_PATTERNS[v];
+          if (p) Object.assign(d.print.driver, p);
+        },
+        when: isCompression,
+      },
+      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes, blind from the rear face. The standard 1\" pattern is 4 × M6 on a 76.2 mm circle; some drivers use 2 or 3 bolts.", when: isCompression },
+      { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange.", when: isCompression },
+      {
+        kind: "select",
+        path: "print.driver.hole_style",
+        label: "Bolt holes",
+        options: [["insert", "Heat-set inserts"], ["thread", "Printed thread"], ["through", "Through-bolt + nut"]],
+        hint: "Heat-set inserts: plain holes you melt brass inserts into (strongest). Printed thread: an ISO metric thread modelled into each hole, so the driver bolts screw straight into the part. Through-bolt: clearance holes through a flat flange around the throat, for studs or bolts fixed in the driver, with a washer and nut on the horn side (the body above must be slim enough to reach them; see Max overhang and Lip taper). Either way the hole is part of the model, so the slicer wraps it in solid perimeters instead of sparse infill.",
+        get: (d) => d.print?.driver?.hole_style ?? "insert",
+        when: isCompression,
+      },
+      { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4.", when: isInsert },
+      { kind: "select", path: "print.driver.thread_diameter", label: "Thread", numeric: true, options: [["3", "M3"], ["4", "M4"], ["5", "M5"], ["6", "M6"], ["8", "M8"]], hint: "Metric thread for the driver bolts (ISO coarse pitch). 1\" drivers usually take M6; use M4 or larger, as finer printed threads strip easily.", get: (d) => d.print?.driver?.thread_diameter ?? 6, when: isThread },
+      { kind: "select", path: "print.driver.thread_diameter", label: "Bolt size", numeric: true, options: [["3", "M3"], ["4", "M4"], ["5", "M5"], ["6", "M6"], ["8", "M8"]], hint: "Metric size of the driver's studs or bolts (1\" drivers usually take M6). Sets the clearance hole (1.1 × size) and the flat nut seat (2 × size + 5 mm).", get: (d) => d.print?.driver?.thread_diameter ?? 6, when: isThrough },
+      { kind: "range", path: "print.driver.thread_clearance", label: "Thread clearance", min: 0, max: 0.8, step: 0.05, unit: "mm", hint: "Extra diameter on the printed thread. 0.2–0.4 mm suits most FDM printers; print a test hole to tune it. Print with at least 4 perimeters so the threads are solid.", get: (d) => d.print?.driver?.thread_clearance ?? 0.3, when: isThread },
+      { kind: "range", path: "print.driver.thread_clearance", label: "Hole clearance", min: 0, max: 0.8, step: 0.05, unit: "mm", hint: "Extra diameter on the through holes, on top of the standard 1.1 × size clearance, for FDM shrinkage.", get: (d) => d.print?.driver?.thread_clearance ?? 0.3, when: isThrough },
+      { kind: "range", path: "print.driver.hole_depth", label: "Hole depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth into the rear plate and driver boss. For printed threads, at least 1.5 × the bolt diameter.", when: (d) => isCompression(d) && !isThrough(d) },
+      { kind: "range", path: "print.driver.hole_depth", label: "Flange thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Thickness of the flat flange the bolts pass through, from the rear face. The studs must stand this much plus about 1.1 × size + 1.5 mm (washer and nut) proud of the driver. Keep it under the rear thickness so the throat column stays slim above it.", when: isThrough },
+      { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
     ],
   },
   {
@@ -215,7 +257,8 @@ export const GROUPS: Group[] = [
           if (v === "roundover") setPath(d, "mount.mode", "free");
         },
       },
-      { kind: "range", path: "faceplate.lip_radius", label: "Lip radius", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Radius of the rolled lip. It starts tangent to the wall at the rim and rolls round to a 45° underside, then a 45° taper into the body, so it prints mouth-up without supports. It stands R(1 − sin β) in front of the rim where the wall meets the rim at β from the axis. At least the min wall, at most half the depth.", when: isRoundover },
+      { kind: "range", path: "faceplate.lip_radius", label: "Lip radius", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Radius of the rolled lip. It starts tangent to the wall at the rim and rolls round to a 45° underside, then a taper into the body (45° by default, so it prints mouth-up without supports). It stands R(1 − sin β) in front of the rim where the wall meets the rim at β from the axis. At least the min wall, at most half the depth.", when: isRoundover },
+      { kind: "range", path: "faceplate.lip_taper_deg", label: "Lip taper", min: 45, max: 90, step: 1, unit: "°", hint: "Slope of the taper under the lip, from vertical. 45° prints support-free but fills the body out to a cone down to the rear face. Steeper lets the body follow Max overhang instead (needs supports under the lip and shell), leaving room around the throat, for example for through-bolt nuts.", get: (d) => d.faceplate?.lip_taper_deg ?? 45, when: isRoundover },
       { kind: "range", path: "faceplate.margin", label: "Flange width", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Flat flange around the rim. The front face sits flush with the baffle.", when: isFlange },
       { kind: "range", path: "faceplate.thickness", label: "Thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Faceplate thickness, which is also the depth of the baffle rebate for flush mounting.", when: isFlange },
       { kind: "range", path: "faceplate.corner_radius", label: "Plate corner", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Outer corner radius of a rectangular plate.", when: (d) => isRect(d) && isFlange(d) },
@@ -245,32 +288,8 @@ export const GROUPS: Group[] = [
     fields: [
       { kind: "range", path: "print.wall", label: "Min wall", min: 1.2, max: 12, step: 0.1, unit: "mm", hint: "Minimum material around the horn cavity, measured along the wall (so it holds where the flare turns flat)." },
       { kind: "range", path: "print.max_overhang_deg", label: "Max overhang", min: 45, max: 90, step: 1, unit: "°", hint: "How steeply the outer body may step out when printed mouth-up. 90° is a slim shell that follows the horn: the back is just the driver boss, but a whole-body print needs supports on the outer (non-acoustic) surface, or print halves/quarters on a cut face. 45° grows the body outward to the faceplate so it prints without supports, at the cost of a much wider back." },
-      { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver: must exceed the insert hole depth.", when: isCompression },
+      { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver. The boss under the bolt circle always extends past the hole depth by the min wall.", when: isCompression },
       { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: a 45° chamfer under the flange that prints without supports, but needs a chamfered baffle cutout.", when: isFlange },
-      {
-        kind: "select",
-        path: "print.driver.pattern",
-        label: "Driver pattern",
-        options: [
-          ["", "Custom"],
-          ["4x76", "1\" 4-bolt 76.2 mm (ES-800 / standard)"],
-          ["2x76", "1\" 2-bolt 76.2 mm (DE250 two-bolt)"],
-          ["3x57", "1\" 3-bolt 57 mm (B&C small pattern)"],
-          ["4x101", "1.4\"/2\" 4-bolt 101.6 mm (M6/M8)"],
-        ],
-        hint: "Fill in the bolt count, circle, insert hole and rotation for a common driver flange. Bolts at 45° stay off the quarter seams; a two-bolt driver also fits two of the four holes of the 4-bolt pattern. Check your driver's datasheet.",
-        get: driverPattern,
-        set: (d, v) => {
-          const p = DRIVER_PATTERNS[v];
-          if (p) Object.assign(d.print.driver, p);
-        },
-        when: isCompression,
-      },
-      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes (blind, for heat-set inserts). The standard 1\" pattern is 4 × M6 on a 76.2 mm circle; some drivers use 2 or 3 bolts.", when: isCompression },
-      { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange.", when: isCompression },
-      { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4.", when: isCompression },
-      { kind: "range", path: "print.driver.hole_depth", label: "Insert depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth.", when: isCompression },
-      { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
       { kind: "range", path: "print.tweeter.faceplate_diameter", label: "Tweeter faceplate Ø", min: 40, max: 160, step: 0.1, unit: "mm", hint: "Outside diameter of the tweeter's round faceplate. Measure your tweeter: 1\" domes are often around 100–104 mm.", when: isDome },
       { kind: "range", path: "print.tweeter.pocket_depth", label: "Pocket depth", min: 1, max: 12, step: 0.1, unit: "mm", hint: "Tweeter faceplate thickness: the pocket in the back of the guide that the faceplate nests in.", when: isDome },
       { kind: "range", path: "print.tweeter.clearance", label: "Fit clearance", min: 0, max: 1.5, step: 0.05, unit: "mm", hint: "Radial clearance added to the pocket. 0.2–0.4 mm suits most FDM printers.", when: isDome },

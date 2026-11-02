@@ -114,6 +114,45 @@ duringExport("/api/export/stl", () => {
     expect(new TextDecoder().decode(stl.slice(0, 80)).trimEnd()).toBe("WaveOpt Studio waveguide (mm)");
   }, 60_000);
 
+  it("prints right-hand driver threads between the minor and major bore", async () => {
+    const { buildSolid, holeSolid, manifold, threadSolid } = await import("../../api/_lib/print");
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const M = await manifold();
+    const design = JSON.parse(wasm.presets_json())[0];
+    design.print.driver.hole_style = "thread";
+    design.print.driver.thread_diameter = 6;
+    const { solid, info } = buildSolid(M, design);
+    expect(String(solid.status())).toContain("NoError");
+    const holes = info.holes.filter((h: any) => h.kind === "driver");
+    expect(holes.length).toBe(design.print.driver.bolt_count);
+    // Each blind thread is a dent, not a tunnel: the body keeps its bore.
+    expect(solid.genus()).toBeGreaterThanOrEqual(1);
+    solid.delete();
+
+    const h = holes[0];
+    const [major, pitch] = h.thread!;
+    const height = h.z1 - h.z0;
+    const cut = holeSolid(M, h);
+    const vol = cut.volume();
+    cut.delete();
+    const cyl = (d: number) => (Math.PI * d * d * height) / 4;
+    expect(vol).toBeGreaterThan(cyl(h.diameter));
+    expect(vol).toBeLessThan(cyl(major) + 20);
+
+    // Right-hand: the deepest groove turns +θ (anticlockwise seen from the
+    // mouth) going up by a quarter pitch.
+    const thread = threadSolid(M, h.diameter, major, pitch, 4 * pitch);
+    const peak = (z: number) => {
+      const pts = thread.slice(z).toPolygons().flat();
+      const p = pts.reduce((a, b) => (Math.hypot(...b) > Math.hypot(...a) ? b : a));
+      return Math.atan2(p[1], p[0]);
+    };
+    const turn = ((peak(1.25 * pitch) - peak(pitch) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI;
+    expect(turn).toBeCloseTo(Math.PI / 2, 1);
+    thread.delete();
+  }, 60_000);
+
   it("joins legs and fills a flat base or plinth without voids", async () => {
     const { POST } = await import("../../api/export/stl");
     const { createRequire } = await import("node:module");
