@@ -2,7 +2,7 @@
 
 Silicone mould rubber costs about $250 a gallon. You can skip it by printing the **negative** straight in flexible TPU, bolting it together and pouring concrete into it. TPU is cheap and tough, and it peels off a cast. The mould is ready for the next pour as soon as the cast is out.
 
-In the Studio, open **Export…** and pick **TPU mould – halves** or **TPU mould – quadrants**. The mould parts on the flat faceplate front, so it needs **Faceplate → Front** set to *Flat flange*; a rolled lip has no such face, and the export refuses it. The download is a zip of print-ready STLs (3 for halves, 8 for quadrants) and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
+In the Studio, open **Export…** and pick **TPU mould – halves** or **TPU mould – quadrants**. The mould parts on the flat faceplate front; a rolled lip parts at its widest point instead (see [Rolled lip](#rolled-lip)). The download is a zip of print-ready STLs (3 for halves, 8 for quadrants) and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
 
 ## The parts
 
@@ -56,6 +56,17 @@ Quarters are numbered counter-clockwise from +x +y, seen from the mouth. `core-N
 - Holes that open on the faceplate front are cast in.
 - Holes in the rear face (driver inserts) are listed with positions for drilling after casting.
 
+## Rolled lip
+
+A rolled lip (**Faceplate → Front** set to *Rolled lip*) has no flat front to part on. Instead, the shell parts at the lip's widest point, where the roll turns from facing the mouth to facing the rear:
+
+- The shell (halves or quadrants) and its bottom lips stop at that plane. They mould the lip's underside, the taper and the outer body, and slide off sideways as usual.
+- The core's slab grows by the lip's height in front of that plane (up to the lip radius). It moulds the front of the roll and pulls out of the mouth along with the plug. The overall height doesn't change.
+- The hold-down bolts' counterbores run deeper into the thicker slab, so the grip and the M5 × 20 bolts stay the same.
+- The seam leaves a fin round the widest point of the lip. Sand it off after demoulding.
+
+The plane is the top of the highest face that looks back (`parting` in the report gives `z_mm` and `below_front_mm`). Everything in front of it faces the mouth, so the core releases. Everything behind it releases with the shell.
+
 ## Print
 
 - **Filament:** TPU 95A. 85A comes off the cast more easily but is harder to print.
@@ -89,7 +100,6 @@ With **Base** set to *Cradle stand*, both mould zips (halves and quadrants) also
 - The cup follows the stand's outline with 6 mm walls and has at least 5 mm under the deepest point. It prints flat-bottom down with the cavity up, so it needs no supports.
 - The screw holes and countersinks are cast in, as TPU pins standing from the cup floor.
 - The walls have no draft. The release check (`extras.stand.release`) confirms that the cast lifts straight out. Oil the cup well, then flex the walls out to free the cast.
-- A rolled-lip faceplate has no body mould, because the body mould parts on a flat faceplate front. With a stand, the export still returns a zip containing only the stand's cup and a README (`body_mould: false` in the report).
 - The report gives `extras.stand.thinnest_mm`, the thinnest concrete section (usually the feet, the arm or the saddle bottom). Below 10 mm (`thin`), the README warns: concrete that thin chips and cracks. Raise **Foot thickness**, **Arm height** or **Base below plate**.
 
 ## Sources

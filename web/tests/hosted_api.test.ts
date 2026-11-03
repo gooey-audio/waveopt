@@ -253,7 +253,7 @@ duringExport("/api/export/stl", () => {
     }
   }, 120_000);
 
-  it("exports a rolled lip whole and in halves, but not as a mould", async () => {
+  it("exports a rolled lip whole and in halves", async () => {
     const { POST } = await import("../../api/export/stl");
     const { createRequire } = await import("node:module");
     const wasm = createRequire(import.meta.url)(exportWasm.pathname);
@@ -272,10 +272,6 @@ duringExport("/api/export/stl", () => {
     expect(halves.status).toBe(200);
     const parts = JSON.parse(halves.headers.get("x-print-report")!).parts;
     expect(Object.values(parts).every((p: any) => p.valid)).toBe(true);
-
-    const mould = await post("mould");
-    expect(mould.status).toBe(422);
-    expect((await mould.json()).detail).toMatch(/flat faceplate/);
   }, 120_000);
 
   it("quarters with each seam key, older designs without print.seam included", async () => {
@@ -542,7 +538,36 @@ duringExport("TPU casting mould", () => {
     expect(new TextDecoder().decode(files[`${stem}-mould-README.txt`])).toMatch(/Cradle stand mould/);
   }, 120_000);
 
-  it("casts only the stand cup for a rolled lip", async () => {
+  // A rolled lip has no flat front: the shell meets the core at the lip's
+  // widest point, and the core's slab moulds the lip's front.
+  it.each([2, 4] as const)("parts a rolled lip at its widest point (split=%i)", async (split) => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const { parts, cast, envelope, report } = buildMould(M, await preset(/^Free-standing round/), undefined, split);
+    expect(parts.length).toBe(split === 2 ? 3 : 8);
+    for (const [name] of parts) {
+      expect(report.pieces[name]).toBe(1);
+      expect(report.release[name].locked).toBe(false);
+    }
+    const lip = report.parting;
+    expect(lip.rolled_lip).toBe(true);
+    expect(lip.below_front_mm).toBeGreaterThan(1);
+    expect(lip.below_front_mm).toBeLessThan(45);
+    expect(lip.z_mm + lip.below_front_mm).toBeCloseTo(cast.boundingBox().max[2], 6);
+    for (const [name, m] of parts) if (!name.startsWith("core")) expect(m.boundingBox().max[2]).toBeLessThanOrEqual(lip.z_mm + 1e-3);
+
+    const solids = [...parts.map(([, m]) => m), cast];
+    for (let a = 0; a < solids.length; a++)
+      for (let b = a + 1; b < solids.length; b++) expect(solids[a].intersect(solids[b]).volume()).toBeLessThan(1);
+    // Bolt holes, nut pockets and the counterbores, deeper through the thick
+    // slab, on a small mould.
+    const voids = envelope.volume() - M.Manifold.union(solids).volume();
+    expect(voids).toBeGreaterThan(0);
+    expect(voids).toBeLessThan(0.02 * envelope.volume());
+  }, 120_000);
+
+  it("casts the body and the stand cup for a rolled lip with a stand", async () => {
     const { POST } = await import("../../api/export/stl");
     const { unzipSync } = await import("fflate");
     const design = structuredClone(await preset(/cradle stand/));
@@ -551,11 +576,13 @@ duringExport("TPU casting mould", () => {
     expect(res.status).toBe(200);
     const stem = res.headers.get("content-disposition")!.match(/filename="(.+)-tpu-mould-quadrants\.zip"/)![1];
     const rep = JSON.parse(res.headers.get("x-print-report")!);
-    expect(rep.body_mould).toBe(false);
-    expect(Object.keys(rep.parts)).toEqual(["stand"]);
+    expect(Object.keys(rep.parts).sort()).toEqual([...QUADS, "stand"].sort());
+    expect(Object.values(rep.release).some((r: any) => r.locked)).toBe(false);
     const files = unzipSync(new Uint8Array(await res.arrayBuffer()));
-    expect(Object.keys(files).sort()).toEqual([`${stem}-mould-README.txt`, `${stem}-mould-stand.stl`]);
-    expect(new TextDecoder().decode(files[`${stem}-mould-README.txt`])).toMatch(/cradle stand only/);
+    expect(Object.keys(files).sort()).toEqual([...QUADS, "stand"].map((n) => `${stem}-mould-${n}.stl`).concat(`${stem}-mould-README.txt`).sort());
+    const text = new TextDecoder().decode(files[`${stem}-mould-README.txt`]);
+    expect(text).toMatch(/widest point/);
+    expect(text).toMatch(/Cradle stand mould/);
   }, 120_000);
 });
 

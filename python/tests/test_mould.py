@@ -140,10 +140,35 @@ def test_export_quadrant_mould_zip():
         assert rep["parts"][n]["valid"] and rep["parts"][n]["fits_bed"], n
 
 
-def test_rolled_lip_has_no_mould():
-    # The mould parts on the flat faceplate front.
-    with pytest.raises(geometry.GeometryError, match="flat faceplate"):
-        mould.build_mould(_preset("Free-standing round"))
+@pytest.mark.parametrize("split", [2, 4])
+def test_rolled_lip_parts_at_its_widest_point(split):
+    # No flat front to part on: the shell meets the core at the lip's widest
+    # point and the core's slab moulds the lip's front.
+    built = mould.build_mould(_preset("Free-standing round"), split=split)
+    parts, cast, envelope, rep = built["parts"], built["cast"], built["envelope"], built["report"]
+    assert len(parts) == (3 if split == 2 else 8)
+    for name, m in parts:
+        assert rep["pieces"][name] == 1, name
+        assert not rep["release"][name]["locked"], name
+    z_front = mould._bbox(cast)[1][2]
+    lip = rep["parting"]
+    assert lip["rolled_lip"] and 1 < lip["below_front_mm"] < 45
+    for name, m in parts:
+        if not name.startswith("core"):
+            assert mould._bbox(m)[1][2] <= lip["z_mm"] + 1e-3, name
+    assert abs(lip["z_mm"] + lip["below_front_mm"] - z_front) < 1e-6
+
+    solids = [m for _, m in parts] + [cast]
+    for i, a in enumerate(solids):
+        for b in solids[i + 1 :]:
+            assert (a ^ b).volume() < 1
+    filled = solids[0]
+    for m in solids[1:]:
+        filled = filled + m
+    # Bolt holes, nut pockets and the counterbores, deeper through the thick
+    # slab, on a small mould.
+    assert 0 < envelope.volume() - filled.volume() < 0.02 * envelope.volume()
+    assert "widest point" in mould.readme("s", rep)
 
 
 def test_cradle_stand_gets_a_one_piece_cup():
@@ -203,18 +228,16 @@ def test_thin_stand_is_flagged_and_bodies_without_a_stand_have_no_cup():
     assert built["extras"] == [] and "extras" not in built["report"]
 
 
-def test_rolled_lip_with_a_stand_exports_the_stand_cup_alone():
+def test_rolled_lip_with_a_stand_exports_the_body_mould_and_the_stand_cup():
     import copy
 
     design = copy.deepcopy(_preset("Round deep · cradle stand"))
     design["faceplate"]["style"] = "roundover"
-    built = mould.build_mould(design, split=4)
-    assert built["parts"] == [] and built["cast"] is None
-    assert built["report"]["body_mould"] is False
-    assert [n for n, _, _ in built["extras"]] == ["stand"]
-    data, rep = mould.export_mould(design, stem="s", split=4)
+    data, rep = mould.export_mould(design, stem="s", split=2)
     with zipfile.ZipFile(io.BytesIO(data)) as zf:
-        assert sorted(zf.namelist()) == ["s-mould-README.txt", "s-mould-stand.stl"]
+        names = sorted(zf.namelist())
         text = zf.read("s-mould-README.txt").decode()
-    assert "cradle stand only" in text and "Flat flange" in text and "Cradle stand mould" in text
-    assert rep["parts"]["stand"]["valid"]
+    assert names == sorted(f"s-mould-{n}" for n in ("core.stl", "half-R.stl", "half-L.stl", "stand.stl", "README.txt"))
+    assert "widest point" in text and "Cradle stand mould" in text
+    assert all(p["valid"] for p in rep["parts"].values())
+    assert not any(r["locked"] for r in rep["release"].values())

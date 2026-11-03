@@ -1153,20 +1153,7 @@ async function main() {
     } catch {
       /* storage disabled */
     }
-    // The TPU mould parts on a flat faceplate front, which a rolled lip lacks;
-    // a cradle stand still gets its own cup.
-    const rolled = design.faceplate?.style === "roundover";
-    const stand = design.print?.base?.kind === "stand";
-    for (const r of kinds()) {
-      const mould = r.value === "mould" || r.value === "mould4";
-      r.disabled = rolled && mould && !stand;
-      r.closest("label")!.title = !(rolled && mould)
-        ? ""
-        : stand
-          ? "Rolled lip: only the cradle stand's cup. The body mould needs a flat faceplate front (Faceplate > Front: Flat flange)"
-          : "The TPU mould needs a flat faceplate front (Faceplate > Front: Flat flange)";
-    }
-    const pick = kinds().find((r) => r.value === last && !r.disabled) ?? kinds()[0];
+    const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
     pick.checked = true;
     exportDialog.showModal();
     pick.focus();
@@ -1224,14 +1211,7 @@ async function main() {
         rep.extras?.brackets ? ` · + ${rep.extras.brackets.patterns.length} steel bracket drawings (SVG, DXF)` : "",
       ].join("");
       clearInterval(ticker);
-      if ((split === "mould" || split === "mould4") && rep.body_mould === false) {
-        const cup = rep.extras?.stand;
-        const thin = cup?.thin ? ` · thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : "";
-        toast(
-          `Stand cup ready (zip): ~${cup?.concrete?.kg?.toFixed(2)} kg concrete · ~${cup?.tpu?.est_grams?.toFixed(0)} g TPU${thin} · no body mould: a rolled lip needs Faceplate > Front: Flat flange`,
-          10000,
-        );
-      } else if (split === "1") {
+      if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
         toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
       } else if (split === "mould" || split === "mould4") {
