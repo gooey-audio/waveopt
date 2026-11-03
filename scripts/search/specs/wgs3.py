@@ -253,16 +253,10 @@ def reasons(build: str, d: dict, chk: dict) -> list[str]:
 
 
 def casting_checks(build: str, d: dict, size: list[float], rear_body: list[float]) -> dict:
-    """The quadrant mould fit: the analytic envelope for every design and, where WaveOpt can build it (flange
-    fronts; its mould parts on the flat faceplate front and refuses a lip), the real mould parts."""
+    """The quadrant mould fit: the analytic envelope and the real mould parts (a lip parts at its widest point)."""
     env = mould_envelope(size[0], size[1], size[2])
     out = {"mould": {"envelope": env, "fits": env["fits"]}, "ok": env["fits"],
            "mounting": {"rear_plate_mm": REAR, "bolt_pattern": "2 x M6 on 76 mm at 45 deg (holes not cut)"}}
-    if d["faceplate"].get("style") == "roundover":
-        out["mould"]["built"] = False
-        out["mould"]["note"] = ("WaveOpt's TPU mould export refuses a rolled lip (it parts on the flat faceplate "
-                                "front), so only the envelope is checked. The lip changes the parting, not the size.")
-        return out
     from waveopt_studio.mould import _print_pose, build_mould  # _print_pose: the pose the exported zip uses
     from waveopt_studio.split import part_report
 

@@ -242,8 +242,8 @@ Seven families, all elliptical: smooth (EL), shallow flutes (ELF), softened Cros
 - **Front A/B** (`frontpair`): each candidate is re-solved at Full with the other front, horn unchanged.
 - **Mould fit.** `reasons()` rejects any design whose quadrant mould envelope exceeds the bed.
   - The envelope matches the built parts (`test_search_specs.py`).
-  - `export` also builds the real quadrant mould for flange candidates and runs its release check.
-  - It can't do that for lips: WaveOpt's mould export refuses a rolled lip.
+  - `export` also builds the real quadrant mould and runs its release check.
+  - The published wgs3 run predates rolled-lip moulds, so it checked its lip candidates against the envelope only.
 
 ### Results
 
