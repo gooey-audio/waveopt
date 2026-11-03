@@ -17,6 +17,13 @@ export interface ProfileData {
   /** Rolled-lip side sections (z, r) at θ = 0 and 90°; empty for a flange. */
   lip_h?: [number, number][];
   lip_v?: [number, number][];
+  /** Lower meridians (θ = −90°, −45°) and lip section: differ from `v`/`d`
+   *  on a defined-coverage (skewed, tapered or offset-mouth) horn. */
+  v_down?: [number, number][];
+  d_down?: [number, number][];
+  lip_v_down?: [number, number][];
+  /** Mouth centre above the throat axis (mm). */
+  rim_offset_y?: number;
   sections: [number, number][][];
   coverage: [number, number][];
   depth: number;
@@ -137,9 +144,13 @@ export class ProfileEditor {
   }
 
   private renderSide(d: Design, p: ProfileData) {
-    const [svg, W, H] = this.svgFor(this.side, "Side profile · H up, V down · drag the dots");
-    const lipH = p.lip_h ?? [], lipV = p.lip_v ?? [];
-    const maxR = Math.max(...p.rim.map((q) => Math.hypot(q[0], q[1])), ...p.h.map((q) => q[1]), ...lipH.map((q) => q[1]), ...lipV.map((q) => q[1])) * 1.08;
+    // The lower half shows the downward meridians. On a defined-coverage
+    // horn they differ from the upward ones, which are then dashed on top.
+    const vDown = p.v_down ?? p.v, dDown = p.d_down ?? p.d;
+    const lipH = p.lip_h ?? [], lipV = p.lip_v_down ?? p.lip_v ?? [];
+    const asym = vDown.some((q, i) => Math.abs(q[1] - (p.v[i]?.[1] ?? q[1])) > 0.05);
+    const [svg, W, H] = this.svgFor(this.side, asym ? "Side profile · H & V up (dashed) above, V down below · drag the dots" : "Side profile · H up, V down · drag the dots");
+    const maxR = Math.max(...p.rim.map((q) => Math.hypot(q[0], q[1])), ...p.h.map((q) => q[1]), ...vDown.map((q) => q[1]), ...lipH.map((q) => q[1]), ...lipV.map((q) => q[1])) * 1.08;
     const span = Math.max(p.depth * 1.12, ...lipH.map((q) => q[0] * 1.04), ...lipV.map((q) => q[0] * 1.04), 10);
     const m = { l: 34, r: 18, t: 24, b: 18 };
     const s = Math.min((W - m.l - m.r) / span, (H - m.t - m.b) / (2 * maxR));
@@ -158,9 +169,10 @@ export class ProfileEditor {
     if (lipH.length) el("path", { d: poly(lipH, mapH), fill: "none", stroke: C1, "stroke-width": 1.5, opacity: 0.7 }, svg);
     if (lipV.length) el("path", { d: poly(lipV, mapV), fill: "none", stroke: C2, "stroke-width": 1.5, opacity: 0.7 }, svg);
     el("path", { d: poly(p.h, mapH), fill: "none", stroke: C1, "stroke-width": 2 }, svg);
-    el("path", { d: poly(p.v, mapV), fill: "none", stroke: C2, "stroke-width": 2 }, svg);
+    el("path", { d: poly(vDown, mapV), fill: "none", stroke: C2, "stroke-width": 2 }, svg);
+    if (asym) el("path", { d: poly(p.v, mapH), fill: "none", stroke: C2, "stroke-width": 1.5, "stroke-dasharray": "5 4" }, svg);
     el("path", { d: poly(p.d, mapH), fill: "none", stroke: C3, "stroke-width": 1.5, opacity: 0.8 }, svg);
-    el("path", { d: poly(p.d, mapV), fill: "none", stroke: C3, "stroke-width": 1.5, opacity: 0.8 }, svg);
+    el("path", { d: poly(dDown, mapV), fill: "none", stroke: C3, "stroke-width": 1.5, opacity: 0.8 }, svg);
     const lg = el("g", {}, svg);
     [["H", C1], ["V", C2], ["diagonal", C3]].forEach(([n, c], i) => {
       const y = H - m.b - 34 + i * 14;
@@ -174,7 +186,7 @@ export class ProfileEditor {
       if (Math.abs(dy) >= Math.abs(dx)) this.onChange("rim.width", Math.max(40, Math.round(2 * (halfW - dy / s))), fin);
       else this.onChange("depth", Math.max(15, Math.round((d.depth + dx / s) * 2) / 2), fin);
     } });
-    const [vx, vy] = mapV([p.depth, halfH]);
+    const [vx, vy] = mapV([p.depth, halfH - (p.rim_offset_y ?? 0)]);
     handle(svg, { x: vx, y: vy, color: C2, title: "Drag: rim height", onDrag: this.drag("rim.height", halfH, (_dx, dy) => Math.max(40, Math.round(2 * (halfH + dy / s)))) });
     // Throat handle: throat diameter
     const [tx, ty] = mapH([0, p.throat_radius]);
@@ -190,8 +202,8 @@ export class ProfileEditor {
     el("path", { d: poly(p.plate, map) + "Z", fill: "#222220", stroke: GRID }, svg);
     el("path", { d: poly(p.rim, map) + "Z", fill: "#121211", stroke: INK2, "stroke-width": 1.5 }, svg);
     p.sections.forEach((sec, i) => el("path", { d: poly(sec, map) + "Z", fill: "none", stroke: C1, "stroke-width": 1, opacity: 0.35 + 0.15 * i }, svg));
-    const halfW = d.rim.width / 2, halfH = d.rim.height / 2;
-    const [hx, hy] = map([halfW, halfH]);
+    const halfW = d.rim.width / 2, halfH = d.rim.height / 2, offY = d.rim.offset_y ?? 0;
+    const [hx, hy] = map([halfW, halfH + offY]);
     handle(svg, { x: hx, y: hy, color: C1, title: "Drag: rim width and height together", onDrag: (dx, dy, fin) => {
       this.dragging = !fin;
       this.onChange("rim.width", Math.max(40, Math.round(2 * (halfW + dx / s))), false);
@@ -199,7 +211,7 @@ export class ProfileEditor {
     } });
     if (d.rim.shape === "rectangle") {
       const r = d.rim.corner_radius;
-      const [rx, ry] = map([halfW - r, halfH]);
+      const [rx, ry] = map([halfW - r, halfH + offY]);
       handle(svg, { x: rx, y: ry, color: INK2, title: "Drag: corner radius", onDrag: this.drag("rim.corner_radius", r, (dx) => Math.max(0, Math.min(Math.min(halfW, halfH), Math.round((r - dx / s) * 2) / 2))) });
     }
   }

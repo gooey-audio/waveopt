@@ -66,6 +66,10 @@ pub struct Rim {
     pub corner_radius: f64,
     /// Exponent for `Superellipse` (2 = ellipse, large = rectangle).
     pub exponent: f64,
+    /// Mouth centre above the throat axis (mm; negative = below). Off-axis
+    /// mouths steer the beam (Keele's defined-coverage horn) and break the
+    /// vertical mirror symmetry (half model instead of quarter).
+    pub offset_y: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +103,12 @@ pub struct Profile {
     pub term_n: f64,
     /// Termination truncation q (0 < q <= 1).
     pub term_q: f64,
+    /// Vertical aim, manual mode (deg): the down half-angle is V/2 + skew/2
+    /// and the up half-angle V/2 − skew/2, so positive aims the beam down.
+    pub v_skew_deg: f64,
+    /// Keele taper, manual mode (deg): horizontal coverage is wider by
+    /// taper/2 at the bottom of the pattern and narrower by taper/2 at the top.
+    pub h_taper_deg: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -487,7 +497,7 @@ impl Default for Throat {
 
 impl Default for Rim {
     fn default() -> Self {
-        Self { shape: RimShape::Rectangle, width: 180.0, height: 156.0, corner_radius: 16.0, exponent: 4.0 }
+        Self { shape: RimShape::Rectangle, width: 180.0, height: 156.0, corner_radius: 16.0, exponent: 4.0, offset_y: 0.0 }
     }
 }
 
@@ -503,6 +513,8 @@ impl Default for Profile {
             term_s_hv: 0.2,
             term_n: 3.7,
             term_q: 0.995,
+            v_skew_deg: 0.0,
+            h_taper_deg: 0.0,
         }
     }
 }
@@ -802,6 +814,15 @@ impl WaveguideDesign {
         {
             errs.push("coverage angles must be within 4..170 deg".into());
         }
+        if p.coverage_mode == CoverageMode::Manual {
+            let (h, v, taper, skew) = (p.coverage_h_deg, p.coverage_v_deg, p.h_taper_deg, p.v_skew_deg);
+            if !(taper.is_finite() && skew.is_finite()) || ![h + 0.5 * taper, h - 0.5 * taper, v + skew, v - skew].iter().all(|a| (4.0..=170.0).contains(a)) {
+                errs.push("with skew and taper, every coverage angle (H ± taper/2, 2 × (V/2 ± skew/2)) must stay within 4..170 deg".into());
+            }
+        }
+        if !self.rim.offset_y.is_finite() || self.rim.offset_y.abs() + r0 >= 0.5 * self.rim.height {
+            errs.push("rim.offset_y plus the throat radius must stay inside half the rim height".into());
+        }
         for (i, c) in self.creases.iter().enumerate() {
             if c.sharpness <= 0.0 {
                 errs.push(format!("creases[{i}].sharpness must be positive"));
@@ -999,5 +1020,44 @@ impl WaveguideDesign {
         } else {
             Err(errs)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::waveguide::{presets, HornSurface};
+
+    #[test]
+    fn json_without_defined_coverage_fields_is_unchanged() {
+        for d in presets::all().into_iter().filter(|d| d.rim.offset_y == 0.0 && d.profile.v_skew_deg == 0.0) {
+            let mut json = serde_json::to_value(&d).unwrap();
+            json["profile"].as_object_mut().unwrap().remove("v_skew_deg");
+            json["profile"].as_object_mut().unwrap().remove("h_taper_deg");
+            json["rim"].as_object_mut().unwrap().remove("offset_y");
+            let old: WaveguideDesign = serde_json::from_value(json).unwrap();
+            assert_eq!(old, d);
+            let (a, b) = (HornSurface::new(&old), HornSurface::new(&d));
+            for i in 0..=10 {
+                for j in 0..36 {
+                    let (z, th) = (d.depth * i as f64 / 10.0, j as f64 * std::f64::consts::PI / 18.0);
+                    assert_eq!(a.radius(z, th), b.radius(z, th), "{}", d.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn defined_coverage_limits() {
+        let mut d = presets::keele_defined_coverage();
+        assert!(d.validate().is_ok(), "{:?}", d.validate());
+        d.profile.h_taper_deg = 150.0; // top H coverage below 4°
+        assert!(d.validate().is_err());
+        let mut d = presets::keele_defined_coverage();
+        d.profile.v_skew_deg = 70.0; // up half-angle below 2°
+        assert!(d.validate().is_err());
+        let mut d = presets::keele_defined_coverage();
+        d.rim.offset_y = -0.5 * d.rim.height + d.throat_radius(); // throat on the rim edge
+        assert!(d.validate().is_err());
     }
 }

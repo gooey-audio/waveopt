@@ -166,7 +166,8 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
    where `s(θ) = s + Δs·cos²θ`.
 3. **Coverage α(θ).** Either *auto* or *manual*:
    - *Auto*: solved in closed form so the OS-SE wall reaches `guide_fraction` × rim radius at the mouth.
-   - *Manual*: set from H/V angles.
+   - *Manual*: set from H/V angles, `α(θ) = h(θ)·cos²θ + v(θ)·sin²θ` with `h(θ) = H/2 − (taper/4)·sin θ` and `v(θ) = V/2 − (skew/2)·sin θ`. With `profile.v_skew_deg` and `profile.h_taper_deg` at 0 this is the plain H/V blend.
+   - *Defined coverage* (D. B. Keele, "A Loudspeaker Horn That Covers a Flat Rectangular Area from an Oblique Angle", AES preprint 2052, 1983; US 4,580,655; JBL 4660). For a speaker mounted high and aimed down at a floor area. **V aim** (`v_skew_deg`, manual mode) tilts the vertical pattern: V/2 + skew/2 down and V/2 − skew/2 up, so positive aims the beam down. **H taper** (`h_taper_deg`, manual mode) makes the horizontal coverage wider by taper/2 at the bottom of the pattern (near rows) and narrower by taper/2 at the top (far rows). The patent's rule for the taper is β(α) = 2·atan(W / (2√(X² + H²))), the angle the audience rectangle subtends at each elevation. **Mouth offset Y** (`rim.offset_y`, auto and manual) moves the mouth centre above or below the throat axis, which steers the beam towards the longer wall; in auto mode it is what makes α(θ) asymmetric. The throat stays round. Every coverage angle (H ± taper/2, V ± skew) must stay within 4..170°, and the throat must stay inside the offset rim. The instant checks report the up and down half-angles and the bottom/top H coverage, and the BEM summary shows where the vertical −6 dB edges centre. Stand pads, mould boxes and base sizes use the larger of the top and bottom extents. To check an asymmetric part against measurements (`compare --meas`), measure the vertical plane over the full ±180°: a one-sided measurement is mirrored, which assumes a symmetric horn.
 4. **Crease layers.** These add to α(θ) and are what shape the creases and ridges inside the fixed rim:
    - `Signed`: `A·sign(c)|c|^p`, with `c = cos(m(θ − φ))`.
    - `Peaks`: `A·|c|^p`, giving 2m sharp creases.
@@ -191,16 +192,21 @@ These presets reuse the same model. They are starting points, not tuned designs;
 | Elliptical shallow · SEOS-like | A 300 × 230 superellipse (exponent 2.4), 70 mm deep, 100° × 80°. |
 | Narrow PA 60°×40° | A 200 × 130 rectangle, 120 mm deep, for narrow PA-style coverage. |
 | C4 · Square Twister, C4 · Cross Ribs | The C4 example designs from `examples/designs/` as presets: four identical quarters, so one print or mould file serves every quadrant. |
+| Defined coverage · Keele-like 110°→38° | A 260 × 160 rectangle, 100 mm deep, in the spirit of the JBL 4660: H 74° with a 72° taper (110° at the bottom, 38° at the top), V 70° with a 30° skew (20° up, 50° down) and the mouth 20 mm below the throat axis. Half model. |
 | DE250 validation · Round 130 | A free-standing Ø130 × 46 mm axisymmetric 90° OS guide that prints support-free on one plate with its DE250 adapter ring, for checking the BEM on a workbench (`docs/validation.md`). |
 
 ### Symmetry and cost
 
-Mirror symmetry is detected numerically by comparing r(θ) with r(−θ) and r(π − θ). The BEM then solves a quarter model (`xy`) or a half model (`x`). Asymmetric shapes need the full model, which means 4× the unknowns and up to 64× the LU cost. Shapes that need the full model:
+Mirror symmetry is detected numerically by comparing r(θ) with r(−θ) and r(π − θ). The BEM then solves a quarter model (`xy`) or a half model (`x`). Breaking only the top/bottom mirror gives the half model (2× the unknowns, about 8× the LU cost):
+
+- vertical skew, H taper or mouth offset (defined coverage)
+- an off-centre axis in the baffle
+
+Asymmetric shapes need the full model, which means 4× the unknowns and up to 64× the LU cost. Shapes that need the full model:
 
 - spiral twist
 - odd `Signed` harmonics
 - odd flute counts
-- an off-centre axis in the baffle
 
 The UI shows a cost badge.
 

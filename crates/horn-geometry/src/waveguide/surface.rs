@@ -27,6 +27,8 @@ pub struct HornSurface {
     mode: CoverageMode,
     half_h: f64,
     half_v: f64,
+    skew: f64,
+    taper: f64,
     layers: Vec<(CreaseKind, f64, f64, f64, f64)>,
     twist: f64,
     fixed_part: f64,
@@ -67,6 +69,8 @@ impl HornSurface {
             mode: p.coverage_mode,
             half_h: 0.5 * p.coverage_h_deg * deg,
             half_v: 0.5 * p.coverage_v_deg * deg,
+            skew: p.v_skew_deg * deg,
+            taper: p.h_taper_deg * deg,
             layers: d
                 .creases
                 .iter()
@@ -111,8 +115,13 @@ impl HornSurface {
     pub fn base_alpha(&self, theta: f64) -> f64 {
         match self.mode {
             CoverageMode::Manual => {
-                let s2 = theta.sin().powi(2);
-                self.half_h * (1.0 - s2) + self.half_v * s2
+                // Keele's defined-coverage horn: skew aims the vertical
+                // pattern down, taper narrows H coverage towards the top.
+                let s = theta.sin();
+                let s2 = s * s;
+                let half_h = self.half_h - 0.25 * self.taper * s;
+                let half_v = self.half_v - 0.5 * self.skew * s;
+                half_h * (1.0 - s2) + half_v * s2
             }
             CoverageMode::Auto => {
                 let l = self.length;
@@ -354,6 +363,35 @@ mod tests {
         let s = HornSurface::new(&d);
         assert!((s.base_alpha(0.0).to_degrees() - 45.0).abs() < 1e-9);
         assert!((s.base_alpha(PI / 2.0).to_degrees() - 30.0).abs() < 1e-9);
+
+        d.profile.v_skew_deg = 30.0;
+        d.profile.h_taper_deg = 40.0;
+        let s = HornSurface::new(&d);
+        assert!((s.base_alpha(0.0).to_degrees() - 45.0).abs() < 1e-9);
+        assert!((s.base_alpha(PI).to_degrees() - 45.0).abs() < 1e-9);
+        assert!((s.base_alpha(PI / 2.0).to_degrees() - 15.0).abs() < 1e-9, "up = V/2 - skew/2");
+        assert!((s.base_alpha(-PI / 2.0).to_degrees() - 45.0).abs() < 1e-9, "down = V/2 + skew/2");
+        // Left/right mirror survives; top/bottom does not.
+        for th in [0.3, 1.0, 1.4] {
+            assert!((s.base_alpha(th) - s.base_alpha(PI - th)).abs() < 1e-12);
+            assert!(s.base_alpha(-th) > s.base_alpha(th));
+        }
+    }
+
+    #[test]
+    fn zero_skew_and_taper_are_unchanged() {
+        for d in presets::all().into_iter().filter(|d| d.profile.v_skew_deg == 0.0 && d.profile.h_taper_deg == 0.0) {
+            let mut m = d.clone();
+            m.profile.coverage_mode = CoverageMode::Manual;
+            let s = HornSurface::new(&m);
+            let deg = PI / 180.0;
+            let (hh, hv) = (0.5 * m.profile.coverage_h_deg * deg, 0.5 * m.profile.coverage_v_deg * deg);
+            for i in 0..36 {
+                let th = i as f64 * PI / 18.0;
+                let s2 = th.sin().powi(2);
+                assert_eq!(s.base_alpha(th), hh * (1.0 - s2) + hv * s2, "{}", d.name);
+            }
+        }
     }
 
     #[test]

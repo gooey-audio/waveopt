@@ -136,7 +136,7 @@ pub fn validate_json(design_json: &str) -> String {
 }
 
 /// 2D curves for the profile editor: horizontal/vertical/diagonal
-/// meridians (z, r), the rim and faceplate outlines, and cross-sections.
+/// meridians (z, r) above and below the axis, the rim and faceplate outlines, and cross-sections.
 #[wasm_bindgen]
 pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
     let d = parse(design_json)?;
@@ -192,6 +192,12 @@ pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
         "plate": plate,
         "lip_h": lip_section(0.0),
         "lip_v": lip_section(0.5 * pi),
+        // Lower meridians: differ from the upper ones on a defined-coverage
+        // (skewed, tapered or offset-mouth) horn.
+        "v_down": meridian(-0.5 * pi),
+        "d_down": meridian(-0.25 * pi),
+        "lip_v_down": lip_section(-0.5 * pi),
+        "rim_offset_y": d.rim.offset_y,
         "sections": sections,
         "coverage": alpha,
         "depth": d.depth,

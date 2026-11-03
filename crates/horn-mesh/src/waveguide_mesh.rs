@@ -706,7 +706,7 @@ fn plate_and_outer(
         return box_front_and_sides(m, s, &bx, outer.z_bottom, d.depth, rim, range, sz, min_seg, tag_front, tag_outer);
     }
     let (prev, z0) = match Lip::new(d) {
-        Some(lip) => front_lip(m, &lip, outer, rim, range, sz, min_seg, tag_front, tag_outer),
+        Some(lip) => front_lip(m, &lip, &s.rim, outer, rim, range, sz, min_seg, tag_front, tag_outer),
         None => front_flange(m, d, s, outer, rim, range, sz, min_seg, tag_front, tag_outer),
     };
     outer_down(m, outer, prev, z0, range, sz, min_seg, tag_outer)
@@ -767,6 +767,7 @@ fn front_flange(
 fn front_lip(
     m: &mut LoftMesh,
     lip: &Lip,
+    rim_outline: &Outline,
     outer: &OuterBody,
     rim: Station,
     range: ThetaRange,
@@ -795,7 +796,13 @@ fn front_lip(
     let st = meridian_stations(|t, u| lip.rz(t, arc(t, u)), range, hf, hb, false);
     for (k, &u) in st.iter().enumerate().skip(1) {
         let h = lerp(hf, hb, k as f64 / (st.len() - 1) as f64);
-        let ring = m.ring(range, h, min_seg, |t| point(t, arc(t, u)));
+        // The arc end carries the rim's corner azimuths into the join band
+        // below; the coarse ring alone can skip a tight (or off-centre) corner.
+        let ring = if k + 1 == st.len() {
+            m.ring_at(outline_thetas(rim_outline, range, h, min_seg), |t| point(t, arc(t, u)))
+        } else {
+            m.ring(range, h, min_seg, |t| point(t, arc(t, u)))
+        };
         m.stitch(&prev, &ring, range, tag_outer);
         prev = ring;
     }

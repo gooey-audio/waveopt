@@ -30,6 +30,18 @@ const MODEL: Record<string, [string, string]> = {
   xy: ["Quarter model", "mirror planes x = 0 and y = 0"],
 };
 
+/** Defined-coverage (Keele) settings that break the top/bottom mirror. */
+function definedCoverage(design: any): SetupRow[] {
+  const p = design.profile ?? {};
+  const manual = p.coverage_mode === "manual";
+  const parts = [
+    manual && p.v_skew_deg ? `V aim ${p.v_skew_deg > 0 ? "down" : "up"} ${Math.abs(p.v_skew_deg)}°` : "",
+    manual && p.h_taper_deg ? `H taper ${p.h_taper_deg}° (bottom − top)` : "",
+    design.rim?.offset_y ? `mouth ${mm(Math.abs(design.rim.offset_y))} ${design.rim.offset_y > 0 ? "above" : "below"} the axis` : "",
+  ].filter(Boolean);
+  return parts.length ? [["Defined coverage", parts.join(" · "), "Top and bottom of the horn differ, so only the x = 0 mirror applies."]] : [];
+}
+
 export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1): SetupSection[] {
   const t = TIERS[tier] ?? TIERS.quick;
   const s = info.summary;
@@ -55,6 +67,7 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
     ["Tier", scale === 1 ? t.label : `${t.label} · mesh × ${scale}`, scale === 1 ? undefined : "Target element sizes scaled from the tier's mesh."],
     ["Target edge", `throat ${mm(info.sizing.throat)} · mouth ${mm(info.sizing.mouth)} · baffle ${mm(info.sizing.baffle)} · rear ${mm(info.sizing.rear)}`, "Requested element sizes along the body; actual longest edges are below."],
     ["Symmetry", `${model} (${planes})`, "Mirror images stand in for the missing parts, so the solve is cheaper."],
+    ...definedCoverage(design),
     ["Triangles", `${s.triangles.toLocaleString()} (= unknowns) · ${s.source_triangles} on the source`],
     ...res.tags.map((r: any): SetupRow => [
       `Longest edge · ${r.name}`,
