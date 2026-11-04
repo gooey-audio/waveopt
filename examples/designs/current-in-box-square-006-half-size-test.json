@@ -1,0 +1,173 @@
+{
+  "name": "Current in Box Square 006 half-size test",
+  "throat": {
+    "diameter": 33.0,
+    "angle_deg": 0
+  },
+  "rim": {
+    "shape": "rectangle",
+    "width": 99.568,
+    "height": 85.0,
+    "corner_radius": 0,
+    "exponent": 2,
+    "offset_y": 0
+  },
+  "depth": 31.0,
+  "profile": {
+    "coverage_mode": "manual",
+    "coverage_h_deg": 84,
+    "coverage_v_deg": 90,
+    "guide_fraction": 0.82,
+    "os_k": 0.6,
+    "term_s": 0.2,
+    "term_s_hv": 0,
+    "term_n": 5,
+    "term_q": 0.996,
+    "v_skew_deg": 0,
+    "h_taper_deg": 0
+  },
+  "creases": [
+    {
+      "kind": "peaks",
+      "harmonic": 4,
+      "amplitude_deg": -5,
+      "sharpness": 3,
+      "phase_deg": 22.5
+    }
+  ],
+  "crease_twist_deg": 0,
+  "morph": {
+    "fixed_part": 0,
+    "rate": 4
+  },
+  "flutes": {
+    "count": 0,
+    "depth": 0,
+    "sharpness": 2,
+    "start": 0.25,
+    "end": 0.95,
+    "phase_deg": 0
+  },
+  "organic": {
+    "enabled": true,
+    "symmetry": "mirrored",
+    "flow": 0.9,
+    "curve": "s_curve",
+    "progression": 1,
+    "swell_position": 0.55,
+    "swell_width": 1,
+    "width_taper": 0.5,
+    "petal_count": 6,
+    "petal_depth": 0,
+    "petal_roundness": 1
+  },
+  "faceplate": {
+    "style": "flange",
+    "lip_radius": 12,
+    "lip_taper_deg": 45,
+    "margin": 2.159,
+    "thickness": 6.35,
+    "corner_radius": 10,
+    "hole_count": 0,
+    "hole_diameter": 6.604,
+    "hole_inset": 6.35,
+    "countersink": false
+  },
+  "mount": {
+    "mode": "free",
+    "baffle_width": 304.8,
+    "baffle_height": 539.75,
+    "box_depth": 317.5,
+    "edge_radius": 2.0,
+    "axis_offset_y": 142.875
+  },
+  "print": {
+    "wall": 4,
+    "rear_thickness": 14,
+    "ledge": "flat",
+    "driver": {
+      "kind": "dome_tweeter",
+      "bolt_count": 4,
+      "bolt_circle": 76.2,
+      "hole_diameter": 8,
+      "hole_depth": 12,
+      "angle_deg": 45,
+      "hole_style": "insert",
+      "thread_diameter": 6,
+      "thread_pitch": 0,
+      "thread_clearance": 0.3,
+      "body_diameter": 110,
+      "body_length": 50
+    },
+    "tweeter": {
+      "faceplate_diameter": 70.0,
+      "pocket_depth": 4.0,
+      "clearance": 0.3,
+      "land": 0.5,
+      "screw_count": 4,
+      "screw_circle": 52.7,
+      "screw_diameter": 4.3,
+      "screw_depth": 5.0,
+      "screw_angle_deg": 0.0,
+      "dome_diameter": 33.0,
+      "dome_height": 6,
+      "dome_recess": 1.5,
+      "seat": "pegs",
+      "lip_diameter": 38.1,
+      "lip_height": 0.5,
+      "relief_diameter": 76.0,
+      "peg_length": 2.0
+    },
+    "bed": [
+      256,
+      256,
+      256
+    ],
+    "max_overhang_deg": 90,
+    "seam": {
+      "key": "pegs",
+      "pin_diameter": 4,
+      "pin_depth": 8,
+      "per_side": 3,
+      "fit": 0.25,
+      "rail_width": 6,
+      "rail_depth": 4
+    },
+    "base": {
+      "kind": "box",
+      "offset": 0,
+      "width": 0,
+      "length": 0,
+      "leg_spacing": 0,
+      "height": 0,
+      "corner_radius": 3.175,
+      "stand": {
+        "fit": 0.5,
+        "wrap_deg": 50,
+        "cradle_length": 0,
+        "foot_width": 25,
+        "foot_thickness": 8,
+        "screw_count": 2,
+        "screw_diameter": 4.5,
+        "arm": true,
+        "pad_reach": 0,
+        "pad_length": 20,
+        "arm_width": 20,
+        "arm_thickness": 10
+      },
+      "bracket": {
+        "thickness": 2,
+        "bend_radius": 0,
+        "foot_length": 40,
+        "bolt_clearance": 6.5,
+        "foot_holes": 2,
+        "foot_hole_diameter": 4.5,
+        "edge_margin": 0
+      },
+      "step_width": 0,
+      "step_height": 0,
+      "step_depth": 0,
+      "step_corner_radius": 9.525
+    }
+  }
+}
