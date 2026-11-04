@@ -242,6 +242,23 @@ const BASE_GAP: f64 = 0.2;
 const BASE_FILLET: f64 = 25.0;
 
 impl OuterBody {
+    /// Default lookup size: fine enough for the BEM and preview meshes.
+    pub const N_THETA: usize = 192;
+    pub const N_Z: usize = 110;
+
+    /// Lookup size for a mesh at `sizing`: no coarser than its outer edges,
+    /// so bilinear table creases stay below the facets (the `print` tier).
+    pub fn table_size(d: &WaveguideDesign, sizing: &MeshSizing) -> (usize, usize) {
+        let h = sizing.baffle.max(1e-3);
+        let (w, ht) = plate_size(d);
+        let r_max = 0.5 * w.hypot(ht);
+        let span = d.depth + d.rear_thickness();
+        // A multiple of 4 keeps the half-turn and quarter-turn azimuths on samples.
+        let n_theta = ((2.0 * PI * r_max / h).ceil() as usize).div_ceil(4) * 4;
+        let n_z = (span / h).ceil() as usize + 1;
+        (n_theta.max(Self::N_THETA), n_z.max(Self::N_Z))
+    }
+
     pub fn new(d: &WaveguideDesign, surface: &HornSurface, n_theta: usize, n_z: usize) -> Self {
         let l = d.depth;
         let tp = d.faceplate.thickness;
@@ -1019,7 +1036,8 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let s = HornSurface::new(d);
     let range = ThetaRange::full();
     let min_seg = 16;
-    let outer = OuterBody::new(d, &s, 192, 110);
+    let (n_theta, n_z) = OuterBody::table_size(d, sizing);
+    let outer = OuterBody::new(d, &s, n_theta, n_z);
     let mut m = LoftMesh::new();
     let tb = d.rear_thickness();
     let r0 = s.r0;
@@ -1764,6 +1782,26 @@ mod tests {
                     assert!(p.report.volume_cm3 > 10.0, "{}", d.name);
                     assert_eq!(p.mesh.size_stats().slivers, 0, "{} {:?} {overhang} slivers", d.name, ledge);
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn print_tier_bodies_are_watertight_with_a_finer_outer_table() {
+        assert_eq!(OuterBody::table_size(&presets::round_os(), &MeshSizing::preview()), (OuterBody::N_THETA, OuterBody::N_Z));
+        for d in [presets::cross_ribs_c4(), presets::round_os()] {
+            for through in [false, true] {
+                let mut d = d.clone();
+                if through {
+                    d.print.driver.hole_style = HoleStyle::Through;
+                }
+                let (n_theta, n_z) = OuterBody::table_size(&d, &MeshSizing::print());
+                assert!(n_theta > OuterBody::N_THETA && n_z >= OuterBody::N_Z, "{}: {n_theta}×{n_z}", d.name);
+                assert_eq!(n_theta % 4, 0);
+                let p = print_body(&d, &MeshSizing::print());
+                assert!(p.report.watertight, "{} through={through}: {:?}", d.name, p.mesh.edge_report());
+                assert!(p.report.volume_cm3 > 10.0, "{}", d.name);
+                assert_eq!(p.mesh.size_stats().slivers, 0, "{} through={through} slivers", d.name);
             }
         }
     }

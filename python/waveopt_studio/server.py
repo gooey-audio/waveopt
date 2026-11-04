@@ -252,22 +252,25 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     def export_stl(
         design: dict = Body(...),
         split: str = Query("1", description="1 = whole body; 2 = halves, 4 = quarters, mould / mould4 = TPU casting mould in halves / quadrants (zip)"),
+        tier: str = Query("preview", description="preview = the 3D-view mesh; print = fine facets (~0.01 mm) for printing and mould masters"),
     ):
         _no_enclosure(design, "STL export")
         if split not in ("1", "2", "4", "mould", "mould4"):
             raise HTTPException(422, "split must be 1, 2, 4, mould or mould4")
+        if tier not in ("preview", "print"):
+            raise HTTPException(422, "tier must be preview or print")
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
         try:
             if split == "1":
-                data, report = export.export_stl(design, "preview", stem=name)
+                data, report = export.export_stl(design, tier, stem=name)
             elif split in ("mould", "mould4"):
                 from . import mould
 
-                data, report = mould.export_mould(design, "preview", stem=name, split=4 if split == "mould4" else 2)
+                data, report = mould.export_mould(design, tier, stem=name, split=4 if split == "mould4" else 2)
             else:
                 from . import split as splitter
 
-                data, report = splitter.export_parts(design, int(split), "preview", stem=name)
+                data, report = splitter.export_parts(design, int(split), tier, stem=name)
         except (geometry.GeometryError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
         if split == "1" and "extras" in report:

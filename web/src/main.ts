@@ -56,6 +56,7 @@ const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
 const SPLIT_KEY = "waveopt.exportSplit";
+const TIER_KEY = "waveopt.exportTier";
 const EXPORT_LABEL = "Export…";
 const EXPORT_TITLE = "Download printable STLs: whole body, halves, quarters or a TPU casting mould";
 let fineTimer = 0;
@@ -1142,19 +1143,23 @@ async function main() {
   // Export opens a dialog to pick the type; the last choice is remembered.
   const exportDialog = $("export-dialog") as HTMLDialogElement;
   const kinds = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-kind"]'));
+  const tiers = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-tier"]'));
   $("export").addEventListener("click", () => {
     if (!canExportStl()) {
       toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
       return;
     }
     let last = "1";
+    let tier = "print";
     try {
       last = localStorage.getItem(SPLIT_KEY) ?? "1";
+      tier = localStorage.getItem(TIER_KEY) ?? "print";
     } catch {
       /* storage disabled */
     }
     const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
     pick.checked = true;
+    (tiers().find((r) => r.value === tier) ?? tiers()[0]).checked = true;
     exportDialog.showModal();
     pick.focus();
   });
@@ -1164,27 +1169,30 @@ async function main() {
   exportDialog.addEventListener("close", () => {
     if (exportDialog.returnValue !== "export") return;
     const split = kinds().find((r) => r.checked)?.value ?? "1";
+    const tier = tiers().find((r) => r.checked)?.value ?? "print";
     try {
       localStorage.setItem(SPLIT_KEY, split);
+      localStorage.setItem(TIER_KEY, tier);
     } catch {
       /* storage disabled */
     }
-    void exportStl(split);
+    void exportStl(split, tier);
   });
-  // Double-clicking an option downloads it straight away.
+  // Double-clicking an option downloads it straight away (at the selected surface).
   for (const r of kinds()) r.closest("label")!.addEventListener("dblclick", () => exportDialog.close("export"));
   const EXPORT_NAMES: Record<string, string> = { "1": "whole body", "2": "halves", "4": "quarters", mould: "TPU mould – halves", mould4: "TPU mould – quadrants" };
-  async function exportStl(split: string) {
+  async function exportStl(split: string, tier: string) {
     const btn = $("export") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "Exporting…";
-    const what = EXPORT_NAMES[split] ?? "STL";
+    const surface = tier === "print" ? "smoothest" : "standard";
+    const what = `${EXPORT_NAMES[split] ?? "STL"} (${surface})`;
     const started = performance.now();
     const busy = () => toast(`Exporting ${what}… ${Math.round((performance.now() - started) / 1000)} s`, 0, "busy");
     busy();
     const ticker = setInterval(busy, 1000);
     try {
-      const r = await fetch(`/api/export/stl?split=${split}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
+      const r = await fetch(`/api/export/stl?split=${split}&tier=${tier}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
       if (!r.ok) {
         const body = await r.text();
         let detail = "";
@@ -1213,7 +1221,8 @@ async function main() {
       clearInterval(ticker);
       if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
-        toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
+        const tris = rep.triangles ? `, ${Math.round(rep.triangles / 1000)}k triangles` : "";
+        toast(`${extras ? "Kit (zip)" : "STL"} ready (${surface}${tris}): ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
       } else if (split === "mould" || split === "mould4") {
         const quads = split === "mould4";
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
@@ -1228,7 +1237,7 @@ async function main() {
           ? ` · + stand cup (~${cup.concrete.kg.toFixed(2)} kg concrete)${cup.thin ? `: thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : ""}`
           : "";
         toast(
-          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
+          `TPU mould ready (zip, ${surface}): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
           9000,
         );
       } else {
@@ -1238,7 +1247,7 @@ async function main() {
         const same = rep.c4 ? " · identical quarters" : "";
         const n = rep.pins?.count ?? 0;
         const keys = rep.pins?.key === "rail" ? `${rep.rails ?? 0} rails${n ? ` + ${n} pegs` : ""}` : `${n} ${rep.pins?.key === "dowels" ? "dowel sockets" : "pegs"}`;
-        toast(`${parts.length} parts ready (zip): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
+        toast(`${parts.length} parts ready (zip, ${surface}): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
       }
     } catch (e: any) {
       clearInterval(ticker);

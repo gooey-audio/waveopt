@@ -108,7 +108,11 @@ mounting holes cut with `manifold3d`, and for `split=2|4` the seam cuts and seam
 `split.py`, zipped. Pin counts, part sizes and part volumes match a local export. `split=mould`
 zips a TPU concrete-casting mould (a core and two bolted halves; see [tpu-mould.md](tpu-mould.md)),
 and `split=mould4` the same mould in quadrants (four core quarters and four bolted quadrants) for
-smaller beds, built by `api/_lib/mould.ts` here and `mould.py` locally.
+smaller beds, built by `api/_lib/mould.ts` here and `mould.py` locally. `tier=print|preview` picks
+the surface mesh as on the local server (the dialog sends `print` by default). The function's
+`maxDuration` is 60 s in `vercel.json`, so a ~600k-triangle print-tier mould has room for its
+booleans (about 16 s on an M-series laptop), and the response is streamed, because Vercel caps
+buffered function responses at 4.5 MB and print-tier files are 10–30 MB.
 
 **Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
@@ -365,6 +369,20 @@ The printable solid prints with the rear plate on the bed and the mouth up:
 
 The holes are cut with `manifold3d` booleans at export. The print report includes `rear_footprint_mm`, the size of the rear face on the bed.
 
+**Export → Surface** picks the mesh the STLs are cut from (remembered per browser, like the export type):
+
+- *Smoothest* (default, `tier=print`): the `print` mesh tier, 0.6 mm edges on the horn, 1.2 mm on the faceplate and outer body, 2 mm at the rear. The horn surface is ~0.01 mm (p99) off the true surface, so a print or a cast shows no faceting. The outer body's radius table is sampled at least as finely as its facets for this tier, which keeps its creases to a few hundredths of a millimetre.
+- *Standard* (`tier=preview`): the 3D-view mesh, 2.5–10 mm edges, ~0.07 mm off at p95 and 0.18 mm at p99, with 7° creases between facets. Small files, fine for checking fit.
+
+Measured on **C4 · Cross Ribs** with through bolts (local exporter):
+
+| Surface | Whole body | Halves zip | TPU mould zip |
+|---|---|---|---|
+| Standard | 0.1 s, 1 MB, 29k triangles | 0.2 s | 0.4 s |
+| Smoothest | 0.8 s, 30 MB, 604k triangles | 1.3 s, 10 MB | 3.9 s, 10 MB |
+
+The report's `tier` field says which mesh was used, and the toast shows it with the whole body's triangle count. `waveopt-studio export` takes `--tier print|preview` and defaults to `print`; `POST /api/export/stl` takes `?tier=` and defaults to `preview`. Hole and thread cutters keep fixed segment counts (32 around a Ø7 mm hole is ~0.03 mm of sagitta), which is invisible after printing.
+
 ### Sitting on a cabinet: flat bottom, plinth, legs, stand, box, brackets
 
 A waveguide that sits on top of a cabinet rather than in a baffle needs something under its rear. **Printing → Base** (`print.base`) adds it. The floor is the faceplate's bottom edge (or the rolled lip's lowest point), lowered by `offset`.
@@ -411,7 +429,7 @@ In the simulation the source becomes a spherical-cap dome (`dome_diameter` inclu
 
 `per_side` keys go on each side of the axis per seam (fewer where the seam is thin). Each seam gets its own positions, so the parts differ. The export report has `pins: {key, count, diameter, depth_each_side, fit}` and `rails`.
 
-In the Studio, the selector next to **Export STL** chooses *Whole*, *Halves* or *Quarters* (it is remembered per browser). Halves and quarters download as a zip of STLs, and the toast reports the largest part, the keys and whether every part fits **Printing → Bed**. Quarters of a C4 design (below) get their keys by quarter turns automatically, so all four parts are identical (pegs on one cut face of every quarter, sockets on the other). Keep driver bolts and faceplate holes off the seams (the default 45° bolt pattern does), or the cut runs through them.
+In the Studio, the **Export** dialog chooses *Whole body*, *Halves* or *Quarters* (it is remembered per browser), at the selected **Surface**. Halves and quarters download as a zip of STLs, and the toast reports the largest part, the keys and whether every part fits **Printing → Bed**. Quarters of a C4 design (below) get their keys by quarter turns automatically, so all four parts are identical (pegs on one cut face of every quarter, sockets on the other). Keep driver bolts and faceplate holes off the seams (the default 45° bolt pattern does), or the cut runs through them.
 
 A design that is unchanged by a 90° turn about the axis (C4) has four identical quadrants: print one master, make one mold, cast it four times (for example, in concrete). A design is C4 when it has:
 
@@ -439,7 +457,7 @@ Export → **TPU mould – halves** prints the negative directly in TPU instead 
 
 `scripts/dev/simple_mould.py design.json -o out/` builds a quadrant mould from three printed files: `master-quadrant.stl`, `frame.stl` and `fin.stl` (print the fin twice). One silicone pour makes two pieces. The fins sit on the two cut planes, from the part's outer edge out to the frame wall. The core fills the bowl and moulds both cut faces, and slides off diagonally towards the axis. The jacket moulds the outside and slides off diagonally away from the axis. Both pours use a flat sheet as the floor. The silicone is poured rear-down (the frame goes on the sheet before the master, and the bowl and the gap round the faceplate are filled separately) and the epoxy front-down, through the open rear face. The master is 1 mm thicker at the rear so the cast can be sanded flat. `mould.json` reports silicone and epoxy grams, the release check (overlap when each piece slides off), ceiling area by slope, the thickest epoxy section, and the uplift in each pour (weight the frame for the epoxy pour). [mould.md](mould.md) walks through the steps with diagrams from `scripts/dev/mould_diagrams.py`.
 
-The master uses the `print` mesh tier (0.6–2 mm edges, ~150k triangles per quadrant). Silicone copies every facet: the `preview` tier is ~0.07 mm off the true surface at p95 and 0.18 mm at p99, with 7° creases between facets. `scripts/dev/mould_kit.py` (the three-piece kit) also defaults to `print`. Pass `--tier preview` for quick iterations.
+The master uses the `print` mesh tier (0.6–2 mm edges, ~150k triangles per quadrant), the same mesh as **Export → Surface → Smoothest** (see [Printing](#printing)). Silicone copies every facet: the `preview` tier is ~0.07 mm off the true surface at p95 and 0.18 mm at p99, with 7° creases between facets. `scripts/dev/mould_kit.py` (the three-piece kit) also defaults to `print`. Pass `--tier preview` for quick iterations.
 
 ## RunPod GPU
 

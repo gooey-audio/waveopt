@@ -153,6 +153,7 @@ def export_stl(design: dict, tier: str = "preview", stem: str = "waveguide") -> 
     """One STL, or a kit zip (body STL plus the stand STL / bracket drawings) when the base has extras."""
     solid, pb = build_solid(design, tier)
     report = dict(pb["report"])
+    report["tier"] = tier
     report["final_volume_cm3"] = solid.volume() / 1000.0
     report["genus"] = solid.genus()
     report["triangles"] = solid.num_tri()

@@ -940,9 +940,26 @@ input:focus-visible {
   font-weight: 600;
 }
 
+.export-group {
+  margin: 14px 0 6px;
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.dialog h2 + .export-group {
+  margin-top: 0;
+}
+
 .export-options {
   display: grid;
   gap: 8px;
+}
+
+.export-tiers {
+  grid-template-columns: 1fr 1fr;
 }
 
 .export-option {
