@@ -682,7 +682,8 @@ duringExport("TPU box mould", () => {
     const { buildMould, BOX } = await import("../../api/_lib/mould");
     const M = await manifold();
     const { parts, cast, envelope, report } = buildMould(M, await boxDesign(/^Biradial · box/), undefined, split);
-    expect(parts.map(([n]) => n)).toEqual(BOX_PARTS);
+    const cores = split === 2 ? ["core"] : [1, 2, 3, 4].map((i) => `core-${i}`);
+    expect(parts.map(([n]) => n)).toEqual([...cores, ...BOX_PARTS.slice(1)]);
     expect(report.split).toBe("box");
     expect(report.box.puck).toBe(false);
     for (const [name, m] of parts) {
@@ -718,6 +719,34 @@ duringExport("TPU box mould", () => {
     const flat = buildMould(M, await boxDesign(/^Dome tweeter/)).report;
     expect(flat.pour.vents).toBeGreaterThan(0);
     expect(flat.pour.vents).toBeLessThan(report.pour.vents);
+  }, 120_000);
+
+  it.each([
+    [/^Biradial · box/, 0],
+    [/^Dome tweeter/, 20],
+  ] as const)("keys the core quarters back into the whole core (%s)", async (name, step) => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const d = await boxDesign(name, step);
+    const whole = buildMould(M, d, undefined, 2);
+    const quart = buildMould(M, d, undefined, 4);
+    expect(quart.report.box.core_split).toBe(4);
+    expect(quart.report.keys.core % 4).toBe(0);
+    expect(quart.report.keys.core).toBeGreaterThanOrEqual(4);
+    const core = whole.parts.find(([n]) => n === "core")![1];
+    const cores = quart.parts.filter(([n]) => n.startsWith("core-")).map(([, m]) => m);
+    expect(cores.length).toBe(4);
+    cores.forEach((m, i) => {
+      expect(quart.report.pieces[`core-${i + 1}`]).toBe(1);
+      expect(quart.report.release[`core-${i + 1}`].locked).toBe(false);
+      expect(m.intersect(quart.cast).volume()).toBeLessThan(1);
+      for (const other of cores.slice(i + 1)) expect(m.intersect(other).volume()).toBeLessThan(1);
+    });
+    const joined = M.Manifold.union(cores);
+    const sockets = (quart.report.keys.core * 4 * Math.PI * (3.3 ** 3 - 3 ** 3)) / 3;
+    expect(Math.abs(core.volume() - joined.volume())).toBeLessThan(sockets + 1);
+    expect(core.subtract(joined).volume()).toBeLessThan(sockets + 1);
   }, 120_000);
 
   it("downloads the open-top kit", async () => {

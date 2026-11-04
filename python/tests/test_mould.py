@@ -278,11 +278,12 @@ def _down_faces_mm2(m) -> float:
 @pytest.mark.parametrize("split", [2, 4])
 def test_box_takes_the_open_top_mould(split):
     # A box is a prism: four wall quadrants and a core on a board, a bridge on
-    # top, whatever split was asked for. Walls, core and cast fill the block
+    # top (split=4 quarters the core too). Walls, core and cast fill the block
     # up to the fill line less only bolt holes, keys, vents and the groove.
     built = mould.build_mould(_box_design("Biradial · box"), split=split)
     parts, cast, rep = built["parts"], built["cast"], built["report"]
-    assert [n for n, _ in parts] == BOX_PARTS
+    cores = ["core"] if split == 2 else [f"core-{i}" for i in range(1, 5)]
+    assert [n for n, _ in parts] == cores + BOX_PARTS[1:]
     assert rep["split"] == "box" and not rep["box"]["puck"]
     for name, m in parts:
         assert "NoError" in str(m.status()), name
@@ -337,3 +338,33 @@ def test_export_box_mould_zip_prints_without_supports():
     for name, m in built["parts"]:
         assert rep["parts"][name]["valid"] and rep["parts"][name]["fits_bed"], name
         assert _down_faces_mm2(mould._print_pose(name, m, built["seam"])) < 500, name
+
+
+@pytest.mark.parametrize("prefix,step", [("Biradial · box", 0.0), ("Dome tweeter", 20.0)])
+def test_box_core_quarters_key_back_into_the_whole_core(prefix, step):
+    # split=4 cuts the box mould's core on both seams for small beds. The keyed
+    # quarters fill exactly the one-piece core (less only the key clearance),
+    # each has a bump and a socket on each of its seam faces, and the walls
+    # and bridge are unchanged.
+    d = _box_design(prefix, step)
+    whole = mould.build_mould(d, split=2)
+    quart = mould.build_mould(d, split=4)
+    names = [n for n, _ in quart["parts"]]
+    assert names == [f"core-{i}" for i in range(1, 5)] + BOX_PARTS[1:]
+    rep = quart["report"]
+    assert rep["box"]["core_split"] == 4 and whole["report"]["box"]["core_split"] == 1
+    assert rep["keys"]["core"] >= 4 and rep["keys"]["core"] % 4 == 0
+    core = dict(whole["parts"])["core"]
+    cores = [m for n, m in quart["parts"] if n.startswith("core-")]
+    for i, m in enumerate(cores):
+        assert rep["pieces"][f"core-{i + 1}"] == 1
+        assert not rep["release"][f"core-{i + 1}"]["locked"]
+        assert (m ^ quart["cast"]).volume() < 1  # the keys stay inside the plug
+        for other in cores[i + 1 :]:
+            assert (m ^ other).volume() < 1
+    joined = mould._union(cores)
+    sockets = rep["keys"]["core"] * 4 / 3 * 3.14159 * ((3.3) ** 3 - 3.0**3)
+    assert abs(core.volume() - joined.volume()) < sockets + 1
+    assert (core - joined).volume() < sockets + 1
+    for name in ("bridge", "quad-1"):
+        assert abs(dict(whole["parts"])[name].volume() - dict(quart["parts"])[name].volume()) < 1e-6

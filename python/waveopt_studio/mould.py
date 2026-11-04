@@ -552,7 +552,43 @@ def _slab(cs, z0: float, z1: float):
     return cs.extrude(z1 - z0).translate((0.0, 0.0, z0))
 
 
-def _box_mould(design: dict, body, pb: dict) -> dict:
+def _seam_reach(m, d, z: float) -> float:
+    """How far solid `m` reaches from the axis along the half-seam direction
+    `d` ((1, 0), (0, 1), ...) at height z (0 if it does not)."""
+    big = 1e4
+    x0, x1 = (0.0, big) if d[0] > 0 else (-big, 0.0) if d[0] < 0 else (-0.3, 0.3)
+    y0, y1 = (0.0, big) if d[1] > 0 else (-big, 0.0) if d[1] < 0 else (-0.3, 0.3)
+    hit = m ^ _box(x0, x1, y0, y1, z - 0.3, z + 0.3)
+    if hit.is_empty():
+        return 0.0
+    lo, hi = _bbox(hit)
+    return float(max(hi[0], -lo[0]) if d[0] else max(hi[1], -lo[1]))
+
+
+def _core_key_sites(core, r_in: float) -> list:
+    """Key sites for a core cut on x = 0 and y = 0, in _add_keys order (+x, +y,
+    -x, -y per level): a third and two thirds of the way from the throat to
+    the mouth, midway between the rod hole and the horn wall on each
+    half-seam, wherever the wall leaves room for a key all round."""
+    k = MOULD["key"] + MOULD["key_fit"]
+    lo, hi = _bbox(core)
+    sites = []
+    for f in (1 / 3, 2 / 3):
+        z = float(lo[2] + f * (hi[2] - lo[2]))
+        level = []
+        for d in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            # The narrower section a key-radius towards the throat bounds it.
+            reach = min(_seam_reach(core, d, z), _seam_reach(core, d, z - k - 1))
+            r = max(r_in + k + 1.5, 0.5 * (r_in + reach))
+            if reach - r < k + 2.5:
+                break
+            level.append((d[0] * r, d[1] * r, z))
+        if len(level) == 4:
+            sites += level
+    return sites
+
+
+def _box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
     """Open-top mould for a box base, in design coordinates (cast mouth-down
     on a flat board at z_front; the rear face, z_rear, is the free surface).
 
@@ -564,7 +600,11 @@ def _box_mould(design: dict, body, pb: dict) -> dict:
     bridge that is pinned across the wall tops. A rod through the
     board, the core and the bridge clamps the lot down: the bridge holds the
     walls on the board, the core against its buoyancy and the walls square
-    to it."""
+    to it.
+
+    split=4 also cuts the core into four keyed quarters on x = 0 and y = 0,
+    for beds too small for it whole; the bridge's puck (or stem) clamps
+    their tops down together."""
     m3d = _m3d()
     k, b = MOULD, BOX
     wall, ear, flange, bolt, pocket = k["wall"], k["ear"], k["flange"], k["bolt"], k["pocket"]
@@ -646,7 +686,13 @@ def _box_mould(design: dict, body, pb: dict) -> dict:
     z_key = (bolt_z[0] + bolt_z[1]) / 2 if nb >= 2 else (z_top + z_front) / 2
     sites = [(x_bolt, 0.0, z_key), (0.0, y_bolt, z_key), (-x_bolt, 0.0, z_key), (0.0, -y_bolt, z_key)]
     quads = _add_keys(_split_quads(walls), sites)
-    parts = [("core", _solid(core - rod)), ("bridge", _solid(bridge - rod))]
+    core = core - rod
+    if split == 4:
+        key_sites = _core_key_sites(core, bolt / 2)
+        cores = [(f"core-{i + 1}", _solid(m)) for i, m in enumerate(_add_keys(_split_quads(core), key_sites))]
+    else:
+        key_sites, cores = [], [("core", _solid(core))]
+    parts = cores + [("bridge", _solid(bridge - rod))]
     parts += [(f"quad-{i + 1}", _solid(m)) for i, m in enumerate(quads)]
     return {
         "parts": parts,
@@ -655,13 +701,14 @@ def _box_mould(design: dict, body, pb: dict) -> dict:
         "vents": len(vents),
         "rod_mm": z_front - z_top + tb,
         "puck": puck is not None,
+        "core_keys": len(key_sites),
     }
 
 
-def _build_box_mould(design: dict, body, pb: dict) -> dict:
+def _build_box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])
-    frame = _box_mould(design, body, pb)
+    frame = _box_mould(design, body, pb, split)
     parts, cast = frame["parts"], body
     release = _quad_release([p for p in parts if p[0] != "bridge"], cast)
     bridge = dict(parts)["bridge"]
@@ -686,7 +733,7 @@ def _build_box_mould(design: dict, body, pb: dict) -> dict:
             "seam": {"count": frame["seam_bolts"], "grip_mm": 2 * MOULD["flange"], "suggest": "M5 × 25 + 2 washers + nut"},
             "rod": {"count": 1, "length_mm": frame["rod_mm"], "suggest": f"M5 threaded rod, {frame['rod_mm'] + 30:.0f} mm + board thickness, 2 nuts + 2 washers"},
         },
-        "box": {"lift_mm": BOX["lift"], "puck": frame["puck"], "board_mm": [float(hi[0] - lo[0]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40, float(hi[1] - lo[1]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40]},
+        "box": {"lift_mm": BOX["lift"], "puck": frame["puck"], "core_split": 4 if split == 4 else 1, "board_mm": [float(hi[0] - lo[0]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40, float(hi[1] - lo[1]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40]},
         "holes_cast": 0,
         "holes_drill": [
             {"kind": h.get("kind"), "center": h["center"], "diameter": h["diameter"], "from_z": h["z0"], "to_z": h["z1"]}
@@ -694,6 +741,8 @@ def _build_box_mould(design: dict, body, pb: dict) -> dict:
         ],
         "pour": {**_pour_loads(cast, z_rear), "fill_height_mm": z_front - z_rear, "vents": frame["vents"], "vent_diameter_mm": MOULD["vent"]},
     })
+    if split == 4:
+        report["keys"] = {"core": frame["core_keys"], "radius_mm": MOULD["key"], "fit_mm": MOULD["key_fit"]}
     return {"parts": parts, "cast": cast, "envelope": frame["envelope"], "seam": "xy", "report": report, "extras": _cups(pb, report)}
 
 
@@ -705,14 +754,14 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     """The mould parts in cast position (design coordinates), the cast, the
     mould envelope, the seam ("x" or "y" for halves, "xy" for quadrants) and a
     report. split=2: core and two halves; split=4: four core quarters and four
-    shell quadrants. A box base takes the open-top path (_box_mould) whatever
-    the split."""
+    shell quadrants. A box base takes the open-top path (_box_mould): its
+    walls are always quadrants, and split=4 also quarters its core."""
     from .export import _hole_solid, build_body
 
     rolled = (design.get("faceplate") or {}).get("style") == "roundover"
     body, pb = build_body(design, tier)
     if ((design.get("print") or {}).get("base") or {}).get("kind") == "box":
-        return _build_box_mould(design, body, pb)
+        return _build_box_mould(design, body, pb, split)
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])
     z_part = _parting_z(body, rolled)
@@ -829,18 +878,34 @@ def _box_readme(stem: str, rep: dict) -> str:
     locked = [n for n, r in rep["release"].items() if r["locked"]]
     drill = rep["holes_drill"]
     bolts, pour, box = rep["bolts"], rep["pour"], rep["box"]
+    quartered = box.get("core_split") == 4
+    if quartered:
+        core = [
+            f"  {stem}-mould-core-1..4.stl  mouth face down; the horn plug in four keyed quarters (core-N fills quad-N's corner)",
+        ]
+        core_note = [
+            f"Core quarters: {rep['keys']['core']} key bumps and sockets on their seam faces (Ø{2 * rep['keys']['radius_mm']:g} mm,",
+            f"{rep['keys']['fit_mm']:g} mm fit). Press the four together round the rod, keys engaged, and run tape round the mouth end",
+            "before standing them on the board. Wipe Vaseline on the seam faces: the seams touch the horn surface and",
+            "any liquid that creeps in leaves a fine fin there. Sand it off (and polish, for clear resin).",
+            "",
+        ]
+    else:
+        core = [f"  {stem}-mould-core.stl       mouth face down; plugs the horn and its bore"]
+        core_note = []
     lines = [
-        f"Open-top TPU mould for {stem} (box base)",
+        f"Open-top TPU mould for {stem} (box base{', core in quarters' if quartered else ''})",
         "",
         "The box is a straight-sided block, so this mould is just walls, a core and a bridge on a flat board.",
         "",
         "Parts (STLs are already in print orientation):",
         f"  {stem}-mould-quad-1..4.stl  wall quadrants, top (rear) end down; no supports needed",
-        f"  {stem}-mould-core.stl       mouth face down; plugs the horn and its bore",
+        *core,
         f"  {stem}-mould-bridge.stl     bar down" + (", tweeter-pocket puck up" if box["puck"] else ""),
         "Quadrants are numbered counter-clockwise from +x +y, seen from the mouth. Each has a key bump on one seam face",
         "and a key socket on the other.",
         "",
+        *core_note,
         f"Print: TPU 95A, about {rep['tpu']['est_grams']:.0f} g in total. Dry the spool (about 70 °C for 8 h) and print from a dry box.",
         "  0.4 mm nozzle: 0.16 mm layers for the core (it moulds the horn), 0.20 mm for the rest, 3 walls, 5 top / 4 bottom layers,",
         "  10-15% gyroid. No supports, no brim.",
@@ -854,7 +919,7 @@ def _box_readme(stem: str, rep: dict) -> str:
         "Cast (mouth down on the board, rear face is the open top):",
         "  1. Coat the walls, core, bridge and board with mould release (for epoxy: a PVA or wax release; for concrete:",
         "     form oil). Wipe Vaseline on the seam faces.",
-        "  2. Bolt the four quadrants into a ring on the board. Stand the core mouth-down inside it, run the rod up from",
+        f"  2. Bolt the four quadrants into a ring on the board. Stand the core{' (quarters taped together)' if quartered else ''} mouth-down inside it, run the rod up from",
         "     under the board through the core and the bridge, seat the bridge's pins in the sockets on the wall tops",
         "     and tighten: the bridge centres the core and holds walls and core down on the board.",
         "  3. Run a thin bead of silicone round the outside foot of the walls and the core's mouth edge; let it skin.",

@@ -638,6 +638,49 @@ interface BoxFrame {
   vents: number;
   rodMm: number;
   puck: boolean;
+  coreKeys: number;
+}
+
+/** How far `m` reaches from the axis along the half-seam direction `d` at height z (0 if it does not). */
+function seamReach(M: M3D, m: Manifold, d: [number, number], z: number): number {
+  const big = 1e4;
+  const [x0, x1] = d[0] > 0 ? [0, big] : d[0] < 0 ? [-big, 0] : [-0.3, 0.3];
+  const [y0, y1] = d[1] > 0 ? [0, big] : d[1] < 0 ? [-big, 0] : [-0.3, 0.3];
+  const strip = box(M, x0, x1, y0, y1, z - 0.3, z + 0.3);
+  const hit = m.intersect(strip);
+  strip.delete();
+  if (hit.isEmpty()) {
+    hit.delete();
+    return 0;
+  }
+  const { min, max } = hit.boundingBox();
+  hit.delete();
+  return d[0] ? Math.max(max[0], -min[0]) : Math.max(max[1], -min[1]);
+}
+
+/**
+ * Key sites for a core cut on x = 0 and y = 0, in addKeys order (+x, +y, -x,
+ * -y per level): a third and two thirds of the way from the throat to the
+ * mouth, midway between the rod hole and the horn wall on each half-seam,
+ * wherever the wall leaves room for a key all round.
+ */
+function coreKeySites(M: M3D, core: Manifold, rIn: number): Vec3[] {
+  const k = MOULD.key + MOULD.keyFit;
+  const { min, max } = core.boundingBox();
+  const sites: Vec3[] = [];
+  for (const f of [1 / 3, 2 / 3]) {
+    const z = min[2] + f * (max[2] - min[2]);
+    const level: Vec3[] = [];
+    for (const d of [[1, 0], [0, 1], [-1, 0], [0, -1]] as [number, number][]) {
+      // The narrower section a key-radius towards the throat bounds it.
+      const reach = Math.min(seamReach(M, core, d, z), seamReach(M, core, d, z - k - 1));
+      const r = Math.max(rIn + k + 1.5, 0.5 * (rIn + reach));
+      if (reach - r < k + 2.5) break;
+      level.push([d[0] * r, d[1] * r, z]);
+    }
+    if (level.length === 4) sites.push(...level);
+  }
+  return sites;
 }
 
 /**
@@ -652,8 +695,12 @@ interface BoxFrame {
  * the wall tops. A rod through the board, the core and the bridge clamps the
  * lot down: the bridge holds the walls on the board, the core against its
  * buoyancy and the walls square to it.
+ *
+ * split=4 also cuts the core into four keyed quarters on x = 0 and y = 0, for
+ * beds too small for it whole; the bridge's puck (or stem) clamps their tops
+ * down together.
  */
-function boxFrame(M: M3D, design: any, body: Manifold): BoxFrame {
+function boxFrame(M: M3D, design: any, body: Manifold, split: MouldSplit = 2): BoxFrame {
   const { wall, ear, flange, bolt, pocket, boltSpacing } = MOULD;
   const { lift, groove, barThickness: tb, pin, pinDepth: pd, fit } = BOX;
   const bb = body.boundingBox();
@@ -785,18 +832,34 @@ function boxFrame(M: M3D, design: any, body: Manifold): BoxFrame {
   const coreOut = core.subtract(theRod);
   const bridgeOut = bridge.subtract(theRod);
   for (const x of [core, bridge, theRod]) x.delete();
+  let cores: Named[];
+  let keySites: Vec3[] = [];
+  if (split === 4) {
+    keySites = coreKeySites(M, coreOut, bolt / 2);
+    const quarters = splitQuads(coreOut);
+    addKeys(M, quarters, keySites);
+    cores = quarters.map((m, i) => [`core-${i + 1}`, solid(M, m)] as Named);
+  } else cores = [["core", solid(M, coreOut)]];
   const parts: Named[] = [
-    ["core", solid(M, coreOut)],
+    ...cores,
     ["bridge", solid(M, bridgeOut)],
     ...quads.map((m, i) => [`quad-${i + 1}`, solid(M, m)] as Named),
   ];
-  return { parts, envelope: box(M, -Xb, Xb, -Yb, Yb, zTop, zFront), seamBolts: 4 * nb, vents: nVents, rodMm: zFront - zTop + tb, puck: !!puck };
+  return {
+    parts,
+    envelope: box(M, -Xb, Xb, -Yb, Yb, zTop, zFront),
+    seamBolts: 4 * nb,
+    vents: nVents,
+    rodMm: zFront - zTop + tb,
+    puck: !!puck,
+    coreKeys: keySites.length,
+  };
 }
 
-function buildBoxMould(M: M3D, design: any, body: Manifold, info: ReturnType<typeof buildBody>["info"]): MouldResult {
+function buildBoxMould(M: M3D, design: any, body: Manifold, info: ReturnType<typeof buildBody>["info"], split: MouldSplit): MouldResult {
   const bb = body.boundingBox();
   const [zRear, zFront] = [bb.min[2], bb.max[2]];
-  const frame = boxFrame(M, design, body);
+  const frame = boxFrame(M, design, body, split);
   const cast = body;
   const parts = frame.parts;
   const release = quadRelease(parts.filter(([n]) => n !== "bridge"), cast);
@@ -828,12 +891,14 @@ function buildBoxMould(M: M3D, design: any, body: Manifold, info: ReturnType<typ
     box: {
       lift_mm: BOX.lift,
       puck: frame.puck,
+      core_split: split === 4 ? 4 : 1,
       board_mm: [bb.max[0] - bb.min[0] + 2 * wall + 2 * ear + 40, bb.max[1] - bb.min[1] + 2 * wall + 2 * ear + 40],
     },
     holes_cast: 0,
     holes_drill: (info.holes ?? []).map((h) => ({ kind: (h as any).kind, center: h.center, diameter: h.diameter, from_z: h.z0, to_z: h.z1 })),
     pour: { ...pourLoads(cast, zRear), fill_height_mm: zFront - zRear, vents: frame.vents, vent_diameter_mm: MOULD.vent },
   };
+  if (split === 4) report.keys = { core: frame.coreKeys, radius_mm: MOULD.key, fit_mm: MOULD.keyFit };
   return { parts, cast, envelope: frame.envelope, seam: "xy", report, extras: cups(M, info.parts ?? [], report) };
 }
 
@@ -853,7 +918,7 @@ export type Seam = "x" | "y";
 export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], split: MouldSplit = 2, tier: Tier = "preview"): MouldResult {
   const rolled = design?.faceplate?.style === "roundover";
   const { body, info } = buildBody(M, design, tier);
-  if (design?.print?.base?.kind === "box") return buildBoxMould(M, design, body, info);
+  if (design?.print?.base?.kind === "box") return buildBoxMould(M, design, body, info, split);
   const zFront = body.boundingBox().max[2];
   const zRear = body.boundingBox().min[2];
   const zPart = partingZ(body, rolled);
@@ -1097,18 +1162,32 @@ function boxReadme(stem: string, rep: Record<string, any>): string {
   const locked = Object.entries(rep.release).filter(([, r]: any) => r.locked).map(([n]) => n);
   const drill = rep.holes_drill as any[];
   const { bolts, pour, box: bx } = rep;
+  const quartered = bx.core_split === 4;
+  const core = quartered
+    ? [`  ${stem}-mould-core-1..4.stl  mouth face down; the horn plug in four keyed quarters (core-N fills quad-N's corner)`]
+    : [`  ${stem}-mould-core.stl       mouth face down; plugs the horn and its bore`];
+  const coreNote = quartered
+    ? [
+      `Core quarters: ${rep.keys.core} key bumps and sockets on their seam faces (Ø${2 * rep.keys.radius_mm} mm,`,
+      `${rep.keys.fit_mm} mm fit). Press the four together round the rod, keys engaged, and run tape round the mouth end`,
+      "before standing them on the board. Wipe Vaseline on the seam faces: the seams touch the horn surface and",
+      "any liquid that creeps in leaves a fine fin there. Sand it off (and polish, for clear resin).",
+      "",
+    ]
+    : [];
   return [
-    `Open-top TPU mould for ${stem} (box base)`,
+    `Open-top TPU mould for ${stem} (box base${quartered ? ", core in quarters" : ""})`,
     "",
     "The box is a straight-sided block, so this mould is just walls, a core and a bridge on a flat board.",
     "",
     "Parts (STLs are already in print orientation):",
     `  ${stem}-mould-quad-1..4.stl  wall quadrants, top (rear) end down; no supports needed`,
-    `  ${stem}-mould-core.stl       mouth face down; plugs the horn and its bore`,
+    ...core,
     `  ${stem}-mould-bridge.stl     bar down${bx.puck ? ", tweeter-pocket puck up" : ""}`,
     "Quadrants are numbered counter-clockwise from +x +y, seen from the mouth. Each has a key bump on one seam face",
     "and a key socket on the other.",
     "",
+    ...coreNote,
     `Print: TPU 95A, about ${f(rep.tpu.est_grams)} g in total. Dry the spool (about 70 °C for 8 h) and print from a dry box.`,
     "  0.4 mm nozzle: 0.16 mm layers for the core (it moulds the horn), 0.20 mm for the rest, 3 walls, 5 top / 4 bottom layers,",
     "  10-15% gyroid. No supports, no brim.",
@@ -1122,7 +1201,7 @@ function boxReadme(stem: string, rep: Record<string, any>): string {
     "Cast (mouth down on the board, rear face is the open top):",
     "  1. Coat the walls, core, bridge and board with mould release (for epoxy: a PVA or wax release; for concrete:",
     "     form oil). Wipe Vaseline on the seam faces.",
-    "  2. Bolt the four quadrants into a ring on the board. Stand the core mouth-down inside it, run the rod up from",
+    `  2. Bolt the four quadrants into a ring on the board. Stand the core${quartered ? " (quarters taped together)" : ""} mouth-down inside it, run the rod up from`,
     "     under the board through the core and the bridge, seat the bridge's pins in the sockets on the wall tops",
     "     and tighten: the bridge centres the core and holds walls and core down on the board.",
     "  3. Run a thin bead of silicone round the outside foot of the walls and the core's mouth edge; let it skin.",

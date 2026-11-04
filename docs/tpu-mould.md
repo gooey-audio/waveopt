@@ -129,8 +129,7 @@ With **Base** set to *Cradle stand*, both mould zips (halves and quadrants) also
 ## Box: open-top mould
 
 A box base (Printing > Base > Box) is a straight-sided block, so it gets a
-simpler mould whichever split you pick. The Export dialog calls it **TPU mould
-– open box**.
+simpler mould. The Export dialog calls it **TPU mould – open box**.
 
 **Parts**
 - **Wall quadrants (4).** The block's outline, bolted at both seams. Each one
@@ -145,6 +144,18 @@ simpler mould whichever split you pick. The Export dialog calls it **TPU mould
   everything down and holds the core against buoyancy.
 - The walls stand 3 mm above the fill line, and a groove marks the line.
 - Nothing else is printed. The rear face is the free surface.
+
+**Core in quarters**
+- **TPU mould – open box, core in quarters** (split `mould4`) also cuts the
+  core on x = 0 and y = 0, for beds too small for it whole.
+- The quarters carry ball keys (a bump on one seam face, a socket on the
+  other) a third and two thirds of the way from the throat to the mouth.
+  Each key sits midway between the rod hole and the horn wall, so the
+  quarters key back into exactly the one-piece core.
+- Tape them together round the rod; the bridge's puck or stem clamps their
+  tops.
+- The core seams touch the horn surface: seal them with Vaseline and sand
+  off any fin.
 
 **Optional features**
 - **Front step.** Set Front step width/height/depth to add a flange that
