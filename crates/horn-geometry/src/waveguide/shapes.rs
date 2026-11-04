@@ -10,10 +10,10 @@ use super::lip::Lip;
 pub enum Outline {
     /// Rounded rectangle centred at (cx, cy) with half sizes (hw, hh).
     RoundedRect { cx: f64, cy: f64, hw: f64, hh: f64, r: f64 },
-    /// Ellipse centred at the origin.
-    Ellipse { a: f64, b: f64 },
-    /// Superellipse centred at the origin.
-    Superellipse { a: f64, b: f64, n: f64 },
+    /// Ellipse centred at (cx, cy) with semi-axes (a, b).
+    Ellipse { cx: f64, cy: f64, a: f64, b: f64 },
+    /// Superellipse |x'/a|^n + |y'/b|^n = 1 centred at (cx, cy).
+    Superellipse { cx: f64, cy: f64, a: f64, b: f64, n: f64 },
 }
 
 impl Outline {
@@ -21,10 +21,11 @@ impl Outline {
     pub fn radius(&self, theta: f64) -> f64 {
         let (s, c) = theta.sin_cos();
         match *self {
-            Outline::Ellipse { a, b } => 1.0 / ((c / a).powi(2) + (s / b).powi(2)).sqrt(),
-            Outline::Superellipse { a, b, n } => {
+            Outline::Ellipse { cx, cy, a, b } if cx == 0.0 && cy == 0.0 => 1.0 / ((c / a).powi(2) + (s / b).powi(2)).sqrt(),
+            Outline::Superellipse { cx, cy, a, b, n } if cx == 0.0 && cy == 0.0 => {
                 ((c / a).abs().powf(n) + (s / b).abs().powf(n)).powf(-1.0 / n)
             }
+            Outline::Ellipse { .. } | Outline::Superellipse { .. } => self.radius_bisect(c, s),
             Outline::RoundedRect { cx, cy, hw, hh, r } => {
                 if cx == 0.0 && cy == 0.0 {
                     rounded_rect_ray(hw, hh, r, c.abs(), s.abs())
@@ -58,6 +59,19 @@ impl Outline {
         }
     }
 
+    /// Negative inside, zero on the outline, positive outside; monotone
+    /// along any ray from an interior point. The level function behind
+    /// `radius` for off-centre shapes.
+    fn implicit(&self, x: f64, y: f64) -> f64 {
+        match *self {
+            Outline::RoundedRect { .. } => self.sdf(x, y),
+            Outline::Ellipse { cx, cy, a, b } => ((x - cx) / a).hypot((y - cy) / b) - 1.0,
+            Outline::Superellipse { cx, cy, a, b, n } => {
+                (((x - cx) / a).abs().powf(n) + ((y - cy) / b).abs().powf(n)).powf(1.0 / n) - 1.0
+            }
+        }
+    }
+
     /// Outline offset outward by `d` (exact for rounded rectangles).
     pub fn offset(&self, d: f64) -> Outline {
         match *self {
@@ -68,16 +82,17 @@ impl Outline {
                 hh: hh + d,
                 r: (r + d).max(0.0),
             },
-            Outline::Ellipse { a, b } => Outline::Ellipse { a: a + d, b: b + d },
-            Outline::Superellipse { a, b, n } => Outline::Superellipse { a: a + d, b: b + d, n },
+            Outline::Ellipse { cx, cy, a, b } => Outline::Ellipse { cx, cy, a: a + d, b: b + d },
+            Outline::Superellipse { cx, cy, a, b, n } => Outline::Superellipse { cx, cy, a: a + d, b: b + d, n },
         }
     }
 
     /// Half extents (x, y) of the bounding box measured from the origin.
     pub fn half_extents(&self) -> (f64, f64) {
         match *self {
-            Outline::RoundedRect { cx, cy, hw, hh, .. } => (cx.abs() + hw, cy.abs() + hh),
-            Outline::Ellipse { a, b } | Outline::Superellipse { a, b, .. } => (a, b),
+            Outline::RoundedRect { cx, cy, hw, hh, .. }
+            | Outline::Ellipse { cx, cy, a: hw, b: hh }
+            | Outline::Superellipse { cx, cy, a: hw, b: hh, .. } => (cx.abs() + hw, cy.abs() + hh),
         }
     }
 
@@ -87,7 +102,7 @@ impl Outline {
         let mut hi = 2.0 * (ex * ex + ey * ey).sqrt() + 1.0;
         for _ in 0..64 {
             let mid = 0.5 * (lo + hi);
-            if self.sdf(mid * c, mid * s) < 0.0 {
+            if self.implicit(mid * c, mid * s) < 0.0 {
                 lo = mid;
             } else {
                 hi = mid;
@@ -133,16 +148,17 @@ fn rounded_rect_ray(hw: f64, hh: f64, r: f64, c: f64, s: f64) -> f64 {
 pub fn rim_outline(d: &WaveguideDesign) -> Outline {
     let a = 0.5 * d.rim.width;
     let b = 0.5 * d.rim.height;
+    let cy = d.rim.offset_y;
     match d.rim.shape {
         RimShape::Rectangle => Outline::RoundedRect {
             cx: 0.0,
-            cy: 0.0,
+            cy,
             hw: a,
             hh: b,
             r: d.rim.corner_radius.clamp(0.0, a.min(b)),
         },
-        RimShape::Oval => Outline::Ellipse { a, b },
-        RimShape::Superellipse => Outline::Superellipse { a, b, n: d.rim.exponent },
+        RimShape::Oval => Outline::Ellipse { cx: 0.0, cy, a, b },
+        RimShape::Superellipse => Outline::Superellipse { cx: 0.0, cy, a, b, n: d.rim.exponent },
     }
 }
 
@@ -153,9 +169,9 @@ pub fn plate_outline(d: &WaveguideDesign) -> Outline {
         // A plate corner rounder than the rim corner grown by the margin
         // would cut into the mouth: cap it so the flange is >= m wide.
         // Without a flange the plate is the rim itself (no partial band).
-        Outline::RoundedRect { hw, hh, r, .. } => Outline::RoundedRect {
-            cx: 0.0,
-            cy: 0.0,
+        Outline::RoundedRect { cx, cy, hw, hh, r } => Outline::RoundedRect {
+            cx,
+            cy,
             hw: hw + m,
             hh: hh + m,
             r: if m > 1e-6 { d.faceplate.corner_radius.clamp(0.0, (hw + m).min(hh + m)).min(r + m) } else { r },
@@ -281,12 +297,37 @@ mod tests {
 
     #[test]
     fn ellipse_and_superellipse() {
-        let e = Outline::Ellipse { a: 90.0, b: 60.0 };
+        let e = Outline::Ellipse { cx: 0.0, cy: 0.0, a: 90.0, b: 60.0 };
         assert!((e.radius(0.0) - 90.0).abs() < 1e-9);
         assert!((e.radius(PI / 2.0) - 60.0).abs() < 1e-9);
-        let s = Outline::Superellipse { a: 90.0, b: 60.0, n: 4.0 };
+        let s = Outline::Superellipse { cx: 0.0, cy: 0.0, a: 90.0, b: 60.0, n: 4.0 };
         let p = s.point(0.7);
         let f = (p[0] / 90.0).abs().powf(4.0) + (p[1] / 60.0).abs().powf(4.0);
         assert!((f - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn off_centre_ellipse_and_superellipse() {
+        for o in [
+            Outline::Ellipse { cx: 0.0, cy: -20.0, a: 130.0, b: 80.0 },
+            Outline::Superellipse { cx: 0.0, cy: 25.0, a: 130.0, b: 80.0, n: 3.5 },
+            Outline::Superellipse { cx: 0.0, cy: -20.0, a: 130.0, b: 80.0, n: 1.2 },
+        ] {
+            let (cx, cy, a, b, n) = match o {
+                Outline::Ellipse { cx, cy, a, b } => (cx, cy, a, b, 2.0),
+                Outline::Superellipse { cx, cy, a, b, n } => (cx, cy, a, b, n),
+                _ => unreachable!(),
+            };
+            for i in 0..72 {
+                let p = o.point(i as f64 * 2.0 * PI / 72.0);
+                let f = ((p[0] - cx) / a).abs().powf(n) + ((p[1] - cy) / b).abs().powf(n);
+                assert!((f - 1.0).abs() < 1e-9, "{o:?} at {i}: {f}");
+            }
+            assert!((o.radius(0.5 * PI) - (b + cy)).abs() < 1e-9);
+            assert!((o.radius(-0.5 * PI) - (b - cy)).abs() < 1e-9);
+            assert_eq!(o.half_extents(), (a, b + cy.abs()));
+            let g = o.offset(10.0);
+            assert_eq!(g.half_extents(), (a + 10.0, b + 10.0 + cy.abs()));
+        }
     }
 }

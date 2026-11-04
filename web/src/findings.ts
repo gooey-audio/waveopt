@@ -957,6 +957,12 @@ function paramTable(d: Design): string {
     ["Profile", `guide ${(p.guide_fraction ?? 0).toFixed(3)} · k ${f3(p.os_k)} · s ${f3(p.term_s)} (+${f3(p.term_s_hv)} H) · n ${f1(p.term_n)}`],
     ["Morph rate", f1(d.morph?.rate)],
   ];
+  const keele = [
+    p.coverage_mode === "manual" && p.v_skew_deg ? `V skew ${f1(p.v_skew_deg)}°` : "",
+    p.coverage_mode === "manual" && p.h_taper_deg ? `H taper ${f1(p.h_taper_deg)}°` : "",
+    d.rim.offset_y ? `mouth offset ${f1(d.rim.offset_y)} mm` : "",
+  ].filter(Boolean);
+  if (keele.length) rows.push(["Defined coverage", keele.join(" · ")]);
   for (const [i, c] of (d.creases ?? []).entries()) rows.push([`Crease ${i + 1}`, `${c.kind} ×${c.harmonic} · ${f1(c.amplitude_deg)}° · sharp ${f1(c.sharpness)}${d.crease_twist_deg ? ` · twist ${f1(d.crease_twist_deg)}°` : ""}`]);
   if (d.flutes?.count && d.flutes.depth) rows.push(["Flutes", `${d.flutes.count} × ${f1(d.flutes.depth)} mm · sharp ${f1(d.flutes.sharpness)} · to ${d.flutes.end}`]);
   const o = d.organic;
