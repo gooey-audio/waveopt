@@ -62,8 +62,12 @@ export interface PrintInfo {
 }
 
 interface HornWasm {
-  print_mesh(designJson: string, detail: number): MeshBuffers;
+  print_mesh(designJson: string, detail: number, tier?: string): MeshBuffers;
 }
+
+/** Surface mesh: "preview" = the 3D-view mesh; "print" = ~0.01 mm facets for printing and mould masters. */
+export type Tier = "preview" | "print";
+export const TIERS: readonly Tier[] = ["preview", "print"];
 
 /** A design the geometry engine refuses to build (validation, bad profiles). */
 export class GeometryError extends Error {}
@@ -148,10 +152,10 @@ export function holeSolid(M: M3D, h: Hole): Manifold {
 }
 
 /** The print body as built by horn-wasm, before any holes are cut. */
-export function buildBody(M: M3D, design: unknown): { body: Manifold; info: PrintInfo } {
+export function buildBody(M: M3D, design: unknown, tier: Tier = "preview"): { body: Manifold; info: PrintInfo } {
   let buffers: MeshBuffers;
   try {
-    buffers = horn().print_mesh(JSON.stringify(design), 1);
+    buffers = horn().print_mesh(JSON.stringify(design), 1, tier);
   } catch (e: any) {
     // The wasm throws a plain string on validation errors, like horn-cli's stderr.
     throw new GeometryError(typeof e === "string" ? e : String(e?.message ?? e));
@@ -182,8 +186,8 @@ export function solidFromMesh(M: M3D, m: SolidMesh): Manifold {
 }
 
 /** The printable body: horn surface plus rear/plate (and any base), mounting holes and the leg channel cut. */
-export function buildSolid(M: M3D, design: unknown): { solid: Manifold; info: PrintInfo } {
-  const { body, info } = buildBody(M, design);
+export function buildSolid(M: M3D, design: unknown, tier: Tier = "preview"): { solid: Manifold; info: PrintInfo } {
+  const { body, info } = buildBody(M, design, tier);
   const cutters = [...(info.holes ?? []).map((h) => holeSolid(M, h)), ...(info.cuts ?? []).map((c) => solidFromMesh(M, c))];
   if (!cutters.length) return { solid: body, info };
 

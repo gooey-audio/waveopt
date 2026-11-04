@@ -114,6 +114,35 @@ duringExport("/api/export/stl", () => {
     expect(new TextDecoder().decode(stl.slice(0, 80)).trimEnd()).toBe("WaveOpt Studio waveguide (mm)");
   }, 60_000);
 
+  it("writes the fine print tier on request and rejects unknown tiers", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const design = JSON.parse(wasm.presets_json())[0];
+    const post = (q: string) => POST(req(`/api/export/stl?${q}`, { method: "POST", body: JSON.stringify(design) }));
+
+    const preview = JSON.parse((await post("split=1")).headers.get("x-print-report")!);
+    expect(preview.tier).toBe("preview");
+    const r = await post("split=1&tier=print");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toBe("model/stl");
+    const report = JSON.parse(r.headers.get("x-print-report")!);
+    expect(report.tier).toBe("print");
+    expect(report.watertight).toBe(true);
+    expect(report.genus).toBe(preview.genus);
+    expect(report.triangles).toBeGreaterThan(5 * preview.triangles);
+    const stl = new Uint8Array(await r.arrayBuffer());
+    expect(stl.length).toBe(84 + 50 * report.triangles);
+
+    const halves = await post("split=2&tier=print");
+    expect(halves.status).toBe(200);
+    expect(JSON.parse(halves.headers.get("x-print-report")!).tier).toBe("print");
+
+    const bad = await post("split=1&tier=bogus");
+    expect(bad.status).toBe(422);
+    expect((await bad.json()).detail).toMatch(/tier/);
+  }, 120_000);
+
   it("prints right-hand driver threads between the minor and major bore", async () => {
     const { buildSolid, holeSolid, manifold, threadSolid } = await import("../../api/_lib/print");
     const { createRequire } = await import("node:module");

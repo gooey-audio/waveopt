@@ -26,7 +26,7 @@
 
 import { zipSync } from "fflate";
 import type { Manifold, Mat4, Vec3 } from "manifold-3d";
-import { type Hole, type M3D, type Part, buildBody, buildPart, holeSolid, stlBytes } from "./print.js";
+import { type Hole, type M3D, type Part, type Tier, buildBody, buildPart, holeSolid, stlBytes } from "./print.js";
 import { partReport } from "./split.js";
 
 export const MOULD = {
@@ -596,9 +596,9 @@ export type Seam = "x" | "y";
  * envelope and the report. split=2: core and two halves; split=4: four core
  * quarters and four shell quadrants.
  */
-export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], split: MouldSplit = 2): MouldResult {
+export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], split: MouldSplit = 2, tier: Tier = "preview"): MouldResult {
   const rolled = design?.faceplate?.style === "roundover";
-  const { body, info } = buildBody(M, design);
+  const { body, info } = buildBody(M, design, tier);
   const zFront = body.boundingBox().max[2];
   const zRear = body.boundingBox().min[2];
   const zPart = partingZ(body, rolled);
@@ -963,8 +963,9 @@ export interface MouldExport {
 }
 
 /** The mould (halves or quadrants) as a zip of print-ready STLs plus a README. */
-export function exportMould(M: M3D, design: any, stem: string, split: MouldSplit = 2): MouldExport {
-  const { parts, cast, envelope, seam, report, extras } = buildMould(M, design, undefined, split);
+export function exportMould(M: M3D, design: any, stem: string, split: MouldSplit = 2, tier: Tier = "preview"): MouldExport {
+  const { parts, cast, envelope, seam, report, extras } = buildMould(M, design, undefined, split, tier);
+  report.tier = tier;
   const bed: number[] = design?.print?.bed ?? report.bed ?? [256, 256, 256];
   const files: Record<string, Uint8Array> = {};
   for (const [name, m] of parts) {

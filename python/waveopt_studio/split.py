@@ -598,6 +598,7 @@ def print_kit(
     for n in (2, 4):
         parts.update(dict(split(solid, n, pins, rails, s["key"])))
     report = {
+        "tier": tier,
         "print": pb["report"],
         "holes": pb["holes"],
         "seam": _seam_report(s, pins, rails, ("x", "y"), notes),
@@ -646,6 +647,7 @@ def export_parts(
             zf.writestr(name, data)
     report = dict(pb["report"])
     report.update({
+        "tier": tier,
         "holes": len(pb["holes"]),
         "split": parts,
         "c4": c4,

@@ -61,13 +61,19 @@ pub fn presets_json() -> String {
 }
 
 /// Printable part for the 3D view. `detail` scales element size (1 = fine, 2 = drag preview).
+/// `tier` = "print" gives the fine print/mould-master mesh (ignores `detail`).
 #[wasm_bindgen]
-pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue> {
+pub fn print_mesh(design_json: &str, detail: f64, tier: Option<String>) -> Result<MeshBuffers, JsValue> {
     let d = parse(design_json)?;
     if let Err(e) = d.validate() {
         return Err(JsValue::from_str(&e.join("; ")));
     }
-    let p = print_body(&d, &MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)));
+    let sizing = match tier.as_deref() {
+        None | Some("preview") => MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)),
+        Some("print") => MeshSizing::print(),
+        Some(t) => return Err(JsValue::from_str(&format!("unknown tier {t}"))),
+    };
+    let p = print_body(&d, &sizing);
     Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets })))
 }
 

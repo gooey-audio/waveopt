@@ -107,7 +107,7 @@ def cmd_export(args) -> None:
 
     if args.split == "1":
         out = Path(args.output)
-        data, report = export.export_stl(_load_design(args.design), stem=out.stem)
+        data, report = export.export_stl(_load_design(args.design), args.tier, stem=out.stem)
         if "extras" in report:
             # A stand or brackets come as a kit: the body STL plus the extras, zipped.
             out = out.with_suffix(".zip")
@@ -119,14 +119,14 @@ def cmd_export(args) -> None:
         from . import mould
 
         out = Path(args.output).with_suffix(".zip")
-        data, report = mould.export_mould(_load_design(args.design), stem=out.stem, split=4 if args.split == "mould4" else 2)
+        data, report = mould.export_mould(_load_design(args.design), args.tier, stem=out.stem, split=4 if args.split == "mould4" else 2)
         out.write_bytes(data)
         print("wrote", out)
         print(json.dumps(report, indent=2, default=float))
         return
     from . import split
 
-    parts, report = split.print_kit(_load_design(args.design), c4=args.c4)
+    parts, report = split.print_kit(_load_design(args.design), args.tier, c4=args.c4)
     keep = {"2": ("half",), "4": ("quarter",), "kit": ("full", "half", "quarter")}[args.split]
     out = Path(args.output)
     stem = out.with_suffix("") if out.suffix.lower() == ".stl" else out
@@ -189,6 +189,12 @@ def main(argv: list[str] | None = None) -> None:
         "mould/mould4 write the TPU casting mould in halves/quadrants as a zip",
     )
     s.add_argument("--c4", action="store_true", help="rotationally symmetric design: dowels by quarter turns, identical quarters")
+    s.add_argument(
+        "--tier",
+        default="print",
+        choices=["preview", "print"],
+        help="surface mesh: print = fine facets (~0.01 mm off the true surface, larger files); preview = the 3D-view mesh",
+    )
     s.set_defaults(fn=cmd_export)
     from .matrix import add_parser as add_matrix
     from .report import cli_add as add_report

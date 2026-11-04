@@ -7,7 +7,8 @@
   "trailingSlash": false,
   "functions": {
     "api/export/stl.ts": {
-      "includeFiles": "api/_lib/wasm/*.wasm"
+      "includeFiles": "api/_lib/wasm/*.wasm",
+      "maxDuration": 60
     }
   },
   "headers": [

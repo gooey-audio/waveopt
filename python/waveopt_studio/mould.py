@@ -770,6 +770,7 @@ def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", s
 
     built = build_mould(design, tier, split=split)
     report, seam = built["report"], built["seam"]
+    report["tier"] = tier
     bed = (design.get("print") or {}).get("bed") or report.get("bed") or [256, 256, 256]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
