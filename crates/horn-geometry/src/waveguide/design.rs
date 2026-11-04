@@ -272,6 +272,11 @@ pub struct DriverMount {
     pub body_diameter: f64,
     /// Driver body length behind its mounting face (mm).
     pub body_length: f64,
+    /// Anything clamped between the driver face and the horn's rear face by
+    /// the driver bolts, such as a wooden brace and its gaskets (mm). The
+    /// driver sits this much further back: the stand's saddle follows it,
+    /// and the bolts must be this much longer.
+    pub spacer: f64,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -573,6 +578,7 @@ impl Default for DriverMount {
             thread_clearance: 0.3,
             body_diameter: 110.0,
             body_length: 50.0,
+            spacer: 0.0,
         }
     }
 }
@@ -902,6 +908,9 @@ impl WaveguideDesign {
             if hw < rw + 2.0 || cy + hh < rh + 2.0 || hh - cy < rh + 2.0 {
                 errs.push("the box must be at least 2 mm larger than the mouth all round (print.base.width / height)".into());
             }
+        }
+        if !(0.0..=60.0).contains(&self.print.driver.spacer) {
+            errs.push("print.driver.spacer must be within 0..60".into());
         }
         if b.kind.separate() {
             let drv = &self.print.driver;

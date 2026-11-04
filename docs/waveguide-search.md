@@ -7,6 +7,7 @@ solves (targets, builds, shape families, knob ranges, validity rules) is a **spe
 |---|---|---|
 | `wgs2` | *Waveguide search 2.0*, 2026-10-27/28 | Rectangular two-half concrete castings for the 002 (free-standing DE250) and 006 (SB26ADC in the cabinet baffle) builds. Raw results in gooey-audio/speakers PR #31 (`research/waveguide-search-2`). |
 | `wgs3` | *Waveguide search 3*, 2026-10-31 | Free-standing elliptical DE250 horns (no baffle), flange or rolled-lip front, sized only by a quadrant TPU mould that fits a Bambu Lab A1. |
+| `wgs4` | *Waveguide search 4*, 2026-11-03 | The final DE250 horn: wgs3's Lb020 ellipse re-optimised with a rolled lip, slim concrete body and 12 mm through-bolt flange, small enough for a **halves** TPU mould on an A1. |
 
 Browse the published runs at **`/findings`** on the hosted studio:
 
@@ -279,6 +280,66 @@ identical halves. All fit the A1 mould envelope.
 - **Mesh refinement passes.** Candidates #1, #2, #5 and #6 were run through horn-bem f64 at Full × 1 → 0.8 → 0.64,
   2–20 kHz. Three stay within the 2 % / 2 % / 2° tolerances throughout. #6 (organic petals) misses by a hair at
   20 kHz (2.0 % pressure on the 1 → 0.8 step), above the scored band.
+
+## wgs4: final DE250 ellipse in an A1 halves mould (2026-11-03)
+
+### Problem
+
+This is the final free-standing horn. The brief was to keep wgs3 fs-EXR-Lb020's shape and performance, but with
+these changes:
+
+- a rolled lip and a slim body, with a 90° lip taper and no cone behind the lip;
+- a 12 mm concrete through-bolt flange for the DE250's M6 studs;
+- a TPU mould in **two halves** on a Bambu Lab A1, not quadrants.
+
+A halves core is (W + 24) × (H + 64) mm, because the clamp ears stand out along the seam. That caps the front at
+about 230 × 190 mm. Lb020 with a lip is 340 × 275, so the search ran at about 0.66 scale.
+
+| | wgs4 |
+|---|---|
+| Mouth | ellipse, width 150–215 mm, W/H 1.0–1.6 |
+| Front | rolled lip only, 10–25 mm radius, 90° lip taper |
+| Depth | horn 50–150 mm + 14 mm rear plate |
+| Body | wall 10 mm (concrete minimum), max overhang 90°, 12 mm through-bolt flange, 2 × M6 on 76 mm |
+| Size limit | halves mould (core and both halves) ≤ 254 mm on every side, seam across the long axis |
+| Families | EXR (Lb020's softened Cross Ribs), plus EL as a plain control |
+| Seed | Lb020 scaled by 0.66 (`SEEDS` in the spec): solved with the samples and offered as a local-search start |
+| Target | 100° H × 70° V over 1.6–16.5 kHz, as wgs2 and wgs3 |
+
+### Results
+
+There were 81 screened designs: 40 per family plus the seed. The mould rejected 122 of the draws. Local search made
+160 solves (four 40-solve runs), and 8 finalists were rescored at Full. All four candidates export watertight and
+build a halves mould that fits the A1.
+
+| Candidate | Full score | Coverage error | Mean H × V | Finer mesh | Casting mm |
+|---|---|---|---|---|---|
+| #1 Cross Ribs, fh-EXR-Lb036 | 88.9 | 0.231 oct | 94° × 86° | 88.5 / 0.232 | 225 × 185 × 69 |
+| #2 Cross Ribs, fh-EXR-103 | 87.2 | 0.230 | 94° × 86° | 86.5 / 0.231 | 226 × 187 × 69 |
+| #3 Cross Ribs, fh-EXR-La038 | 81.7 | 0.226 | 87° × 77° | 81.2 / 0.228 | 221 × 178 × 80 |
+| #4 smooth ellipse, fh-EL-La018 | 78.6 | 0.242 | 89° × 81° | 78.9 / 0.240 | 221 × 187 × 76 |
+
+- **Scaling alone costs 12.6 points.** Lb020 scaled to 0.66 (fh-EXR-S0) scores 81.0 at Full. Its pattern control
+  rises from 0.9 / 1.4 kHz to 1.6 / 2.4 kHz, because the mouth shrinks while the throat stays 25.4 mm.
+- **Search recovers most of it.** Lb036 reaches 88.9 and holds pattern from 1.36 kHz H and 1.81 kHz V. It is
+  shallower (55 mm), with a lower OS k, a slightly wider mouth and the smallest lip.
+- **Coverage error stays around 0.23 oct for every candidate.** At this size the vertical can't narrow to 70°, and
+  the best designs settle at about 86°.
+- **The ribs still pay.** The smooth-ellipse control tops out at 82.6 at Full (fh-EL-Lb008), against 88.9.
+- **Mesh refinement passes** for #1 and #2 (Full × 1 → 0.8 → 0.64, 2–20 kHz, all within 2% / 2°).
+- **The halves mould needs the seam across the long axis.** With the y seam, the halves undercut less, but the ears
+  run 289 mm. `build_mould` used to choose by undercut alone, which picked a mould that didn't fit. It now prefers a
+  seam whose parts fit the bed.
+- **Strict release check.** The cross-rib dents reach the slim outer body at the seam, so every EXR half has
+  0.02–0.04 cm³/mm of undercut. The strict check flags that as "locked", but it is far below what TPU flexes past.
+- **The final design moves a little from the search.** `examples/designs/de250-final-exr-halves.json` is #1 on the
+  final mounting:
+  - an 18 mm rear plate (the search used 14);
+  - bolts at 90° (the search used 0°), which clears 15 mm over the nuts;
+  - the validation part's cradle stand;
+  - a 14.7 mm brace spacer.
+
+  It scores 88.5 (88.2 at 0.75× mesh). See [de250-final.md](de250-final.md).
 
 ## Running a search
 

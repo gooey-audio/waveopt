@@ -378,6 +378,19 @@ duringExport("TPU casting mould", () => {
     expect(report.holes_drill.length).toBe(4); // the driver inserts open on the rear face
   }, 120_000);
 
+  it("splits halves on the seam that fits the bed", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { exportMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    // ES-800-like releases best on the y seam, but its ears then run 364 mm
+    // along the long axis. On a 330 mm bed only the x seam fits.
+    const design = await preset(/^ES-800/);
+    design.print.bed = [330, 330, 330];
+    const { report } = exportMould(M, design, "es800");
+    expect(report.seam).toBe("x");
+    for (const p of Object.values(report.parts) as any[]) expect(p.fits_bed).toBe(true);
+  }, 120_000);
+
   it("casts the faceplate holes in, vents the faceplate and reports undercuts", async () => {
     const { manifold } = await import("../../api/_lib/print");
     const { buildMould } = await import("../../api/_lib/mould");

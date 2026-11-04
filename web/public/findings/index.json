@@ -224,6 +224,115 @@
     },
     "fine_mesh_scale": 0.75
    }
+  },
+  {
+   "id": "wgs4",
+   "title": "Waveguide search 4 \u00b7 final DE250 ellipse (rolled lip, A1 halves mould)",
+   "generated": "2026-11-04",
+   "builds": [
+    "fh"
+   ],
+   "waveopt_commit": "870e894f640b434b722bff6b3c64a5c8bd2401e9",
+   "backend": "rust",
+   "spec": "wgs4",
+   "question": "The final free-standing DE250 horn: wgs3's best ellipse (fs-EXR-Lb020) re-optimised with a rolled lip, a slim concrete body and a 12 mm through-bolt flange, small enough that its TPU mould prints in two halves on a Bambu Lab A1.",
+   "dates": [
+    "2026-11-04"
+   ],
+   "tags": {
+    "mounts": [
+     "free"
+    ],
+    "shapes": [
+     "oval"
+    ],
+    "fronts": [
+     "roundover"
+    ],
+    "drivers": [
+     "B&C DE250"
+    ]
+   },
+   "n_designs": 241,
+   "builds_detail": {
+    "fh": {
+     "title": "Final free-standing ellipse \u00b7 B&C DE250, halves mould",
+     "n_points": 241,
+     "best": "fh-EXR-Lb036"
+    }
+   },
+   "notes": [],
+   "constraints": [
+    [
+     "Mouth shape",
+     "ellipse only (WaveOpt rim 'oval'), W/H 1.0-1.6, mouth width 150-215 mm"
+    ],
+    [
+     "Front",
+     "rolled lip only, 10-25 mm radius (<= depth/2), 90 deg lip taper (no cone behind the lip)"
+    ],
+    [
+     "Mount / BEM boundary",
+     "free-standing part alone (`mount.mode: free`): no baffle, no cabinet"
+    ],
+    [
+     "Size limit",
+     "TPU mould in halves must fit a Bambu Lab A1, 256 x 256 x 256 mm (2 mm spare): front about <= 230 x 190 mm"
+    ],
+    [
+     "Depth",
+     "horn 50-150 mm + 14 mm rear plate"
+    ],
+    [
+     "Mounting",
+     "flat 12 mm concrete flange, 2 x M6 through-bolts on 76 mm at 0 deg; wall 10 mm"
+    ],
+    [
+     "Families",
+     "EXR (Lb020's softened Cross Ribs), seeded with Lb020 scaled by 0.66; EL as a plain control"
+    ],
+    [
+     "Target",
+     "100 deg H x 70 deg V (-6 dB) over 1.6-16.5 kHz (same as wgs2 / wgs3)"
+    ],
+    [
+     "Driver",
+     "B&C DE250, 25.4 mm exit, 0 deg wall angle"
+    ]
+   ],
+   "limitations": [
+    "The cabinet top, the driver body, the birch brace and the stand are not in the BEM model: the casting radiates alone in free space.",
+    "The parametric BEM drives a piston at the throat. The as-built bore (14 mm rear plate plus the 12.7 mm brace) is not modelled; the validation study found a bore moves the polars by about 1 dB at 90 deg.",
+    "Two families only (EXR and the EL control), seeded from wgs3's Lb020; a smaller search than wgs3.",
+    "Solved with the local horn-bem (collocation Burton-Miller, f32) on 4 CPUs; finalists are re-solved at a finer mesh, not with a second solver."
+   ],
+   "targets": {
+    "h_deg": 100.0,
+    "v_deg": 70.0,
+    "band_hz": [
+     1600.0,
+     16500.0
+    ]
+   },
+   "budget": {
+    "samples_per_family": 40,
+    "local_solves_per_run": 40,
+    "candidates": 4,
+    "max_per_family": 3,
+    "screen_tier": "quick",
+    "rescore_tier": "full",
+    "tiers": {
+     "quick": {
+      "freqs": 16,
+      "to_hz": 16000
+     },
+     "full": {
+      "freqs": 32,
+      "to_hz": 20000
+     }
+    },
+    "fine_mesh_scale": 0.75
+   }
   }
  ]
 }

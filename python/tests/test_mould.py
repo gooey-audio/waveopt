@@ -140,6 +140,20 @@ def test_export_quadrant_mould_zip():
         assert rep["parts"][n]["valid"] and rep["parts"][n]["fits_bed"], n
 
 
+def test_halves_take_the_seam_that_fits_the_bed():
+    # ES-800-like releases best on the y seam, but its ears then stand out
+    # along the long axis (364 mm). On a 330 mm bed only the x seam fits, so
+    # the halves split there instead.
+    design = _preset("ES-800")
+    design["print"]["bed"] = [330, 330, 330]
+    built = mould.build_mould(design)
+    assert built["seam"] == "x"
+    for name, m in built["parts"]:
+        b = mould._print_pose(name, m, built["seam"]).bounding_box()
+        size = [b[3] - b[0], b[4] - b[1], b[5] - b[2]]
+        assert max(size) <= 330, (name, size)
+
+
 @pytest.mark.parametrize("split", [2, 4])
 def test_rolled_lip_parts_at_its_widest_point(split):
     # No flat front to part on: the shell meets the core at the lip's widest

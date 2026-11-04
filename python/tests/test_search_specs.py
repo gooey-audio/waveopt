@@ -11,7 +11,7 @@ import pytest
 SEARCH = Path(__file__).resolve().parents[2] / "scripts" / "search"
 sys.path.insert(0, str(SEARCH))
 
-from specs import wgs2, wgs3  # noqa: E402
+from specs import wgs2, wgs3, wgs4  # noqa: E402
 
 
 def mid_values(spec, build, fam, **over):
@@ -60,6 +60,30 @@ def test_wgs3_mould_envelope_matches_built_quadrants():
         want = env["core_mm"] if name.startswith("core") else env["quad_mm"]
         assert size[1] <= max(want[:2]) + 0.6, name  # the envelope never under-states a part
         assert b[5] - b[2] <= want[2] + 0.6, name
+
+
+def test_wgs4_halves_envelope_matches_the_built_mould():
+    from waveopt_studio import geometry
+    from waveopt_studio.mould import _print_pose, build_mould
+
+    seed = wgs4.SEEDS["EXR"][0]["values"]
+    d = wgs4.build_design("fh", "EXR", seed)
+    assert d["faceplate"]["style"] == "roundover" and d["faceplate"]["lip_taper_deg"] == 90
+    assert d["print"]["driver"]["hole_style"] == "through" and d["print"]["driver"]["hole_depth"] == wgs4.FLANGE
+    chk = geometry.check(d)
+    env = wgs4.mould_envelope(*chk["plate_size_mm"], chk["overall_depth_mm"])
+    assert env["fits"] and wgs4.reasons("fh", d, chk) == []
+    built = build_mould(d, "preview", split=2)
+    assert built["seam"] == "x"  # across the long axis: the other seam's ears would overrun the bed
+    for name, m in built["parts"]:
+        b = _print_pose(name, m, built["seam"]).bounding_box()
+        want = env["core_mm"] if name == "core" else env["half_mm"]
+        assert all(
+            a <= w + 0.6 for a, w in zip(sorted([b[3] - b[0], b[4] - b[1]]), sorted(want[:2]))), name
+        assert b[5] - b[2] <= want[2] + 0.6, name
+    # A mouth too wide for halves is rejected.
+    wide = wgs4.build_design("fh", "EXR", {**seed, "mouth_w": 215.0, "aspect": 1.0})
+    assert any(r.startswith("mould") for r in wgs4.reasons("fh", wide, geometry.check(wide)))
 
 
 def test_wgs2_spec_still_rejects_out_of_bounds_plates():

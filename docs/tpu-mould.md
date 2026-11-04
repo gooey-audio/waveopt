@@ -11,13 +11,13 @@ A whole horn can't come out of two halves alone. The outer body slides off sidew
 | Part | What it does | Print |
 |---|---|---|
 | `core` | A base slab under the faceplate front. A plug on it fills the flare and bore, and pins mould the faceplate screw holes. It pulls straight out of the mouth. | Slab on the bed |
-| `half-R`, `half-L` | Wrap the outer body. They split on the x = 0 or y = 0 plane, whichever leaves less undercut, and slide off sideways. | Outer face on the bed, parting face up |
+| `half-R`, `half-L` | Wrap the outer body. They split on the x = 0 or y = 0 plane and slide off sideways. A seam whose parts fit the bed (`print.bed`) wins; otherwise, whichever leaves less undercut. | Outer face on the bed, parting face up |
 
 Cast **mouth down**. The rear (driver) face is the open top: fill to the brim and screed it flat.
 
 ## Halves or quadrants
 
-The mould is much bigger than the horn: 12 mm of wall, plus 20 mm clamp ears and the slab. In halves, the core slab is as wide as the whole mould, and each half is as long as the fill height and as wide as the mould. Most presets need a bed over 256 mm. **Quadrants** cut the same mould on both x = 0 and y = 0, so every part is about a quarter of the footprint. ES-800-like goes from 364 mm to 185 mm, and SEOS-like from 352 mm to 199 mm.
+The mould is much bigger than the horn: 12 mm of wall, plus 20 mm clamp ears and the slab. In halves, the core slab is as wide as the whole mould, and each half is as long as the fill height and as wide as the mould. The ears stand out along the seam, so the core is (front across the seam + 24) × (front along the seam + 64) mm. On a 256 mm bed (Bambu Lab A1), a front of up to about 230 × 190 mm fits in halves, with the seam across the long axis. Most presets need a bed over 256 mm. **Quadrants** cut the same mould on both x = 0 and y = 0, so every part is about a quarter of the footprint. ES-800-like goes from 364 mm to 185 mm, and SEOS-like from 352 mm to 199 mm.
 
 | Part | What it does | Print |
 |---|---|---|

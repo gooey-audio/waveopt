@@ -639,8 +639,11 @@ export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], spli
     envelope = frame.envelope;
     release = quadRelease(parts, cast);
   } else {
-    // Halves split on x = 0 or y = 0, whichever leaves less undercut.
-    let best: { seam: Seam; frame: Frame; release: Record<string, any>; score: number } | null = null;
+    // Halves split on x = 0 or y = 0: a seam whose parts fit the bed first,
+    // then whichever leaves less undercut. The ears stand out along the seam,
+    // so on a wide mouth only the seam across the long axis may fit.
+    const bed: number[] = design?.print?.bed ?? [256, 256, 256];
+    let best: { seam: Seam; frame: Frame; release: Record<string, any>; score: number; fits: boolean } | null = null;
     for (const s of seams) {
       const b = turn(body, TURN[s]);
       const c = turn(cast, TURN[s]);
@@ -655,9 +658,10 @@ export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], spli
       }
       b.delete();
       c.delete();
-      if (!best || score < best.score - 1) {
+      const fits = f.parts.every(([name, m]) => frameFitsBed(name, m, bed));
+      if (!best || (fits && !best.fits) || (fits === best.fits && score < best.score - 1)) {
         if (best) disposeFrame(best.frame);
-        best = { seam: s, frame: f, release: rel, score };
+        best = { seam: s, frame: f, release: rel, score, fits };
       } else disposeFrame(f);
     }
     const halves = best!;
@@ -805,6 +809,19 @@ function disposeFrame(f: Frame): void {
 /** A frame pull direction in design coordinates. */
 function designPull(seam: Seam, v: Vec3): Vec3 {
   return seam === "x" ? v : [-v[1], v[0], v[2]];
+}
+
+/**
+ * Whether a halves part, in the seam frame, fits the bed in its print pose
+ * (printPose): the core lies slab down, each half lies on its outer face.
+ */
+function frameFitsBed(name: string, m: Manifold, bed: number[]): boolean {
+  const { min, max } = m.boundingBox();
+  const [dx, dy, dz] = [max[0] - min[0], max[1] - min[1], max[2] - min[2]];
+  const [foot, height] = name.startsWith("half-") ? [[dz, dy], dx] : [[dx, dy], dz];
+  const f = [...foot].sort((a, b) => a - b);
+  const b = [bed[0], bed[1]].sort((a, b) => a - b);
+  return f[0] <= b[0] && f[1] <= b[1] && height <= bed[2];
 }
 
 /**

@@ -544,7 +544,10 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
         parts, envelope = frame["parts"], frame["envelope"]
         release = _quad_release(parts, cast)
     else:
-        # Halves split on x = 0 or y = 0, whichever leaves less undercut.
+        # Halves split on x = 0 or y = 0: a seam whose parts fit the bed first,
+        # then whichever leaves less undercut. The ears stand out along the seam,
+        # so on a wide mouth only the seam across the long axis may fit.
+        bed = (design.get("print") or {}).get("bed") or [256, 256, 256]
         best = None
         for seam in seams:
             b, c = _turn(body, _TURN[seam]), _turn(cast, _TURN[seam])
@@ -560,8 +563,9 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
                     "locked": bool(at5 > LOCKED_MM3),
                     "pull": _design_pull(seam, _PULLS[name]),
                 }
-            if best is None or score < best["score"] - 1:
-                best = {"seam": seam, "frame": frame, "release": release, "score": score}
+            fits = all(_frame_fits_bed(name, m, bed) for name, m in frame["parts"])
+            if best is None or (fits and not best["fits"]) or (fits == best["fits"] and score < best["score"] - 1):
+                best = {"seam": seam, "frame": frame, "release": release, "score": score, "fits": fits}
         seam, frame, release = best["seam"], best["frame"], best["release"]
         parts = [(n, _turn(m, -_TURN[seam])) for n, m in frame["parts"]]
         envelope = _turn(frame["envelope"], -_TURN[seam])
@@ -613,6 +617,15 @@ def _cups(pb: dict, report: dict) -> list:
         extras.append((part["name"], cup["cup"], cup["cast"]))
         report.setdefault("extras", {})[part["name"]] = cup["report"]
     return extras
+
+
+def _frame_fits_bed(name: str, m, bed) -> bool:
+    """Whether a halves part, in the seam frame, fits the bed in its print pose
+    (_print_pose): the core lies slab down, each half lies on its outer face."""
+    lo, hi = _bbox(m)
+    dx, dy, dz = (hi - lo).tolist()
+    foot, height = ((dz, dy), dx) if name.startswith("half-") else ((dx, dy), dz)
+    return all(a <= b for a, b in zip(sorted(foot), sorted(bed[:2]))) and height <= bed[2]
 
 
 def _print_pose(name: str, m, seam: str):
