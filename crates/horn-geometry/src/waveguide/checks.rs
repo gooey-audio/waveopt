@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use super::design::{CoverageMode, FaceplateStyle, MountMode, WaveguideDesign};
 use super::lip::Lip;
-use super::shapes::{base_floor, front_top_z, mount_axis_height, plate_size, rim_outline};
+use super::shapes::{base_floor, box_outline, box_step, front_top_z, mount_axis_height, plate_size, rim_outline};
 use super::surface::HornSurface;
 use super::symmetry::{detect, Symmetry};
 
@@ -226,7 +226,16 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         );
     }
 
-    let (pw, ph) = plate_size(d);
+    // A box's front is the block (or its front step), not the faceplate.
+    let (pw, ph) = match (box_step(d), d.print.base.kind) {
+        (Some((o, _)), _) => o.half_extents(),
+        (None, super::design::BaseKind::Box) => box_outline(d).half_extents(),
+        _ => {
+            let (w, h) = plate_size(d);
+            (0.5 * w, 0.5 * h)
+        }
+    };
+    let (pw, ph) = (2.0 * pw, 2.0 * ph);
     let overall_depth_mm = d.depth + d.rear_thickness() + lip.as_ref().map_or(0.0, Lip::protrusion);
     let bed = d.print.bed;
     let fits_bed = (pw <= bed[0] && ph <= bed[1] || pw <= bed[1] && ph <= bed[0]) && overall_depth_mm <= bed[2];

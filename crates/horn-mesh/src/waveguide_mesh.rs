@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 
 use horn_geometry::waveguide::design::{BaseKind, HoleStyle, Ledge, MountMode, WaveguideDesign};
 use horn_geometry::waveguide::lip::Lip;
-use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, front_bottom, front_top_z, plate_outline, plate_size, Outline};
+use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, box_step, front_bottom, front_top_z, plate_outline, plate_size, Outline};
 use horn_geometry::waveguide::surface::{interp, HornSurface};
 use horn_geometry::waveguide::symmetry::{detect, Symmetry};
 use serde::{Deserialize, Serialize};
@@ -229,6 +229,8 @@ pub struct OuterBody {
     /// Box mount: the body is this outline's prism from the rear face to
     /// the mouth plane (exact, not interpolated from the table).
     pub prism: Option<Outline>,
+    /// Box front step: its outline and the height of its back face.
+    pub step: Option<(Outline, f64)>,
 }
 
 /// Smallest gap kept between the flat base and the faceplate edge in the
@@ -362,7 +364,7 @@ impl OuterBody {
                 let r = o.radius(it as f64 * 2.0 * PI / n_theta as f64);
                 table[it * n_z..(it + 1) * n_z].fill(r);
             }
-            return Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs: None, prism: Some(o) };
+            return Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs: None, prism: Some(o), step: box_step(d) };
         }
         let legs = (base.kind == BaseKind::Legs).then(|| {
             // By default the legs sit under the rear face, so they carry the
@@ -416,7 +418,7 @@ impl OuterBody {
                 }
             }
         }
-        let mut out = Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs, prism: None };
+        let mut out = Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs, prism: None, step: None };
         if let (true, Some((rm, zm))) = (flat_mount, mount) {
             // The flat top needs the body inside the boss all round.
             out.flat_mount = (0..n_theta).all(|it| out.upper(zm, it as f64 * 2.0 * PI / n_theta as f64) < rm - 1.0);
@@ -458,9 +460,10 @@ impl OuterBody {
 
     /// Outer radius including the driver boss.
     pub fn radius(&self, z: f64, theta: f64) -> f64 {
-        match self.prism {
-            Some(o) => o.radius(theta),
-            None => self.boss(z, theta),
+        match (self.prism, self.step) {
+            (Some(_), Some((st, zs))) if z > zs => st.radius(theta),
+            (Some(o), _) => o.radius(theta),
+            (None, _) => self.boss(z, theta),
         }
     }
 }
@@ -720,7 +723,7 @@ fn plate_and_outer(
     tag_outer: u32,
 ) -> Station {
     if let Some(bx) = outer.prism {
-        return box_front_and_sides(m, s, &bx, outer.z_bottom, d.depth, rim, range, sz, min_seg, tag_front, tag_outer);
+        return box_front_and_sides(m, s, &bx, outer.step, outer.z_bottom, d.depth, rim, range, sz, min_seg, tag_front, tag_outer);
     }
     let (prev, z0) = match Lip::new(d) {
         Some(lip) => front_lip(m, &lip, &s.rim, outer, rim, range, sz, min_seg, tag_front, tag_outer),
@@ -894,6 +897,7 @@ fn box_front_and_sides(
     m: &mut LoftMesh,
     s: &HornSurface,
     bx: &Outline,
+    step: Option<(Outline, f64)>,
     zb: f64,
     l: f64,
     rim: Station,
@@ -904,26 +908,44 @@ fn box_front_and_sides(
     tag_outer: u32,
 ) -> Station {
     let hb = sz.baffle;
-    let thetas = outline_thetas(bx, range, hb, min_seg);
-    let st = meridian_stations(|t, u| (lerp(s.rim.radius(t), bx.radius(t), u), l), range, sz.mouth, hb, false);
-    let mut prev = rim;
-    for (k, &u) in st.iter().enumerate().skip(1) {
-        let ring = if k == st.len() - 1 {
-            m.ring_at(thetas.clone(), |t| polar(bx.radius(t), t, l))
-        } else {
-            let h = lerp(sz.mouth, hb, k as f64 / (st.len() - 1) as f64);
-            m.ring(range, h, min_seg, |t| polar(lerp(s.rim.radius(t), bx.radius(t), u), t, l))
-        };
-        m.stitch(&prev, &ring, range, tag_front);
-        prev = ring;
-    }
-    for &u in uniform_stations(l - zb, hb).iter().skip(1) {
-        let z = lerp(l, zb, u);
-        let ring = m.ring_like(&prev, range, hb, min_seg, |t| polar(bx.radius(t), t, z));
-        m.stitch(&prev, &ring, range, tag_outer);
-        prev = ring;
-    }
-    prev
+    // A flat annulus at height z from `prev` (on `inner`) out to `outer`.
+    let annulus = |m: &mut LoftMesh, prev: Station, inner: &dyn Fn(f64) -> f64, outer: &Outline, z: f64, h0: f64, tag: u32| {
+        let thetas = outline_thetas(outer, range, hb, min_seg);
+        let st = meridian_stations(|t, u| (lerp(inner(t), outer.radius(t), u), z), range, h0, hb, false);
+        let mut prev = prev;
+        for (k, &u) in st.iter().enumerate().skip(1) {
+            let ring = if k == st.len() - 1 {
+                m.ring_at(thetas.clone(), |t| polar(outer.radius(t), t, z))
+            } else {
+                let h = lerp(h0, hb, k as f64 / (st.len() - 1) as f64);
+                m.ring(range, h, min_seg, |t| polar(lerp(inner(t), outer.radius(t), u), t, z))
+            };
+            m.stitch(&prev, &ring, range, tag);
+            prev = ring;
+        }
+        prev
+    };
+    let sides = |m: &mut LoftMesh, prev: Station, o: &Outline, z0: f64, z1: f64| {
+        let mut prev = prev;
+        for &u in uniform_stations(z0 - z1, hb).iter().skip(1) {
+            let z = lerp(z0, z1, u);
+            let ring = m.ring_like(&prev, range, hb, min_seg, |t| polar(o.radius(t), t, z));
+            m.stitch(&prev, &ring, range, tag_outer);
+            prev = ring;
+        }
+        prev
+    };
+    let front = step.map_or(*bx, |(o, _)| o);
+    let prev = annulus(m, rim, &|t| s.rim.radius(t), &front, l, sz.mouth, tag_front);
+    let prev = match step {
+        // Step sides, then the ledge in to the block behind it.
+        Some((st, zs)) => {
+            let prev = sides(m, prev, &st, l, zs);
+            annulus(m, prev, &|t| st.radius(t), bx, zs, hb, tag_outer)
+        }
+        None => prev,
+    };
+    sides(m, prev, bx, step.map_or(l, |(_, zs)| zs), zb)
 }
 
 /// Azimuths for an outline ring: equal arc length plus points along any
@@ -1470,10 +1492,14 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec], oute
             horn_over / 100.0
         ));
     }
-    if !d.is_roundover() && d.print.ledge == Ledge::Flat && over - horn_over > 1.0 {
+    let boxed = d.print.base.kind == BaseKind::Box;
+    if boxed && over - horn_over > 1.0 {
+        notes.push("The box's front step overhangs when printed mouth-up: support it, or cast the block in the open box mould.".into());
+    }
+    if !boxed && !d.is_roundover() && d.print.ledge == Ledge::Flat && over - horn_over > 1.0 {
         notes.push("The flat ledge under the faceplate needs supports, but only on non-acoustic surfaces. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.".into());
     }
-    if d.print.max_overhang_deg > 45.5 && over - horn_over > 1.0 {
+    if !boxed && d.print.max_overhang_deg > 45.5 && over - horn_over > 1.0 {
         notes.push(format!(
             "The slim outer body (max overhang {:.0}°) needs supports on the outer, non-acoustic surface when printed whole and mouth-up. Print halves or quarters on a cut face, or set Printing > Max overhang to 45° for a support-free body.",
             d.print.max_overhang_deg
@@ -1902,6 +1928,52 @@ mod tests {
                 let full = 4.0 * hw * hh * (d.depth + d.rear_thickness());
                 assert!(p.report.volume_cm3 * 1000.0 > 0.6 * full, "{}: {} of {}", d.name, p.report.volume_cm3, full / 1000.0);
             }
+        }
+    }
+
+    #[test]
+    fn stepped_box_has_a_front_flange() {
+        for d in presets::all() {
+            let mut d = d.clone();
+            d.print.base.kind = BaseKind::Box;
+            d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Flange;
+            let Outline::RoundedRect { cy, hw, hh, .. } = box_outline(&d) else { unreachable!() };
+            for (sw, sh, sd) in [(2.0 * hw + 40.0, 0.0, 8.0), (2.0 * hw + 20.0, 2.0 * hh + 50.0, 5.0)] {
+                d.print.base.step_width = sw;
+                d.print.base.step_height = sh;
+                d.print.base.step_depth = sd;
+                d.print.base.step_corner_radius = 9.5;
+                assert!(d.validate().is_ok(), "{}: {:?}", d.name, d.validate());
+                let p = print_body(&d, &MeshSizing::quick());
+                assert!(p.report.watertight, "{} {sw}: {:?}", d.name, p.mesh.edge_report());
+                assert_eq!(p.mesh.size_stats().slivers, 0, "{} {sw} slivers", d.name);
+                let (st, zs) = box_step(&d).unwrap();
+                let Outline::RoundedRect { hw: shw, hh: shh, .. } = st else { unreachable!() };
+                let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                for v in &p.mesh.vertices {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(v[k]);
+                        hi[k] = hi[k].max(v[k]);
+                    }
+                    // Behind the step the block keeps the box outline.
+                    if v[2] < zs - 1e-6 {
+                        assert!(v[0].abs() <= hw + 1e-6 && (v[1] - cy).abs() <= hh + 1e-6, "{}: {v:?}", d.name);
+                    }
+                }
+                assert!((hi[0] - shw).abs() < 1e-6 && (lo[0] + shw).abs() < 1e-6, "{}: {lo:?} {hi:?}", d.name);
+                assert!((hi[1] - (cy + shh)).abs() < 1e-6 && (lo[1] - (cy - shh)).abs() < 1e-6, "{}: {lo:?} {hi:?}", d.name);
+                assert!((zs - (d.depth - sd)).abs() < 1e-12);
+                let mut free = d.clone();
+                free.mount.mode = MountMode::Free;
+                let m = bem_body(&free, &MeshSizing::quick());
+                assert!(m.edge_report().is_closed(), "{} bem: {:?}", d.name, m.edge_report());
+            }
+            // Too small a step, or too deep, is refused.
+            d.print.base.step_width = 2.0 * hw;
+            assert!(d.validate().unwrap_err().iter().any(|e| e.contains("box step")));
+            d.print.base.step_width = 2.0 * hw + 20.0;
+            d.print.base.step_depth = d.depth;
+            assert!(d.validate().unwrap_err().iter().any(|e| e.contains("step_depth")));
         }
     }
 

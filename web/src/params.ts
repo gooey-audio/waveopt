@@ -88,6 +88,7 @@ const isPlinthOrLegs = (d: Design) => ["plinth", "legs"].includes(baseKind(d));
 const isLegs = (d: Design) => baseKind(d) === "legs";
 const isStand = (d: Design) => baseKind(d) === "stand";
 const isBox = (d: Design) => baseKind(d) === "box";
+const hasStep = (d: Design) => isBox(d) && (d.print?.base?.step_width ?? 0) > 0;
 const isBrackets = (d: Design) => baseKind(d) === "brackets";
 const holdsDriver = (d: Design) => isStand(d) || isBrackets(d);
 const isStandArm = (d: Design) => isStand(d) && d.print?.base?.stand?.arm !== false;
@@ -320,6 +321,10 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "print.base.width", label: "Box width", min: 0, max: 600, step: 1, unit: "mm", hint: "Block width (0 = the faceplate width).", when: isBox },
       { kind: "range", path: "print.base.height", label: "Box height", min: 0, max: 600, step: 1, unit: "mm", hint: "Block height from the cabinet top (0 = up to the faceplate's top edge). The horn axis sits at Base below plate plus the faceplate's half height.", when: isBox },
       { kind: "range", path: "print.base.corner_radius", label: "Box corners", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Corner radius of the block, seen from the front.", when: isBox },
+      { kind: "range", path: "print.base.step_width", label: "Front step width", min: 0, max: 600, step: 0.1, unit: "mm", hint: "A flange at the front of the block that drops into a baffle pocket while the block behind it passes through the cutout (0 = no step). Size it to the pocket less your fit clearance.", when: isBox },
+      { kind: "range", path: "print.base.step_height", label: "Front step height", min: 0, max: 600, step: 0.1, unit: "mm", hint: "Step height (0 = the same overhang above and below as at the sides).", when: hasStep },
+      { kind: "range", path: "print.base.step_depth", label: "Front step depth", min: 0, max: 60, step: 0.05, unit: "mm", hint: "Step thickness: the pocket depth for a flush front.", when: hasStep },
+      { kind: "range", path: "print.base.step_corner_radius", label: "Front step corners", min: 0, max: 60, step: 0.05, unit: "mm", hint: "Corner radius of the step: at least the pocket's (router bit) radius.", when: hasStep },
       { kind: "range", path: "print.driver.body_diameter", label: "Driver body Ø", min: 20, max: 300, step: 1, unit: "mm", hint: "Outside diameter of the driver's body (magnet). Sizes the stand's saddle and the clearance over the bracket feet: measure your driver.", when: holdsDriver },
       { kind: "range", path: "print.driver.body_length", label: "Driver body length", min: 5, max: 200, step: 1, unit: "mm", hint: "Driver depth behind its mounting face. The saddle sits under its middle.", when: holdsDriver },
       { kind: "range", path: "print.base.stand.wrap_deg", label: "Saddle wrap", min: 15, max: 85, step: 1, unit: "°", hint: "How far up the driver body the saddle reaches, from the bottom.", when: isStand },

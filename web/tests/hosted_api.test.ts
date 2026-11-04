@@ -658,3 +658,84 @@ describe("admin password middleware", () => {
     expect(r?.headers.get("set-cookie")).toMatch(/Max-Age=0/);
   });
 });
+
+// A box base takes the open-top mould whatever the split: four wall quadrants
+// and a core on a board, a bridge pinned across the wall tops (carrying a dome
+// tweeter's pocket puck), poured to a line on the walls.
+duringExport("TPU box mould", () => {
+  const BOX_PARTS = ["core", "bridge", ...[1, 2, 3, 4].map((i) => `quad-${i}`)];
+  const boxDesign = async (name: RegExp, step = 0) => {
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const d = structuredClone(JSON.parse(wasm.presets_json()).find((p: any) => name.test(p.name)));
+    d.print.base.kind = "box";
+    d.faceplate.style = "flange";
+    if (step) {
+      const [w, h] = JSON.parse(wasm.check_json(JSON.stringify(d))).plate_size_mm;
+      Object.assign(d.print.base, { step_width: w + 2 * step, step_height: h + 2 * step, step_depth: 6, step_corner_radius: 8 });
+    }
+    return d;
+  };
+
+  it.each([2, 4] as const)("builds walls, core and bridge that fill the block (split %i)", async (split) => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould, BOX } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const { parts, cast, envelope, report } = buildMould(M, await boxDesign(/^Biradial · box/), undefined, split);
+    expect(parts.map(([n]) => n)).toEqual(BOX_PARTS);
+    expect(report.split).toBe("box");
+    expect(report.box.puck).toBe(false);
+    for (const [name, m] of parts) {
+      expect(String(m.status())).toContain("NoError");
+      expect(report.pieces[name]).toBe(1);
+      expect(report.release[name].locked).toBe(false);
+    }
+    const solids = [...parts.map(([, m]) => m), cast];
+    for (let a = 0; a < solids.length; a++)
+      for (let b = a + 1; b < solids.length; b++) expect(solids[a].intersect(solids[b]).volume()).toBeLessThan(1);
+    const c = cast.boundingBox();
+    const e = envelope.boundingBox();
+    const block = M.Manifold.cube([e.max[0] - e.min[0], e.max[1] - e.min[1], c.max[2] - c.min[2]]).translate(e.min[0], e.min[1], c.min[2]);
+    const filled = M.Manifold.union(solids).intersect(block);
+    const voids = block.volume() - filled.volume();
+    expect(voids).toBeGreaterThan(0);
+    expect(voids).toBeLessThan(0.01 * block.volume());
+    expect(e.min[2]).toBeCloseTo(c.min[2] - BOX.lift, 6);
+  }, 120_000);
+
+  it("hangs a dome tweeter's pocket puck from the bridge and vents the step", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const d = await boxDesign(/^Dome tweeter/, 20);
+    const { parts, report } = buildMould(M, d);
+    expect(report.box.puck).toBe(true);
+    for (const r of Object.values(report.release) as any[]) expect(r.locked).toBe(false);
+    expect(report.pour.vents).toBeGreaterThan(4);
+    const bridge = parts.find(([n]) => n === "bridge")![1].boundingBox();
+    const tw = d.print.tweeter;
+    expect(bridge.max[0] - bridge.min[0]).toBeGreaterThanOrEqual(tw.faceplate_diameter + 2 * tw.clearance - 0.5);
+    const flat = buildMould(M, await boxDesign(/^Dome tweeter/)).report;
+    expect(flat.pour.vents).toBeGreaterThan(0);
+    expect(flat.pour.vents).toBeLessThan(report.pour.vents);
+  }, 120_000);
+
+  it("downloads the open-top kit", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { unzipSync } = await import("fflate");
+    const design = await boxDesign(/^Dome tweeter/, 20);
+    const r = await POST(req("/api/export/stl?split=mould", { method: "POST", body: JSON.stringify(design) }));
+    expect(r.status).toBe(200);
+    const stem = r.headers.get("content-disposition")!.match(/filename="(.+)-tpu-mould\.zip"/)![1];
+    const report = JSON.parse(r.headers.get("x-print-report")!);
+    const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(BOX_PARTS.map((n) => `${stem}-mould-${n}.stl`).concat(`${stem}-mould-README.txt`).sort());
+    for (const n of BOX_PARTS) {
+      expect(report.parts[n].valid).toBe(true);
+      expect(report.parts[n].fits_bed).toBe(true);
+    }
+    const text = new TextDecoder().decode(files[`${stem}-mould-README.txt`]);
+    expect(text).toMatch(/Open-top/);
+    expect(text).toMatch(/puck/);
+  }, 120_000);
+});

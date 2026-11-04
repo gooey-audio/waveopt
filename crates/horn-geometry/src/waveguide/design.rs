@@ -396,6 +396,15 @@ pub struct Base {
     pub height: f64,
     /// Box corner radius, seen from the front (mm).
     pub corner_radius: f64,
+    /// Box front step: a flange `step_width` × `step_height` wide and
+    /// `step_depth` deep at the front of the block, centred on it, that
+    /// drops into a baffle pocket while the block behind it passes through
+    /// the cutout (mm, `step_width` 0 = no step, `step_height` 0 = the
+    /// side overhang all round).
+    pub step_width: f64,
+    pub step_height: f64,
+    pub step_depth: f64,
+    pub step_corner_radius: f64,
     pub stand: Stand,
     pub bracket: Bracket,
 }
@@ -701,6 +710,10 @@ impl Default for Base {
             leg_spacing: 0.0,
             height: 0.0,
             corner_radius: 3.0,
+            step_width: 0.0,
+            step_height: 0.0,
+            step_depth: 0.0,
+            step_corner_radius: 3.0,
             stand: Stand::default(),
             bracket: Bracket::default(),
         }
@@ -911,6 +924,10 @@ impl WaveguideDesign {
             ("print.base.leg_spacing", b.leg_spacing),
             ("print.base.height", b.height),
             ("print.base.corner_radius", b.corner_radius),
+            ("print.base.step_width", b.step_width),
+            ("print.base.step_height", b.step_height),
+            ("print.base.step_depth", b.step_depth),
+            ("print.base.step_corner_radius", b.step_corner_radius),
         ] {
             if !(v.is_finite() && v >= 0.0) {
                 errs.push(format!("{name} must be >= 0"));
@@ -922,6 +939,15 @@ impl WaveguideDesign {
             let crate::waveguide::shapes::Outline::RoundedRect { cy, hw, hh, .. } = o else { unreachable!() };
             if hw < rw + 2.0 || cy + hh < rh + 2.0 || hh - cy < rh + 2.0 {
                 errs.push("the box must be at least 2 mm larger than the mouth all round (print.base.width / height)".into());
+            }
+            if let Some((s, _)) = crate::waveguide::shapes::box_step(self) {
+                let crate::waveguide::shapes::Outline::RoundedRect { hw: sw, hh: sh, .. } = s else { unreachable!() };
+                if sw < hw + 1.0 || sh < hh + 1.0 {
+                    errs.push("the box step must be at least 1 mm larger than the box all round (print.base.step_width / step_height)".into());
+                }
+                if !(b.step_depth > 0.0 && b.step_depth < self.depth) {
+                    errs.push("print.base.step_depth must be within (0, depth)".into());
+                }
             }
         }
         if b.kind.separate() {

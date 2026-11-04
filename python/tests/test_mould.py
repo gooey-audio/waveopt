@@ -241,3 +241,99 @@ def test_rolled_lip_with_a_stand_exports_the_body_mould_and_the_stand_cup():
     assert "widest point" in text and "Cradle stand mould" in text
     assert all(p["valid"] for p in rep["parts"].values())
     assert not any(r["locked"] for r in rep["release"].values())
+
+
+BOX_PARTS = ["core", "bridge"] + [f"quad-{i}" for i in range(1, 5)]
+
+
+def _box_design(prefix: str, step: float = 0.0) -> dict:
+    """A preset carved into a box, with a front step `step` mm wider all round."""
+    import copy
+
+    d = copy.deepcopy(_preset(prefix))
+    base = d["print"]["base"]
+    base["kind"] = "box"
+    d["faceplate"]["style"] = "flange"
+    if step:
+        w, h = geometry.check(d)["plate_size_mm"]
+        base.update(step_width=w + 2 * step, step_height=h + 2 * step, step_depth=6.0, step_corner_radius=8.0)
+    return d
+
+
+def _down_faces_mm2(m) -> float:
+    """Area facing straight down above the bed (needs support)."""
+    import numpy as np
+
+    mesh = m.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3]
+    t = np.asarray(mesh.tri_verts)
+    a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+    cross = np.cross(b - a, c - a)
+    length = np.linalg.norm(cross, axis=1)
+    nz = np.divide(cross[:, 2], length, out=np.zeros(len(t)), where=length > 1e-12)
+    above = (a[:, 2] + b[:, 2] + c[:, 2]) / 3 > 0.5
+    return float(0.5 * length[above & (nz < -0.999)].sum())
+
+
+@pytest.mark.parametrize("split", [2, 4])
+def test_box_takes_the_open_top_mould(split):
+    # A box is a prism: four wall quadrants and a core on a board, a bridge on
+    # top, whatever split was asked for. Walls, core and cast fill the block
+    # up to the fill line less only bolt holes, keys, vents and the groove.
+    built = mould.build_mould(_box_design("Biradial · box"), split=split)
+    parts, cast, rep = built["parts"], built["cast"], built["report"]
+    assert [n for n, _ in parts] == BOX_PARTS
+    assert rep["split"] == "box" and not rep["box"]["puck"]
+    for name, m in parts:
+        assert "NoError" in str(m.status()), name
+        assert rep["pieces"][name] == 1, name
+        assert not rep["release"][name]["locked"], name
+    solids = [m for _, m in parts] + [cast]
+    for i, a in enumerate(solids):
+        for b in solids[i + 1 :]:
+            assert (a ^ b).volume() < 1
+    lo, hi = mould._bbox(cast)
+    elo, ehi = mould._bbox(built["envelope"])
+    block = mould._box(elo[0], ehi[0], elo[1], ehi[1], lo[2], hi[2])
+    filled = mould._union(solids) ^ block
+    assert 0 < block.volume() - filled.volume() < 0.01 * block.volume()
+    # The bridge and core stems reach above the fill line, the walls by `lift`.
+    assert abs(elo[2] - (lo[2] - mould.BOX["lift"])) < 1e-6
+    assert rep["pour"]["fill_height_mm"] == pytest.approx(hi[2] - lo[2])
+
+
+def test_stepped_dome_box_hangs_the_pocket_puck_from_the_bridge():
+    # A dome tweeter's pocket locks a one-piece core (see above); in a box mould
+    # the puck rides on the bridge, so everything comes straight off. The
+    # step's back is a flat ceiling under the walls: it gets vents.
+    import copy
+
+    d = _box_design("Dome tweeter", step=20.0)
+    built = mould.build_mould(d)
+    rep = built["report"]
+    assert rep["box"]["puck"]
+    assert not any(r["locked"] for r in rep["release"].values()), rep["release"]
+    assert rep["pour"]["vents"] > 4
+    names = dict(built["parts"])
+    tw = d["print"]["tweeter"]
+    r_pocket = (tw["faceplate_diameter"] + 2 * tw["clearance"]) / 2
+    blo, bhi = mould._bbox(names["bridge"])
+    assert bhi[0] - blo[0] >= 2 * r_pocket - 0.5
+    # Without the step only the pocket ceiling, under the puck, is vented.
+    flat = mould.build_mould(_box_design("Dome tweeter"))["report"]
+    assert 0 < flat["pour"]["vents"] < rep["pour"]["vents"]
+    assert flat["pour"]["ceiling_area_cm2"] < rep["pour"]["ceiling_area_cm2"]
+    assert copy.deepcopy(d) == d
+
+
+def test_export_box_mould_zip_prints_without_supports():
+    d = _box_design("Dome tweeter", step=20.0)
+    data, rep = mould.export_mould(d, stem="b")
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        assert sorted(zf.namelist()) == sorted([f"b-mould-{n}.stl" for n in BOX_PARTS] + ["b-mould-README.txt"])
+        text = zf.read("b-mould-README.txt").decode()
+    assert "Open-top" in text and "fill line" in text and "puck" in text
+    built = mould.build_mould(d)
+    for name, m in built["parts"]:
+        assert rep["parts"][name]["valid"] and rep["parts"][name]["fits_bed"], name
+        assert _down_faces_mm2(mould._print_pose(name, m, built["seam"])) < 500, name
