@@ -9,6 +9,7 @@ import { beamwidth, meshDelta, normalize, type FreqRow } from "./bem/convergence
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
 import { fmtArea, fmtDist, fmtLen, fmtSize, onUnitsChange } from "./units";
+import { AcousticFieldCard } from "./acoustic_field";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
 
@@ -20,6 +21,7 @@ interface RunState {
   meshSummary: any | null;
   tier: string;
   meshScale: number;
+  browser?: boolean;
 }
 
 const emptyRun = (design: Design | null = null, tier = "quick", meshScale = 1): RunState => ({ rows: [], analysis: null, angles: [], design, meshSummary: null, tier, meshScale });
@@ -52,6 +54,7 @@ export class ResultsPanel {
   private el: HTMLElement;
   private getDesign: () => Design;
   private run: RunState = emptyRun();
+  private acousticField: AcousticFieldCard;
   private ref: { rows: FreqRow[]; analysis: any; name: string; mesh: string } | null = null;
   /** The latest finished run and the one before it, for the mesh-convergence card. */
   private lastDone: RunState | null = null;
@@ -100,6 +103,7 @@ export class ResultsPanel {
     this.el = el;
     this.getDesign = getDesign;
     this.applyDesign = applyDesign;
+    this.acousticField = new AcousticFieldCard(getDesign);
     this.build();
     onUnitsChange(() => {
       this.renderMeshResolution();
@@ -182,7 +186,7 @@ export class ResultsPanel {
     const [exCard, exb] = card("Suggest tweaks", "keeps rim & creases, nudges the profile");
     this.exploreBody = exb;
     this.renderExplore(null);
-    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, printCard);
+    this.el.append(runCard, this.acousticField.element, scoreCard, exCard, checksCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, printCard);
     this.renderListenNotes();
     this.renderAll();
   }
@@ -262,6 +266,7 @@ export class ResultsPanel {
 
   // ------------------------------------------------------------------ run
   designChanged() {
+    this.acousticField.designChanged();
     if (!this.autoChk.checked) return;
     clearTimeout(this.autoTimer);
     this.autoTimer = window.setTimeout(() => this.submit("quick"), 1500);
@@ -278,6 +283,7 @@ export class ResultsPanel {
     this.stop?.();
     this.stop = null;
     this.run = emptyRun(design, tier ?? this.tierSel.value, scale);
+    this.run.browser = this.isBrowser();
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
@@ -345,6 +351,10 @@ export class ResultsPanel {
         if (this.run.analysis && this.run !== this.lastDone) {
           this.prevRun = this.lastDone;
           this.lastDone = this.run;
+          this.acousticField.setRun(this.run.browser && this.run.design && !this.run.design.reference ? {
+            design: this.run.design, tier: this.run.tier, meshScale: this.run.meshScale,
+            frequencies: this.run.rows.map((r) => r.freq).sort((a, b) => a - b),
+          } : null);
           this.renderConvergence();
         }
         break;

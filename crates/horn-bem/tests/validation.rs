@@ -512,3 +512,84 @@ fn burton_miller_suppresses_fictitious_resonance_on_cylinder() {
     assert!(sb < 1e-3, "Burton–Miller impedance not smooth: {sb}");
     assert!(sc > 10.0 * sb, "expected a CBIE resonance in the scan");
 }
+
+/// Animation requests append slice points and request the existing constant
+/// element pressure. Neither option may change the microphone solution.
+#[test]
+fn animation_slice_complex_pressure_and_outgoing_phase() {
+    let mesh = icosphere(A, 6, 1);
+    let microphones = vec![[0.0, 0.0, 2.0], [2.0, 0.0, 0.0]];
+    let base_problem = Problem {
+        mesh,
+        velocities: unit_velocity(1),
+        element_velocities: None,
+        observation_points: microphones.clone(),
+    };
+    let base = PreparedProblem::new(base_problem.clone(), SolveOptions::default()).unwrap();
+    let mut field_problem = base_problem;
+    // Horizontal and vertical slices, including a radial pair to check travel.
+    let mut slices = vec![[0.0, 0.0, 0.3], [0.0, 0.0, 0.32]];
+    for axis in [0, 1] {
+        for transverse in [-0.2, 0.0, 0.2] {
+            for z in [0.2, 0.4] {
+                let mut point = [0.0, 0.0, z];
+                point[axis] = transverse;
+                slices.push(point);
+            }
+        }
+    }
+    field_problem.observation_points.extend(slices.clone());
+    let prepared = PreparedProblem::new(
+        field_problem,
+        SolveOptions {
+            compute_surface_pressure: true,
+            ..Default::default()
+        },
+    )
+    .unwrap();
+    for f in [400.0, 1000.0] {
+        let ordinary = solve_frequency(&base, f).unwrap();
+        let field = solve_frequency(&prepared, f).unwrap();
+        assert_eq!(
+            field.surface_pressure.as_ref().unwrap().len(),
+            prepared.num_unknowns()
+        );
+        for (a, b) in ordinary
+            .pressure_at_points
+            .iter()
+            .zip(&field.pressure_at_points)
+        {
+            assert!(
+                (*a - *b).norm() < 1e-10,
+                "visualization changed microphones"
+            );
+        }
+        for (x, p) in slices
+            .iter()
+            .zip(&field.pressure_at_points[microphones.len()..])
+        {
+            let r = x.iter().map(|v| v * v).sum::<f64>().sqrt();
+            let exact = pulsating_sphere_pressure(
+                A,
+                r,
+                field.wavenumber,
+                RHO,
+                C0,
+                Complex64::new(1.0, 0.0),
+            );
+            assert!(
+                (*p - exact).norm() / exact.norm() < 0.04,
+                "complex slice pressure differs from analytic sphere"
+            );
+        }
+        let p0 = field.pressure_at_points[microphones.len()];
+        let p1 = field.pressure_at_points[microphones.len() + 1];
+        let phase_step = field.wavenumber * 0.02;
+        // With exp(+iωt), an outgoing wave loses spatial phase. Advancing
+        // time by k Δr makes the next, more distant point reach the crest.
+        assert!(((p1 / p0).arg() + phase_step).abs() < 0.02);
+        let crest_phase = -p0.arg();
+        let at_crest = (p1 * Complex64::from_polar(1.0, crest_phase + phase_step)).re / p1.norm();
+        assert!(at_crest > 0.999);
+    }
+}

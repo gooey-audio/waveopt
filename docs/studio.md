@@ -246,6 +246,55 @@ A finer mesh is not proof of convergence. Run the same design twice at different
 
 Measured times are in `docs/benchmarks.md`.
 
+### Acoustic field
+
+Complete a parametric waveguide simulation using **horn-bem · this browser**, then
+click **Prepare animation** in the Acoustic field card. A dedicated sweep repeats
+the analyzed design's solve at its exact mesh tier, mesh scale and frequencies,
+requesting complex pressure on every solver triangle and on both central air slices.
+Ordinary simulations and Suggest tweaks keep their existing workload and cache.
+Preparation reports progress and can be cancelled or retried without losing the
+existing analysis. Only the current prepared field is retained in memory.
+
+The view starts paused, at the solved frequency nearest 1 kHz, with surface pressure
+and the horizontal XZ slice. Choose Surface, Slice or Both; switch to the vertical
+YZ slice; use Cutaway to expose the interior. Drag to orbit, scroll to zoom, and
+Expand for a larger view. The frequency slider snaps to solved frequencies; arrow
+keys step one frequency, Shift steps five, and Home/End jump to the available ends.
+
+**Pressure level** shows static magnitude contours in the application's dB convention,
+`20 log10(|P| / 20 µPa)`, over a 36 dB window. **Oscillating pressure** shows
+`Re(P exp(iφ)) = Re(P) cos φ − Im(P) sin φ` in blue–white–red, consistent with the
+solver's `exp(+iωt)` convention. Play advances one phase cycle every two seconds:
+this is a slowed visualization of a steady harmonic solution. The mesh is stationary.
+Surface and both slices share a pressure scale, selected for the current frequency
+or the whole sweep. The scale stays fixed as phase changes. Source pressure can be
+much larger than radiated pressure, so distant wavefronts can look pale on this
+shared linear scale.
+
+Slice bounds follow the symmetry-expanded body, with 25% of its largest dimension
+as padding and at least one largest dimension forward of the mouth. In the solver
+frame, coordinates are metres and the mouth is z = 0. The grid targets eight samples
+per shortest wavelength, capped at 256 samples per axis; frequencies above its
+sampling limit are listed as disabled and cannot be selected. Solid interiors and
+boundary samples are masked, and cells intersected by a wall are removed to prevent
+interpolation across thin solids. Surface colors remain constant per solver triangle.
+
+Frequency changes upload prepared pressure data; phase playback changes a shader
+uniform, with no additional acoustic solve. Hidden and paused views stop drawing,
+and replaced WebGL resources are disposed. The card labels the analyzed design,
+retains mesh-resolution warnings, and reports when current geometry or the selected
+simulation has changed. Cabinets, server backends, imported/reference horns,
+transients, volume rendering and animation export are outside this view's scope.
+
+Validation: `cd web && npm run wasm && npm test && npm run build`, plus
+`cargo test -p horn-bem --release`. For real browser preparation and playback,
+start `npm run preview -- --port 4174` and run
+`node tests/acoustic_browser_smoke.mjs http://127.0.0.1:4174/studio.html` from `web/`;
+add `--full` for Full. The script uses Chrome's Metal backend on macOS; set
+`CHROME` to another Chrome binary or `ANGLE=swiftshader` for software rendering
+(which may exceed the 100 ms interaction target). Screenshots go into `.context/`.
+
 ## "Will it sound decent?" — the score
 
 `python/waveopt_studio/metrics.py` computes everything from the H/V polars:

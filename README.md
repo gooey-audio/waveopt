@@ -26,6 +26,12 @@ Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cab
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
+After a waveguide simulation with **horn-bem · this browser**, use **Acoustic field →
+Prepare animation** to prepare surface pressure and horizontal/vertical air slices
+for the complete analyzed sweep. Scrub solved frequencies or play a slowed harmonic
+phase cycle; preparation is separate from ordinary simulations. See
+[Acoustic field](docs/studio.md#acoustic-field) for controls and sampling limits.
+
 **Search findings** (`/findings` on the hosted build) lists every waveguide search with the constraints it was
 given and what limited it, and keeps a library of every simulated design with a small 3D thumbnail. Each search
 shows the coverage-versus-score trade-off and the shortlisted castings, with one click into the modeller.

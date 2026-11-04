@@ -129,18 +129,25 @@ export function arcPoints(distance: number, step: number): number[][] {
 }
 
 /** horn-bem JSON problem for a waveguide body: mm → m, mouth plane at z = 0, throat (tag 2) driven at 1 m/s. */
-export function bemProblem(bem: BemBody, step: number, distance = ARC_DISTANCE_M): string {
-  const d = bem.depth / 1000;
+export function solverVertices(bem: BemBody): number[][] {
+  return bem.mesh.vertices.map((v) => [v[0] * 1e-3, v[1] * 1e-3, v[2] * 1e-3 - bem.depth / 1000]);
+}
+
+export interface VisualizationRequest {
+  observationPoints: number[][];
+}
+
+export function bemProblem(bem: BemBody, step: number, distance = ARC_DISTANCE_M, visualization?: VisualizationRequest): string {
   const sym = { off: "Off", x: "X", xy: "XY" }[bem.mesh.symmetry];
   return JSON.stringify({
     mesh: {
-      vertices: bem.mesh.vertices.map((v) => [v[0] * 1e-3, v[1] * 1e-3, v[2] * 1e-3 - d]),
+      vertices: solverVertices(bem),
       triangles: bem.mesh.triangles,
       tags: bem.mesh.tags,
     },
     velocities: { [SOURCE_TAG]: [SOURCE_VELOCITY, 0] },
-    observation_points: arcPoints(distance, step),
-    options: { symmetry: sym, precision: PRECISION },
+    observation_points: [...arcPoints(distance, step), ...(visualization?.observationPoints ?? [])],
+    options: { symmetry: sym, precision: PRECISION, ...(visualization ? { compute_surface_pressure: true } : {}) },
   });
 }
 
@@ -155,6 +162,7 @@ export interface SolvedFreq {
   splH: number[];
   splV: number[];
   z: Cx;
+  visualization?: { surface: Cx[]; points: Cx[] };
 }
 
 /** horn-bem per-frequency JSON → SPL rows and the throat (tag 2) impedance. */
@@ -168,6 +176,7 @@ export function parseResult(json: string, nArc: number): SolvedFreq {
     splH: p.slice(0, nArc).map(splOf),
     splV: p.slice(nArc, 2 * nArc).map(splOf),
     z,
+    ...(r.surface_pressure ? { visualization: { surface: r.surface_pressure, points: p.slice(2 * nArc) } } : {}),
   };
 }
 
