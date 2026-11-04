@@ -639,6 +639,10 @@ interface BoxFrame {
   rodMm: number;
   puck: boolean;
   coreKeys: number;
+  /** The body less the cast-in sockets. */
+  cast: Manifold;
+  holesCast: number;
+  drill: Hole[];
 }
 
 /** How far `m` reaches from the axis along the half-seam direction `d` at height z (0 if it does not). */
@@ -700,7 +704,7 @@ function coreKeySites(M: M3D, core: Manifold, rIn: number): Vec3[] {
  * beds too small for it whole; the bridge's puck (or stem) clamps their tops
  * down together.
  */
-function boxFrame(M: M3D, design: any, body: Manifold, split: MouldSplit = 2): BoxFrame {
+function boxFrame(M: M3D, design: any, body: Manifold, holes: Hole[], split: MouldSplit = 2): BoxFrame {
   const { wall, ear, flange, bolt, pocket, boltSpacing } = MOULD;
   const { lift, groove, barThickness: tb, pin, pinDepth: pd, fit } = BOX;
   const bb = body.boundingBox();
@@ -740,21 +744,30 @@ function boxFrame(M: M3D, design: any, body: Manifold, split: MouldSplit = 2): B
   let walls = walls0.subtract(grooveCut);
   for (const x of [walls0, grooveCut]) x.delete();
 
-  // Core and puck: the horn's inside, cut just into the bore where the
-  // tweeter pocket meets it (a cut on the pocket ceiling itself leaves a
-  // skin). Whichever reaches the rear face gets a stem up to the bridge.
-  const plug = unionAll(M, insideParts);
+  // Core and puck: the horn's inside (the biggest piece), cut just into the
+  // bore where a tweeter pocket meets it (a cut on the pocket ceiling itself
+  // leaves a skin). Anything else open on the rear face (a pegged tweeter's
+  // relief) joins the puck. The puck rides on the bridge on a stem; with no
+  // puck the core gets the stem.
+  insideParts.sort((a, b) => b.volume() - a.volume());
+  const allInside = M.Manifold.union(insideParts);
+  const [plug, ...extras] = insideParts;
   const dome = design?.print?.driver?.kind === "dome_tweeter";
+  const pegged = dome && design?.print?.tweeter?.seat === "pegs";
   const zCut = zRear + Number(design?.print?.tweeter?.pocket_depth ?? 0);
   let core: Manifold;
   let puck: Manifold | null = null;
-  if (dome && zCut > zRear + 0.1) {
+  if (dome && !pegged && zCut > zRear + 0.1) {
     [core, puck] = plug.splitByPlane([0, 0, 1], zCut + 0.05);
   } else core = plug.translate(0, 0, 0);
-  const bore = filled(M, plug.slice(zRear + 0.25));
+  if (extras.length) puck = unionAll(M, [...(puck ? [puck] : []), ...extras]);
+  const plugTop = filled(M, plug.slice(zRear + 0.25));
   plug.delete();
-  const stem = slab(bore, zTop - 0.01, zRear + 0.01);
-  bore.delete();
+  const face = filled(M, allInside.slice(zRear + 0.25));
+  allInside.delete();
+  const stem = slab(face, zTop - 0.01, zRear + 0.01);
+  face.delete();
+  const stemCopy = stem.translate(0, 0, 0);
 
   // Bridge: a bar along y over the axis, resting on the wall tops with two
   // pins at each end in sockets (holes from the bed when the walls print).
@@ -768,18 +781,73 @@ function boxFrame(M: M3D, design: any, body: Manifold, split: MouldSplit = 2): B
   const barPins = pinSites.map(([x, y]) => rod(M, "z", [x, y, zTop - 0.01], pd, pin));
   const sockets = pinSites.map(([x, y]) => rod(M, "z", [x, y, zTop - 1], pd + fit + 1, pin + 2 * fit));
   let bridge: Manifold;
-  if (puck) bridge = unionAll(M, [bar, ...barPins, puck, stem]);
-  else {
+  if (puck) {
+    const joined = unionAll(M, [bar, ...barPins, puck, stem]);
+    bridge = joined.subtract(core); // the stem bears on the core's top, not into it
+    joined.delete();
+  } else {
     bridge = unionAll(M, [bar, ...barPins]);
     stem.delete();
-    const bore2 = filled(M, core.slice(zRear + 0.25));
-    const coreStem = slab(bore2, zTop, zRear + 0.01);
-    bore2.delete();
+    const coreStem = slab(plugTop, zTop, zRear + 0.01);
     const withStem = core.add(coreStem);
     for (const x of [core, coreStem]) x.delete();
     core = withStem;
   }
+  plugTop.delete();
   rear.delete();
+
+  // Holes that open on the rear face under the bridge (a pegged tweeter's
+  // sockets) are cast in: pins hang from the bridge down into them. The rest
+  // are drilled after casting.
+  const underParts = [box(M, -hw, hw, -Yb, Yb, zTop - 1, zTop + 0.5), stemCopy, bridge.translate(0, 0, 0)];
+  const under = unionAll(M, underParts);
+  const capBox = box(M, -1e4, 1e4, -1e4, 1e4, zTop - 0.01, zRear);
+  const pinCols: Manifold[] = [];
+  const socks: Manifold[] = [];
+  const drill: Hole[] = [];
+  for (const h of holes) {
+    const hs = holeSolid(M, h);
+    const sock = hs.intersect(body);
+    hs.delete();
+    if (sock.isEmpty()) {
+      sock.delete();
+      continue;
+    }
+    const col = rod(M, "z", [h.center[0], h.center[1], zTop - 0.01], sock.boundingBox().max[2] - zTop + 0.01, h.diameter);
+    const inBody = col.intersect(body);
+    const top = col.intersect(capBox);
+    const held = top.intersect(under);
+    const ok = Math.abs(inBody.volume() - sock.volume()) < 0.5 && Math.abs(held.volume() - top.volume()) < 0.5;
+    for (const x of [inBody, top, held]) x.delete();
+    if (ok) {
+      pinCols.push(col);
+      socks.push(sock);
+    } else {
+      col.delete();
+      sock.delete();
+      drill.push(h);
+    }
+  }
+  for (const x of [under, capBox]) x.delete();
+  const holesCast = pinCols.length;
+  if (pinCols.length) {
+    const cols = unionAll(M, pinCols);
+    const b = bridge.add(cols);
+    for (const x of [bridge, cols]) x.delete();
+    bridge = b;
+  }
+  let cast: Manifold;
+  if (socks.length) {
+    const all = unionAll(M, socks);
+    cast = body.subtract(all);
+    all.delete();
+  } else cast = body.translate(0, 0, 0);
+  {
+    // The stem's overlap onto the ring round the throat.
+    const b = bridge.subtract(cast);
+    bridge.delete();
+    bridge = b;
+  }
 
   // Clamp bolts across both wall seams, and the rod down the axis.
   const [xBolt, yBolt] = [Xb + ear / 2, Yb + ear / 2];
@@ -853,14 +921,18 @@ function boxFrame(M: M3D, design: any, body: Manifold, split: MouldSplit = 2): B
     rodMm: zFront - zTop + tb,
     puck: !!puck,
     coreKeys: keySites.length,
+    cast,
+    holesCast,
+    drill,
   };
 }
 
 function buildBoxMould(M: M3D, design: any, body: Manifold, info: ReturnType<typeof buildBody>["info"], split: MouldSplit): MouldResult {
   const bb = body.boundingBox();
   const [zRear, zFront] = [bb.min[2], bb.max[2]];
-  const frame = boxFrame(M, design, body, split);
-  const cast = body;
+  const frame = boxFrame(M, design, body, info.holes ?? [], split);
+  body.delete();
+  const cast = frame.cast;
   const parts = frame.parts;
   const release = quadRelease(parts.filter(([n]) => n !== "bridge"), cast);
   const bridge = parts.find(([n]) => n === "bridge")![1];
@@ -894,8 +966,8 @@ function buildBoxMould(M: M3D, design: any, body: Manifold, info: ReturnType<typ
       core_split: split === 4 ? 4 : 1,
       board_mm: [bb.max[0] - bb.min[0] + 2 * wall + 2 * ear + 40, bb.max[1] - bb.min[1] + 2 * wall + 2 * ear + 40],
     },
-    holes_cast: 0,
-    holes_drill: (info.holes ?? []).map((h) => ({ kind: (h as any).kind, center: h.center, diameter: h.diameter, from_z: h.z0, to_z: h.z1 })),
+    holes_cast: frame.holesCast,
+    holes_drill: frame.drill.map((h) => ({ kind: (h as any).kind, center: h.center, diameter: h.diameter, from_z: h.z0, to_z: h.z1 })),
     pour: { ...pourLoads(cast, zRear), fill_height_mm: zFront - zRear, vents: frame.vents, vent_diameter_mm: MOULD.vent },
   };
   if (split === 4) report.keys = { core: frame.coreKeys, radius_mm: MOULD.key, fit_mm: MOULD.keyFit };
@@ -1220,6 +1292,8 @@ function boxReadme(stem: string, rep: Record<string, any>): string {
       ? [`${pour.vents} × Ø${pour.vent_diameter_mm} mm vents run up through the walls from the step's back: liquid showing in them means it is full. Snap the sprues off the cast.`]
       : []),
     `Uplift at full fill (concrete): ${f(pour.uplift_N, 1)} N; the rod and bridge carry it.`,
+    ...(rep.holes_cast ? [`Holes cast in by pins on the bridge: ${rep.holes_cast}.`] : []),
+    ...((rep.notes ?? []) as string[]).filter((n) => n.startsWith("Pegged tweeter")),
     ...locked.map((n) => `Undercut: ${n} does not come straight off (${f(rep.release[n].undercut_cm3_per_mm, 2)} cm³ in the way per mm of pull).`),
     ...(locked.length ? [] : ["Release check: every part comes straight off."]),
     ...(drill.length

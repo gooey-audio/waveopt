@@ -368,3 +368,35 @@ def test_box_core_quarters_key_back_into_the_whole_core(prefix, step):
     assert (core - joined).volume() < sockets + 1
     for name in ("bridge", "quad-1"):
         assert abs(dict(whole["parts"])[name].volume() - dict(quart["parts"])[name].volume()) < 1e-6
+
+
+def _pegged(d: dict) -> dict:
+    """The 004 Soma Sonus seat: bare tweeter epoxied on, pegs in its old faceplate holes."""
+    d["throat"]["diameter"] = 33.0
+    d["print"]["tweeter"].update(
+        seat="pegs", land=0.5, lip_height=0.5, lip_diameter=38.1, relief_diameter=76.0, dome_diameter=33.0,
+        screw_count=4, screw_circle=52.7, screw_diameter=4.3, screw_depth=5.0, screw_angle_deg=0.0,
+    )
+    return d
+
+
+@pytest.mark.parametrize("split", [2, 4])
+def test_box_mould_casts_a_pegged_tweeter_seat(split):
+    # A pegged tweeter's relief and peg sockets open on the rear face (the
+    # free surface): the bridge carries the relief puck and pins that cast
+    # the sockets in, so nothing is drilled and every part comes straight off.
+    d = _pegged(_box_design("Dome tweeter", step=20.0))
+    built = mould.build_mould(d, split=split)
+    rep, cast = built["report"], built["cast"]
+    assert rep["holes_cast"] == 4 and rep["holes_drill"] == []
+    assert not any(r["locked"] for r in rep["release"].values()), rep["release"]
+    solids = [m for _, m in built["parts"]] + [cast]
+    for i, a in enumerate(solids):
+        for b in solids[i + 1 :]:
+            assert (a ^ b).volume() < 1
+    # The cast is the body less exactly the four sockets.
+    from waveopt_studio.export import build_body
+
+    body, _ = build_body(d, "preview")
+    socket = 3.14159 * (4.3 / 2) ** 2 * 5.0
+    assert abs(body.volume() - cast.volume() - 4 * socket) < 0.05 * 4 * socket

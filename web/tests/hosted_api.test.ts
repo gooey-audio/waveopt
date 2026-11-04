@@ -749,6 +749,25 @@ duringExport("TPU box mould", () => {
     expect(core.subtract(joined).volume()).toBeLessThan(sockets + 1);
   }, 120_000);
 
+  it.each([2, 4] as const)("casts a pegged tweeter seat from the bridge (split %i)", async (split) => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const d = await boxDesign(/^Dome tweeter/, 20);
+    d.throat.diameter = 33;
+    Object.assign(d.print.tweeter, {
+      seat: "pegs", land: 0.5, lip_height: 0.5, lip_diameter: 38.1, relief_diameter: 76, dome_diameter: 33,
+      screw_count: 4, screw_circle: 52.7, screw_diameter: 4.3, screw_depth: 5, screw_angle_deg: 0,
+    });
+    const { parts, cast, report } = buildMould(M, d, undefined, split);
+    expect(report.holes_cast).toBe(4);
+    expect(report.holes_drill).toEqual([]);
+    for (const r of Object.values(report.release) as any[]) expect(r.locked).toBe(false);
+    const solids = [...parts.map(([, m]) => m), cast];
+    for (let a = 0; a < solids.length; a++)
+      for (let b = a + 1; b < solids.length; b++) expect(solids[a].intersect(solids[b]).volume()).toBeLessThan(1);
+  }, 120_000);
+
   it("downloads the open-top kit", async () => {
     const { POST } = await import("../../api/export/stl");
     const { unzipSync } = await import("fflate");

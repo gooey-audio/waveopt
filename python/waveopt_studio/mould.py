@@ -632,19 +632,25 @@ def _box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
     g = b["groove"]
     walls = walls - _slab(rear.offset(g, m3d.JoinType.Miter), z_rear - 0.5, z_rear + 0.5)
 
-    # Core and puck: the horn's inside, cut where the tweeter pocket meets the
-    # bore. Whichever reaches the rear face gets a stem up to the bridge.
-    plug = _union(inside)
+    # Core and puck: the horn's inside (the biggest piece), cut where a
+    # tweeter pocket meets the bore. Anything else open on the rear face (a
+    # pegged tweeter's relief) joins the puck. The puck rides on the bridge
+    # on a stem; with no puck the core gets the stem.
+    inside.sort(key=lambda c: -c.volume())
+    plug, extras = inside[0], inside[1:]
     drv = (design.get("print") or {}).get("driver") or {}
     tw = (design.get("print") or {}).get("tweeter") or {}
     dome = drv.get("kind") == "dome_tweeter"
+    pegged = dome and tw.get("seat") == "pegs"
     z_cut = z_rear + float(tw.get("pocket_depth") or 0.0)
-    if dome and z_cut > z_rear + 0.1:
+    if dome and not pegged and z_cut > z_rear + 0.1:
         # Just into the bore: a cut on the pocket ceiling itself leaves a skin.
         core, puck = plug.split_by_plane((0.0, 0.0, 1.0), z_cut + 0.05)
     else:
         core, puck = plug, None
-    stem = _slab(_filled(plug.slice(z_rear + 0.25)), z_top - 0.01, z_rear + 0.01)
+    if extras:
+        puck = _union(([puck] if puck is not None else []) + extras)
+    stem = _slab(_filled(_union(inside).slice(z_rear + 0.25)), z_top - 0.01, z_rear + 0.01)
 
     # Bridge: a bar along y over the axis, resting on the wall tops with two
     # pins at each end in sockets (holes from the bed when the walls print).
@@ -658,8 +664,32 @@ def _box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
     bar_keys = [_rod("z", (x, y, z_top - 0.01), pd, pin) for x, y in pin_sites]
     notches = [_rod("z", (x, y, z_top - 1), pd + fit + 1, pin + 2 * fit) for x, y in pin_sites]
     bridge = _union([bar, *bar_keys] + ([puck, stem] if puck is not None else []))
+    if puck is not None:
+        bridge = bridge - core  # the stem bears on the core's top, not into it
     if puck is None:
         core = core + _slab(_filled(plug.slice(z_rear + 0.25)), z_top, z_rear + 0.01)
+
+    # Holes that open on the rear face under the bridge (a pegged tweeter's
+    # sockets) are cast in: pins hang from the bridge down into them. The
+    # rest are drilled after casting.
+    from .export import _hole_solid
+
+    under = _union([_box(-hw, hw, -yb, yb, z_top - 1, z_top + 0.5), stem, bridge])
+    pins, drill = [], []
+    for h in pb["holes"]:
+        sock = _hole_solid(h) ^ body
+        if sock.is_empty():
+            continue
+        cx, cy = h["center"]
+        col = _rod("z", (cx, cy, z_top - 0.01), float(_bbox(sock)[1][2]) - z_top + 0.01, h["diameter"])
+        top = col ^ _box(-1e4, 1e4, -1e4, 1e4, z_top - 0.01, z_rear)
+        clear = abs((col ^ body).volume() - sock.volume()) < 0.5
+        held = abs((top ^ under).volume() - top.volume()) < 0.5
+        (pins if clear and held else drill).append((h, col, sock))
+    if pins:
+        bridge = bridge + _union([col for _, col, _ in pins])
+    cast = body - _union([sock for _, _, sock in pins]) if pins else body
+    bridge = bridge - cast  # the stem's overlap onto the ring round the throat
 
     # Clamp bolts across both wall seams, and the rod down the axis.
     x_bolt, y_bolt = xb + ear / 2, yb + ear / 2
@@ -702,6 +732,9 @@ def _box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
         "rod_mm": z_front - z_top + tb,
         "puck": puck is not None,
         "core_keys": len(key_sites),
+        "cast": cast,
+        "holes_cast": len(pins),
+        "holes_drill": [h for h, _, _ in drill],
     }
 
 
@@ -709,7 +742,7 @@ def _build_box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])
     frame = _box_mould(design, body, pb, split)
-    parts, cast = frame["parts"], body
+    parts, cast = frame["parts"], frame["cast"]
     release = _quad_release([p for p in parts if p[0] != "bridge"], cast)
     bridge = dict(parts)["bridge"]
     at1, at5 = _overlap(bridge, cast, (0.0, 0.0, -1.0), 1.0), _overlap(bridge, cast, (0.0, 0.0, -1.0), 5.0)
@@ -734,10 +767,10 @@ def _build_box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
             "rod": {"count": 1, "length_mm": frame["rod_mm"], "suggest": f"M5 threaded rod, {frame['rod_mm'] + 30:.0f} mm + board thickness, 2 nuts + 2 washers"},
         },
         "box": {"lift_mm": BOX["lift"], "puck": frame["puck"], "core_split": 4 if split == 4 else 1, "board_mm": [float(hi[0] - lo[0]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40, float(hi[1] - lo[1]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40]},
-        "holes_cast": 0,
+        "holes_cast": frame["holes_cast"],
         "holes_drill": [
             {"kind": h.get("kind"), "center": h["center"], "diameter": h["diameter"], "from_z": h["z0"], "to_z": h["z1"]}
-            for h in pb["holes"]
+            for h in frame["holes_drill"]
         ],
         "pour": {**_pour_loads(cast, z_rear), "fill_height_mm": z_front - z_rear, "vents": frame["vents"], "vent_diameter_mm": MOULD["vent"]},
     })
@@ -941,6 +974,9 @@ def _box_readme(stem: str, rep: dict) -> str:
             "liquid showing in them means it is full. Snap the sprues off the cast."
         )
     lines.append(f"Uplift at full fill (concrete): {pour['uplift_N']:.1f} N; the rod and bridge carry it.")
+    if rep.get("holes_cast"):
+        lines.append(f"Holes cast in by pins on the bridge: {rep['holes_cast']}.")
+    lines += [n for n in rep.get("notes") or [] if n.startswith("Pegged tweeter")]
     for n in locked:
         lines.append(f"Undercut: {n} does not come straight off ({rep['release'][n]['undercut_cm3_per_mm']:.2f} cm³ in the way per mm of pull).")
     if not locked:

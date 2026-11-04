@@ -161,6 +161,11 @@ simpler mould. The Export dialog calls it **TPU mould – open box**.
 - **Front step.** Set Front step width/height/depth to add a flange that
   drops into a baffle pocket while the block passes the cutout. The step's
   back is a flat ceiling under the walls, so vents run up from it.
+- **Pegged tweeter** (Tweeter seat: *Bare, pegged and glued*, the Soma
+  Sonus method). The ring round the throat, the shallow relief outside it and
+  the peg sockets all open on the free surface. The bridge carries the
+  relief and pins that cast the sockets, so nothing is drilled. Epoxy pegs
+  into the sockets, then epoxy the bare tweeter on.
 - **Dome tweeter.** The tweeter pocket is wider than the bore, so its puck
   hangs from the bridge rather than the core. That keeps every part
   releasing straight off.
