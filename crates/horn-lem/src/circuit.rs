@@ -9,7 +9,7 @@
 
 use std::f64::consts::PI;
 
-use horn_geometry::enclosure::design::{BoxType, EnclosureDesign, PortShape, Space};
+use horn_geometry::enclosure::design::{BoxType, DriverFilter, EnclosureDesign, Polarity, PortShape, Space};
 use num_complex::Complex64;
 use serde::Serialize;
 
@@ -95,7 +95,15 @@ pub struct Point {
 
 impl Network {
     pub fn new(d: &EnclosureDesign, load: Load) -> Result<(Self, Vec<String>), String> {
-        let (drv, mut notes) = DriverSi::from_driver(&d.driver)?;
+        // One driver until the N-driver network lands (enclosure search M2).
+        let slot = d.single_driver("the lumped model")?;
+        if slot.filter != DriverFilter::None {
+            return Err("the lumped model does not apply per-driver filters yet; set the filter to none".into());
+        }
+        let (drv, mut notes) = DriverSi::from_driver(&slot.driver)?;
+        if slot.polarity == Polarity::Inverted {
+            notes.push("inverted polarity on the only driver flips the absolute phase only; it is not applied".into());
+        }
         let b = &d.box_;
         let ws = 2.0 * PI * drv.fs;
         let vb_eff = (b.vb * 1e-3 * b.fill.factor()).max(0.0);

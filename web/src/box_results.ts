@@ -4,6 +4,7 @@
 import { api, followJob, type JobEvent } from "./api";
 import { featureNote, isServerAvailable } from "./server";
 import { fmtHz, lineChart, polarChart, type Series } from "./charts";
+import { slot0Driver, slotKey } from "./box_params";
 import type { LemResponse } from "./lem";
 import type { Design } from "./params";
 import { fmtArea, fmtDist, fmtLen, fmtVol } from "./units";
@@ -34,7 +35,7 @@ const fmt = (v: number | null | undefined, unit = "", digits = 1) => (v == null 
 /** Parts of the design the BEM radiation load depends on. */
 export function radiationKey(d: Design): string {
   const b = d.box;
-  return JSON.stringify([d.cabinet, d.driver?.sd, b.type, b.type === "vented" ? [b.port.count, b.port.shape, b.port.position] : null, b.type === "passive_radiator" ? [b.pr.count, b.pr.sp, b.port.position] : null, d.sim.distance]);
+  return JSON.stringify([d.cabinet, slotKey(d), b.type, b.type === "vented" ? [b.port.count, b.port.shape, b.port.position] : null, b.type === "passive_radiator" ? [b.pr.count, b.pr.sp, b.port.position] : null, d.sim.distance]);
 }
 
 interface BemRun {
@@ -332,7 +333,7 @@ export class BoxResultsPanel {
     });
     const xs: Series[] = [{ name: "Cone", color: C.s1, points: pts(f, r.excursion_mm) }];
     if (r.pr_excursion_mm) xs.push({ name: "Radiator", color: C.s2, points: pts(f, r.pr_excursion_mm) });
-    const hl = [{ y: d.driver.xmax, label: "Xmax" }];
+    const hl = [{ y: slot0Driver(d)?.xmax ?? 0, label: "Xmax" }];
     if (r.pr_excursion_mm && d.box.pr?.xmax) hl.push({ y: d.box.pr.xmax, label: "PR Xmax" });
     lineChart(this.xBody, xs, { yLabel: `mm @ ${d.sim.voltage} V`, yUnit: " mm", yDigits: 2, xDomain: xd, hlines: hl, yDomain: [0, Math.max(...xs.flatMap((s) => s.points.map((p) => p[1])), ...hl.map((g) => g.y)) * 1.1] });
     this.vCard.hidden = !r.port_velocity_ms;

@@ -46,12 +46,26 @@ def _rotation_to(n) -> np.ndarray:
     return np.eye(3) + vx + vx @ vx * (1.0 / (1.0 + c))
 
 
+def _slots(design: dict) -> list[dict]:
+    """Driver slots `{driver, x, y, ...}` of a design. `drivers` is the
+    source of truth; a design saved before driver slots has one, built
+    from the legacy `driver` and `cabinet.driver_x/y` (as horn-geometry's
+    serde upgrade does)."""
+    slots = design.get("drivers")
+    if isinstance(slots, list) and slots:
+        return slots
+    c = design.get("cabinet", {})
+    return [{"driver": design.get("driver", {}), "x": c.get("driver_x", 0.0), "y": c.get("driver_y", 0.0)}]
+
+
 def radiators(design: dict) -> list[dict]:
     """Radiators of a design in cabinet coordinates (mm): role, centre,
-    unit outward normal and shape (radius, or width/height for slots)."""
+    unit outward normal and shape (radius, or width/height for slots).
+    Parametric cabinets get one cone per driver slot, then the ports."""
     c = design.get("cabinet", {})
     b = design.get("box", {})
-    drv = design.get("driver", {})
+    slots = _slots(design)
+    drv = slots[0].get("driver", {})
     if c.get("source") == "upload":
         out = []
         for r in c.get("radiators", []):
@@ -66,7 +80,10 @@ def radiators(design: dict) -> list[dict]:
             out.append(rr)
         return out
     depth = float(c["depth"])
-    out = [{"role": "cone", "centre": [float(c.get("driver_x", 0.0)), float(c.get("driver_y", 0.0)), 0.0], "normal": [0.0, 0.0, 1.0], "radius": math.sqrt(drv["sd"] * 100.0 / math.pi)}]
+    out = [
+        {"role": "cone", "centre": [float(s.get("x", 0.0)), float(s.get("y", 0.0)), 0.0], "normal": [0.0, 0.0, 1.0], "radius": math.sqrt(s["driver"]["sd"] * 100.0 / math.pi)}
+        for s in slots
+    ]
     kind = b.get("type")
     port = b.get("port", {})
     rear = port.get("position") == "rear"

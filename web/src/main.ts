@@ -21,7 +21,7 @@ import init, {
 
 import { api } from "./api";
 import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
-import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
+import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
@@ -270,7 +270,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
   setField(design, field, v, path);
   if (kind() === "enclosure") {
     // Editing a datasheet value turns the driver into a custom one.
-    if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
+    if (path.startsWith("drivers.0.driver.") && path !== "drivers.0.driver.preset" && path !== "drivers.0.driver.use_lumped") design.drivers[0].driver.preset = null;
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
@@ -628,7 +628,7 @@ let boxMeshSeq = 0;
 async function renderBoxBem(json: string) {
   const seq = ++boxMeshSeq;
   const errBox = $("view-error");
-  const key = JSON.stringify([design.cabinet, design.driver.sd, design.box.type, design.box.port, design.box.pr]);
+  const key = JSON.stringify([design.cabinet, slotKey(design), design.box.type, design.box.port, design.box.pr]);
   if (!hasFeature("cabinet-bem")) {
     errBox.hidden = false;
     errBox.textContent = `Cabinet BEM mesh: ${featureNote("cabinet-bem")}. The Cabinet view and the lumped model work here.`;
@@ -990,7 +990,7 @@ async function main() {
     },
     viewer: () => viewer,
     toast,
-    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((design.driver.sd * 100) / Math.PI)),
+    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((slot0Driver(design)!.sd * 100) / Math.PI)),
   });
   profile = new ProfileEditor($("profile"), (path, v, fin) => {
     setPath(design, path, v);

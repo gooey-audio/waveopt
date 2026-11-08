@@ -19,7 +19,9 @@ fn driver(name: &str) -> Driver {
 
 /// A preset with its net volume and port length derived from the cabinet.
 fn base(name: &str, drv: &str, box_: BoxSpec, cabinet: Cabinet) -> EnclosureDesign {
-    let mut d = EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver: driver(drv), box_, cabinet, sim: SimSpec::default() };
+    let driver = driver(drv);
+    let slot = DriverSlot { driver: driver.clone(), x: cabinet.driver_x, y: cabinet.driver_y, ..DriverSlot::default() };
+    let mut d = EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver, drivers: vec![slot], wiring: Wiring::Parallel, box_, cabinet, sim: SimSpec::default() };
     d.sync();
     d
 }

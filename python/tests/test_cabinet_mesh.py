@@ -64,9 +64,38 @@ def test_tags_and_areas(name):
 
 def test_offset_driver_breaks_symmetry():
     d = preset("Closed 10 L")
-    d["cabinet"]["driver_x"] = 20.0
+    d["drivers"][0]["x"] = 20.0
     b = cabinet.bem_mesh(d, "lf-quick")
     assert b["mesh"]["symmetry"] == "off"
+
+
+def test_two_slot_stack_has_two_cone_recesses():
+    d = preset("Closed 10 L")
+    d["cabinet"]["height"] = 420.0
+    slot = d["drivers"][0]
+    d["drivers"] = [{**slot, "y": 70.0}, {**slot, "y": -70.0}]
+    d = geometry.enclosure_sync(d)
+    assert geometry.enclosure_check(d) == []
+    rads = cabinet.radiators(d)
+    assert [r["role"] for r in rads] == ["cone", "cone"]
+    assert [r["centre"][1] for r in rads] == [70.0, -70.0]
+    b = cabinet.bem_mesh(d, "lf-quick")
+    areas, _, _ = _areas(b)
+    sd = slot["driver"]["sd"] * 100.0  # mm² per cone
+    # Parametric cabinets keep one cone tag; it covers both recesses.
+    assert areas[10] == pytest.approx(2 * sd, rel=0.03)
+    cone = next(r for r in b["radiators"] if r["role"] == "cone")
+    assert cone["count"] == 2 and cone["area_m2"] * 1e6 == pytest.approx(areas[10])
+    assert b["mesh"]["symmetry"] == "x"
+    # Each recess floor is about one Sd: split the cone faces by height.
+    v = np.asarray(b["mesh"]["vertices"])
+    f = np.asarray(b["mesh"]["triangles"])
+    t = np.asarray(b["mesh"]["tags"])
+    a = 0.5 * np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) * 2.0
+    yc = v[f].mean(axis=1)[:, 1]
+    for upper in (True, False):
+        sel = (t == 10) & ((yc > 0) == upper)
+        assert a[sel].sum() == pytest.approx(sd, rel=0.03)
 
 
 def test_bem_mesh_dispatch_through_geometry():
