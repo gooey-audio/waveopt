@@ -128,6 +128,11 @@ def test_metric_is_lower_braced_and_feeds_the_scorer():
     assert math.isfinite(shelved["panel_rad_rel_db"]) and shelved["brace_mass_kg"] > 0
     assert unbraced["settings"] == vibroacoustics.SEARCH_STRUCTURE
     assert len(unbraced["frequencies_hz"]) == 24 and unbraced["band_hz"] == [100.0, 1000.0]
+    # Every sweep point in 100–1000 Hz counts, including the 1000 Hz end point
+    # that geomspace(60, 1000, 24) lands an ulp above 1000.
+    in_band = [f for f in unbraced["frequencies_hz"] if 100.0 * (1 - 1e-9) <= f <= 1000.0 * (1 + 1e-9)]
+    assert len(in_band) == 19 and unbraced["band_frequencies_hz"] == in_band
+    assert unbraced["band_frequencies_hz"][-1] == pytest.approx(1000.0, rel=1e-12)
     assert seconds < 30.0
     lem = geometry.lem_solve(base)
     with_s = enclosure_score.score_lem(lem, design=base, structure=braced)

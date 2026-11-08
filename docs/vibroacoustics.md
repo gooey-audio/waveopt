@@ -124,7 +124,9 @@ design's own braces and materials, and returns
 100–1000 Hz, with `P_direct = p²·2πr²/(ρc)` from the lumped `spl` at
 `sim.distance` (solved in half space on the same frequencies), i.e. the
 half-space power of the lumped monopole, `ρω²|U|²/(2πc)`. ⟨·⟩ is the mean over
-the sweep frequencies in the band. Lower is better; the scorer's `structure` term
+the sweep frequencies in the band, both edges included (to a relative 1e-9, so
+the 24-point sweep's last sample, an ulp above 1000 Hz, counts: 19 samples from
+100 to 1000 Hz, listed in `band_frequencies_hz`). Lower is better; the scorer's `structure` term
 is `ramp(panel_rad_rel_db, −30, −12)`. `wall_rad_rel_db` gives the same ratio per
 wall (they sum to the total).
 
@@ -132,19 +134,19 @@ What it shows on the presets (24 frequencies, about 0.4 s per run, 1 400 DOF):
 
 | preset | unbraced | 2 × 30 mm `ties_x` | left/right wall alone |
 |---|---|---|---|
-| Vented 20 L | −23.2 dB | −23.5 dB | −37.8 → −56.8 dB |
-| Closed 10 L | −26.9 dB | −26.9 dB | −50.7 → −62.8 dB |
-| PR sub | −9.5 dB | −9.5 dB | −42.8 → −60.4 dB |
-| 2 × RS180 vented | −20.1 dB | −20.4 dB | −35.3 → −53.8 dB |
+| Vented 20 L | −23.3 dB | −23.7 dB | −38.0 → −56.9 dB |
+| Closed 10 L | −27.1 dB | −27.1 dB | −49.7 → −63.0 dB |
+| PR sub | −9.6 dB | −9.6 dB | −42.9 → −60.4 dB |
+| 2 × RS180 vented | −20.3 dB | −20.5 dB | −35.5 → −51.7 dB |
 
 The baffle dominates: in uniform pressure it carries the basket reaction of every
 driver, and no brace layout here joins it to anything stiff, so ties quieten the
-walls they join by 12–19 dB but move the total by a few tenths of a dB. The
+walls they join by 13–19 dB but move the total by a few tenths of a dB. The
 proxy `ρc·Σ A|v|²` assumes a radiation efficiency of 1, which overstates panels
 below their coincidence frequency (most of all on a large, heavily loaded baffle
 such as the PR sub's), so read the figure as an upper bound for comparing
 layouts of one cabinet. 24 samples can fall between narrow panel resonances:
-on the layouts tried, 96 frequencies moved the figure by 0.3–2.7 dB (either way),
+on the layouts tried, 96 frequencies moved the figure by 0.3–3.1 dB (either way),
 more than the ties change it, so compare layouts at the same sampling.
 
 Supports are `clamped`, `simply_supported`, or `elastic`. All restrain transverse

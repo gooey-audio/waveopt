@@ -44,6 +44,7 @@ SEARCH_STRUCTURE = {
 
 #: Band (Hz) of `panel_rad_rel_db`.
 METRIC_BAND_HZ = (100.0, 1000.0)
+BAND_EDGE_REL = 1e-9  # band edges include sweep points within this relative distance
 
 #: Air density and speed of sound of horn-lem (`horn_lem::RHO`, `C`).
 RHO = 1.21
@@ -137,7 +138,8 @@ def structural_metric(design: dict, settings: dict | None = None, band_hz: tuple
         panel_rad_rel_db = 10·log10(⟨radiated_power_proxy_w⟩ / ⟨P_direct⟩)
 
     with ⟨·⟩ the mean over the sweep frequencies inside `band_hz`
-    (100–1000 Hz), the walls' proxy ρc·Σ A|v|² from horn-fem and
+    (100–1000 Hz, both edges included to a relative 1e-9, so a sweep end
+    point an ulp past 1000 Hz still counts), the walls' proxy ρc·Σ A|v|² from horn-fem and
     `P_direct = p²·2πr²/(ρc)`, the half-space power of the lumped on-axis
     pressure p at `sim.distance` (`lem.spl`, solved in half space on the same
     frequencies whatever `sim.space` says). Lower is better; the scorer's
@@ -145,7 +147,8 @@ def structural_metric(design: dict, settings: dict | None = None, band_hz: tuple
 
     horn-fem runs with `SEARCH_STRUCTURE` (then `settings`) over the design's
     `structure`. Returns the figure, the same ratio per wall
-    (`wall_rad_rel_db`), the curves it came from and the seconds each solve
+    (`wall_rad_rel_db`), the sweep frequencies it averaged
+    (`band_frequencies_hz`), the curves it came from and the seconds each solve
     took.
     """
     from . import geometry
@@ -171,7 +174,10 @@ def structural_metric(design: dict, settings: dict | None = None, band_hz: tuple
     r = float(sim.get("distance", 1.0))
     direct = [(P_REF * 10.0 ** (spl / 20.0)) ** 2 * 2.0 * math.pi * r * r / (RHO * C) for spl in lem["spl"]]
     lo, hi = band_hz
-    idx = [i for i, f in enumerate(freqs) if lo <= f <= hi]
+    # Relative edge tolerance: horn-fem's geometric sweep lands its end
+    # points an ulp off (60·(1000/60) = 1000.0000000000001), which a strict
+    # comparison would drop from the band.
+    idx = [i for i, f in enumerate(freqs) if lo * (1.0 - BAND_EDGE_REL) <= f <= hi * (1.0 + BAND_EDGE_REL)]
     if not idx:
         raise ValueError(f"no structural frequencies inside {lo:g}–{hi:g} Hz")
     num = sum(prad[i] for i in idx) / len(idx)
@@ -182,6 +188,7 @@ def structural_metric(design: dict, settings: dict | None = None, band_hz: tuple
         "panel_rad_rel_db": rel,
         "wall_rad_rel_db": walls,
         "band_hz": [lo, hi],
+        "band_frequencies_hz": [freqs[i] for i in idx],
         "frequencies_hz": freqs,
         "radiated_power_proxy_w": prad,
         "direct_power_w": direct,

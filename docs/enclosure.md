@@ -100,8 +100,9 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   `drivers.0.*`, not the mirror. Validation, `sync` clamping, the fit checks (cones must not
   overlap each other or a front port) and the 3D preview cover every slot. The lumped model
   solves every slot with its wiring, polarity and filter (see
-  [N drivers](#n-drivers) below). The cabinet vibration analysis still takes one driver and
-  reports "supports one driver" for more. The studio panel shows the totals of the lumped
+  [N drivers](#n-drivers) below). The cabinet vibration analysis takes every slot too (up to 4
+  drivers, each with its own opening and basket reaction; see
+  [vibroacoustics.md](vibroacoustics.md#several-drivers-and-ports)). The studio panel shows the totals of the lumped
   solve; the sketch draws every slot and only slot 0 is draggable. The **2 × RS180 vented**
   preset is two RS180-8 in parallel (4 Ω) in about 40 L, tuned to 38 Hz with two ports.
 - **Cabinet**: the external size of a rounded box, and the port positions relative

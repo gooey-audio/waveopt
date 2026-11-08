@@ -623,10 +623,10 @@ design above left a choice open, or the code differed:
 - **Metric.** `P_direct` comes from a lumped solve in half space on the FEM's own frequencies,
   whatever `sim.space` says, so the figure does not move with the display setting.
   `wall_rad_rel_db` adds the per-wall ratios. On the presets the baffle dominates the figure,
-  so two 30 mm `ties_x` cut the side walls by 12–19 dB but the total by only 0.05–0.3 dB, and a
+  so two 30 mm `ties_x` cut the side walls by 13–19 dB but the total by only 0.01–0.3 dB, and a
   windowed shelf can raise it. The "braced below unbraced" test uses `ties_x` and also checks
   the side walls; the shelf case only has to solve. 24 frequencies vs 96 moved the figure by
-  0.3–2.7 dB. M8 should weigh the structure term with this in mind.
+  0.3–3.1 dB. M8 should weigh the structure term with this in mind.
 - **Browser budget.** `web/src/fem/budget.ts` now defaults to horn-fem's 16 divisions (it
   assumed 10) and has `femVariants`; N drivers and ports add openings, not DOFs.
 - **Timing.** One `structural_metric` run on the presets: 0.3–0.45 s (about 1 400 DOF, 48
