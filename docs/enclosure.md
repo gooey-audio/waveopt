@@ -243,8 +243,12 @@ drivers it can instead carry the full radiator matrix:
   zero, where the cones fall back to isolated pistons.
 - The solver averages Za_ij and Za_ji (reciprocity). It adds a note when they differ by more
   than 10 % (relative to the larger of the two, floored at 1 % of √(|Za_ii|·|Za_jj|)).
-- A grouped table used with several drivers gives every cone the `za.cone` self term and
-  transfer, and every cone the `cone_port` term. Cone–cone coupling is zero and a note says so.
+- A grouped table used with several drivers is read as the load of the cones moving together.
+  The studio writes `za.cone = F_group / A_group²` with every cone driven at once, which for N
+  identical in-phase cones with self Zs and mutual Zm is (Zs + (N−1)·Zm)/N. So every cone pair
+  gets `Za_kl = za.cone`, and each cone sees `p_f,k = za.cone · Σ Sd_l u_l`, which is exact for such
+  a group. Every cone also gets the `h_axis.cone` transfer and the `cone_port` term. Above the
+  table the cones fall back to isolated pistons with no coupling. A note says the load is grouped.
 
 The studio's BEM job still writes the grouped table (one solve per radiator group); producing
 the matrix is [M3](enclosure-search-plan.md#m03).
@@ -347,7 +351,7 @@ These parts of the plan are deliberately left out:
 | Command | What it checks |
 | --- | --- |
 | `cargo test -p horn-geometry --test enclosure_slots` | driver slots: legacy JSON upgrades to one mirrored slot, presets unchanged apart from the new keys, round trip, filter ranges, series + filter rejected, slot overlap / off-baffle / clamping |
-| `cargo test -p horn-lem --test multi_driver` | N drivers: every single-driver preset and load against responses frozen before the network (1e-9) and against a verbatim copy of the old closed form; 2 parallel drivers in 2·Vb give +6.02 dB, half the impedance, the same excursion; series keeps the SPL and doubles the impedance; an inverted pair cancels (≥ 40 dB below 200 Hz) and sees (Ze + Bl²/Zm′)/2 or 2(Ze + Bl²/Zm′); Butterworth magnitudes, LP2 −3.01 dB at fc and −12 dB/oct; a 1 mH series inductor's current; a matrix with piston self terms and no mutuals equals the grouped table; mutual terms against the Z + M closed form; matrix and slot validation; the 2 × RS180 preset |
+| `cargo test -p horn-lem --test multi_driver` | N drivers: every single-driver preset and load against responses frozen before the network (1e-9) and against a verbatim copy of the old closed form; 2 parallel drivers in 2·Vb give +6.02 dB, half the impedance, the same excursion; series keeps the SPL and doubles the impedance; an inverted pair cancels (≥ 40 dB below 200 Hz) and sees (Ze + Bl²/Zm′)/2 or 2(Ze + Bl²/Zm′); Butterworth magnitudes, LP2 −3.01 dB at fc and −12 dB/oct; a 1 mH series inductor's current; a matrix with piston self terms and no mutuals equals the grouped table (N = 1); a grouped table (Zs + Zm)/2 for two cones equals the matrix with self Zs and mutual Zm; mutual interpolation (plain complex in log f, Re ∝ f², Im ∝ f below, zero above), reciprocity averaging and the asymmetry floor against known values; mutual terms against the Z + M closed form; matrix and slot validation; the 2 × RS180 preset |
 | `cargo test -p horn-lem` | set A ↔ B round trip; closed box against a second-order high-pass (0.05 dB) and its group delay (2 %); the impedance peak at Fs√(1+α); η0 against the passband; the excursion asymptote; vented Fb ↔ L_p; the impedance minimum at Fb; B4 ripple and the 24 dB/oct slope; port/cone cancellation; passive-radiator acoustic and mechanical sets agree; piston small-ka limits; tabulated piston = piston mode |
 | `python/.venv/bin/pytest python/tests/test_enclosure*.py python/tests/test_cabinet_mesh.py python/tests/test_uploads.py` | CLI, server, cabinet tags and areas, enclosure jobs and caching with a monopole backend, uploads |
 | `node web/tests/box_smoke.mjs http://127.0.0.1:8765/ [--simulate] [--upload] [--backend rust]` | the browser flow, with screenshots in `.context/shots` |

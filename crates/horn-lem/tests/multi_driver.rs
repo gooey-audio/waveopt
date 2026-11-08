@@ -457,13 +457,13 @@ fn matrix_with_piston_self_terms_and_no_mutuals_equals_the_legacy_table() {
     // A coarser grid than the sweep, starting above it: interpolation and
     // both out-of-range sides are exercised.
     let grid = geomspace(25.0, 1500.0, 20);
-    for n in [1, 2] {
-        let d = if n == 1 { one.clone() } else { doubled(&one, Wiring::Parallel, Polarity::Normal) };
-        let m = piston_matrix(&grid, a, n, true, d.sim.distance);
+    {
+        let d = one.clone();
+        let m = piston_matrix(&grid, a, 1, true, d.sim.distance);
         let rm = solve(&d, Load::Tabulated(m.clone())).unwrap();
         let rl = solve(&d, Load::Tabulated(as_legacy(&m))).unwrap();
-        assert_same_response(&rm, &rl, &format!("{n} drivers"));
-        assert_eq!(rl.notes.iter().any(|s| s.contains("grouped cone")), n > 1, "{:?}", rl.notes);
+        assert_same_response(&rm, &rl, "1 driver");
+        assert!(!rl.notes.iter().any(|s| s.contains("grouped cone")), "{:?}", rl.notes);
         assert!(!rm.notes.iter().any(|s| s.contains("grouped cone")), "{:?}", rm.notes);
         // spl and spl_bem come from the complex pressures.
         for k in 0..rm.freqs.len() {
@@ -474,6 +474,134 @@ fn matrix_with_piston_self_terms_and_no_mutuals_equals_the_legacy_table() {
             }
         }
     }
+}
+
+/// Half-space monopole mutual impedance at spacing `d`.
+fn monopole_mutual(f: f64, d: f64) -> Complex64 {
+    let k = 2.0 * PI * f / C;
+    Complex64::new(0.0, 2.0 * PI * f * RHO) * Complex64::from_polar(1.0, -k * d) / (2.0 * PI * d)
+}
+
+#[test]
+fn a_grouped_table_is_the_load_of_the_cones_moving_together() {
+    // The studio's BEM job drives every cone at once and writes
+    // za.cone = F_group / A_group², which for N identical in-phase cones
+    // with self Zs and mutual Zm is (Zs + (N−1)·Zm)/N. Every cone must see
+    // that value for every cone pair to recover the matrix solve.
+    let d = doubled(&base(BoxType::Vented), Wiring::Parallel, Polarity::Normal);
+    let a = (130e-4 / PI).sqrt();
+    let sweep = geomspace(d.sim.f_lo, d.sim.f_hi, d.sim.n);
+    let pair = |z: Complex64| [z.re, z.im];
+    let zm = |f: f64| monopole_mutual(f, 0.18);
+    let zcp = |f: f64| monopole_mutual(f, 0.22);
+    // Grid nodes on sweep points, starting above the sweep (and in the
+    // first case ending below it): in range both sides are exact; below
+    // the table both scale as Re ∝ f², Im ∝ f; above it both fall back to
+    // isolated pistons. The grouped cone–port term keeps its old interp_z
+    // extrapolation above the table (single-driver results are frozen),
+    // so the case with a cone–port term ends at the sweep's end.
+    for (grid, port_coupling) in [(&sweep[20..sweep.len() - 20], false), (&sweep[20..], true)] {
+        let mut m = piston_matrix(grid, a, 2, true, d.sim.distance);
+        let mx = m.matrix.as_mut().unwrap();
+        mx.za[0][1] = grid.iter().map(|&f| pair(zm(f))).collect();
+        mx.za[1][0] = mx.za[0][1].clone();
+        if port_coupling {
+            for k in 0..2 {
+                mx.za[k][2] = grid.iter().map(|&f| pair(zcp(f))).collect();
+                mx.za[2][k] = mx.za[k][2].clone();
+            }
+        }
+        let mut grouped = as_legacy(&m);
+        let grouped_cone: Vec<[f64; 2]> = grid.iter().map(|&f| pair((piston_za(f, a) + zm(f)) * 0.5)).collect();
+        grouped.za.cone = grouped_cone.clone();
+        grouped.za.cone_port = port_coupling.then(|| grid.iter().map(|&f| pair(zcp(f))).collect());
+        let what = format!("grouped vs matrix, cone–port {port_coupling}");
+        let rm = solve(&d, Load::Tabulated(m)).unwrap();
+        let rg = solve(&d, Load::Tabulated(grouped)).unwrap();
+        assert!(rg.notes.iter().any(|s| s.contains("grouped cone")), "{:?}", rg.notes);
+        assert_same_response(&rm, &rg, &what);
+        for k in 0..sweep.len() {
+            assert!((rm.excursion_mm[k] / rg.excursion_mm[k] - 1.0).abs() < 1e-9, "{what}");
+        }
+        // Reading za.cone as a self term with no cone–cone coupling (each
+        // cone sees only (Zs + Zm)/2) is a different answer.
+        let mut selfs_only = piston_matrix(grid, a, 2, true, d.sim.distance);
+        for k in 0..2 {
+            selfs_only.matrix.as_mut().unwrap().za[k][k] = grouped_cone.clone();
+        }
+        let r0 = solve(&d, Load::Tabulated(selfs_only)).unwrap();
+        let worst = rm.spl.iter().zip(&r0.spl).map(|(x, y)| (x - y).abs()).fold(0.0, f64::max);
+        assert!(worst > 0.15, "{what}: {worst}");
+    }
+}
+
+/// Two-radiator matrix on 100 and 400 Hz with self terms `s` and mutual
+/// terms `m01` (row 0, column 1) and `m10`.
+fn two_point_matrix(s: [[f64; 2]; 2], m01: [[f64; 2]; 2], m10: [[f64; 2]; 2]) -> RadiationTable {
+    RadiationTable {
+        frequencies: vec![100.0, 400.0],
+        distance_m: 1.0,
+        matrix: Some(RadiationMatrix {
+            names: vec!["cone0".into(), "cone1".into()],
+            za: vec![vec![s.to_vec(), m01.to_vec()], vec![m10.to_vec(), s.to_vec()]],
+            h_axis: vec![vec![[0.0, 1.0]; 2]; 2],
+        }),
+        ..RadiationTable::default()
+    }
+}
+
+fn z_close(got: Complex64, want: Complex64, what: &str) {
+    assert!((got - want).norm() < 1e-12 * want.norm().max(1.0), "{what}: {got} vs {want}");
+}
+
+#[test]
+fn mutual_terms_interpolate_as_plain_complex_values_in_log_f() {
+    // Mutual 1+2j at 100 Hz and 3−4j at 400 Hz. 200 Hz is halfway in log f.
+    let s = [[10.0, 20.0], [160.0, 80.0]];
+    let m = [[1.0, 2.0], [3.0, -4.0]];
+    let t = two_point_matrix(s, m, m);
+    let z = |r: f64, i: f64| Complex64::new(r, i);
+    // In range: plain complex, linear in log f (not Re/f², Im/f, which
+    // would give 2.375 − 1j).
+    z_close(t.matrix_za(0, 1, 200.0), z(2.0, -1.0), "mutual at 200 Hz");
+    z_close(t.matrix_za(1, 0, 200.0), z(2.0, -1.0), "mutual at 200 Hz, reversed");
+    let w = (150f64 / 100.0).ln() / 4f64.ln();
+    z_close(t.matrix_za(0, 1, 150.0), z(1.0 + 2.0 * w, 2.0 - 6.0 * w), "mutual at 150 Hz");
+    z_close(t.matrix_za(0, 1, 100.0), z(1.0, 2.0), "mutual on the first node");
+    z_close(t.matrix_za(0, 1, 400.0), z(3.0, -4.0), "mutual on the last node");
+    // Below the table: Re ∝ f², Im ∝ f from the first point.
+    z_close(t.matrix_za(0, 1, 50.0), z(0.25, 1.0), "mutual at 50 Hz");
+    z_close(t.matrix_za(0, 1, 20.0), z(0.04, 0.4), "mutual at 20 Hz");
+    // Above the table: zero.
+    z_close(t.matrix_za(0, 1, 400.5), z(0.0, 0.0), "mutual at 400.5 Hz");
+    z_close(t.matrix_za(0, 1, 800.0), z(0.0, 0.0), "mutual at 800 Hz");
+    // Diagonals keep interp_z: Re/f² and Im/f linear in log f, so
+    // 10/1e4 and 160/16e4 both give Re = 1e-3·f², 20/100 and 80/400 Im = 0.2·f.
+    z_close(t.matrix_za(0, 0, 200.0), z(40.0, 40.0), "self at 200 Hz");
+    z_close(t.matrix_za(1, 1, 800.0), z(640.0, 160.0), "self at 800 Hz (extrapolated)");
+    z_close(t.matrix_za(0, 0, 50.0), z(2.5, 10.0), "self at 50 Hz");
+    // Reciprocity: the two directions are averaged.
+    let t = two_point_matrix(s, m, [[3.0, 0.0], [1.0, 0.0]]);
+    z_close(t.matrix_za(0, 1, 200.0), z(2.0, -0.5), "averaged mutual at 200 Hz");
+    z_close(t.matrix_za(1, 0, 200.0), z(2.0, -0.5), "averaged mutual at 200 Hz, reversed");
+}
+
+#[test]
+fn matrix_asymmetry_is_relative_to_the_larger_term_with_a_floor() {
+    let s = [[1e3, 0.0], [1e3, 0.0]];
+    // 1.3 vs 0.7: 0.6 / 1.3 apart, well above the 1 % floor of 1e3.
+    let t = two_point_matrix([[100.0, 0.0], [100.0, 0.0]], [[1.3, 0.0], [1.3, 0.0]], [[0.7, 0.0], [0.7, 0.0]]);
+    let (rel, a, b) = t.matrix_asymmetry().unwrap();
+    assert!((rel - 0.6 / 1.3).abs() < 1e-12, "{rel}");
+    assert_eq!((a.as_str(), b.as_str()), ("cone0", "cone1"));
+    // A mutual term passing through zero: 1e-3 vs 0 would be 100 % apart,
+    // but the floor 0.01·√(|Za_00||Za_11|) = 10 makes it 1e-4.
+    let t = two_point_matrix(s, [[1e-3, 0.0], [5.0, 0.0]], [[0.0, 0.0], [5.0, 0.0]]);
+    let (rel, _, _) = t.matrix_asymmetry().unwrap();
+    assert!((rel - 1e-4).abs() < 1e-15, "{rel}");
+    // Symmetric: zero.
+    let t = two_point_matrix(s, [[2.0, 1.0], [5.0, 0.0]], [[2.0, 1.0], [5.0, 0.0]]);
+    assert_eq!(t.matrix_asymmetry().unwrap().0, 0.0);
 }
 
 #[test]

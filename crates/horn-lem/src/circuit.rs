@@ -325,7 +325,7 @@ impl Network {
                     }
                 }
             } else if n > 1 {
-                notes.push("the radiation load has one grouped cone: every cone uses its self impedance and on-axis transfer, and cone–cone coupling is ignored (re-run the BEM for a radiation matrix)".into());
+                notes.push("the radiation load has one grouped cone: every cone sees the group's impedance and on-axis transfer, which assumes the cones move together (re-run the BEM for a radiation matrix)".into());
             }
         }
         let s = &d.sim;
@@ -396,8 +396,23 @@ impl Network {
                 match &self.rows {
                     None => {
                         let zcp = if has_port { t.za_cone_port(freq).unwrap_or(zero) } else { zero };
+                        // `za.cone` is the grouped load F/A² with every cone
+                        // moving together, i.e. the front pressure per unit
+                        // total cone volume velocity. Each cone sees it for
+                        // every cone pair, so that `p_f,k = za.cone · Σ Sd u`:
+                        // for N identical in-phase cones with self Zs and
+                        // mutual Zm, za.cone = (Zs + (N−1)·Zm)/N and this is
+                        // exact. Above the table the cones fall back to
+                        // isolated pistons, as with a matrix.
+                        let zc = t.za_cone(freq);
                         for (k, s) in self.slots.iter().enumerate() {
-                            za[k][k] = if own { t.za_cone(freq) } else { crate::radiation::piston_za(freq, s.drv.a) };
+                            for l in 0..n {
+                                za[k][l] = if !own {
+                                    if k == l { crate::radiation::piston_za(freq, s.drv.a) } else { zero }
+                                } else {
+                                    zc
+                                };
+                            }
                             za[k][n] = zcp;
                             za[n][k] = zcp;
                         }
