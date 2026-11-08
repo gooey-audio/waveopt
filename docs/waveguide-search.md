@@ -27,6 +27,12 @@ Browse the published runs at **`/findings`** on the hosted studio:
 | `<run>/<build>-points.json` | `findings` | Every solved design with its curves and design JSON. |
 | `<run>/library.json`, `<run>/thumbs/*.webp` | `scripts/search/library.py` | One compact row per design and 96 px thumbnail sprite sheets (16 × 16 tiles). |
 
+The search machinery that is not specific to waveguides lives in `scripts/search/common.py`: run paths and env,
+JSON io, provenance and the dirty-checkout pin, the cached solver, Latin hypercube sampling, coordinate search,
+Pareto and utility selection, and the `index.json` entry. A missing `kind` in an entry means a waveguide run.
+`waveguide_search.py` keeps the waveguide parts: the BEAT cloud backend and its mesh repairs, coverage, the
+stages, export and findings.
+
 A spec module defines `TARGET_H/V`, `BAND`, `BUILDS`, `FAMILIES`, `COMMON_KNOBS`, `build_design()`, `reasons()`
 (rejections on top of WaveOpt's instant checks), `casting_checks()` and `SEARCH`, the metadata for the explorer
 (`question`, `constraints`, `limitations`, `tags`). `meta --spec S --run-id R` republishes that metadata and the

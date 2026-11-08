@@ -672,6 +672,53 @@ before.
 **Out of scope.** The BEAT wrappers, coverage, summarize, export, findings, frontpair and refine stay in
 `waveguide_search.py`.
 
+**As built.** The line numbers above are those of `main`, and they still matched when this was built. Where
+the code differed from the design, or the design left a choice open:
+
+- **Paths and env.** `common.WAVEOPT` and `common.FINDINGS` are constants. `run_dir(env, default)` returns
+  the run folder, and `setup_env(here)` sets the `WAVEOPT_*` variables and puts `python/` on `sys.path`.
+  `common` imports `waveopt_studio` only inside functions, so `setup_env` runs before the studio is
+  imported.
+- **io.** `rpath(results, build, name)` takes the results folder. `waveguide_search.rpath(build, name)`
+  wraps it, so none of the ~40 call sites change.
+- **`provenance(tiers, backend, backend_detail, threads, tier_table)`.** The BEAT detail string (which names
+  the cloud GPU) is built in `waveguide_search`, because the cloud backend lives there.
+  `check_pin(prov, allow_env)` takes a provenance dict. It still hashes the binaries, so it fails the same
+  way as before when they are missing.
+- **`Solver(cache_dir, factory)`** holds the per-backend JobManagers and `current`, the name and tier of the
+  solve in flight that `BeatWithUnfold` logs with. Its `manager`, `solve` and `_solve` are the old
+  functions. **Deviation:** the cloud-GPU retry loop is a BEAT wrapper, so it stays in
+  `waveguide_search.solve`, which wraps `Solver.solve`. The enclosure search (horn-bem only) calls
+  `Solver.solve` directly.
+- **`lhs_sample(knobs, n_valid, seed, validity, max_batches=40)`.** `validity(index, values)` returns
+  `(design, reasons, extra)`. `extra` carries the waveguide's instant-check fields. The function returns
+  `{draws, n_drawn, n_valid, rejections_by_reason}`.
+- **`coordinate_search(...)`** also takes `start_objective` (the objective of the start point, which comes
+  from the screen) and `on_eval(record, best)` (for the progress log line). `evaluate(index, unit, j,
+  step)` returns the eval record. A record with `rejected` or `error` costs no solve, and
+  `objective(record)` is stored as `record["objective"]`. The function returns `{best, best_unit,
+  best_objective, evals, solves, rejected}`.
+- **`select_by_utility`** takes callables for `key_min` and `key_max`. It sets `pareto` and `utility` on
+  every row in place, as `stage_select` did.
+- **Deviation: `index_entry` writes `kind` only when it is not `waveguide`.** If it always wrote `kind`,
+  republishing wgs3 would add a field to `index.json`, which breaks the regression check below. A missing
+  `kind` therefore means a waveguide run; wgs2 and wgs3 never had one. `publish_index(run, findings)`
+  takes the findings folder, so tests can write to a temporary one.
+- **Equivalence.** A harness ran `sample`, `screen`, `localsearch` (including rejected steps and failed
+  solves), `rescore` and `select` for two wgs3 families against a deterministic fake solver. It ran with the
+  old and the new `waveguide_search.py`, and both wrote identical `results/` and identical logs.
+- **Regression.** `meta --spec wgs3 --run-id wgs3` writes `index.json`, `run.json`, `library.json` and
+  the thumbnail sheets byte for byte the same as the M6 script does. Compared with the committed files,
+  both scripts change only:
+  - `search.dates[0]`, which becomes today. The plan calls this `generated`: wgs3's `SEARCH` has no
+    `dates`, so `search_meta` defaults them to today.
+  - the library's `waveopt_commit`.
+  - the bytes of the thumbnail sheets, which the M6 script changes too.
+
+  The republished files are not committed.
+- The LHS test samples a full batch of `N_VALID`, because the Latin hypercube points depend on the batch
+  size.
+
 <a id="m08"></a>
 ### M8: `scripts/search/enclosure_search.py` and spec `ebs1`
 
