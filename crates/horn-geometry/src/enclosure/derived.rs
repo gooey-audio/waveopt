@@ -87,27 +87,30 @@ impl EnclosureDesign {
         Some((0.5 * (b.x - a.x) + 0.5 * a.w, 0.5 * a.h))
     }
 
-    /// Keep the driver and the port row inside the walls of a parametric
-    /// cabinet (centred when they are too big to fit at all).
+    /// Keep every driver and the port row inside the walls of a parametric
+    /// cabinet (centred when they are too big to fit at all), then mirror
+    /// slot 0 into the legacy fields.
     pub fn clamp_positions(&mut self) {
-        if !self.parametric() {
-            return;
+        if self.parametric() {
+            let (hx, hy) = self.inner_half_extents();
+            let fit = |v: f64, half: f64, lim: f64| if half <= lim { v.clamp(half - lim, lim - half) } else { 0.0 };
+            for s in &mut self.drivers {
+                let r = s.driver.radius_mm();
+                s.x = fit(s.x, r, hx);
+                s.y = fit(s.y, r, hy);
+            }
+            if let Some((rx, ry)) = self.port_row_half() {
+                let c = &mut self.cabinet;
+                c.port_x = fit(c.port_x, rx, hx);
+                c.port_y = fit(c.port_y, ry, hy);
+            }
         }
-        let (hx, hy) = self.inner_half_extents();
-        let fit = |v: f64, half: f64, lim: f64| if half <= lim { v.clamp(half - lim, lim - half) } else { 0.0 };
-        let r = self.driver.radius_mm();
-        let row = self.port_row_half();
-        let c = &mut self.cabinet;
-        c.driver_x = fit(c.driver_x, r, hx);
-        c.driver_y = fit(c.driver_y, r, hy);
-        if let Some((rx, ry)) = row {
-            c.port_x = fit(c.port_x, rx, hx);
-            c.port_y = fit(c.port_y, ry, hy);
-        }
+        self.mirror_slot0();
     }
 
-    /// Driver and ports that do not fit on their panel of a parametric
-    /// cabinet, or front ports that overlap the driver.
+    /// Drivers and ports that do not fit on their panel of a parametric
+    /// cabinet, drivers that overlap each other, or front ports that
+    /// overlap a driver.
     pub fn fit_problems(&self) -> Vec<String> {
         let mut errs = Vec::new();
         if !self.parametric() {
@@ -116,9 +119,21 @@ impl EnclosureDesign {
         const EPS: f64 = 1e-6;
         let c = &self.cabinet;
         let (hx, hy) = self.inner_half_extents();
-        let r = self.driver.radius_mm();
-        if c.driver_x.abs() + r > hx + EPS || c.driver_y.abs() + r > hy + EPS {
-            errs.push(format!("driver (Ø{:.0} mm) does not fit on the baffle ({:.0} × {:.0} mm inside the walls)", 2.0 * r, 2.0 * hx, 2.0 * hy));
+        let n = self.drivers.len();
+        // "driver" for a single-driver design, "driver 2" otherwise.
+        let label = |i: usize| if n == 1 { "driver".to_string() } else { format!("driver {}", i + 1) };
+        for (i, s) in self.drivers.iter().enumerate() {
+            let r = s.driver.radius_mm();
+            if s.x.abs() + r > hx + EPS || s.y.abs() + r > hy + EPS {
+                errs.push(format!("{} (Ø{:.0} mm) does not fit on the baffle ({:.0} × {:.0} mm inside the walls)", label(i), 2.0 * r, 2.0 * hx, 2.0 * hy));
+            }
+        }
+        for (i, a) in self.drivers.iter().enumerate() {
+            for (j, b) in self.drivers.iter().enumerate().skip(i + 1) {
+                if (a.x - b.x).hypot(a.y - b.y) < a.driver.radius_mm() + b.driver.radius_mm() - EPS {
+                    errs.push(format!("drivers {} and {} overlap; move them apart on the baffle", i + 1, j + 1));
+                }
+            }
         }
         let Some((rx, ry)) = self.port_row_half() else { return errs };
         let spots = self.port_spots();
@@ -139,17 +154,21 @@ impl EnclosureDesign {
             errs.push(format!("{what} hang{v} off the {panel}, outside the walls"));
         }
         if !rear {
-            let hits = |s: &PortSpot| {
-                let (dx, dy) = (s.x - c.driver_x, s.y - c.driver_y);
-                if s.round {
-                    dx.hypot(dy) < r + 0.5 * s.w - EPS
-                } else {
-                    let (qx, qy) = ((dx.abs() - 0.5 * s.w).max(0.0), (dy.abs() - 0.5 * s.h).max(0.0));
-                    qx.hypot(qy) < r - EPS
+            for (i, slot) in self.drivers.iter().enumerate() {
+                let r = slot.driver.radius_mm();
+                let hits = |s: &PortSpot| {
+                    let (dx, dy) = (s.x - slot.x, s.y - slot.y);
+                    if s.round {
+                        dx.hypot(dy) < r + 0.5 * s.w - EPS
+                    } else {
+                        let (qx, qy) = ((dx.abs() - 0.5 * s.w).max(0.0), (dy.abs() - 0.5 * s.h).max(0.0));
+                        qx.hypot(qy) < r - EPS
+                    }
+                };
+                if spots.iter().any(hits) {
+                    let whom = if n == 1 { "the driver".to_string() } else { format!("driver {}", i + 1) };
+                    errs.push(format!("{what} overlap{v} {whom}; move them apart on the baffle"));
                 }
-            };
-            if spots.iter().any(hits) {
-                errs.push(format!("{what} overlap{v} the driver; move them apart on the baffle"));
             }
         }
         errs
@@ -208,8 +227,9 @@ impl EnclosureDesign {
     }
 
     /// Bring the derived values in line with the cabinet: a vented `box.fb`
-    /// becomes a stored port length, the driver and ports are kept on
-    /// their panels, and `box.vb` is set to the net volume.
+    /// becomes a stored port length, every driver slot and the ports are
+    /// kept on their panels, slot 0 is mirrored into the legacy `driver`
+    /// and `cabinet.driver_x/y`, and `box.vb` is set to the net volume.
     pub fn sync(&mut self) {
         if self.box_.box_type == BoxType::Vented {
             if let Some(fb) = self.box_.fb {

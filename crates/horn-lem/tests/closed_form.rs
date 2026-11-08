@@ -14,7 +14,7 @@ use horn_lem::{solve, Load, C, RHO};
 fn ideal(box_type: BoxType, vb: f64, qts: f64) -> EnclosureDesign {
     let mut d = presets::closed_10l();
     // Qms = 1e4 (nearly lossless suspension); Qes chosen for the target Qts.
-    d.driver = Driver { fs: Some(30.0), qes: Some(qts * 1e4 / (1e4 - qts)), qms: Some(1e4), vas: Some(40.0), re: 6.0, le: 0.0, sd: 130.0, xmax: 6.0, pe: 60.0, ..Driver::default() };
+    d.drivers[0].driver = Driver { fs: Some(30.0), qes: Some(qts * 1e4 / (1e4 - qts)), qms: Some(1e4), vas: Some(40.0), re: 6.0, le: 0.0, sd: 130.0, xmax: 6.0, pe: 60.0, ..Driver::default() };
     d.box_ = BoxSpec { box_type, vb, fill: Fill::None, qa: 1e12, ql: 0.0, qp: 1e12, fb: None, ..BoxSpec::default() };
     d.sim = SimSpec { f_lo: 2.0, f_hi: 2000.0, n: 800, ..SimSpec::default() };
     d
@@ -36,16 +36,16 @@ fn set_b_wins_and_reports_discrepancy() {
     let r = solve(&d, Load::Lumped).unwrap();
     let si = r.driver_si;
     // Same driver given as set B only gives the same response.
-    d.driver.bl = Some(si.bl);
-    d.driver.mms = Some(si.mms * 1e3);
-    d.driver.cms = Some(si.cms * 1e3);
-    d.driver.rms = Some(si.rms);
+    d.drivers[0].driver.bl = Some(si.bl);
+    d.drivers[0].driver.mms = Some(si.mms * 1e3);
+    d.drivers[0].driver.cms = Some(si.cms * 1e3);
+    d.drivers[0].driver.rms = Some(si.rms);
     let r2 = solve(&d, Load::Lumped).unwrap();
     for (a, b) in r.spl.iter().zip(&r2.spl) {
         assert!((a - b).abs() < 1e-9);
     }
     assert!(r2.notes.is_empty(), "{:?}", r2.notes);
-    d.driver.bl = Some(si.bl * 1.2);
+    d.drivers[0].driver.bl = Some(si.bl * 1.2);
     let r3 = solve(&d, Load::Lumped).unwrap();
     assert!(r3.notes.iter().any(|n| n.contains("Qes")), "{:?}", r3.notes);
 }
@@ -233,4 +233,31 @@ fn vented_fb_too_high_for_port_is_an_error() {
     d.box_.port.shape = PortShape::Round { diameter: 120.0 };
     d.cabinet.port_y = -100.0;
     assert!(solve(&d, Load::Lumped).unwrap_err().contains("port too short"));
+}
+
+#[test]
+fn only_one_unfiltered_driver_is_solved_until_the_n_driver_network() {
+    let mut d = presets::vented_20l();
+    d.cabinet.height = 520.0;
+    d.cabinet.port_y = -200.0;
+    d.drivers[0].y = 100.0;
+    let mut second = d.drivers[0].clone();
+    second.y = -45.0;
+    d.drivers.push(second);
+    d.sync();
+    assert!(d.validate().is_ok(), "{:?}", d.validate());
+    let e = solve(&d, Load::Lumped).unwrap_err();
+    assert!(e.contains("supports one driver"), "{e}");
+
+    let mut d = presets::closed_10l();
+    d.drivers[0].filter = DriverFilter::Lowpass { fc: 300.0, order: 2 };
+    assert!(solve(&d, Load::Lumped).unwrap_err().contains("filters"));
+
+    // Inverting the only driver changes nothing but adds a note.
+    let base = solve(&presets::closed_10l(), Load::Lumped).unwrap();
+    let mut d = presets::closed_10l();
+    d.drivers[0].polarity = Polarity::Inverted;
+    let r = solve(&d, Load::Lumped).unwrap();
+    assert_eq!(r.spl, base.spl);
+    assert!(r.notes.iter().any(|n| n.contains("polarity")), "{:?}", r.notes);
 }

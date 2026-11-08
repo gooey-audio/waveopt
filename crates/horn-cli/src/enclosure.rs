@@ -21,6 +21,14 @@ pub enum BoxCommand {
         /// Design JSON path, `preset:<name>` or `-`
         design: String,
     },
+    /// Derive the dependent values (net volume from the cabinet, port length
+    /// from a target Fb, drivers and ports kept on their panels, slot 0
+    /// mirrored into the legacy fields) and print the updated design JSON.
+    /// Same as the studio's `enclosure_sync_json`; `solve` does not sync.
+    Sync {
+        /// Design JSON path, `preset:<name>` or `-`
+        design: String,
+    },
     /// Lumped-element solve: SPL, impedance, excursion, port velocity, ...
     Solve {
         design: String,
@@ -91,6 +99,11 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
         BoxCommand::Check { design } => {
             let d = read_design(&design)?;
             emit(json!(d.validate().err().unwrap_or_default()))
+        }
+        BoxCommand::Sync { design } => {
+            let mut d = read_design(&design)?;
+            d.sync();
+            emit(serde_json::to_value(d)?)
         }
         BoxCommand::Solve { design, radiation_load, piston } => {
             let (d, load) = if design == "-" && radiation_load.as_deref() == Some("-") {
