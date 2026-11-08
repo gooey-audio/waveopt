@@ -58,6 +58,11 @@ Decisions taken on 2026-11-08:
   - `cargo build -p horn-wasm -p horn-fem-wasm --release --target wasm32-unknown-unknown`
   - `python/.venv/bin/python -m pytest python/tests -q -k "not beat and not runpod"`
   - `cd web && npm run typecheck && npx vitest run`
+
+  `web/package.json` has no `typecheck` script on `main`. [M1](#m01) adds one (`"typecheck": "tsc --noEmit"`);
+  until then, run `cd web && npx tsc --noEmit` instead. Either form needs the wasm-bindgen output in
+  `web/src/pkg`, `pkg-bem` and `pkg-fem`, which `npm run wasm` writes. Where `wasm-bindgen` isn't installed,
+  the PR reports the TS2307 "Cannot find module '…/pkg…'" errors and confirms that there are no others.
 - <a id="compatibility-gate"></a>**Compatibility gate (M1–M6).** Every preset in
   `crates/horn-geometry/src/enclosure/presets.rs`, every `python/tests/fixtures/vibration/*.json` and everything
   in `examples/` must parse, validate and solve. Single-driver numbers stay the same to 1e-9 relative unless
@@ -83,7 +88,8 @@ Decisions taken on 2026-11-08:
 design, tests, out of scope), the conventions, the compute budget, the risks and the Workflow usage. It is
 linked from the README.
 **Files.** `docs/enclosure-search-plan.md`, `README.md` (link), `docs/enclosure.md` (pointer).
-**Tests.** Docs only. `cd web && npm run typecheck` as a sanity check; the rest of the baseline is unaffected.
+**Tests.** Docs only. Every `](#…)` link resolves to an `<a id>` in this file, and every repo path named for
+an existing file exists. The baseline is unaffected.
 **Out of scope.** Any code change.
 
 <a id="m01"></a>
@@ -133,6 +139,7 @@ mirror after clamping, and serialisation writes both.
   - `box_sketch.ts`: the cone handle moves `drivers.0.x/y`; other slots are read-only.
   - `main.ts`: the preset-clearing prefix (~L273) and the solve key (~L631).
   - `box_results.ts`: `radiationKey` includes slot positions and Sd.
+- `web/package.json`: add `"typecheck": "tsc --noEmit"`, so the [baseline](#baseline) command exists.
 
 **Tests.**
 
@@ -146,7 +153,7 @@ mirror after clamping, and serialisation writes both.
 - pytest:
   - `test_enclosure.py`: sync round trip, and `box check` is empty for every preset
   - `test_cabinet_mesh.py`: a two-slot stack gives two cone recesses of about Sd each
-- `npm run typecheck` and vitest; `node web/tests/box_smoke.mjs` by hand.
+- `npm run typecheck` (the new script) and vitest; `node web/tests/box_smoke.mjs` by hand.
 
 **Out of scope.** Solving N > 1, per-cone BEM, a multi-driver editing UI, N-driver FEM.
 
@@ -161,11 +168,15 @@ preset.
 elimination with partial pivoting solves them; it lives in a new `crates/horn-lem/src/linalg.rs` and handles at
 most 10 unknowns. horn-lem has no linear algebra dependency and must stay small in wasm.
 
+- Polarity `s_k = ±1` reverses the coil–cone coupling, so it multiplies `Bl_k` in both the back-EMF and the
+  force term, in both wirings. Every current below is the one drawn from the amplifier, so `Zin = V/Σ i_k`
+  (parallel) or `V/i` (series), and the power is `Re(V·conj(Σ i_k))`.
 - Electrical side:
-  - Parallel: `V = e − rg·Σ i_k`. Branch k: `s_k·H_k(jω)·V = Ze_k·i_k + Bl_k·u_k (+ (jωL_k+R_k) i_k)`, where
-    `s_k` is the polarity and `H_k` a Butterworth lowpass of the given order (1 when there is no filter).
-  - Series: `i_k = i`, `e = rg·i + Σ(Ze_k i + Bl_k u_k)`.
-- Cone k: `(Rms_k + jωM_k + 1/(jωCms_k)) u_k − Bl_k i_k + Sd_k p_f,k − Sd_k p_b = 0`, with
+  - Parallel: `V = e − rg·Σ i_k`. Branch k: `H_k(jω)·V = Ze_k·i_k + s_k·Bl_k·u_k (+ (jωL_k+R_k) i_k)`, where
+    `H_k` is a Butterworth lowpass of the given order (1 when there is no filter). A Lowpass is an ideal
+    voltage transfer, so taking its branch's amp current as `i_k` is a documented convention.
+  - Series: `i_k = i`, `e = rg·i + Σ(Ze_k·i + s_k·Bl_k·u_k)`.
+- Cone k: `(Rms_k + jωM_k + 1/(jωCms_k)) u_k − s_k·Bl_k·i_k + Sd_k p_f,k − Sd_k p_b = 0`, with
   `p_f,k = Σ_l Za_kl Sd_l u_l + Za_kp U_p`.
 - Box: `p_b = −(Σ Sd_l u_l + U_p)/Y`, `Y = 1/(Rab + 1/(jωCab)) + 1/Ral`.
 - Port: `p_b = (Zp + Za_pp) U_p + Σ Za_pl Sd_l u_l`. Tabulated loads keep `map − map_outer`.
@@ -196,7 +207,13 @@ most 10 unknowns. horn-lem has no linear algebra dependency and must stay small 
 - N = 1 matches a frozen copy of today's closed form on all presets (≤ 1e-9).
 - 2 identical drivers in parallel in 2·Vb: +6.02 dB, |Z| halved, same excursion.
 - Series: same SPL, |Z| doubled.
-- An inverted pair is ≥ 40 dB down below 200 Hz.
+- An inverted pair is ≥ 40 dB down below 200 Hz, in parallel and in series.
+- An identical inverted pair in one closed box, with `rg = 0.5 Ω` and zero mutual terms: the box pressure
+  cancels, so `Zin = (Ze + Bl²/Zm′)/2` in parallel and `2(Ze + Bl²/Zm′)` in series, where `Zm′` is one
+  driver's `Rms + jωMms + 1/(jωCms)` plus its own radiation load `Sd²·Za_kk`. This catches a polarity sign
+  that is missing from the amp current or from the series loop. (Putting `s_k` on `H_k·V` and summing the
+  coil-frame currents gives `Σ i_k = 0`, so `|Zin| = ∞`; leaving it out of the series loop makes the inverted
+  pair behave like a normal one.)
 - LP2: −3.01 dB at fc, −12 dB/oct above.
 - With a 1 mH series inductor the current matches `|e/(Ze+jωL)|`.
 - A matrix table with piston self terms and zero mutuals equals the legacy table.
@@ -286,10 +303,14 @@ orbits. This also fixes the `python -m waveopt_studio solve` crash on `a['verdic
 - `preference` uses Olive 2004 terms, limited to 20 Hz–3 kHz and labelled "preference proxy":
   - `nbd_on` and `nbd_pir`: ½-oct bands from 100 Hz on the 1/20-oct curve; on-axis when there are no orbits.
   - `sm`: r² of the PIR against log f.
-  - `lfx`: log10(f6_SP/300).
+  - `lfx`: the ramped subscore uses `log10(f6_SP/300 Hz)`. `f6_SP` is the frequency where the sound power
+    (on-axis without orbits) first falls 6 dB below its mean over 300 Hz–3 kHz. Olive uses 300 Hz–10 kHz;
+    here the band caps it.
   - `tilt`: PIR slope against a default of −0.5 dB/oct.
   - Weights: nbd_on 20, nbd_pir 15, sm 10, lfx 15, tilt 10, time_domain 10, headroom 10, distortion 10.
-  - `pref_proxy = 12.69 − 2.49 NBD_ON − 2.99 NBD_PIR − 4.31 LFX + 2.32 SM_PIR` is reported for information.
+  - `pref_proxy = 12.69 − 2.49 NBD_ON − 2.99 NBD_PIR − 4.31 LFX + 2.32 SM_PIR` is reported for information,
+    with **`LFX = log10(f6_SP / 1 Hz)`**, the units Olive's constant assumes. It is not the `lfx` subscore
+    input: putting `log10(f6_SP/300)` here would add 4.31·log10 300 ≈ 10.68 points.
 - The result is merged into today's output, so `Job.summary()` and `web/src/box_results.ts` show it:
   `{scorer, score, verdict (80/65/50), subscores, weights, notes_good/bad, figures{…}, curves{spl_axis,
   spl_smoothed, target_db, gd_ms, gd_threshold_ms, impulse, step}, scores{flat, preference}}`.
@@ -311,6 +332,8 @@ orbits. This also fixes the `python -m waveopt_studio solve` crash on `a['verdic
 - An inverted pair scores < 30.
 - The IRFFT step of an analytic 2nd-order highpass is within 2 % of the closed form.
 - The NBD of a flat line is 0.
+- `pref_proxy` hand case: `NBD_ON = NBD_PIR = 0`, `SM_PIR = 1`, `f6_SP = 40 Hz` gives
+  `12.69 + 2.32 − 4.31·log10 40 = 8.105` (± 0.001). This pins the constant and the units of LFX.
 - Weights renormalise to 100.
 - The preference scorer runs with and without orbits.
 
@@ -327,9 +350,12 @@ Strouhal figures, and the scorer uses them.
 - New fields: `Driver.nonlinear: Option<{bl_xmax_ratio: 0.82, cms_xmax_ratio: 0.75, le_xmax_asym: 0.2,
   bl_asym: 0.0}>` and `Port.flare: none|radiused`.
 - Driver curves, with `ξ = x/Xmax`:
-  - `Bl(x) = Bl0(1 − a1ξ − a2ξ²)`, `a2 = 1 − bl_xmax_ratio`
-  - `Kms(x) = Kms0(1 + b2ξ² + 0.5ξ⁴)`, `b2 = 1/cms_xmax_ratio − 1`
-  - `Le(x) = Le0(1 − c1ξ)`, with reluctance force `½i² dLe/dx`
+  - `Bl(x) = Bl0(1 − a1ξ − a2ξ²)`, `a1 = bl_asym`, `a2 = 1 − bl_xmax_ratio`
+  - `Kms(x) = Kms0(1 + β(ξ² + ξ⁴)/2)`, `β = 1/cms_xmax_ratio − 1`, so `Kms(±Xmax) = Kms0/cms_xmax_ratio`,
+    which makes `Cms(±Xmax)/Cms0` equal to the ratio
+  - `Le(x) = max(0, Le0(1 − c1ξ))`, `c1 = le_xmax_asym`, with reluctance force `½i² dLe/dx`
+
+  Each curve is exactly linear when its ratio is 1 and its asymmetry is 0.
 - Port:
   - Ingard & Ising nonlinear orifice resistance, `Rap,nl = Rap + k_e·ρ|v_p,peak|/S_p` (k_e 1.0/0.7/0.5
     depending on the ends, ×0.5 when radiused).
@@ -337,8 +363,19 @@ Strouhal figures, and the scorer uses them.
   - Strouhal `St = d/(2π x_port)`; chuffing risk when `St < 0.3` (Roozen 1998, Vanderkooy 1998,
     Salvatti/Devantier/Button 2002).
 - Harmonics:
-  - Single-tone RK4 of `[x_k, v_k, i_k, U_p, p_b]` with the lumped box, `dt = 1/(200f)`, 20 periods to
-    settle and 4 analysed.
+  - Single-tone RK4 of `[x_k, v_k, i_k, U_p, p_b]`, plus the Butterworth states of any Lowpass branch, with
+    the lumped box. 20 periods settle and 4 are analysed.
+  - The electrical equation is stiff: its eigenvalue is about `−(Re_k + R_k + N·rg)/Le_k`. With
+    `dt = 1/(200f)` alone, the SB Acoustics SB17NRX2C35-8 (Le 0.15 mH) has `λ·dt = −9.5` at 20 Hz, and the
+    Scan-Speak 18W/8531G00 (Le 0.35 mH) has `−4.1`. RK4 is stable only for `|λ·dt| < 2.785`. So:
+    - `τ_e,k = Le_k,min/(Re_k + R_k + N·rg)`, where `Le_k,min` is the smallest `Le_k(x)` over `|ξ| ≤ 2`,
+      plus a series inductor's `L_k` (series wiring has one loop: `τ_e = Σ Le_k,min/(rg + Σ Re_k)`)
+    - `τ_e` is the smallest `τ_e,k` among the branches that keep `i_k` in the state (see below)
+    - `dt = min(1/(200f), τ_e/2)`
+    - A branch with `τ_e,k < 20 µs`, including `Le = 0` (which validation allows), drops `i_k` from the state.
+      It uses the quasi-static current `i_k = (H_k·V − s_k·Bl_k(x)·v_k)/(Re_k + R_k)`, solved together with
+      `V = e − rg·Σ i_k` (or the series loop) at each stage. At 200 Hz, ωτ_e = 0.025, so the error is far
+      below the proxy's accuracy.
   - A DFT of `Σ Sd_k v_k + U_p`, with harmonic k scaled by k, gives `h2_pct, h3_pct, thd_pct, compression_db`.
   - 8 log-spaced frequencies from `0.7 f_res` to 200 Hz, under 50 ms per frequency.
 - The output is labelled "nonlinearity proxy": the curve shapes are generic, and there is no thermal
@@ -358,13 +395,17 @@ Strouhal figures, and the scorer uses them.
 
 **Tests.**
 
-- All ratios 1: THD < 0.05 %, and the fundamental within 0.1 dB of the linear model.
+- All ratios 1 and both asymmetries 0: THD < 0.05 %, and the fundamental within 0.1 dB of the linear model.
+- Curve end points: `Kms(±Xmax)/Kms0 = 1/cms_xmax_ratio`, and `Bl(±Xmax)/Bl0 = bl_xmax_ratio` when
+  `bl_asym = 0`.
+- Stiff electrical side: the SB17NRX2C35-8 at 0.7·f_res and at 20 Hz gives finite results, and a driver with
+  `Le = 0` and all ratios 1 gives a fundamental within 0.1 dB of the linear model.
 - Symmetric curves: H3 ≫ H2.
 - Asymmetry makes H2 appear.
 - At small drive, H3 ∝ drive².
 - Port compression goes to 0 at 0.1 V and rises monotonically with drive.
 - `St` hand case.
-- Runtime bound.
+- Runtime bound, including the SB17NRX2C35-8 at 20 Hz (about 90 000 steps).
 
 **Out of scope.** Thermal compression, port turbulence noise SPL, measured (non-generic) Klippel curves.
 
@@ -572,8 +613,22 @@ their own run page, library columns and cabinet thumbnails, and open in `/studio
 - `docs/enclosure.md`: the drivers array, wiring and filters, the radiation matrix, nonlinear, and a revised
   Phase 4
 - `docs/vibroacoustics.md`, `docs/studio.md`, `README.md`
+- `python/tests/test_docs_stale.py` (new): the stale-statement check below
 
-**Tests.** `grep -rn "one driver\|score: None" docs crates/horn-fem python` finds no stale statements.
+**Tests.** `python/tests/test_docs_stale.py` runs
+`grep -rn "one driver\|score: None" docs crates/horn-fem python --exclude=enclosure-search-plan.md` and asserts
+that the only hits are on this allowlist:
+
+- `python/waveopt_studio/vibro_reference.py`: the reference model's own scope ("tie braces and one driver"),
+  not a statement about the enclosure solver
+- the uploads note in `python/waveopt_studio/jobs.py` ("driven together as one driver"), which [M3](#m03)
+  keeps for uploaded models
+
+The test matches each allowed hit by file and text, not by line number. This plan is excluded because its
+[Context](#context) records what existed on 2026-11-08 and quotes the command. Every other hit counts as a
+stale statement. One is known today: the uploads paragraph of `docs/enclosure.md` says several cones are
+"driven together as one driver". M10 rewrites it for `radiators[].driver_index` ([M3](#m03)). A new allowlist
+entry needs a one-line reason in the test.
 
 **Out of scope.** Results and learnings from a full `ebs1` run; they come after the run.
 
