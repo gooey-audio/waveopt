@@ -369,7 +369,12 @@ orbits. This also fixes the `python -m waveopt_studio solve` crash on `a['verdic
   is a trapezoidal running sum. Against the closed form of a 50 Hz 2nd-order highpass,
   data from 10 Hz gives a 1.4 % error, which comes from the low taper.
 - `decay_cycles` band-passes with a zero-phase cos² in log2 f (FWHM 1 oct), and reads the
-  envelope from the analytic signal.
+  envelope from the analytic signal. Against the closed form Q·ln10/π of a 2nd-order
+  resonance it reads within 0.35 cycles for Q 5–20; the band-pass alone reads 1.32 cycles
+  (the floor, below the ramp's 2.5).
+- Only a `band_hz` the user set is rejected when it has less than half an octave of the
+  sweep. With the default band such a sweep (valid on m03, e.g. 10–25 Hz) is left unscored:
+  `score` null, verdict `Unknown`, a note, and the solve's other figures kept.
 - Preference ramps (conventions):
   - `nbd` 0.15 → 0.6 dB
   - `sm` 0.9 → 0.4, with SS_tot floored at (0.5 dB)² per point so a flat line is smooth

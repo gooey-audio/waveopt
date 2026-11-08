@@ -329,7 +329,7 @@ leaves them out, because the analysis is recomputed from the cached solves each 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `kind` | `flat` | `flat`, `tilt` (`tilt_db_oct` about 1 kHz) or `table` (`points: [[f, dB], …]`, log f) |
-| `band_hz` | `[20, 3000]` | scoring band, clipped to the solved range |
+| `band_hz` | `[20, 3000]` | scoring band, clipped to the solved range (see below when it misses the sweep) |
 | `weights` | `[]` | `[[f_lo, f_hi, w], …]` multiply the residual weight |
 | `smoothing` | `1/6` | `1/3`, `1/6`, `1/12`, `1/20` oct, or `erb` |
 | `f3_hz`, `f6_hz`, `f10_hz` | 40, B4 ratios | extension targets; F6 = 0.872·F3 and F10 = 0.760·F3 by default (4th-order Butterworth) |
@@ -358,6 +358,11 @@ leaves them out, because the analysis is recomputed from the cached solves each 
     half-cosine lowpass from the band top to 1.5× the band top.
   - `decay_cycles` counts cycles from the envelope peak to the last −20 dB point, after a
     zero-phase octave band-pass (cos² in log2 f, FWHM 1 oct) around max(Fs, Fc, Fb).
+    Against a 2nd-order resonance, whose closed form is Q·ln10/π cycles, it reads 4.00,
+    7.56 and 14.49 cycles for Q = 5, 10 and 20 (closed form 3.66, 7.33 and 14.66). The
+    band-pass rings for 1.32 cycles by itself, so readings near 2 cycles or below are
+    this floor; they sit below the ramp's good end of 2.5. The window caps readings at
+    (N/2 − N/32)/Fs·f cycles: 24 at 50 Hz with a 2 kHz band top.
 - *Headroom*, at the drive V_nl: `0.4·ramp(x_margin_db, 6, −6) + 0.25·ramp(v_port, 8, 20) +
   0.15·ramp(P/Pe, 0.5, 1.5) + 0.2·ramp(max_spl − target, 0, −8)`.
   - V_nl is the search's `drive_v` if one is given. Otherwise it is the voltage that reaches
@@ -396,6 +401,15 @@ renormalised.
 curves{freqs, spl_axis, spl_smoothed, target_db, gd_ms, gd_threshold_ms, impulse, step},
 scores{flat, preference}, target}`. The impulse is normalised to its peak, and the step to
 the fitted passband level.
+
+**When the band misses the sweep.** The band needs at least half an octave of the solved
+range. A `band_hz` the user set that misses it is an error: HTTP 422 on `/api/box/solve`,
+HTTP 400 on job submit, a failed job (the BEM solves stay cached), exit 1 from `box-solve`.
+The default band does not fit every valid sweep (e.g. `sim` 10–25 Hz or 2.5–20 kHz). Then
+the design is left unscored instead: `score` is null, the verdict is `Unknown`, `figures`
+holds only `{source, scored: false}`, `curves` is empty, and `notes_bad` says why. The solve's
+other figures (lumped fields, baffle step, DI) are returned as before. A `band_hz` equal to
+the default is treated as the default.
 
 ## Uploading a cabinet model
 

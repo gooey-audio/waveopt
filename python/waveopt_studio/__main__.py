@@ -135,6 +135,9 @@ def cmd_box_solve(args) -> None:
     for w in r["warnings"] + r["notes"]:
         print("  -", w)
     print("  lumped " + " · ".join(f"{k} {_fmt_score(v)}" for k, v in r["scoring"]["scores"].items()) + f"  (headline: {args.scorer})")
+    if r["scoring"]["score"] is None:
+        for n in r["scoring"]["notes_bad"]:
+            print("  -", n)
     if args.output:
         Path(args.output).write_text(json.dumps(r))
         print("wrote", args.output)

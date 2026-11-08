@@ -38,6 +38,7 @@ GD_BL_F = (500.0, 1000.0, 2000.0, 4000.0, 8000.0)
 GD_BL_MS = (3.2, 2.0, 1.0, 1.5, 2.0)
 PIR_TILT_DB_OCT = -0.5
 PREF_BAND = (20.0, 3000.0)
+DEFAULT_BAND = (20.0, 3000.0)  # Target.band_hz when none is given
 NBD_FROM_HZ = 100.0
 LFX_REF_HZ = 300.0
 
@@ -103,7 +104,7 @@ class Target:
     kind: str = "flat"
     tilt_db_oct: float = 0.0
     points: list[tuple[float, float]] = field(default_factory=list)
-    band_hz: tuple[float, float] = (20.0, 3000.0)
+    band_hz: tuple[float, float] = DEFAULT_BAND
     weights: list[tuple[float, float, float]] = field(default_factory=list)
     smoothing: str = "1/6"
     f3_hz: float = 40.0
@@ -132,7 +133,7 @@ class Target:
         smoothing = d.get("smoothing", "1/6")
         if smoothing not in SMOOTHINGS:
             raise ValueError(f"target.smoothing must be one of {', '.join(SMOOTHINGS)}")
-        band = _pairs([d.get("band_hz", (20.0, 3000.0))], "band_hz", 2)[0]
+        band = _pairs([d.get("band_hz", DEFAULT_BAND)], "band_hz", 2)[0]
         if not 0 < band[0] < band[1]:
             raise ValueError("target.band_hz must be [lo, hi] with 0 < lo < hi")
         points = [(f, y) for f, y in _pairs(d.get("points", []), "points", 2)]
@@ -488,6 +489,10 @@ class Context:
 
 
 # ----------------------------------------------------------------- scoring
+class BandError(ValueError):
+    """The target band has less than half an octave inside the solved range."""
+
+
 def _finite(x) -> float | None:
     return float(x) if x is not None and np.isfinite(x) else None
 
@@ -618,7 +623,7 @@ def evaluate(ctx: Context) -> dict:
     lo = max(t.band_hz[0], float(f[0]))
     hi = min(t.band_hz[1], float(f[-1]))
     if len(f) < 8 or hi < lo * 2 ** 0.5:
-        raise ValueError(f"target.band_hz {t.band_hz[0]:g}–{t.band_hz[1]:g} Hz needs at least half an octave of the solved {f[0]:g}–{f[-1]:g} Hz")
+        raise BandError(f"target.band_hz {t.band_hz[0]:g}–{t.band_hz[1]:g} Hz needs at least half an octave of the solved {f[0]:g}–{f[-1]:g} Hz")
     figs: dict = {"source": ctx.source, "band_hz": [lo, hi]}
     notes_good: list[str] = []
     notes_bad: list[str] = []
@@ -787,13 +792,40 @@ def _clean(v):
     return v
 
 
+def _unscored(ctx: Context, scorer: str, note: str) -> dict:
+    """The result shape of `score` with no score: `score` None, verdict
+    "Unknown", empty subscores, figures and curves, and the reason in
+    `notes_bad`."""
+    empty = {"score": None, "verdict": "Unknown", "subscores": {}, "weights": {}}
+    scores = {name: dict(empty) for name in SCORERS}
+    scores["preference"]["label"] = "preference proxy"
+    return _clean({
+        "scorer": scorer,
+        **empty,
+        "notes_good": [],
+        "notes_bad": [note],
+        "figures": {"source": ctx.source, "scored": False},
+        "curves": {},
+        "scores": scores,
+        "target": ctx.target.to_dict(),
+    })
+
+
 def score(ctx: Context, scorer: str = "flat") -> dict:
     """`{scorer, score, verdict, subscores, weights, notes_good, notes_bad,
     figures, curves, scores{flat, preference}, target}`. Both scorers are
     always computed; `scorer` picks the headline."""
     if scorer not in SCORERS:
         raise ValueError(f"scorer must be one of {', '.join(SCORERS)}")
-    ev = evaluate(ctx)
+    try:
+        ev = evaluate(ctx)
+    except BandError:
+        # Only a band the user chose is an error. The default band does not
+        # fit every valid sweep (e.g. 10–25 Hz), and the solve must still
+        # return its other figures, so the design is left unscored.
+        if tuple(ctx.target.band_hz) != DEFAULT_BAND:
+            raise
+        return _unscored(ctx, scorer, f"Not scored: the default scoring band {DEFAULT_BAND[0]:g}–{DEFAULT_BAND[1]:g} Hz needs at least half an octave of the solved {ctx.f[0]:g}–{ctx.f[-1]:g} Hz. Set target.band_hz inside the sweep to score it.")
     scores = {"flat": _scored(ev["flat"], FLAT_WEIGHTS, ev["gate"]), "preference": _scored(ev["preference"], PREF_WEIGHTS, ev["gate"])}
     scores["preference"]["label"] = "preference proxy"
     head = scores[scorer]

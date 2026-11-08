@@ -117,6 +117,146 @@ def test_smoothing_keeps_lines_and_widens_with_erb():
     assert out[i + 8] / out[i] == pytest.approx(0.5, rel=1e-6)
 
 
+def ramp(x, good, bad):
+    """`metrics._ramp` written out: 1 at `good`, 0 at `bad`, linear between."""
+    return float(np.clip((x - bad) / (good - bad), 0.0, 1.0))
+
+
+def resonance(f, f0, q):
+    """2nd-order band-pass resonance (s/Q)/(s² + s/Q + 1): its envelope
+    decays as e^{−ω0·t/2Q}, so −20 dB takes Q·ln10/π cycles."""
+    s = 1j * np.asarray(f) / f0
+    return (s / q) / (s * s + s / q + 1)
+
+
+def pole_group_delay_ms(f, poles):
+    """Closed-form group delay (ms) of an all-pole response with zeros at
+    the origin: Σ σ/((ω − β)² + σ²) over the poles −σ + jβ."""
+    w = 2 * np.pi * np.asarray(f)[:, None]
+    p = np.asarray(poles)[None, :]
+    return 1e3 * np.sum(-p.real / ((w - p.imag) ** 2 + p.real**2), axis=1)
+
+
+def b4_poles(f3):
+    return 2 * np.pi * f3 * np.exp(1j * np.pi * (2 * np.arange(4) + 5) / 8)
+
+
+def test_decay_cycles_of_a_resonance_match_the_closed_form():
+    # Q·ln10/π: 3.665, 7.329, 14.659 cycles. The octave band-pass adds a
+    # little at low Q and the reading lands within 0.35 cycles of it.
+    for q, tol in ((5.0, 0.35), (10.0, 0.25), (20.0, 0.2)):
+        got = es.decay_cycles(F, resonance(F, 50.0, q), 50.0, band_hi=2000.0)
+        assert got == pytest.approx(q * math.log(10) / math.pi, abs=tol), q
+    # The band-pass's own ringing is the floor: a flat response reads 1.32
+    # cycles, below the time-domain ramp's good end (2.5).
+    assert es.decay_cycles(F, np.ones_like(F, complex), 50.0, band_hi=2000.0) == pytest.approx(1.32, abs=0.02)
+    # It reads the resonance it is pointed at: an octave off it, much less ringing.
+    assert es.decay_cycles(F, resonance(F, 50.0, 10.0), 200.0, band_hi=2000.0) < 3.0
+
+
+def test_group_delay_and_its_excess_match_the_closed_form():
+    # B4 at 40 Hz from its poles.
+    gd = es.group_delay_ms(F, b4(F, 40.0))
+    assert gd == pytest.approx(pole_group_delay_ms(F, b4_poles(40.0)), rel=0.01, abs=0.01)
+    # A Q = 4 highpass at 50 Hz: the excess is the largest gd/threshold from
+    # F10 up, about Q/π periods near 50 Hz where the threshold is one period.
+    q, f0 = 4.0, 50.0
+    s = 1j * F / f0
+    hp = s * s / (s * s + s / q + 1)
+    w0 = 2 * np.pi * f0
+    poles = [complex(-w0 / (2 * q), sg * w0 * math.sqrt(1 - 1 / (4 * q * q))) for sg in (1, -1)]
+    sc = es.score(es.Context(f=F, p=hp, f_res=f0), "flat")
+    fg = sc["figures"]
+    ff = np.geomspace(fg["f10_hz"], 2000.0, 20000)
+    closed = float(np.max(pole_group_delay_ms(ff, poles) / es.gd_threshold_ms(ff)))
+    assert closed == pytest.approx(q / math.pi, rel=0.01)
+    assert fg["gd_excess"] == pytest.approx(closed, rel=0.01)
+    assert fg["decay_cycles"] == pytest.approx(q * math.log(10) / math.pi, abs=0.4)
+    # time_domain = 0.6·ramp(gd_excess, 0.5, 2) + 0.4·ramp(decay_cycles, 2.5, 7).
+    # Against the closed forms, within what the two tolerances above allow
+    # (0.6·0.01·1.27/1.5 + 0.4·0.4/4.5 ≈ 0.04).
+    want = 0.6 * ramp(closed, 0.5, 2.0) + 0.4 * ramp(q * math.log(10) / math.pi, 2.5, 7.0)
+    assert sc["subscores"]["time_domain"] == pytest.approx(want, abs=0.04)
+    exact = 0.6 * ramp(fg["gd_excess"], 0.5, 2.0) + 0.4 * ramp(fg["decay_cycles"], 2.5, 7.0)
+    assert sc["subscores"]["time_domain"] == pytest.approx(exact, abs=1e-4)
+
+
+def test_extension_mixes_the_three_crossings():
+    # B4 at 50 Hz against F3 40, F6 40, F10 30 Hz targets (each ramp ends at 1.8×).
+    f3, f6, f10 = 50.0, 50.0 * 3 ** (-1 / 8), 50.0 * 9 ** (-1 / 8)
+    sc = es.score(es.Context(f=F, p=b4(F, 50.0), target=es.Target.from_dict({"f6_hz": 40, "f10_hz": 30})), "flat")
+    fg = sc["figures"]
+    assert [fg["f3_hz"], fg["f6_hz"], fg["f10_hz"]] == pytest.approx([f3, f6, f10], abs=0.1)
+    want = 0.5 * ramp(f3, 40, 72) + 0.3 * ramp(f6, 40, 72) + 0.2 * ramp(f10, 30, 54)
+    assert sc["subscores"]["extension"] == pytest.approx(want, abs=0.002)
+    assert want == pytest.approx(0.7435, abs=1e-4)
+
+
+def test_ripple_of_a_log_frequency_sine_matches_the_gaussian_attenuation():
+    # y = A·sin(2π·log2 f / P): Gaussian smoothing with FWHM 1/N oct scales
+    # it by g_N = exp(−2π²σ²/P²), σ = (1/N)/(2√(2 ln 2)). Over whole periods
+    # pp = 2A·g_6 (1/6 oct residual) and rough = A·|g_12 − g_3|/√2.
+    amp, per = 3.0, 0.5
+    fr = np.geomspace(10.0, 8000.0, 800)
+    y = amp * np.sin(2 * np.pi * np.log2(fr) / per)
+    hi = 80.0 * 2**4.5  # error band 80 Hz (2·f3) to 4.5 oct above: 9 periods
+    sc = es.score(es.Context(f=fr, p=10 ** (y / 20) + 0j, target=es.Target.from_dict({"band_hz": [20, hi]})), "flat")
+
+    def g(n):
+        sigma = (1 / n) / (2 * math.sqrt(2 * math.log(2)))
+        return math.exp(-2 * math.pi**2 * sigma**2 / per**2)
+
+    pp, rough = 2 * amp * g(6), amp * abs(g(12) - g(3)) / math.sqrt(2)
+    assert sc["figures"]["ripple_pp_db"] == pytest.approx(pp, rel=0.02)
+    assert sc["figures"]["roughness_db"] == pytest.approx(rough, rel=0.01)
+    want = math.sqrt(ramp(pp, 1.5, 8.0) * ramp(rough, 0.3, 2.0))
+    assert sc["subscores"]["ripple"] == pytest.approx(want, abs=0.005)
+    assert want == pytest.approx(0.429, abs=0.001)
+
+
+def test_headroom_mixes_its_parts_and_renormalises():
+    n = len(F)
+    kw = dict(
+        f=F,
+        p=b4(F, 40.0),
+        drive_v=2.83,
+        excursion_mm=[np.full(n, 2.0)],
+        xmax_mm=[2.0],  # margin 0 dB → 0.5
+        port_velocity_ms=np.full(n, 11.0),  # → 0.75
+        power_w=[np.full(n, 1.25)],
+        pe_w=[1.0],  # P/Pe 1.25 → 0.25
+        max_spl_db=np.full(n, 98.0),  # 2 dB short of 100 → 0.75
+    )
+    full = es.score(es.Context(**kw, target=es.Target(max_spl_db=100.0)))
+    assert full["subscores"]["headroom"] == pytest.approx(0.4 * 0.5 + 0.25 * 0.75 + 0.15 * 0.25 + 0.2 * 0.75, abs=1e-4)
+    # Without a max SPL target its part drops out and the rest renormalise.
+    part = es.score(es.Context(**kw))
+    assert part["subscores"]["headroom"] == pytest.approx((0.4 * 0.5 + 0.25 * 0.75 + 0.15 * 0.25) / 0.8, abs=1e-4)
+
+
+def test_f6_sp_and_lfx_without_orbits():
+    # Without orbits SP is the on-axis curve: for B4 at 60 Hz (flat from
+    # 300 Hz) it first falls 6 dB below that mean at 60·3^(−1/8) Hz.
+    sc = es.score(es.Context(f=F, p=b4(F, 60.0)), "preference")
+    f6 = 60.0 * 3 ** (-1 / 8)
+    assert sc["figures"]["f6_sp_hz"] == pytest.approx(f6, rel=0.005)
+    assert sc["figures"]["lfx"] == pytest.approx(math.log10(f6 / 300.0), abs=0.002)
+    # lfx ramps log10(f6/300) from log10(30/300) to log10(120/300).
+    assert sc["subscores"]["lfx"] == pytest.approx(math.log10(120.0 / f6) / math.log10(4.0), abs=0.003)
+
+
+def test_summation_gate_scales_the_score_by_its_ramp():
+    # summation_db is the median over the error band (80 Hz up here): −13 dB
+    # gives ramp(−13, −6, −20) = 0.5. The −40 dB below 80 Hz does not count.
+    plain = es.score(es.Context(f=F, p=b4(F, 40.0)))
+    gated = es.score(es.Context(f=F, p=b4(F, 40.0), summation_db=np.where(F < 79.0, -40.0, -13.0)))
+    assert gated["figures"]["summation_db"] == pytest.approx(-13.0)
+    assert gated["figures"]["summation_gate"] == pytest.approx(0.5)
+    for name in es.SCORERS:
+        assert gated["scores"][name]["score"] == pytest.approx(0.5 * plain["scores"][name]["score"], abs=0.06)
+    assert es.score(es.Context(f=F, p=b4(F, 40.0), summation_db=np.full(len(F), -5.0)))["figures"]["summation_gate"] == 1.0
+
+
 def test_weights_renormalise_to_100():
     score, used = es.renormalised({"a": 1.0, "b": 0.5, "c": None}, {"a": 30, "b": 10, "c": 60})
     assert used == {"a": 75.0, "b": 25.0} and score == pytest.approx(87.5)
@@ -228,16 +368,38 @@ def test_p_is_bem_inside_the_band_and_scaled_lumped_outside():
     r = geometry.lem_solve(d, load)
     ctx = es.Context.from_lem(r, design=d)
     assert ctx.source == "bem"
-    f = np.asarray(r["freqs"])
-    undelay = np.exp(2j * np.pi * f / es.C)
     pb = r["p_bem"]
     idx = [i for i, v in enumerate(pb) if v is not None]
     i0 = idx[0]
-    assert ctx.p[i0 + 5] == pytest.approx(complex(*pb[i0 + 5]) * undelay[i0 + 5])
+    # Magnitudes: BEM inside the band, lumped × the edge ratio outside.
+    assert abs(ctx.p[i0 + 5]) == pytest.approx(abs(complex(*pb[i0 + 5])))
     pl = np.array([complex(*v) for v in r["p_complex"]])
-    ratio = complex(*pb[i0]) / pl[i0]
-    assert ctx.p[0] == pytest.approx(pl[0] * ratio * undelay[0])
+    assert abs(ctx.p[0]) == pytest.approx(abs(pl[0] * complex(*pb[i0]) / pl[i0]))
     assert es.Context.from_lem(geometry.lem_solve(d), design=d).source == "lumped"
+
+
+def test_p_without_the_delay_has_the_closed_form_group_delay():
+    """A B4 heard 2 m away: lumped `p_complex` = B4·e^{−jωd/c} everywhere and
+    BEM `p_bem` = k·B4·e^{−jωd/c} over the middle of the sweep. The scored
+    P is k·B4 throughout, so its group delay is B4's closed form (no 5.8 ms
+    of flight) and its level is |k| across both edges."""
+    dist, k = 2.0, 1.5 * np.exp(0.3j)
+    heard = b4(F, 40.0) * np.exp(-2j * np.pi * F * dist / 343.0)
+    pair = lambda z: [float(z.real), float(z.imag)]  # noqa: E731
+    mid = (F > 60.0) & (F < 600.0)
+    lem = {
+        "freqs": F.tolist(),
+        "p_complex": [pair(z) for z in heard],
+        "p_bem": [pair(k * z) if m else None for z, m in zip(heard, mid)],
+        "excursion_mm": [1.0] * len(F),
+        "power_w": [0.1] * len(F),
+    }
+    ctx = es.Context.from_lem(lem, design={"sim": {"distance": dist}})
+    assert ctx.source == "bem"
+    assert np.abs(ctx.p / b4(F, 40.0)) == pytest.approx(np.full(len(F), 1.5), rel=1e-9)
+    gd = es.group_delay_ms(F, ctx.p)
+    assert gd == pytest.approx(pole_group_delay_ms(F, b4_poles(40.0)), rel=0.01, abs=0.01)
+    assert es.group_delay_ms(F, heard)[-1] == pytest.approx(1e3 * dist / 343.0, abs=0.05)  # what was removed
 
 
 # ------------------------------------------------------------ compatibility
@@ -340,3 +502,46 @@ def test_a_target_band_outside_the_sweep_fails_the_job_but_keeps_the_solves(tmp_
     assert again.state == "done" and again.cached and len(be.calls) == 2
     bad = mgr.submit(preset("Vented 20 L"), "lf-quick", "mono", target={"band_hz": [5000, 8000]})
     assert bad.state == "error" and "band_hz" in bad.error
+
+
+def narrow(lo, hi, name="Vented 20 L"):
+    d = preset(name)
+    d["sim"]["f_lo"], d["sim"]["f_hi"] = lo, hi
+    return d
+
+
+@pytest.mark.parametrize("lo,hi", [(10, 25), (2500, 20000), (200, 260)])
+def test_a_sweep_outside_the_default_band_is_unscored_not_an_error(lo, hi, tmp_path, monkeypatch, capsys):
+    """Valid sweeps that miss the default 20–3000 Hz band keep their lumped
+    result (m03 behaviour) with `score` None and a note; only a band the
+    user set is rejected."""
+    d = narrow(lo, hi)
+    s = es.score_lem(geometry.lem_solve(d), design=d)
+    json.dumps(s, allow_nan=False)
+    assert s["score"] is None and s["verdict"] == "Unknown" and s["figures"]["scored"] is False
+    assert all(v["score"] is None for v in s["scores"].values()) and "band_hz" in s["notes_bad"][0]
+    with pytest.raises(es.BandError):
+        es.score_lem(geometry.lem_solve(d), design=d, target={"band_hz": [5000, 8000] if hi < 5000 else [20, 100]})
+    app = create_app(start_solver=False, backends={"mono": tj.MonopoleBackend()}, cloud=False)
+    with TestClient(app) as c:
+        r = c.post("/api/box/solve", json={"design": d})
+        assert r.status_code == 200 and r.json()["scoring"]["score"] is None and r.json()["derived"]["fs"]
+    from waveopt_studio import __main__ as cli
+
+    path = tmp_path / "d.json"
+    path.write_text(json.dumps(d))
+    cli.main(["box-solve", str(path)])
+    assert "Not scored" in capsys.readouterr().out
+
+
+def test_an_enclosure_job_on_a_sweep_outside_the_default_band_finishes_unscored(tmp_path, monkeypatch):
+    monkeypatch.setattr(geometry, "bem_mesh", tj.fake_mesh)
+    mgr = jobs.JobManager({"mono": tj.MonopoleBackend()}, cache_dir=tmp_path)
+    for _ in range(2):  # a fresh run, then a cache hit
+        job = mgr.submit(narrow(10, 25), "lf-quick", "mono")
+        tj.wait(job)
+        assert job.state == "done", job.error
+        assert job.analysis["score"] is None and "baffle_step_db" in job.analysis and "di" in job.analysis
+        assert job.summary()["verdict"] == "Unknown"
+    assert job.cached
+
