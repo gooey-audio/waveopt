@@ -659,6 +659,13 @@ def cut_list(d: dict) -> list[tuple[str, int, float, float, float]]:
     return parts
 
 
+def lp2_values(re_ohm: float, fc_hz: float) -> tuple[float, float]:
+    """(L in H, C in F) of a 2nd-order Butterworth low-pass (series L, shunt C) into a resistive load Re:
+    L = sqrt(2) Re / w0 and C = 1 / (sqrt(2) Re w0), which gives Q = Re sqrt(C / L) = 1/sqrt(2) and -3 dB at fc."""
+    w0 = 2.0 * math.pi * fc_hz
+    return math.sqrt(2.0) * re_ohm / w0, 1.0 / (math.sqrt(2.0) * re_ohm * w0)
+
+
 def build_sheet(sid: str, rank: int, d: dict, rec: dict, tier: str) -> str:
     """Markdown build sheet: summary figures, cut list, driver and port positions, port, braces, filter."""
     c, b = d["cabinet"], d["box"]
@@ -698,10 +705,9 @@ def build_sheet(sid: str, rank: int, d: dict, rec: dict, tier: str) -> str:
         f = s["filter"]
         if f["kind"] == "lowpass" and f["order"] == 2:
             re_ = s["driver"]["re"]
-            w0 = 2 * math.pi * f["fc"]
+            l_h, c_f = lp2_values(re_, f["fc"])
             lines.append(f"Slot {k + 1} low-pass starting values (2nd-order Butterworth into Re = {re_:g} ohm, no "
-                         f"impedance compensation): L = {math.sqrt(2) * re_ / w0 * 1e3:.2f} mH, "
-                         f"C = {1 / (math.sqrt(2) * re_ * w0) * 1e6:.0f} uF.")
+                         f"impedance compensation): L = {l_h * 1e3:.2f} mH, C = {c_f * 1e6:.0f} uF.")
     if b["type"] == "vented":
         p = b["port"]
         lines += ["", "## Port", "",

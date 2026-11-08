@@ -6,6 +6,7 @@ import io
 import sys
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 SEARCH = Path(__file__).resolve().parents[2] / "scripts" / "search"
@@ -188,9 +189,11 @@ def test_ebs1_rejections():
     # Vb >= 15 L does not bind either: the smallest ebs1 box nets about 20 L.
     small = {**vals, "cabinet.width": 200.0, "cabinet.height": 650.0, "cabinet.depth": 190.0}
     assert any(r.startswith("volume:") for r in ebs1.reasons("w2", ebs1.build_design("w2", "C2", small), small))
-    # A low tuning with a big port needs a tube longer than the box is deep.
-    long = {**vals, "box.fb": 28.0, "port_d": 100.0, "box.port.count": 0.999, "cabinet.depth": 250.0}
-    assert any(r.startswith("port:") for r in ebs1.reasons("w2", ebs1.build_design("w2", "V2P", long), long))
+    # A tuning that box sync cannot reach leaves `box.fb` set and no port length.
+    lost = {**vals, "box.fb": 28.0, "port_d": 100.0, "box.port.count": 0.999, "cabinet.depth": 250.0}
+    d = ebs1.build_design("w2", "V2P", lost)
+    assert d["box"]["fb"] == 28.0 and d["box"]["port"]["length"] is None
+    assert "port: Fb 28.0 Hz cannot be reached in this box" in ebs1.reasons("w2", d, lost)
     # A woofer pushed into the top wall is moved by sync: rejected, not silently clamped.
     high = {**vals, "driver_top": 60.0}
     assert any(r.startswith("driver:") for r in ebs1.reasons("w2", ebs1.build_design("w2", "V2P", high), high))
@@ -249,3 +252,209 @@ def test_ebs1_dry_run_end_to_end_and_seed_determinism(tmp_path):
         for word in ("## Cut list", "Vb (net)", "| Fb |", "F3 (lumped", "## Bracing", "baffle (front)"):
             assert word in sheet, word
         assert ("## Port" in sheet) == (d["box"]["type"] == "vented")
+
+
+def test_ebs1_port_length_rule_and_its_boundary():
+    # One 80 mm port tuned to 40 Hz in a 250 mm deep box: sync gives a 186 mm tube, but the inner depth is
+    # 250 - 2 x 18 = 214 mm and the port must end 30 mm short of the opposite wall (184 mm).
+    vals = ebs1_values("V2P", **{"box.fb": 40.0, "port_d": 80.0, "box.port.count": 0.0, "cabinet.depth": 250.0})
+    d = ebs1.build_design("w2", "V2P", vals)
+    from waveopt_studio import geometry
+
+    assert geometry.enclosure_check(d) == []  # box check accepts it: only the spec rule rejects it
+    assert d["box"]["port"]["count"] == 1 and d["box"]["port"]["length"] == pytest.approx(186.2, abs=0.1)
+    assert ebs1.reasons("w2", d, vals) == ["port: 186 mm long, more than the inner depth 214 mm - 30 mm"]
+    # The limit itself: a tube exactly at inner depth - margin passes, a hair longer is rejected.
+    limit = 250.0 - 2 * ebs1.WALL - ebs1.INNER_DEPTH_MARGIN
+    assert limit == 184.0
+    at = {**d, "box": {**d["box"], "port": {**d["box"]["port"], "length": limit}}}
+    over = {**d, "box": {**d["box"], "port": {**d["box"]["port"], "length": limit + 0.01}}}
+    assert ebs1.reasons("w2", at, vals) == []
+    assert ebs1.reasons("w2", over, vals) == ["port: 184 mm long, more than the inner depth 214 mm - 30 mm"]
+    # A lower-velocity port at 36 Hz is short enough (178.5 mm) and valid.
+    ok = ebs1_values("V2P", **{"box.fb": 36.0, "port_d": 70.0, "box.port.count": 0.0, "cabinet.depth": 250.0})
+    d_ok = ebs1.build_design("w2", "V2P", ok)
+    assert d_ok["box"]["port"]["length"] < limit and ebs1.reasons("w2", d_ok, ok) == []
+
+
+def _clash_design(position, length, port_y, braces, diameter=60.0):
+    # 825 x 335 mm outside, 18 mm walls: inner height 789 mm, inner depth 299 mm.
+    return {"cabinet": {"height": 825.0, "depth": 335.0, "wall": 18.0, "port_y": port_y},
+            "box": {"port": {"position": position, "length": length, "shape": {"kind": "round", "diameter": diameter}}},
+            "structure": {"braces": braces}}
+
+
+def _brace(u=0.5, v=0.5, axis="x", size=30.0):
+    return {"axis": axis, "u": u, "v": v, "width_mm": size, "depth_mm": size}
+
+
+def test_ebs1_brace_port_clash_geometry():
+    clash = ebs1._brace_port_clashes
+    mid = _brace()  # y = 0, near face 0.5 x 299 - 15 = 134.5 mm from either panel
+    assert clash(_clash_design("rear", 140.0, 0.0, [mid])) == ["bracing: tie brace 1 at y 0 mm crosses the port tube"]
+    # Reach: a tube ending exactly at the brace's near face does not cross it.
+    assert clash(_clash_design("rear", 134.5, 0.0, [mid])) == []
+    assert len(clash(_clash_design("rear", 134.6, 0.0, [mid]))) == 1
+    # Height: the tube (radius 30) and the brace (half width 15) touch at 45 mm apart, overlap below it.
+    assert clash(_clash_design("rear", 200.0, 45.0, [mid])) == []
+    assert clash(_clash_design("rear", 200.0, -44.9, [mid])) != []
+    # A brace well away from the port row, and a brace on another axis, never clash.
+    assert clash(_clash_design("rear", 280.0, 0.0, [_brace(u=0.2), _brace(axis="y")])) == []
+    # The panel matters: a brace at a quarter depth is 74.75 - 15 mm from the baffle but 224.25 - 15 mm from the rear.
+    near_front = _brace(v=0.25)
+    assert clash(_clash_design("front", 100.0, 0.0, [near_front])) != []
+    assert clash(_clash_design("rear", 100.0, 0.0, [near_front])) == []
+    # Brace numbering follows the list; a design without structure has nothing to clash.
+    two = clash(_clash_design("rear", 140.0, 0.0, [_brace(u=0.2), mid]))
+    assert two == ["bracing: tie brace 2 at y 0 mm crosses the port tube"]
+    assert clash({**_clash_design("rear", 280.0, 0.0, []), "structure": None}) == []
+
+
+# ---------------------------------------------------------------- enclosure_search.py helpers (M8)
+
+@pytest.fixture(scope="module")
+def es(tmp_path_factory):
+    """scripts/search/enclosure_search.py imported with its run folder in a temp dir and the process env restored
+    afterwards (setup_env sets defaults for the studio's binary and run paths)."""
+    import importlib
+    import os
+
+    import waveopt_studio.config  # noqa: F401  (freeze the studio's RUNS_DIR before setup_env touches the env)
+
+    saved = dict(os.environ)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setattr(sys, "argv", ["enclosure_search.py", "--spec", "ebs1"])
+        for k in ("EBS_SPEC", "EBS_DRY_RUN", "EBS_N_VALID", "EBS_N_BEM", "EBS_LOCAL_BUDGET", "EBS_N_SELECT"):
+            mp.delenv(k, raising=False)
+        mp.setenv("EBS_OUT", str(tmp_path_factory.mktemp("ebs-out")))
+        try:
+            mod = importlib.import_module("enclosure_search")
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+    assert (mod.KEY_MIN, mod.KEY_MAX, mod.TRADE) == ("target_error_db", "score", 6.0)
+    return mod
+
+
+def test_lp2_values_are_a_butterworth_into_re(es):
+    l_h, c_f = es.lp2_values(6.4, 300.0)
+    assert l_h == pytest.approx(4.8017e-3, rel=1e-4) and c_f == pytest.approx(58.615e-6, rel=1e-4)
+    # Series L, shunt C across R: H(s) = 1 / (LC s^2 + (L/R) s + 1). Q = R sqrt(C/L), -3.01 dB at fc.
+    for re_, fc in ((6.4, 300.0), (3.2, 150.0), (8.0, 600.0)):
+        l_h, c_f = es.lp2_values(re_, fc)
+        s = 2j * np.pi * fc
+        h = 1.0 / (l_h * c_f * s * s + l_h / re_ * s + 1.0)
+        assert 20 * np.log10(abs(h)) == pytest.approx(-10 * np.log10(2.0), abs=1e-9)
+        assert re_ * np.sqrt(c_f / l_h) == pytest.approx(2 ** -0.5, rel=1e-12)
+        assert 1.0 / (2 * np.pi * np.sqrt(l_h * c_f)) == pytest.approx(fc, rel=1e-12)
+
+
+def test_cut_list_panels_make_up_the_shell(es):
+    d = ebs1.build_design("w2", "C2", ebs1_values("C2", **{"bracing.count": 0.0}))
+    parts = es.cut_list(d)
+    assert parts == [("baffle (front)", 1, 825.0, 260.0, 18.0), ("rear panel", 1, 825.0, 260.0, 18.0),
+                     ("side", 2, 825.0, 299.0, 18.0), ("top / bottom", 2, 224.0, 299.0, 18.0)]
+    shell = 260.0 * 825.0 * 335.0 - 224.0 * 789.0 * 299.0
+    assert shell == 19_013_436.0
+    assert sum(n * ln * wd * th for _, n, ln, wd, th in parts) == pytest.approx(shell, rel=1e-12)
+    # Tie braces run between the side walls; shelves fill the inner width and depth.
+    braced = ebs1.build_design("w2", "C2", ebs1_values("C2", **{"bracing.count": 0.999, "bracing.section_mm": 40.0}))
+    assert es.cut_list(braced)[4:] == [("tie brace 1 (x)", 1, 224.0, 40.0, 40.0),
+                                       ("tie brace 2 (x)", 1, 224.0, 40.0, 40.0)]
+    spans = {**d, "structure": {"braces": [_brace(axis="y"), _brace(axis="z")],
+                                "shelves": [{"window": {"width": 100.0, "height": 80.0}, "thickness_mm": 18.0}]}}
+    assert es.cut_list(spans)[4:] == [("tie brace 1 (y)", 1, 789.0, 30.0, 30.0),
+                                      ("tie brace 2 (z)", 1, 299.0, 30.0, 30.0),
+                                      ("shelf 1 (window 100 x 80)", 1, 224.0, 299.0, 18.0)]
+
+
+def _sheet_rec():
+    return {"score": 70.0, "verdict": "good", "score_pref": 72.0, "target_error_db": 1.234,
+            "derived": {"fb": 38.0, "fc": None, "f3": 41.2, "port_velocity_peak_ms": 9.5, "max_spl_passband_db": 104.0},
+            "bem": {"f3_bem": 47.0}, "structure": {"panel_rad_rel_db": -20.0}, "nonlinear": {}}
+
+
+def test_build_sheet_values(es):
+    vals = ebs1_values("V25", **{"bracing.count": 0.999})
+    d = ebs1.build_design("w2", "V25", vals)
+    sheet = es.build_sheet("w2-V25-1", 1, d, _sheet_rec(), "lf-full").splitlines()
+    # 2nd-order low-pass at 300 Hz on slot 2 into the RS180-8's Re 6.4 ohm: L 4.80 mH, C 58.6 uF.
+    lp = [ln for ln in sheet if "low-pass starting values" in ln]
+    assert lp == ["Slot 2 low-pass starting values (2nd-order Butterworth into Re = 6.4 ohm, no impedance "
+                  "compensation): L = 4.80 mH, C = 59 uF."]
+    assert "| 2 | Dayton Audio RS180-8 | 345 | 0 | normal | low-pass order 2 at 300 Hz |" in sheet
+    # Driver centres from the outer top are the knob values (130 mm, then 215 mm lower).
+    assert "| 1 | Dayton Audio RS180-8 | 130 | 0 | normal | none |" in sheet
+    # Net volume: inside 224 x 789 x 299 mm = 52.8 L.
+    assert any(ln.startswith(f"| Vb (net) | {d['box']['vb']:.1f} L (inside 52.8 L less 1.65 L") for ln in sheet)
+    assert "| Fb | 38.0 Hz |" in sheet and "| F3 (BEM, free space) | 47.0 Hz |" in sheet
+    assert "| top / bottom | 2 | 224 | 299 | 18 |" in sheet and "| tie brace 2 (x) | 1 | 224 | 30 | 30 |" in sheet
+    # Braces at a third and two thirds of the inner height: 789 x 2/3 + 18 = 544 mm and 789/3 + 18 = 281 mm.
+    assert [ln for ln in sheet if ln.startswith("- tie brace")] == [
+        "- tie brace 1: 30 x 30 mm, axis x, 544 mm below the top outside, at 50 % of the inner depth",
+        "- tie brace 2: 30 x 30 mm, axis x, 281 mm below the top outside, at 50 % of the inner depth"]
+    # Port row centre from the top: 412.5 mm (half height) less port_y.
+    port = next(ln for ln in sheet if ln.startswith("2 x round tube"))
+    assert f"row centre {412.5 - d['cabinet']['port_y']:.0f} mm from the top" in port
+    assert f"length {d['box']['port']['length']:.0f} mm" in port
+    # No low-pass line without a low-pass.
+    v2p = ebs1.build_design("w2", "V2P", ebs1_values("V2P"))
+    assert "low-pass" not in es.build_sheet("w2-V2P-1", 1, v2p, _sheet_rec(), "lf-full")
+
+
+def test_bem_polars_round_trips_the_scorers_spin_offsets(es):
+    from waveopt_studio import metrics
+
+    assert es.bem_polars({}) is None
+    assert es.bem_polars({"polar": {"freqs": [100.0], "angles": [0.0], "h_db": [[0.0]], "v_db": [[0.0]]}}) is None
+    p = es.bem_polars({"polar": {"freqs": [100.0, 200.0], "angles": [0.0, 30.0],
+                                 "h_db": [[0.0, -6.0206], [0.0, -20.0]], "v_db": [[0.0, 0.0], [0.0, -40.0]]}})
+    assert p.h == pytest.approx(np.array([[1.0, 0.5], [1.0, 0.1]]), rel=1e-5)
+    assert p.v == pytest.approx(np.array([[1.0, 1.0], [1.0, 0.01]]), rel=1e-12)
+    # Complex orbits -> the job's normalised dB polar (enclosure_metrics) -> rebuilt magnitudes: the scorer's PIR and
+    # SP offsets from on axis are unchanged (enclosure_score._spin_on_dense uses only those).
+    rng = np.random.default_rng(3)
+    freqs, angles = np.geomspace(50.0, 2000.0, 12), np.arange(-180.0, 181.0, 10.0)
+    ph, pv = [rng.uniform(0.2, 2.0, (12, 37)) * np.exp(1j * rng.uniform(0, 6.3, (12, 37))) for _ in range(2)]
+    i0 = int(np.argmin(np.abs(angles)))
+    pv[:, i0] = ph[:, i0]  # both orbits pass through the same on-axis point
+    norm = lambda q: 20 * np.log10(np.abs(q) / np.abs(q[:, [i0]]))  # noqa: E731
+    rebuilt = es.bem_polars({"polar": {"freqs": freqs.tolist(), "angles": angles.tolist(), "h_db": norm(ph).tolist(),
+                                       "v_db": norm(pv).tolist()}})
+    a, b = metrics.spinorama(metrics.Polars(freqs, angles, ph, pv)), metrics.spinorama(rebuilt)
+    for key in ("pir", "sound_power", "listening_window", "early_reflections"):
+        assert b[key] - b["on_axis"] == pytest.approx(a[key] - a["on_axis"], abs=1e-9), key
+    assert b["on_axis"] == pytest.approx(metrics.spl(np.ones(12)), abs=1e-12)  # 0 dB re on axis = unit pressure
+
+
+def test_run_objective_trades_at_the_family_median(es):
+    # TRADE 6: six score points are worth one dB of target error. Medians: 1.0 dB, 70 points.
+    lo, hi = es.run_objective("min", 1.0, 70.0), es.run_objective("max", 1.0, 70.0)
+    assert lo({"target_error_db": 0.8, "score": 75.0}) == pytest.approx(0.8)  # above the median score: no penalty
+    assert lo({"target_error_db": 0.8, "score": 64.0}) == pytest.approx(0.8 + 1.0)  # 6 points short = 1 dB
+    assert lo({"target_error_db": 0.8, "score": 70.0}) == pytest.approx(0.8)
+    assert hi({"target_error_db": 0.9, "score": 80.0}) == pytest.approx(-80.0)  # below the median error: no penalty
+    assert hi({"target_error_db": 1.5, "score": 80.0}) == pytest.approx(-(80.0 - 3.0))  # 0.5 dB over = 3 points
+    assert hi({"target_error_db": 1.0, "score": 80.0}) == pytest.approx(-80.0)
+    # Lower is better for both: the run would step from the first design to the second.
+    assert lo({"target_error_db": 0.9, "score": 72.0}) < lo({"target_error_db": 0.7, "score": 58.0})
+    assert hi({"target_error_db": 1.1, "score": 84.0}) < hi({"target_error_db": 0.6, "score": 79.0})
+
+
+def _ends_row(err, score):
+    return {"target_error_db": err, "score": score}
+
+
+def test_ends_for_picks_both_ends_of_the_family(es):
+    assert es.ends_for([]) == [] and es.ends_for([("x", {"error": "boom"})]) == []
+    rows = [("A", _ends_row(0.5, 70.0)), ("B", _ends_row(0.8, 85.0)), ("C", _ends_row(1.0, 90.0)),
+            ("D", _ends_row(0.6, 80.0)), ("E", _ends_row(1.2, 60.0)), ("bad", {"error": "solve failed"})]
+    # Medians (errors left out): score 80, error 0.8. Least error with score >= 80 is D; best score with error
+    # <= 0.8 is B.
+    assert [i for i, _ in es.ends_for(rows)] == ["D", "B"]
+    # One design wins both ends: the second start is the runner-up by summed ranks (W: 2nd + 3rd).
+    dom = [("X", _ends_row(0.5, 90.0)), ("Y", _ends_row(0.8, 70.0)), ("Z", _ends_row(1.0, 80.0)),
+           ("W", _ends_row(0.6, 75.0))]
+    picks = es.ends_for(dom)
+    assert [i for i, _ in picks] == ["X", "W"] and "runner-up" in picks[1][1]
+    assert [i for i, _ in es.ends_for([("solo", _ends_row(1.0, 70.0))])] == ["solo"]  # one start, not two
