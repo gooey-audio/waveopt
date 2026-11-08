@@ -41,6 +41,7 @@ PREF_BAND = (20.0, 3000.0)
 DEFAULT_BAND = (20.0, 3000.0)  # Target.band_hz when none is given
 NBD_FROM_HZ = 100.0
 LFX_REF_HZ = 300.0
+STROUHAL_CHUFF = 0.3  # port chuffing risk below this (horn-lem::nonlinear)
 
 FLAT_WEIGHTS = {"target_error": 30, "extension": 15, "ripple": 15, "time_domain": 15, "headroom": 15, "distortion": 10, "structure": 10}
 PREF_WEIGHTS = {"nbd_on": 20, "nbd_pir": 15, "sm": 10, "lfx": 15, "tilt": 10, "time_domain": 10, "headroom": 10, "distortion": 10}
@@ -555,26 +556,57 @@ def _headroom(ctx: Context, band: np.ndarray, hp: np.ndarray, level_db: float, e
 
 
 def _distortion(ctx: Context) -> tuple[float | None, dict]:
-    """M5's `lem.nonlinear`: `thd_pct` and `compression_db` (each a number or
-    a list on `freqs`); compression is read at Fb (or the resonance)."""
+    """M5's `lem.nonlinear` (the nonlinearity proxy): `thd_pct` and
+    `compression_db` (each a number or a list on `freqs`, `null` where the
+    proxy has no figure); compression is read at Fb (or the resonance).
+    The port's Strouhal numbers and orifice compression are reported as
+    figures (and a note) but not scored on their own: the port's loss is
+    already in `compression_db`."""
     nl = ctx.nonlinear
     if not isinstance(nl, dict):
         return None, {}
     figs: dict = {}
     parts: dict[str, float] = {}
+    nf = nl.get("freqs")
+    nfa = np.atleast_1d(np.asarray(nf, float)) if nf is not None else None
+    if nl.get("drive_v") is not None:
+        figs["nl_drive_v"] = float(nl["drive_v"])
+
+    def at_res(v: np.ndarray) -> float:
+        ok = np.isfinite(v)
+        if len(v) > 1 and nfa is not None and len(nfa) == len(v) and ctx.f_res and ok.sum() >= 2:
+            return float(np.interp(np.log(ctx.f_res), np.log(nfa[ok]), v[ok]))
+        return float(np.nanmax(v)) if ok.any() else float("nan")
+
     thd = nl.get("thd_pct")
     if thd is not None:
-        figs["thd_max_pct"] = float(np.nanmax(np.atleast_1d(np.asarray(thd, float))))
-        parts["thd"] = _ramp(figs["thd_max_pct"], 1.0, 10.0)
+        t = np.atleast_1d(np.asarray(thd, float))
+        if np.isfinite(t).any():
+            i = int(np.nanargmax(t))
+            figs["thd_max_pct"] = float(t[i])
+            if nfa is not None and len(nfa) == len(t):
+                figs["thd_max_hz"] = float(nfa[i])
+            parts["thd"] = _ramp(figs["thd_max_pct"], 1.0, 10.0)
     comp = nl.get("compression_db")
     if comp is not None:
-        c = np.atleast_1d(np.asarray(comp, float))
-        nf = nl.get("freqs")
-        if len(c) > 1 and nf is not None and ctx.f_res:
-            figs["compression_db"] = float(np.interp(np.log(ctx.f_res), np.log(np.asarray(nf, float)), c))
-        else:
-            figs["compression_db"] = float(np.nanmax(c))
-        parts["compression"] = _ramp(figs["compression_db"], 0.5, 3.0)
+        c = at_res(np.atleast_1d(np.asarray(comp, float)))
+        if np.isfinite(c):
+            figs["compression_db"] = c
+            parts["compression"] = _ramp(c, 0.5, 3.0)
+    pc = nl.get("port_compression_db")
+    if pc is not None:
+        c = at_res(np.atleast_1d(np.asarray(pc, float)))
+        if np.isfinite(c):
+            figs["port_compression_db"] = c
+    st = nl.get("strouhal")
+    if st is not None:
+        sa = np.atleast_1d(np.asarray(st, float))
+        if np.isfinite(sa).any():
+            i = int(np.nanargmin(sa))
+            figs["port_strouhal_min"] = float(sa[i])
+            if nfa is not None and len(nfa) == len(sa):
+                figs["port_strouhal_min_hz"] = float(nfa[i])
+            figs["chuffing_risk"] = bool(sa[i] < STROUHAL_CHUFF)
     w = {"thd": 0.7, "compression": 0.3}
     if not parts:
         return None, figs
@@ -737,6 +769,13 @@ def evaluate(ctx: Context) -> dict:
         notes_bad.append(f"Port air velocity reaches {figs['port_velocity_ms']:.0f} m/s at {figs['drive_v']:.1f} V: expect chuffing.")
     if figs.get("power_ratio", 0) > 1:
         notes_bad.append(f"Input power reaches {figs['power_ratio']:.1f}× Pe at {figs['drive_v']:.1f} V.")
+    if "thd_max_pct" in figs:
+        at = f" at {figs['thd_max_hz']:.0f} Hz" if "thd_max_hz" in figs else ""
+        drive = f", {figs['nl_drive_v']:.1f} V" if "nl_drive_v" in figs else ""
+        (notes_good if figs["thd_max_pct"] <= 3.0 else notes_bad).append(f"THD peaks at {figs['thd_max_pct']:.1f} %{at}{drive} (nonlinearity proxy: generic Bl/Cms/Le curves and port loss).")
+    if figs.get("chuffing_risk"):
+        at = f" at {figs['port_strouhal_min_hz']:.0f} Hz" if "port_strouhal_min_hz" in figs else ""
+        notes_bad.append(f"Port Strouhal number falls to {figs['port_strouhal_min']:.2f}{at} (< {STROUHAL_CHUFF:g}): chuffing risk; use a larger or flared port.")
     if gate < 1.0:
         notes_bad.append(f"The driver slots cancel each other ({figs['summation_db']:.0f} dB against their in-phase sum): check polarity. The score is scaled by {gate:.2f}.")
     if np.isfinite(pref_proxy):

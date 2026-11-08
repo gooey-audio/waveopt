@@ -104,7 +104,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             if scorer not in enclosure_score.SCORERS:
                 raise ValueError(f"scorer must be one of {', '.join(enclosure_score.SCORERS)}")
             target = enclosure_score.Target.from_dict(payload.get("target"))
-            r = geometry.lem_solve(design, payload.get("load"))
+            r = geometry.lem_solve(design, payload.get("load"), nonlinear=payload.get("nonlinear"))
             # Lumped (or lumped × BEM load) scores; no orbits here.
             r["scoring"] = enclosure_score.score_lem(r, design=design, scorer=scorer, target=target)
             return r

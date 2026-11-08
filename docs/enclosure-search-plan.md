@@ -440,7 +440,11 @@ Strouhal figures, and the scorer uses them.
     - `τ_e,k = Le_k,min/(Re_k + R_k + N·rg)`, where `Le_k,min` is the smallest `Le_k(x)` over `|ξ| ≤ 2`,
       plus a series inductor's `L_k` (series wiring has one loop: `τ_e = Σ Le_k,min/(rg + Σ Re_k)`)
     - `τ_e` is the smallest `τ_e,k` among the branches that keep `i_k` in the state (see below)
-    - `dt = min(1/(200f), τ_e/2)`
+    - `dt = min(1/(200f), τ_e/2, 1/(2·2π·fc_max))`, where `fc_max` is the highest low-pass whose
+      states are integrated. M1 allows `fc` up to 5 kHz, and RK4 would diverge on a
+      2π·5 kHz pole with `dt = 1/(200f)` (250 µs at 20 Hz), for example once a branch falls back
+      to the quasi-static current. With `Rg = 0` the low-pass input is the source itself, so its
+      output is exactly `H·e` and it has no states and no bound.
     - A branch with `τ_e,k < 20 µs`, including `Le = 0` (which validation allows), drops `i_k` from the state.
       It uses the quasi-static current `i_k = (H_k·V − s_k·Bl_k(x)·v_k)/(Re_k + R_k)`, solved together with
       `V = e − rg·Σ i_k` (or the series loop) at each stage. At 200 Hz, ωτ_e = 0.025, so the error is far
@@ -475,6 +479,56 @@ Strouhal figures, and the scorer uses them.
 - Port compression goes to 0 at 0.1 V and rises monotonically with drive.
 - `St` hand case.
 - Runtime bound, including the SB17NRX2C35-8 at 20 Hz (about 90 000 steps).
+
+- A 5 kHz low-pass at a 20 Hz drive stays stable, with and without source resistance.
+
+**As built.** The equations, step bounds, outputs and tests are documented in
+`docs/enclosure.md` ("Nonlinearity proxy"). Where the design above left a choice open, or the
+code differed:
+
+- **Step size and filters (M0 review finding).** The step is also bounded by the filter poles
+  (`dt ≤ 1/(2·2π·fc_max)`), and with `Rg = 0` a low-pass is applied exactly as `H·e`, with no
+  states (see the `dt` bullet above). A test runs a 4th-order 5 kHz low-pass at 20 Hz on the
+  SB17NRX2C35-8, DC160-8 and RSS265HF-4, with `Rg` 0 and 0.3 Ω.
+- **Start state.** The RK4 starts from the linear steady state of the same network, not from
+  rest. Then a linear driver has no start-up transient, and lightly damped box/port modes do
+  not leak into the DFT. With flat curves, THD is below 1e-10 % (closed, IB and PR boxes).
+- **Linear reference.** Compression is measured against the network the time model
+  reproduces: no semi-inductance (it has no lumped ODE), and no Le for quasi-static branches.
+  The generic Le curve puts the SB17NRX2C35-8 at Le_min = 0.6·Le0 and τ_e = 16 µs, so it is
+  quasi-static at the defaults. Against the full linear model, the dropped Le alone would read
+  as about 0.1 dB of compression at 200 Hz. `spl_linear_db` is still the full lumped model.
+  "About 90 000 steps" at 20 Hz holds for the SB17NRX2C35-8 with flat Le (91 200 steps,
+  about 26 ms).
+- **Port in the RK4.** The orifice loss also enters the time-domain model, as
+  `(3π/8)·k_e·ρ|v|v`, whose describing function is the plan's `Rap,nl`. So `compression_db`
+  at Fb includes the port, and with flat driver curves it follows `port_compression_db` within
+  0.05 dB. Because the term is quadratic, a vented box's H3 grows in proportion to the drive,
+  so the `H3 ∝ drive²` test uses a closed box. `port_compression_db` is the loss of total
+  output (cone, port and leak), and the bisection on the peak velocity replaces a plain
+  fixed-point iteration, which can oscillate.
+- **k_e by ends.** 1.0 for both ends free, 0.7 for one flanged and 0.5 for both flanged: a free
+  (re-entrant) end loses more than one flush with a baffle. The Strouhal diameter of a slot is
+  its hydraulic diameter, 2wh/(w + h).
+- **States.** A passive radiator adds its volume displacement. The box state is the
+  compliance pressure (Rab in series, the leak Ral in parallel), and the radiated output
+  includes the leak.
+- **Curves.** Bl and Le are held at their ±2·Xmax values beyond that (Bl floored at 0), which
+  keeps `Le_k,min` a true minimum. Kms keeps stiffening. Ratios are validated in (0, 1] and
+  asymmetries in −1..1. `nonlinear` and `flare` are written only when set, so existing designs
+  and cache keys do not move.
+- **Outputs and wiring.** The fields are listed in `docs/enclosure.md`, including `spl_db` and
+  `spl_linear_db`, `excursion_mm`, `dc_offset_mm`, `quasi_static`, `steps` and `dt_us`. Ratios
+  are null where the integration diverges or the slots cancel (an inverted pair).
+  `LemResponse.nonlinear` is serialised only when present. The proxy always runs on the lumped
+  load. User frequencies are 1–32 values in 5–1000 Hz. Beyond the listed files,
+  `/api/box/solve` takes `nonlinear` and `box-solve` takes `--nonlinear`/`--drive`, so the
+  scorer can be reached. BEM jobs do not run the proxy, and `METRICS_VERSION` stays 8.
+- **Scorer.** The M4 distortion formula is unchanged. It reads `compression_db` at
+  max(Fs, Fc, Fb), and skips null values. The Strouhal minimum, the chuffing risk and the port
+  compression are figures, and the chuffing risk is a note, with no weight: the port's loss is
+  already in `compression_db`. Headroom keeps its own drive (`drive_v`). M8 passes the same
+  `NL_DRIVE_V` to both.
 
 **Out of scope.** Thermal compression, port turbulence noise SPL, measured (non-generic) Klippel curves.
 

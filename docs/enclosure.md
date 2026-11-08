@@ -62,6 +62,11 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   If both are complete, set B is used and any difference over 5 % is listed under *Checks*.
   `semi_inductance: {k, n}` adds Leach's K(jω)ⁿ. `use_lumped` only selects which set the
   side panel shows.
+- **Large-signal curves** (optional): `driver.nonlinear: {"bl_xmax_ratio": 0.82,
+  "cms_xmax_ratio": 0.75, "le_xmax_asym": 0.2, "bl_asym": 0.0}` shapes the
+  [nonlinearity proxy](#nonlinearity-proxy). Missing fields take these generic values, and a
+  driver without the key uses all four. Ratios are in (0, 1] and asymmetries in −1..1. The key
+  is only written when set, so older designs serialise as before.
 - **Box types**: `closed`, `vented`, `passive_radiator`, `infinite_baffle`. Filling scales the
   effective volume by 1.00 / 1.08 / 1.18. `ql: 0` turns leakage off.
 - **Net volume**: `EnclosureDesign::sync` (the studio runs it after every edit) sets `vb` to the
@@ -75,6 +80,8 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   with k = 1.70 / 1.46 / 1.22 for both ends flanged, one end flanged, or neither. Several
   ports use the radius of one port. A port longer than the inside depth is a warning only
   (fold it or use an elbow); the sketch and the 3D section draw it poking out of the back.
+  `port.flare` is `none` (sharp edges, the default, not written) or `radiused`, which halves
+  the port's nonlinear loss in the [nonlinearity proxy](#nonlinearity-proxy).
 - **Passive radiator**: give the mechanical set (`mmp`, `cmp`, optionally `rmp`) or the
   acoustic set (`fp`, `vap`), plus `qmp`. `count` radiators act in parallel.
 - **Driver slots**: `drivers` lists 1 to 4 drivers, each
@@ -178,9 +185,118 @@ target/release/horn-cli box sync   design.json   # net volume, port length, clam
 target/release/horn-cli box solve  "preset:Vented 20 L"
 target/release/horn-cli box solve  design.json --radiation-load load.json
 target/release/horn-cli box solve  "preset:2 × RS180 vented"   # per-driver results in `drivers`
+target/release/horn-cli box solve  "preset:Vented 20 L" --nonlinear [--drive 10] [--nl-freqs 30,40,60]
 target/release/horn-cli box preview design.json --stl cabinet.stl
 python/.venv/bin/python -m waveopt_studio box-solve "preset:PR sub"
+python/.venv/bin/python -m waveopt_studio box-solve "preset:Vented 20 L" --drive 10   # with the nonlinearity proxy
 ```
+
+### Nonlinearity proxy
+
+`horn-cli box solve --nonlinear [--drive V] [--nl-freqs f1,f2,…]` (enclosure search
+[M5](enclosure-search-plan.md#m05), `crates/horn-lem/src/nonlinear.rs`) adds `nonlinear` to the
+response. In Python it is `geometry.lem_solve(design, nonlinear=True | {"drive_v": V, "freqs":
+[…]})`, `/api/box/solve` with `"nonlinear": …`, or `box-solve --nonlinear [--drive V]`. In wasm
+it is `lem_solve_nonlinear(design_json, options_json)`. It is a **proxy**: the curve shapes are
+generic, and it leaves out thermal compression, port turbulence noise, the semi-inductance and
+any BEM radiation load (it always uses the lumped load, Mms). Every result carries `label:
+"nonlinearity proxy"`.
+
+**Driver curves**, with ξ = x/Xmax:
+
+- Bl(x) = Bl0·(1 − a1·ξ − a2·ξ²), with a1 = `bl_asym` and a2 = 1 − `bl_xmax_ratio`, so
+  Bl(±Xmax)/Bl0 = `bl_xmax_ratio` ∓ `bl_asym`.
+- Kms(x) = Kms0·(1 + β(ξ² + ξ⁴)/2), with β = 1/`cms_xmax_ratio` − 1, so Kms(±Xmax) =
+  Kms0/`cms_xmax_ratio` and Cms(±Xmax)/Cms0 = `cms_xmax_ratio`. The restoring force is Kms(x)·x.
+- Le(x) = max(0, Le0·(1 − c1·ξ)), with c1 = `le_xmax_asym`. The reluctance force is ½i²·dLe/dx
+  and the back-EMF gains i·dLe/dx·v. These are the two halves of the magnetic energy ½Le(x)i²,
+  so the model conserves energy. With c1 > 0, Le falls as the coil moves out and the force
+  pulls the cone in.
+- Bl and Le are held at their |ξ| = 2 values beyond ±2·Xmax (Bl is floored at 0). Kms keeps
+  stiffening. A driver without Xmax has flat curves.
+
+Each curve is flat when its ratio is 1 and its asymmetry is 0.
+
+**Time domain.** At each frequency one tone e(t) = √2·V·cos ωt is integrated with classical
+RK4 on the lumped network of [N drivers](#n-drivers). The state is x_k, v_k and i_k per slot,
+the box compliance pressure p_c (p_b = Rab·q_c + p_c, with the leak Ral in parallel) and the
+port volume velocity U_p. A passive radiator adds its volume displacement, and a low-pass adds
+its Butterworth states when Rg > 0. With Rg = 0 its output is exactly H·e, so it needs no
+states. The equations are:
+
+- coil: (Le_k(x) + Ls_k)·di_k/dt = y_k − (Re_k + Rs_k)·i_k − s_k·Bl_k(x)·v_k − i_k·dLe_k/dx·v_k,
+  where y_k is the slot's (low-passed) voltage, and V = e − Rg·Σ i_k (or one loop current in
+  series)
+- cone: Mms_k·dv_k/dt = s_k·Bl_k(x)·i_k + ½i_k²·dLe_k/dx − Rms_k·v_k − Kms_k(x)·x_k + Sd_k·p_b
+- port: Map·dU_p/dt = p_b − Rap·U_p − (3π/8)·k_e·ρ·|v_p|·v_p, with v_p = U_p/S_p (see Port
+  below)
+
+The state starts at the linear steady state, which is the frequency-domain solution of the same
+network. A linear driver therefore has no start-up transient: with every curve flat in a closed,
+infinite-baffle or passive-radiator box, THD is below 1e-10 % and the fundamental matches the
+linear model to 1e-5 dB. 20 periods settle and 4
+are analysed. The radiated volume velocity Σ Sd_k·v_k + U_p + U_leak is transformed with a DFT
+over the 4 periods. Far-field pressure scales with frequency, so harmonic n is weighted by n:
+`h2_pct`, `h3_pct` and `thd_pct` (harmonics 2–10, % of the fundamental). `compression_db` is
+20·log10 of the linear fundamental over the nonlinear one (positive is quieter).
+
+**Step size and stiff branches.** The electrical eigenvalue is about −(Re + Rs + N·Rg)/Le, and
+an integrated low-pass adds poles at 2π·fc. RK4 is stable for |λ·dt| < 2.785, so
+
+- dt = min(1/(200 f), τ_e/2, 1/(2·2π·fc_max)), rounded down to a whole number of steps per
+  period. τ_e is the smallest (Le_k,min + Ls_k)/(Re_k + Rs_k + N·Rg) over the branches that keep
+  their current, with Le_k,min the smallest Le(x) over |ξ| ≤ 2. Series wiring has one loop,
+  τ_e = Σ Le_k,min/(Rg + Σ Re_k). fc_max is the highest integrated low-pass.
+- A branch with τ_e < 20 µs, including Le = 0, drops i_k from the state. It uses the
+  quasi-static current (y_k − s_k·Bl_k(x)·v_k)/(Re_k + Rs_k), solved together with V = e −
+  Rg·Σ i at each stage. Its linear reference drops Le too, so `compression_db` stays the
+  nonlinearity alone. The SB17NRX2C35-8 (Le 0.15 mH) with the generic Le curve (Le_min =
+  0.6·Le0, τ_e = 16 µs) is such a branch. Without dropping Le from the reference as well,
+  leaving it out of the time model would show up as about 0.1 dB of false compression at
+  200 Hz.
+- The SB17NRX2C35-8 with flat Le (τ_e = 26 µs) at 20 Hz takes 91 200 steps in about 26 ms,
+  and 96 000 steps in about 30 ms with a 5 kHz 4th-order low-pass and Rg = 0.3 Ω. The 8
+  default frequencies of the presets take 1.3–6.4 ms each on average (optimised build).
+
+**Port** (vented boxes). Ingard & Ising's nonlinear orifice resistance is Rap,nl = Rap +
+k_e·ρ·|v_p,peak|/S_p. k_e is 1.0 for both ends free, 0.7 for one flanged and 0.5 for both
+flanged: a free (re-entrant) end loses more than one flush with a baffle. It is halved when
+`port.flare` is `radiused`. For each frequency, bisection finds the peak velocity v for which
+the network with Rap + k_e·ρ·v/S_p gives back v. That gives `port_velocity_ms` (and the linear
+`port_velocity_linear_ms`) and `port_compression_db`, the loss of total output from this
+resistance alone. The RK4's instantaneous (3π/8)·k_e·ρ|v|v term has that resistance as its
+describing function (the fundamental of |v|v at amplitude A is 8A/(3π)·v). With flat driver
+curves, the RK4 compression follows `port_compression_db` within 0.05 dB. This loss is
+quadratic, so its distortion grows in proportion to the drive, not to its square.
+`strouhal` = d/(2π·x_port) = d·f/v_peak, where x_port is the peak air displacement and d the
+diameter (2wh/(w + h) for a slot). `chuffing_risk` is St < 0.3 (Roozen 1998, Vanderkooy 1998,
+Salvatti, Devantier and Button 2002).
+
+**Frequencies and drive.** By default there are 8 log-spaced frequencies from 0.7·f_res to
+200 Hz, with f_res = max(Fs_k, Fc, Fb), at `sim.voltage`. `--nl-freqs` takes 1–32 values in
+5–1000 Hz, and `--drive` takes up to 1000 V.
+
+**Output** (`nonlinear`):
+
+- `label`, `drive_v`, `freqs`
+- `h2_pct`, `h3_pct`, `thd_pct`, `compression_db`
+- `spl_db` (the fundamental) and `spl_linear_db`
+- `excursion_mm` (peak, largest slot) and `dc_offset_mm` (signed, + outwards)
+- vented boxes only: `port_k_e`, `port_diameter_mm`, `port_velocity_linear_ms`,
+  `port_velocity_ms`, `port_compression_db`, `strouhal`, `chuffing_risk`
+- `curves` (per slot, the defaults filled in), `quasi_static` (per slot), `steps`, `dt_us`,
+  `notes`
+
+Values are null where the integration diverged (the cone left ±50·Xmax). The ratios are also
+null where the slots cancel, more than 40 dB below their in-phase sum (an inverted pair). Notes
+flag excursions beyond the curves' ±2·Xmax range.
+
+**Scoring.** The [distortion term](#scores) reads `thd_pct` (its maximum) and `compression_db`
+(at f_res, interpolated in log f on the proxy's grid). The Strouhal minimum, the chuffing risk
+and the port compression at f_res are reported as figures, and a chuffing risk is also a note,
+but they carry no weight of their own: the port's loss is already in `compression_db`. A
+response without `nonlinear` is scored as before, without the distortion term. BEM jobs do not
+run the proxy yet ([M8](enclosure-search-plan.md#m08) picks the drive).
 
 ### Driver presets
 
@@ -322,7 +438,8 @@ leaves them out, because the analysis is recomputed from the cached solves each 
   nearest band edge.
 - Excursion, port velocity, power and max SPL come from the lumped model.
 - The H/V orbits (BEM) give the PIR and sound power (`metrics.spinorama`).
-- Optional inputs: `lem.nonlinear` (THD, compression) and a structural metric.
+- Optional inputs: `lem.nonlinear` (THD, compression, port Strouhal; see
+  [Nonlinearity proxy](#nonlinearity-proxy)) and a structural metric.
 
 **Target** (JSON, every field optional):
 
@@ -369,8 +486,12 @@ leaves them out, because the analysis is recomputed from the cached solves each 
     `max_spl_db` in the passband, and otherwise the solve voltage.
   - x_margin is the worst slot (or passive radiator) over the band. Port velocity counts
     only for vented boxes.
-- *Distortion* (`lem.nonlinear`): `0.7·ramp(THD_max, 1 %, 10 %) + 0.3·ramp(compression@Fb,
-  0.5, 3 dB)`.
+- *Distortion* (`lem.nonlinear`, the [nonlinearity proxy](#nonlinearity-proxy)):
+  `0.7·ramp(THD_max, 1 %, 10 %) + 0.3·ramp(compression@Fb, 0.5, 3 dB)`. Compression is read
+  at max(Fs, Fc, Fb). It is scored only when the response carries `nonlinear`
+  (`box-solve --nonlinear`, `/api/box/solve` with `nonlinear`). The figures add
+  `nl_drive_v`, `thd_max_hz`, `port_compression_db`, `port_strouhal_min(_hz)` and
+  `chuffing_risk` (St < 0.3, which is also a note).
 - *Structure*: `ramp(panel_rad_rel_db, −30, −12)`.
 - *Summation gate*: with several slots, the score is multiplied by `ramp(summation_db, −6,
   −20)`. `summation_db` is the median, over the error band, of the lumped |Σ p_k| against
@@ -497,6 +618,7 @@ These parts of the plan are deliberately left out:
 | `cargo test -p horn-geometry --test enclosure_slots` | driver slots: legacy JSON upgrades to one mirrored slot, presets unchanged apart from the new keys, round trip, filter ranges, series + filter rejected, slot overlap / off-baffle / clamping |
 | `cargo test -p horn-lem --test multi_driver` | N drivers: every single-driver preset and load against responses frozen before the network (1e-9) and against a verbatim copy of the old closed form; 2 parallel drivers in 2·Vb give +6.02 dB, half the impedance, the same excursion; series keeps the SPL and doubles the impedance; an inverted pair cancels (≥ 40 dB below 200 Hz) and sees (Ze + Bl²/Zm′)/2 or 2(Ze + Bl²/Zm′); Butterworth magnitudes, LP2 −3.01 dB at fc and −12 dB/oct; a 1 mH series inductor's current; a matrix with piston self terms and no mutuals equals the grouped table (N = 1); a grouped table (Zs + Zm)/2 for two cones equals the matrix with self Zs and mutual Zm; mutual interpolation (plain complex in log f, Re ∝ f², Im ∝ f below, zero above), reciprocity averaging and the asymmetry floor against known values; mutual terms against the Z + M closed form; matrix and slot validation; the 2 × RS180 preset |
 | `cargo test -p horn-lem` | set A ↔ B round trip; closed box against a second-order high-pass (0.05 dB) and its group delay (2 %); the impedance peak at Fs√(1+α); η0 against the passband; the excursion asymptote; vented Fb ↔ L_p; the impedance minimum at Fb; B4 ripple and the 24 dB/oct slope; port/cone cancellation; passive-radiator acoustic and mechanical sets agree; piston small-ka limits; tabulated piston = piston mode |
+| `cargo test -p horn-lem --test nonlinear` | nonlinearity proxy: curve end points (Kms(±Xmax)/Kms0 = 1/ratio, Bl(±Xmax)/Bl0 = ratio ∓ asym, Le slope, holds); flat curves reproduce the linear model (THD < 0.05 %, fundamental within 0.1 dB) for closed, IB, PR, parallel and series pairs, Rg and low-pass orders 1–4 with exact and integrated filters; the SB17NRX2C35-8 at 0.7·f_res and 20 Hz is finite, Le = 0 is linear; a 5 kHz low-pass at 20 Hz is stable (SB17, DC160, RSS265HF, Rg 0 and 0.3); symmetric curves give H3 ≫ H2 and Bl or Le asymmetry gives H2; H3 ∝ drive²; the reluctance DC offset against ½\|I\|²·dLe/dx/Kms0; port compression → 0 at 0.1 V and monotonic, the bisected velocity is the fixed point, and the RK4 follows it (describing function); k_e by ends and flare; the Strouhal hand case (50 mm, 40 Hz, 10 m/s → 0.2) and slots; default frequencies; an inverted pair gives no ratios; every preset under 50 ms per frequency and the SB17 at 20 Hz in 85–95 k steps; validation and JSON compatibility |
 | `python/.venv/bin/pytest python/tests/test_enclosure*.py python/tests/test_cabinet_mesh.py python/tests/test_uploads.py` | CLI, server, cabinet tags and areas, enclosure jobs and caching with a monopole backend, uploads |
-| `python/.venv/bin/pytest python/tests/test_enclosure_score.py` | scorers: B4 at 40 Hz (target error < 0.3 dB, F3 40 ± 1, flat ≥ 80); Qtc 1.2 below Qtc 0.7 on both; an inverted pair < 30 (lumped and BEM job); the IRFFT step of a 2nd-order highpass within 2 %; NBD of a flat line = 0 and of a slope = slope/8; the `pref_proxy` hand case 8.105; weights renormalise to 100; preference with and without orbits; smoothing FWHM, the group delay thresholds, headroom against drive; target validation; every preset and vibration fixture scores; CLI, server and job wiring |
+| `python/.venv/bin/pytest python/tests/test_enclosure_score.py` | scorers: B4 at 40 Hz (target error < 0.3 dB, F3 40 ± 1, flat ≥ 80); Qtc 1.2 below Qtc 0.7 on both; an inverted pair < 30 (lumped and BEM job); the IRFFT step of a 2nd-order highpass within 2 %; NBD of a flat line = 0 and of a slope = slope/8; the `pref_proxy` hand case 8.105; weights renormalise to 100; preference with and without orbits; smoothing FWHM, the group delay thresholds, headroom against drive; target validation; every preset and vibration fixture scores; CLI, server and job wiring; with `nonlinear` the distortion term is scored (the M4 mix of the THD and compression ramps, compression at f_res), louder drive scores lower, a 25 mm port at 10 V is a chuffing risk note, and `lem_solve(nonlinear=…)`, `/api/box/solve` and `box-solve --drive` carry the proxy |
 | `node web/tests/box_smoke.mjs http://127.0.0.1:8765/ [--simulate] [--upload] [--backend rust]` | the browser flow, with screenshots in `.context/shots` |

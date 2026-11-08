@@ -545,3 +545,99 @@ def test_an_enclosure_job_on_a_sweep_outside_the_default_band_finishes_unscored(
         assert job.summary()["verdict"] == "Unknown"
     assert job.cached
 
+
+
+# ------------------------------------------------- nonlinearity proxy (M5)
+def test_lem_solve_nonlinear_adds_the_proxy():
+    d = preset("Vented 20 L")
+    assert "nonlinear" not in geometry.lem_solve(d)
+    nl = geometry.lem_solve(d, nonlinear=True)["nonlinear"]
+    assert nl["label"] == "nonlinearity proxy" and nl["drive_v"] == pytest.approx(2.83)
+    assert len(nl["freqs"]) == 8 and nl["freqs"][-1] == pytest.approx(200.0)
+    assert all(np.isfinite(nl[k]).all() for k in ("thd_pct", "h2_pct", "h3_pct", "compression_db", "port_compression_db", "strouhal"))
+    # Driver curves symmetric by default except Le: H3 leads at the bottom.
+    assert nl["h3_pct"][0] > 10 * nl["h2_pct"][0]
+    some = geometry.lem_solve(d, nonlinear={"drive_v": 10.0, "freqs": [40, 80]})["nonlinear"]
+    assert some["freqs"] == [40.0, 80.0] and some["drive_v"] == 10.0
+    assert some["thd_pct"][0] > nl["thd_pct"][1]
+    # With a radiation load the proxy still runs (on the lumped load).
+    assert "nonlinear" in geometry.lem_solve(d, tj_load(d), nonlinear=True)
+    for bad in ({"drive": 3}, {"freqs": []}, {"drive_v": "x"}, "yes"):
+        with pytest.raises(ValueError):
+            geometry.lem_solve(d, nonlinear=bad)
+    with pytest.raises(geometry.GeometryError, match="within"):
+        geometry.lem_solve(d, nonlinear={"freqs": [2.0]})
+    # Generic curves can be replaced per driver; a bad ratio fails validation.
+    lin = copy.deepcopy(d)
+    lin["drivers"][0]["driver"]["nonlinear"] = {"bl_xmax_ratio": 1, "cms_xmax_ratio": 1, "le_xmax_asym": 0, "bl_asym": 0}
+    flat = geometry.lem_solve(lin, nonlinear={"drive_v": 0.5})["nonlinear"]
+    assert max(flat["h2_pct"]) < 0.01  # only the (odd) port loss is left
+    lin["drivers"][0]["driver"]["nonlinear"]["cms_xmax_ratio"] = 2
+    with pytest.raises(geometry.GeometryError, match="cms_xmax_ratio"):
+        geometry.lem_solve(lin, nonlinear=True)
+
+
+def tj_load(d):
+    """A radiation table from the lumped solve's grid (BEM-like piston)."""
+    f = np.geomspace(30, 1500, 12)
+    a = math.sqrt(d["drivers"][0]["driver"]["sd"] * 1e-4 / math.pi)
+    k = 2 * np.pi * f / 343.0
+    za = 1.21 * 343.0 / (np.pi * a * a) * ((k * a) ** 2 / 2 + 1j * 8 * k * a / (3 * np.pi))
+    h = 1j * 2 * np.pi * f * 1.21 / (2 * np.pi) * np.exp(-1j * k)
+    pair = lambda z: [[float(v.real), float(v.imag)] for v in z]  # noqa: E731
+    return {"frequencies": f.tolist(), "za": {"cone": pair(za)}, "h_axis": {"cone": pair(h)}, "distance_m": 1.0}
+
+
+def test_the_scorer_uses_the_proxy():
+    d = preset("Vented 20 L")
+    plain = es.score_lem(geometry.lem_solve(d), design=d)
+    assert "distortion" not in plain["weights"]
+    quiet = es.score_lem(geometry.lem_solve(d, nonlinear={"drive_v": 1.0}), design=d)
+    loud = es.score_lem(geometry.lem_solve(d, nonlinear={"drive_v": 20.0}), design=d)
+    for s in (quiet, loud):
+        for name in es.SCORERS:
+            assert "distortion" in s["scores"][name]["weights"]
+            assert sum(s["scores"][name]["weights"].values()) == pytest.approx(100.0)
+    fq, fl = quiet["figures"], loud["figures"]
+    assert fq["nl_drive_v"] == 1.0 and fl["nl_drive_v"] == 20.0
+    assert fl["thd_max_pct"] > fq["thd_max_pct"] and fl["compression_db"] > fq["compression_db"]
+    assert loud["subscores"]["distortion"] < quiet["subscores"]["distortion"]
+    # The distortion subscore is the M4 mix of the THD and compression ramps.
+    want = 0.7 * metrics._ramp(fl["thd_max_pct"], 1.0, 10.0) + 0.3 * metrics._ramp(fl["compression_db"], 0.5, 3.0)
+    assert loud["subscores"]["distortion"] == pytest.approx(want, abs=1e-4)
+    # Compression is read at f_res = max(Fs, Fb) on the proxy's grid.
+    nl = geometry.lem_solve(d, nonlinear={"drive_v": 20.0})["nonlinear"]
+    f_res = max(geometry.lem_solve(d)["derived"][k] or 0 for k in ("fs", "fc", "fb"))
+    assert fl["compression_db"] == pytest.approx(np.interp(np.log(f_res), np.log(nl["freqs"]), nl["compression_db"]), abs=1e-6)
+    assert any("THD peaks" in n for n in loud["notes_bad"] + loud["notes_good"])
+    assert "port_strouhal_min" in fl and "port_compression_db" in fl
+
+
+def test_chuffing_risk_is_a_note_and_a_figure():
+    d = preset("Vented 20 L")
+    d["box"]["port"]["shape"] = {"kind": "round", "diameter": 25}
+    d["box"]["port"]["length"] = None
+    d["box"]["fb"] = 40.0
+    s = es.score_lem(geometry.lem_solve(d, nonlinear={"drive_v": 10.0}), design=d)
+    assert s["figures"]["chuffing_risk"] is True and s["figures"]["port_strouhal_min"] < 0.3
+    assert any("chuffing risk" in n for n in s["notes_bad"])
+    # Unknown or missing values in the proxy do not break the scorer.
+    ctx = es.Context(f=F, p=b4(F, 40.0), f_res=40.0, nonlinear={"freqs": [30, 60], "thd_pct": [None, None], "compression_db": [None, 0.2], "strouhal": [None, None]})
+    out = es.score(ctx)
+    assert "thd_max_pct" not in out["figures"] and out["figures"]["compression_db"] == pytest.approx(0.2)
+
+
+def test_server_and_cli_take_nonlinear(capsys):
+    from waveopt_studio import __main__ as cli
+
+    app = create_app(start_solver=False, backends={"mono": tj.MonopoleBackend()}, cloud=False)
+    with TestClient(app) as c:
+        d = preset("Closed 10 L")
+        r = c.post("/api/box/solve", json={"design": d, "nonlinear": {"drive_v": 5.0}}).json()
+        assert r["nonlinear"]["drive_v"] == 5.0 and "distortion" in r["scoring"]["weights"]
+        assert "nonlinear" not in c.post("/api/box/solve", json={"design": d}).json()
+        assert c.post("/api/box/solve", json={"design": d, "nonlinear": {"drive_v": -1}}).status_code == 422
+        assert c.post("/api/box/solve", json={"design": d, "nonlinear": {"bogus": 1}}).status_code == 422
+    cli.main(["box-solve", "preset:Vented 20 L", "--drive", "4"])
+    out = capsys.readouterr().out
+    assert "nonlinearity proxy at 4 V" in out and "THD" in out and "St " in out

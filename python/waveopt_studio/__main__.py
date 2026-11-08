@@ -117,7 +117,13 @@ def cmd_box_solve(args) -> None:
         design = json.loads(Path(arg).read_text())
     from . import enclosure_score
 
-    r = geometry.lem_solve(design)
+    nonlinear = None
+    if args.nonlinear or args.drive is not None:
+        nonlinear = {"drive_v": args.drive} if args.drive is not None else True
+    try:
+        r = geometry.lem_solve(design, nonlinear=nonlinear)
+    except (geometry.GeometryError, ValueError) as exc:
+        raise SystemExit(str(exc))
     try:
         r["scoring"] = enclosure_score.score_lem(r, design=design, scorer=args.scorer, target=_load_target(args.target))
     except ValueError as exc:
@@ -134,6 +140,16 @@ def cmd_box_solve(args) -> None:
     print("  " + d["alignment_hint"])
     for w in r["warnings"] + r["notes"]:
         print("  -", w)
+    nl = r.get("nonlinear")
+    if nl:
+        print(f"  {nl['label']} at {nl['drive_v']:g} V:")
+        for i, f in enumerate(nl["freqs"]):
+            row = f"    {f:6.1f} Hz  THD {fmt(nl['thd_pct'][i], ' %', 2)}  H2 {fmt(nl['h2_pct'][i], ' %', 2)}  H3 {fmt(nl['h3_pct'][i], ' %', 2)}  compression {fmt(nl['compression_db'][i], ' dB', 2)}"
+            if nl.get("strouhal") is not None:
+                row += f"  port {fmt(nl['port_velocity_ms'][i], ' m/s')} St {fmt(nl['strouhal'][i], '', 2)}{' chuffing risk' if nl['chuffing_risk'][i] else ''}"
+            print(row)
+        for n in nl["notes"]:
+            print("    -", n)
     print("  lumped " + " · ".join(f"{k} {_fmt_score(v)}" for k, v in r["scoring"]["scores"].items()) + f"  (headline: {args.scorer})")
     if r["scoring"]["score"] is None:
         for n in r["scoring"]["notes_bad"]:
@@ -222,6 +238,8 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("-o", "--output", help="write the full response JSON")
     s.add_argument("--scorer", default="flat", choices=["flat", "preference"], help="the headline lumped score (both are computed)")
     s.add_argument("--target", help="target JSON (inline or a file path), see docs/enclosure.md")
+    s.add_argument("--nonlinear", action="store_true", help="add the nonlinearity proxy (THD, compression, port Strouhal); the distortion term is then scored")
+    s.add_argument("--drive", type=float, help="source voltage of the nonlinear analysis (V rms; implies --nonlinear)")
     s.set_defaults(fn=cmd_box_solve)
     s = sub.add_parser("export", help="export a printable STL with holes")
     s.add_argument("design")

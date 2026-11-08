@@ -59,12 +59,40 @@ def drivers() -> dict:
     return _run(["drivers"], family="box")  # type: ignore[return-value]
 
 
-def lem_solve(design: dict, load: dict | None = None) -> dict:
+def nonlinear_args(nonlinear: bool | dict | None) -> list[str]:
+    """`horn-cli box solve` flags for `nonlinear`: falsy for none, `True` for
+    the defaults, or `{"drive_v": V, "freqs": [Hz, ...]}` (either optional)."""
+    if not nonlinear:
+        return []
+    args = ["--nonlinear"]
+    if isinstance(nonlinear, dict):
+        unknown = set(nonlinear) - {"drive_v", "freqs"}
+        if unknown:
+            raise ValueError(f"nonlinear options take drive_v and freqs, not {', '.join(sorted(unknown))}")
+        drive = nonlinear.get("drive_v")
+        if drive is not None:
+            if isinstance(drive, bool) or not isinstance(drive, (int, float)):
+                raise ValueError("nonlinear.drive_v must be a number")
+            args += ["--drive", repr(float(drive))]
+        freqs = nonlinear.get("freqs")
+        if freqs is not None:
+            if not isinstance(freqs, (list, tuple)) or not freqs or any(isinstance(f, bool) or not isinstance(f, (int, float)) for f in freqs):
+                raise ValueError("nonlinear.freqs must be a non-empty list of numbers")
+            args += ["--nl-freqs", ",".join(repr(float(f)) for f in freqs)]
+    elif nonlinear is not True:
+        raise ValueError("nonlinear must be true or {drive_v, freqs}")
+    return args
+
+
+def lem_solve(design: dict, load: dict | None = None, nonlinear: bool | dict | None = None) -> dict:
     """Lumped-element solve; with a BEM radiation `load` the response gains
-    `spl_bem` and `baffle_step_db`."""
+    `spl_bem` and `baffle_step_db`. `nonlinear` (True, or `{drive_v, freqs}`)
+    adds the nonlinearity proxy under `nonlinear` (H2/H3/THD, compression,
+    port compression and Strouhal; always on the lumped load)."""
+    extra = nonlinear_args(nonlinear)
     if load is None:
-        return _run(["solve", "-"], design, family="box")  # type: ignore[return-value]
-    return _run(["solve", "-", "--radiation-load", "-"], {"design": design, "load": load}, family="box")  # type: ignore[return-value]
+        return _run(["solve", "-", *extra], design, family="box")  # type: ignore[return-value]
+    return _run(["solve", "-", "--radiation-load", "-", *extra], {"design": design, "load": load}, family="box")  # type: ignore[return-value]
 
 
 def enclosure_sync(design: dict) -> dict:
