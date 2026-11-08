@@ -1,9 +1,9 @@
 //! horn-fem: structural vibration of rectangular loudspeaker cabinets.
 //!
 //! MITC4 Mindlin plate walls (isotropic or orthotropic, per-wall thickness
-//! and material), axial tie braces and shelf/window braces, the primary
-//! driver from the `horn-lem` circuit plus extra point-force or motor
-//! excitations, and either a prescribed uniform box pressure or a coupled
+//! and material), axial tie braces and shelf/window braces, up to four
+//! driver slots and four ports (or passive radiators) from the `horn-lem`
+//! circuit plus extra point-force or motor excitations, and either a prescribed uniform box pressure or a coupled
 //! rectangular cavity. Modal superposition: eigenmodes once (sparse
 //! shift-invert Lanczos), then a small complex solve per frequency.
 //!
@@ -32,7 +32,7 @@ pub use response::Variant;
 pub use settings::Settings;
 
 /// Output schema version (`kind: "vibroacoustic"`).
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 
 /// Validate a `{design, structure}` (or design-with-structure) input:
 /// every problem found plus the normalised structure settings.

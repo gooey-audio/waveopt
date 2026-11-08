@@ -132,8 +132,8 @@ pub struct Assembly {
     pub group_loss: Vec<(usize, f64)>,
     /// Unit-pressure load on the walls' `w` DOFs (nodal areas).
     pub pressure: Vec<f64>,
-    /// Primary driver mounting weights.
-    pub mount: Vec<f64>,
+    /// Mounting weights of each driver slot's basket, in slot order.
+    pub mounts: Vec<Vec<f64>>,
     /// Extra excitation mounting weights.
     pub ex_mount: Vec<Vec<f64>>,
     pub fixed: Vec<bool>,
@@ -213,7 +213,7 @@ impl Assembly {
             m,
             group_loss,
             pressure,
-            mount: vec![0.0; ndof],
+            mounts: vec![],
             ex_mount: vec![],
             fixed,
             brace_mass: 0.0,

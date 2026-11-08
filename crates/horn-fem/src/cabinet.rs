@@ -5,15 +5,19 @@
 //! z = −D; x right, y up, centred on the baffle. Each wall may have its own
 //! thickness, so the interior box starts at `inner_min` and is `dims` big.
 
-use horn_geometry::enclosure::design::{BoxType, PortPosition, PortShape};
+use horn_geometry::enclosure::design::{BoxType, PortPosition, PortShape, Wiring};
 use horn_geometry::enclosure::EnclosureDesign;
 use num_complex::Complex64;
 use serde_json::Value;
 
 use crate::assembly::Assembly;
 use crate::element::Section;
-use crate::panel::{dot, excitation_tag, Hole, Panel, TAG_DRIVER, TAG_PORT, TAG_WINDOW};
-use crate::settings::{Axis, ExcitationKind, Material, Settings, Wall};
+use crate::panel::{dot, driver_tag, excitation_tag, port_tag, Hole, Panel, TAG_WINDOW};
+use crate::settings::{Axis, ExcitationKind, Material, Pressure, Settings, Wall};
+
+/// Most driver slots and ports (or passive radiators) the cabinet model takes.
+pub const MAX_DRIVERS: usize = 4;
+pub const MAX_PORTS: usize = 4;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Geometry {
@@ -126,6 +130,9 @@ pub struct Model {
     pub holes: [Vec<Hole>; 6],
     pub excitations: Vec<ExcitationModel>,
     pub shelves: Vec<ShelfModel>,
+    /// Driver slots and port (or passive-radiator) openings.
+    pub drivers: usize,
+    pub ports: usize,
 }
 
 fn cabinet_dims(d: &EnclosureDesign) -> [f64; 3] {
@@ -172,21 +179,48 @@ pub fn check_design(raw: &Value, d: &EnclosureDesign, s: &Settings) -> Vec<Strin
             }
         }
     }
-    if d.drivers.len() > 1 {
-        errs.push(format!("vibration analysis supports one driver; this design has {}", d.drivers.len()));
+    let n = d.drivers.len();
+    if n > MAX_DRIVERS {
+        errs.push(format!("vibration analysis supports at most {MAX_DRIVERS} drivers; this design has {n}"));
     }
     let c = &d.cabinet;
-    let (sx, sy) = d.drivers.first().map_or((c.driver_x, c.driver_y), |s| (s.x, s.y));
-    for (k, v) in [("driver_x", sx), ("driver_y", sy), ("port_x", c.port_x), ("port_y", c.port_y)] {
+    if n <= 1 {
+        let (sx, sy) = d.drivers.first().map_or((c.driver_x, c.driver_y), |s| (s.x, s.y));
+        for (k, v) in [("driver_x", sx), ("driver_y", sy)] {
+            if !v.is_finite() {
+                errs.push(format!("cabinet.{k} must be finite"));
+            }
+        }
+    } else {
+        for (i, s) in d.drivers.iter().enumerate() {
+            for (k, v) in [("x", s.x), ("y", s.y)] {
+                if !v.is_finite() {
+                    errs.push(format!("drivers.{i}.{k} must be finite"));
+                }
+            }
+        }
+    }
+    for (k, v) in [("port_x", c.port_x), ("port_y", c.port_y)] {
         if !v.is_finite() {
             errs.push(format!("cabinet.{k} must be finite"));
         }
     }
-    if d.box_.box_type == BoxType::Vented && d.box_.port.count != 1 {
-        errs.push("vibration analysis currently supports one port".into());
+    if d.box_.box_type == BoxType::Vented && !(1..=MAX_PORTS as u32).contains(&d.box_.port.count) {
+        errs.push(format!("vibration analysis supports 1 to {MAX_PORTS} ports"));
     }
-    if d.box_.box_type == BoxType::PassiveRadiator && d.box_.pr.count != 1 {
-        errs.push("vibration analysis currently supports one passive radiator".into());
+    if d.box_.box_type == BoxType::PassiveRadiator && !(1..=MAX_PORTS as u32).contains(&d.box_.pr.count) {
+        errs.push(format!("vibration analysis supports 1 to {MAX_PORTS} passive radiators"));
+    }
+    if n > 1 {
+        let shared = d.wiring == Wiring::Series || d.sim.rg != 0.0;
+        if s.pressure == Pressure::Coupled && shared {
+            errs.push(
+                "coupled pressure with several drivers needs parallel wiring and sim.rg = 0 (drivers that do not share a source); use pressure \"uniform\"".into(),
+            );
+        }
+        if s.pressure == Pressure::Uniform && s.excitations.iter().any(|e| e.cavity_source) {
+            errs.push("extra cavity sources with several drivers need pressure \"coupled\"".into());
+        }
     }
     errs
 }
@@ -200,7 +234,6 @@ fn overlap(a: &Hole, b: &Hole) -> bool {
 pub fn build(d: &EnclosureDesign, s: &Settings) -> Result<Model, String> {
     let g = Geometry::new(cabinet_dims(d), thicknesses(d, s));
     let [w, h, _] = g.dims;
-    let c = &d.cabinet;
     let local = |wall: Wall, x: f64, y: f64| {
         let (origin, u, v, ..) = g.frame(wall);
         let centre = g.outer_centre(wall);
@@ -208,10 +241,15 @@ pub fn build(d: &EnclosureDesign, s: &Settings) -> Result<Model, String> {
         [dot(rel, u) + x, dot(rel, v) + y]
     };
     let mut holes: [Vec<Hole>; 6] = Default::default();
-    let slot = d.single_driver("vibration analysis")?;
-    let rad = (slot.driver.sd * 1e-4 / std::f64::consts::PI).sqrt();
-    let [dx, dy] = local(Wall::Front, slot.x * 1e-3, slot.y * 1e-3);
-    holes[0].push(Hole { cx: dx, cy: dy, rx: rad, ry: rad, tag: TAG_DRIVER, round: true });
+    d.slot0()?;
+    if d.drivers.len() > MAX_DRIVERS {
+        return Err(format!("vibration analysis supports at most {MAX_DRIVERS} drivers"));
+    }
+    for (k, slot) in d.drivers.iter().enumerate() {
+        let rad = (slot.driver.sd * 1e-4 / std::f64::consts::PI).sqrt();
+        let [dx, dy] = local(Wall::Front, slot.x * 1e-3, slot.y * 1e-3);
+        holes[0].push(Hole { cx: dx, cy: dy, rx: rad, ry: rad, tag: driver_tag(k), round: true });
+    }
     let bt = d.box_.box_type;
     if bt == BoxType::Vented || bt == BoxType::PassiveRadiator {
         let (rx, ry, round) = if bt == BoxType::PassiveRadiator {
@@ -224,18 +262,27 @@ pub fn build(d: &EnclosureDesign, s: &Settings) -> Result<Model, String> {
             }
         };
         let wall = if d.box_.port.position == PortPosition::Rear { Wall::Rear } else { Wall::Front };
-        let [px, py] = local(wall, c.port_x * 1e-3, c.port_y * 1e-3);
-        holes[wall.index()].push(Hole { cx: px, cy: py, rx, ry, tag: TAG_PORT, round });
+        // One opening per `port_spots()` entry (a row centred on port_x/y);
+        // the sizes keep the single-port arithmetic.
+        let spots = d.port_spots();
+        if spots.len() > MAX_PORTS {
+            return Err(format!("vibration analysis supports at most {MAX_PORTS} ports"));
+        }
+        for (j, spot) in spots.iter().enumerate() {
+            let [px, py] = local(wall, spot.x * 1e-3, spot.y * 1e-3);
+            holes[wall.index()].push(Hole { cx: px, cy: py, rx, ry, tag: port_tag(j), round });
+        }
     }
     for wall in [Wall::Front, Wall::Rear] {
-        for hole in &holes[wall.index()] {
+        let list = &holes[wall.index()];
+        for hole in list {
             if !(hole.rx < hole.cx && hole.cx < w - hole.rx && hole.ry < hole.cy && hole.cy < h - hole.ry) {
                 return Err(format!("radiator must fit inside the supported span of the {} panel", wall.name()));
             }
         }
-        if let [a, b] = holes[wall.index()].as_slice() {
-            if overlap(a, b) {
-                return Err("radiator bounding boxes overlap on the front panel".into());
+        for (i, a) in list.iter().enumerate() {
+            if list[i + 1..].iter().any(|b| overlap(a, b)) {
+                return Err(format!("radiator bounding boxes overlap on the {} panel", wall.name()));
             }
         }
     }
@@ -276,7 +323,10 @@ pub fn build(d: &EnclosureDesign, s: &Settings) -> Result<Model, String> {
         panels.push(Panel::new(&format!("shelf {}", i + 1), origin, u, v, normal, a, b, n, sh_holes, section(m, sh.thickness_mm * 1e-3, 0)));
     }
     let mut asm = Assembly::new(panels, 6, s.support, s.edge_rotation_stiffness);
-    asm.mount = asm.mount_vector(0, TAG_DRIVER, s.driver_mass_kg)?;
+    for k in 0..d.drivers.len() {
+        let mount = asm.mount_vector(0, driver_tag(k), s.driver_mass_kg)?;
+        asm.mounts.push(mount);
+    }
 
     // Tie braces (Python `build`).
     let pairs = |axis: Axis| match axis {
@@ -355,7 +405,8 @@ pub fn build(d: &EnclosureDesign, s: &Settings) -> Result<Model, String> {
             local: [cx, cy],
         });
     }
-    Ok(Model { asm, geom: g, holes, excitations, shelves })
+    let ports = holes.iter().flatten().filter(|h| crate::panel::port_of(h.tag).is_some()).count();
+    Ok(Model { asm, geom: g, holes, excitations, shelves, drivers: d.drivers.len(), ports })
 }
 
 /// Shelf plane frame: (origin, u, v, normal, a, b). The `u`/`v` axes match

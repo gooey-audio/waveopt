@@ -7,24 +7,36 @@ use crate::cabinet::MotorSi;
 use crate::cavity::Coefficients;
 use horn_lem::LemResponse;
 
-/// Coefficients of the single driver (slot 0; the cabinet model rejects
-/// designs with more slots). Polarity and a filter enter through the
-/// slot's sign, its source impedance `Ze + Zf + H·Rg` and the low-pass
-/// transfer H on the drive voltage; without them this is the classic
-/// `Bl·e/Ze` drive.
-pub fn coefficients(lem: &LemResponse, index: usize, voltage: f64) -> Result<Coefficients, String> {
+/// Coefficients of every driver slot at sweep index `index`, with `ports`
+/// port openings sharing the port branch equally (see [`crate::cavity::columns`]).
+///
+/// Each slot uses its own source impedance `Ze + Zf + H·Rg`, its polarity
+/// sign and the low-pass transfer H on the drive voltage: the classic
+/// `Bl·e/Ze` drive without them. That is exact for one driver, and for
+/// several when they do not share a source (parallel wiring, `rg = 0`),
+/// which the cabinet check asks of the coupled model.
+pub fn coefficients(lem: &LemResponse, index: usize, voltage: f64, ports: usize) -> Result<Coefficients, String> {
     let coupling = lem.coupling.as_ref().ok_or("lumped solve has no structural coupling data")?;
-    let slot = coupling.drivers.first().ok_or("lumped solve has no driver coupling data")?;
+    if coupling.drivers.is_empty() {
+        return Err("lumped solve has no driver coupling data".into());
+    }
     let f = lem.freqs[index];
     let w = 2.0 * std::f64::consts::PI * f;
     let jw = Complex64::new(0.0, w);
-    let d = &slot.driver_si;
     let bx = &coupling.box_model;
-    let ze = Complex64::new(slot.ze[index][0], slot.ze[index][1]);
-    let drive = Complex64::new(slot.transfer[index][0], slot.transfer[index][1]) * voltage * slot.sign;
-    let suspension = d.rms + 1.0 / (jw * d.cms);
-    let zm = suspension + jw * slot.moving_mass_kg + d.bl * d.bl / ze;
-    let free_flow = d.sd * d.bl * drive / (ze * zm);
+    let (nd, pc, _) = crate::cavity::columns(coupling.drivers.len(), ports);
+    let mut c = Coefficients { zc: bx.rab + 1.0 / (jw * bx.cab), admittance: Vec::with_capacity(nd + pc + 1), free_flow: vec![], f0: vec![], reaction: vec![] };
+    for slot in &coupling.drivers {
+        let d = &slot.driver_si;
+        let ze = Complex64::new(slot.ze[index][0], slot.ze[index][1]);
+        let drive = Complex64::new(slot.transfer[index][0], slot.transfer[index][1]) * voltage * slot.sign;
+        let suspension = d.rms + 1.0 / (jw * d.cms);
+        let zm = suspension + jw * slot.moving_mass_kg + d.bl * d.bl / ze;
+        c.free_flow.push(d.sd * d.bl * drive / (ze * zm));
+        c.admittance.push(d.sd * d.sd / zm);
+        c.f0.push(-d.bl * drive / ze);
+        c.reaction.push((d.bl * d.bl / ze + suspension) / d.sd);
+    }
     let mut yp = Complex64::new(0.0, 0.0);
     if let Some(port) = bx.port {
         let mut zp = port.rap + jw * port.map;
@@ -33,14 +45,29 @@ pub fn coefficients(lem: &LemResponse, index: usize, voltage: f64) -> Result<Coe
         }
         yp = 1.0 / zp;
     }
-    let leak = bx.ral.map(|r| Complex64::new(1.0 / r, 0.0)).unwrap_or_default();
-    Ok(Coefficients {
-        zc: bx.rab + 1.0 / (jw * bx.cab),
-        admittance: [d.sd * d.sd / zm, yp, leak],
-        free_flow,
-        f0: -d.bl * drive / ze,
-        reaction: (d.bl * d.bl / ze + suspension) / d.sd,
-    })
+    // Identical ports in parallel: each takes 1/pc of the branch admittance.
+    for _ in 0..pc {
+        c.admittance.push(yp / pc as f64);
+    }
+    c.admittance.push(bx.ral.map(|r| Complex64::new(1.0 / r, 0.0)).unwrap_or_default());
+    Ok(c)
+}
+
+/// Basket reaction of slot `k` (N, outward along the baffle normal) from
+/// the lumped network's own coil current and cone velocity:
+/// `−s·Bl·i + (Rms + 1/(jωCms))·u`. With one driver this equals
+/// `f0 + reaction·Ud` of [`coefficients`]; with several it stays exact
+/// when they share the source (series wiring, `rg`).
+pub fn basket_force(lem: &LemResponse, index: usize, k: usize) -> Result<Complex64, String> {
+    let coupling = lem.coupling.as_ref().ok_or("lumped solve has no structural coupling data")?;
+    let slot = coupling.drivers.get(k).ok_or("lumped solve has no driver coupling data")?;
+    let resp = lem.drivers.get(k).ok_or("lumped solve has no per-driver response")?;
+    let d = &slot.driver_si;
+    let w = 2.0 * std::f64::consts::PI * lem.freqs[index];
+    let i = Complex64::new(slot.current[index][0], slot.current[index][1]);
+    let u = Complex64::new(resp.ud[index][0], resp.ud[index][1]) / d.sd;
+    let suspension = d.rms + 1.0 / (Complex64::new(0.0, w) * d.cms);
+    Ok(-slot.sign * d.bl * i + suspension * u)
 }
 
 /// Free-air extra driver: cone velocity and the basket reaction force

@@ -1,8 +1,9 @@
 //! A rectangular plate meshed with `n × n` MITC4 elements, with stepped
 //! round or rectangular openings. Port of `plate_fem.Panel`.
 //!
-//! Element tags: 3 solid, 10 primary driver cutout, 11+i extra excitation
-//! cutouts, 20 port / passive radiator, 40+i shelf windows.
+//! Element tags: 3 solid, 10 driver slot 0 cutout (30+k for slot k ≥ 1),
+//! 11+i extra excitation cutouts, 20+j port / passive radiator j, 40+i
+//! shelf windows.
 
 use crate::element::{shape, Section};
 
@@ -13,6 +14,34 @@ pub const TAG_WINDOW: u32 = 40;
 
 pub fn excitation_tag(i: usize) -> u32 {
     11 + i as u32
+}
+
+/// Cutout tag of driver slot `k` (slot 0 keeps the single-driver tag 10).
+pub fn driver_tag(k: usize) -> u32 {
+    if k == 0 {
+        TAG_DRIVER
+    } else {
+        30 + k as u32
+    }
+}
+
+/// Slot of a driver cutout tag.
+pub fn driver_of(tag: u32) -> Option<usize> {
+    match tag {
+        TAG_DRIVER => Some(0),
+        31..=39 => Some((tag - 30) as usize),
+        _ => None,
+    }
+}
+
+/// Cutout tag of port (or passive radiator) `j`.
+pub fn port_tag(j: usize) -> u32 {
+    TAG_PORT + j as u32
+}
+
+/// Port of a port cutout tag.
+pub fn port_of(tag: u32) -> Option<usize> {
+    (TAG_PORT..TAG_PORT + 10).contains(&tag).then(|| (tag - TAG_PORT) as usize)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -147,7 +176,7 @@ impl Panel {
         }
         let rim: Vec<usize> = (0..self.nodes()).filter(|&k| solid[k] && cut[k]).collect();
         if rim.is_empty() {
-            let what = if tag == TAG_DRIVER { "radiator" } else { "excitation" };
+            let what = if driver_of(tag).is_some() { "radiator" } else { "excitation" };
             return Err(format!("{} {what} opening is unresolved; increase mesh divisions", self.name));
         }
         let w = 1.0 / rim.len() as f64;

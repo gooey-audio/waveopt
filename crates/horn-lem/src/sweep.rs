@@ -163,6 +163,11 @@ pub struct CouplingDriver {
     pub ze: Vec<[f64; 2]>,
     /// Low-pass voltage transfer H at each sweep frequency (1 without).
     pub transfer: Vec<[f64; 2]>,
+    /// Complex rms coil current of the slot (A, [re, im]) from the full
+    /// network, at each sweep frequency. horn-fem's basket reaction
+    /// `−s·Bl·i + (Rms + 1/(jωCms))·u` uses it when several slots share
+    /// the source (series wiring or `rg`).
+    pub current: Vec<[f64; 2]>,
 }
 
 pub fn spl_db(p: Complex64) -> f64 {
@@ -236,6 +241,7 @@ pub fn solve(design: &EnclosureDesign, load: Load) -> Result<LemResponse, String
                 sign: s.sign,
                 ze: freqs.iter().map(|f| pair(net.ze_of(k, 2.0 * PI * f))).collect(),
                 transfer: freqs.iter().map(|f| pair(s.transfer(2.0 * PI * f))).collect(),
+                current: pts.iter().map(|p| pair(p.slots[k].i)).collect(),
             })
             .collect(),
     });

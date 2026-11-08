@@ -8,6 +8,9 @@ import pytest
 from waveopt_studio import vibro_reference, vibroacoustics
 
 FIXTURES = sorted((Path(__file__).parent / "fixtures" / "vibration").glob("*.json"))
+#: horn-fem version-2 curves of every fixture, written by the last version-2
+#: build (enclosure search M6 lifted the cabinet model to N drivers/ports).
+FROZEN_V2 = json.loads((Path(__file__).parent / "fixtures" / "vibration_v2.json").read_text())
 SCALARS = ["panel_velocity_rms_mm_s", "peak_displacement_mm", "peak_acceleration_m_s2", "box_pressure_pa"]
 
 
@@ -16,7 +19,7 @@ def test_rust_matches_reference(path):
     design = json.loads(path.read_text())
     ref = vibro_reference.run(design, lambda *a, **k: None)
     out = vibroacoustics.run(design, lambda *a, **k: None)
-    assert out["version"] == 2 and out["kind"] == "vibroacoustic"
+    assert out["version"] == 3 and out["kind"] == "vibroacoustic"
     assert out["variants"].keys() == ref["variants"].keys()
     tol = 1e-5 if design["structure"]["pressure"] == "coupled" else 1e-6
     for name, r in ref["variants"].items():
@@ -40,3 +43,19 @@ def test_rust_matches_reference(path):
         # Mesh: one node triplet per triangle, all nodes inside the field.
         assert len(v["mesh"]["nodes"]) == len(v["mesh"]["triangles"]) == len(v["mesh"]["tags"])
         assert max(max(n) for n in v["mesh"]["nodes"]) < v["field"]["nodes"]
+
+
+@pytest.mark.parametrize("path", FIXTURES, ids=lambda p: p.stem)
+def test_single_driver_matches_frozen_version_2(path):
+    """The N-driver/N-port lift leaves single-driver numbers alone. They
+    matched bit for bit when M6 was written (the PR compares the whole
+    output); 1e-12 leaves room for another CPU's SIMD paths in faer."""
+    out = vibroacoustics.run(json.loads(path.read_text()), lambda *a, **k: None)
+    frozen = FROZEN_V2[path.stem]
+    assert out["variants"].keys() == frozen.keys()
+    for name, want in frozen.items():
+        v = out["variants"][name]
+        for key, ref in want.items():
+            np.testing.assert_allclose(v[key], ref, rtol=1e-12, atol=1e-300, err_msg=f"{name} {key}")
+        # One driver, one basket force per frequency.
+        assert len(v["basket_force_n"]) == 1 and len(v["basket_force_n"][0]) == len(v["frequencies_hz"])

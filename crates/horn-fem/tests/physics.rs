@@ -6,11 +6,12 @@ use std::f64::consts::PI;
 use horn_fem::assembly::{Assembly, Csr};
 use horn_fem::cabinet::section;
 use horn_fem::cavity::{coupled_response, Coefficients};
-use horn_fem::circuit::coefficients;
+use horn_fem::circuit::{basket_force, coefficients};
 use horn_fem::eigen::{dense, lowest_modes};
 use horn_fem::panel::Panel;
 use horn_fem::settings::{Material, Support};
-use horn_geometry::enclosure::presets;
+use horn_geometry::enclosure::design::{PortPosition, Polarity, Wiring};
+use horn_geometry::enclosure::{presets, EnclosureDesign};
 use horn_lem::circuit::Network;
 use horn_lem::Load;
 use num_complex::Complex64;
@@ -78,9 +79,9 @@ fn coupled_rigid_uniform_limit_matches_the_lumped_circuit() {
         let lem = horn_lem::solve(&d, Load::Lumped).unwrap();
         let (net, _) = Network::new(&d, Load::Lumped).unwrap();
         for i in [0, 50, 100, 199] {
-            let c = coefficients(&lem, i, d.sim.voltage).unwrap();
+            let c = coefficients(&lem, i, d.sim.voltage, 1).unwrap();
             let w = 2.0 * PI * lem.freqs[i];
-            let (_, p, flow) = coupled_response(w, &[], &[vec![]], &[], &[0.0], &[vec![1.0; 3]], &c, 0.04, lem.coupling.as_ref().unwrap().box_model.vb_eff, &[], &[]);
+            let (_, p, flow) = coupled_response(w, &[], &[vec![]], &[vec![]], &[0.0], &[vec![1.0; 3]], &c, 0.04, lem.coupling.as_ref().unwrap().box_model.vb_eff, &[], &[]);
             let pt = net.solve_at(lem.freqs[i]);
             assert!((p[0] / pt.pb - 1.0).norm() < 1e-10);
             assert!((flow[0] / pt.ud - 1.0).norm() < 1e-10);
@@ -93,8 +94,8 @@ fn coupled_rigid_uniform_limit_matches_the_lumped_circuit() {
 fn compliant_piston_on_an_air_spring() {
     let (w, compliance, stiffness, area) = (10.0, 1e-6, 1e5, 0.1);
     let zero = Complex64::new(0.0, 0.0);
-    let c = Coefficients { zc: 1.0 / Complex64::new(0.0, w * compliance), admittance: [zero; 3], free_flow: zero, f0: Complex64::new(1.0, 0.0), reaction: zero };
-    let (q, ..) = coupled_response(w, &[Complex64::new(stiffness, 0.0)], &[vec![area]], &[1.0], &[0.0], &[vec![1.0; 3]], &c, 0.04, 0.01, &[], &[]);
+    let c = Coefficients { zc: 1.0 / Complex64::new(0.0, w * compliance), admittance: vec![zero; 3], free_flow: vec![zero], f0: vec![Complex64::new(1.0, 0.0)], reaction: vec![zero] };
+    let (q, ..) = coupled_response(w, &[Complex64::new(stiffness, 0.0)], &[vec![area]], &[vec![1.0]], &[0.0], &[vec![1.0; 3]], &c, 0.04, 0.01, &[], &[]);
     assert!((q[0].re - 1.0 / (stiffness + area * area / compliance)).abs() < 1e-15);
 }
 
@@ -120,16 +121,182 @@ fn full_run_outputs_are_consistent() {
     assert_eq!(out["variants"]["braced"]["thickness_mm"]["rear"], 12.0);
 }
 
+fn structure(d: &EnclosureDesign, st: serde_json::Value) -> serde_json::Value {
+    let mut v = serde_json::to_value(d).unwrap();
+    v["structure"] = st;
+    v
+}
+
+fn holes(variant: &serde_json::Value, panel: usize) -> Vec<u64> {
+    variant["panels"][panel]["holes"].as_array().unwrap().iter().map(|h| h["tag"].as_u64().unwrap()).collect()
+}
+
+fn forces(variant: &serde_json::Value) -> Vec<Vec<Complex64>> {
+    variant["basket_force_n"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|d| d.as_array().unwrap().iter().map(|z| Complex64::new(z[0].as_f64().unwrap(), z[1].as_f64().unwrap())).collect())
+        .collect()
+}
+
+/// Twice `vented_20l` in one box: two drivers, two ports of the same size
+/// and length, twice the net volume. Every driver then sees exactly the
+/// single driver's conditions (leak, absorption and port loss all scale
+/// with the volume), so each basket carries the single-driver force.
+fn doubled(wiring: Wiring) -> (EnclosureDesign, EnclosureDesign) {
+    let one = presets::vented_20l();
+    let mut two = one.clone();
+    two.cabinet.width = 300.0;
+    two.cabinet.height = 640.0;
+    two.box_.vb = 2.0 * one.box_.vb;
+    two.box_.port.count = 2;
+    two.drivers[0].y = 150.0;
+    let mut second = two.drivers[0].clone();
+    second.y = -60.0;
+    two.drivers.push(second);
+    two.cabinet.port_y = -240.0;
+    two.wiring = wiring;
+    if wiring == Wiring::Series {
+        two.sim.voltage *= 2.0;
+    }
+    two.mirror_slot0();
+    (one, two)
+}
+
 #[test]
-fn n_driver_designs_are_rejected_until_the_n_driver_lift() {
-    let mut d = serde_json::to_value(presets::vented_20l()).unwrap();
-    d["structure"] = json!({"divisions": 6, "modes": 12, "n_freqs": 8});
-    assert!(horn_fem::check(&d).0.is_empty(), "{:?}", horn_fem::check(&d).0);
-    let mut second = d["drivers"][0].clone();
-    second["y"] = json!(-60.0);
-    d["drivers"].as_array_mut().unwrap().push(second);
-    let (errs, _) = horn_fem::check(&d);
-    assert!(errs.iter().any(|e| e.contains("supports one driver")), "{errs:?}");
-    let e = horn_fem::run(&d, |_| Ok(())).unwrap_err();
-    assert!(e.contains("supports one driver"), "{e}");
+fn two_driver_uniform_run_has_two_holes_and_the_single_driver_force() {
+    let st = json!({"divisions": 8, "modes": 16, "n_freqs": 8, "f_max": 600, "compare_unbraced": false, "field": false});
+    let (one, _) = doubled(Wiring::Parallel);
+    let single = horn_fem::run(&structure(&one, st.clone()), |_| Ok(())).unwrap();
+    let f1 = forces(&single["variants"]["braced"]);
+    assert_eq!(single["version"], 3);
+    assert_eq!(f1.len(), 1);
+    for wiring in [Wiring::Parallel, Wiring::Series] {
+        let (_, two) = doubled(wiring);
+        let v = structure(&two, st.clone());
+        assert!(horn_fem::check(&v).0.is_empty(), "{:?}", horn_fem::check(&v).0);
+        let out = horn_fem::run(&v, |_| Ok(())).unwrap();
+        let var = &out["variants"]["braced"];
+        // Front panel: two cones (tags 10 and 31) and two ports (20, 21).
+        assert_eq!(holes(var, 0), vec![10, 31, 20, 21], "{wiring:?}");
+        let f2 = forces(var);
+        assert_eq!(f2.len(), 2);
+        for (i, f) in f1[0].iter().enumerate() {
+            for (k, fk) in f2.iter().enumerate() {
+                assert!((fk[i] / f - 1.0).norm() < 1e-9, "{wiring:?} slot {k} at {i}: {} vs {f}", fk[i]);
+            }
+            // The summed force is twice the single driver's.
+            assert!(((f2[0][i] + f2[1][i]) / (2.0 * f) - 1.0).norm() < 1e-9);
+        }
+        // Same box pressure as the single driver (it is set by the lumped node).
+        let p1 = single["variants"]["braced"]["box_pressure_pa"].as_array().unwrap();
+        let p2 = var["box_pressure_pa"].as_array().unwrap();
+        for (a, b) in p1.iter().zip(p2) {
+            assert!((a.as_f64().unwrap() / b.as_f64().unwrap() - 1.0).abs() < 1e-9);
+        }
+        assert!(var["warnings"].as_array().unwrap().iter().any(|w| w.as_str().unwrap().starts_with("2 drivers")));
+    }
+}
+
+#[test]
+fn single_driver_basket_force_matches_the_lumped_current() {
+    // −s·Bl·i + Zs·u from the network equals f0 + R·Ud of the coefficients.
+    for mut d in [presets::vented_20l(), presets::closed_10l(), presets::pr_sub()] {
+        for (rg, inverted) in [(0.0, false), (0.4, true)] {
+            d.sim.rg = rg;
+            d.drivers[0].polarity = if inverted { Polarity::Inverted } else { Polarity::Normal };
+            let lem = horn_lem::solve(&d, Load::Lumped).unwrap();
+            for i in [0, 37, 120, 199] {
+                let c = coefficients(&lem, i, d.sim.voltage, 1).unwrap();
+                let ud = Complex64::new(lem.ud[i][0], lem.ud[i][1]);
+                let legacy = c.f0[0] + c.reaction[0] * ud;
+                let exact = basket_force(&lem, i, 0).unwrap();
+                assert!((exact - legacy).norm() <= 1e-9 * legacy.norm(), "{} rg {rg}: {exact} vs {legacy}", d.name);
+            }
+        }
+    }
+}
+
+#[test]
+fn coupled_rigid_limit_with_two_drivers_and_two_ports_matches_the_lumped_circuit() {
+    let d = presets::two_woofer_vented();
+    assert_eq!((d.drivers.len(), d.box_.port.count), (2, 2));
+    let lem = horn_lem::solve(&d, Load::Lumped).unwrap();
+    let (net, _) = Network::new(&d, Load::Lumped).unwrap();
+    for i in [0, 50, 100, 199] {
+        let c = coefficients(&lem, i, d.sim.voltage, 2).unwrap();
+        assert_eq!(c.admittance.len(), 5);
+        let w = 2.0 * PI * lem.freqs[i];
+        let (_, p, flow) = coupled_response(w, &[], &[vec![]], &[vec![], vec![]], &[0.0], &[vec![1.0; 5]], &c, 0.04, lem.coupling.as_ref().unwrap().box_model.vb_eff, &[], &[]);
+        let pt = net.solve_at(lem.freqs[i]);
+        assert!((p[0] / pt.pb - 1.0).norm() < 1e-10);
+        for (f, slot) in flow.iter().zip(&pt.slots) {
+            assert!((f / slot.ud - 1.0).norm() < 1e-10);
+        }
+        assert!((flow[2] - flow[3]).norm() <= 1e-12 * flow[2].norm());
+        assert!((flow[2] + flow[3] + flow[4] - (pt.up + pt.ul)).norm() <= 1e-10 * pt.up.norm().max(1e-15));
+    }
+}
+
+#[test]
+fn multi_driver_and_multi_port_designs_build_and_solve() {
+    let st = json!({"divisions": 8, "modes": 16, "n_freqs": 8, "f_max": 600, "compare_unbraced": false, "field": false});
+    // Two ports on one driver, front and rear; two passive radiators.
+    for (name, rear) in [("vented", false), ("vented", true), ("pr", true)] {
+        let mut d = if name == "pr" { presets::pr_sub() } else { presets::vented_20l() };
+        if name == "pr" {
+            d.box_.pr.count = 2;
+            d.cabinet.width = 560.0;
+        } else {
+            d.box_.port.count = 2;
+            d.box_.port.position = if rear { PortPosition::Rear } else { PortPosition::Front };
+        }
+        d.sync();
+        for pressure in ["uniform", "coupled"] {
+            let mut s = st.clone();
+            s["pressure"] = json!(pressure);
+            let v = structure(&d, s);
+            assert!(horn_fem::check(&v).0.is_empty(), "{name} {pressure}: {:?}", horn_fem::check(&v).0);
+            let out = horn_fem::run(&v, |_| Ok(())).unwrap();
+            let var = &out["variants"]["braced"];
+            let wall = if rear { 1 } else { 0 };
+            let tags = holes(var, wall);
+            assert!(tags.ends_with(&[20, 21]), "{name} {pressure}: {tags:?}");
+            assert!(var["panel_velocity_rms_mm_s"].as_array().unwrap().iter().all(|x| x.as_f64().unwrap().is_finite()));
+        }
+    }
+    // The two-woofer preset solves in both pressure models.
+    for pressure in ["uniform", "coupled"] {
+        let mut s = st.clone();
+        s["pressure"] = json!(pressure);
+        let out = horn_fem::run(&structure(&presets::two_woofer_vented(), s), |_| Ok(())).unwrap();
+        assert_eq!(holes(&out["variants"]["braced"], 0), vec![10, 31, 20, 21]);
+    }
+}
+
+#[test]
+fn unsupported_multi_driver_cases_error_clearly() {
+    let st = json!({"divisions": 6, "modes": 12, "n_freqs": 8, "pressure": "coupled"});
+    let mut d = presets::two_woofer_vented();
+    d.sim.rg = 0.3;
+    let (errs, _) = horn_fem::check(&structure(&d, st.clone()));
+    assert!(errs.iter().any(|e| e.contains("coupled pressure with several drivers")), "{errs:?}");
+    let mut d = presets::two_woofer_vented();
+    d.wiring = Wiring::Series;
+    let (errs, _) = horn_fem::check(&structure(&d, st.clone()));
+    assert!(errs.iter().any(|e| e.contains("parallel wiring")), "{errs:?}");
+    // Uniform pressure takes series wiring and rg.
+    let mut s = st.clone();
+    s["pressure"] = json!("uniform");
+    assert!(horn_fem::check(&structure(&d, s.clone())).0.is_empty());
+    // Extra cavity sources need the coupled model with several drivers.
+    s["excitations"] = json!([{"panel": "rear", "y_mm": 60, "radius_mm": 50, "kind": "motor", "cavity_source": true}]);
+    let (errs, _) = horn_fem::check(&structure(&presets::two_woofer_vented(), s));
+    assert!(errs.iter().any(|e| e.contains("extra cavity sources")), "{errs:?}");
+    // Five ports.
+    let mut d = presets::vented_20l();
+    d.box_.port.count = 5;
+    let (errs, _) = horn_fem::check(&structure(&d, json!({"divisions": 6})));
+    assert!(errs.iter().any(|e| e.contains("1 to 4 ports")), "{errs:?}");
 }

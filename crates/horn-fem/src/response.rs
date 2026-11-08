@@ -8,7 +8,7 @@ use serde_json::{json, Value};
 use crate::assembly::Csr;
 use crate::cabinet::{build, Model};
 use crate::cavity::{cavity, coupled_response, Cavity};
-use crate::circuit::{coefficients, motor_response};
+use crate::circuit::{basket_force, coefficients, motor_response};
 use crate::eigen::{lowest_modes, EigenInfo};
 use crate::io::{db_to_u16, encode_u16, velocity_db, OFFSET_DB, SCALE_DB};
 use crate::panel::{excitation_tag, Hole};
@@ -27,6 +27,8 @@ struct Sweep {
     accel: Vec<f64>,
     box_pressure: Vec<f64>,
     cone_flow: Vec<[f64; 2]>,
+    /// Per driver, per frequency: basket reaction force (N, complex rms).
+    basket_force: Vec<Vec<[f64; 2]>>,
     total_ke: Vec<f64>,
     radiated: Vec<f64>,
     /// Per panel, per frequency.
@@ -51,7 +53,8 @@ pub struct Variant {
     cav: Cavity,
     /// Projected cavity coupling, `n_ac × modes`.
     b: Vec<Vec<f64>>,
-    mount: Vec<f64>,
+    /// Projected basket mounting weights of each driver slot.
+    mounts: Vec<Vec<f64>>,
     ex_mount: Vec<Vec<f64>>,
     /// Per-panel modal mass matrices (modes × modes, row-major).
     panel_mass: Vec<Vec<f64>>,
@@ -116,9 +119,9 @@ impl Variant {
             .filter(|(_, e)| e.cavity_source)
             .map(|(i, e)| (e.panel, *asm.panels[e.panel].holes.iter().find(|h| h.tag == excitation_tag(i)).unwrap()))
             .collect();
-        let cav = cavity(asm, model.geom.inner_min, model.geom.dims, order, &extra);
+        let cav = cavity(asm, model.geom.inner_min, model.geom.dims, order, model.drivers, model.ports, &extra);
         let b: Vec<Vec<f64>> = cav.coupling.iter().map(|row| project(&phi, ndof, modes, row)).collect();
-        let mount = project(&phi, ndof, modes, &asm.mount);
+        let mounts = asm.mounts.iter().map(|v| project(&phi, ndof, modes, v)).collect();
         let ex_mount = asm.ex_mount.iter().map(|v| project(&phi, ndof, modes, v)).collect();
         // Per-panel modal mass Φᵀ M_p Φ from the panel's own mass entries.
         let mut panel_mass = Vec::with_capacity(asm.panels.len());
@@ -158,12 +161,12 @@ impl Variant {
             modal_loss,
             cav,
             b,
-            mount,
+            mounts,
             ex_mount,
             panel_mass,
             nodal_area,
             free_dofs: nf,
-            sweep: Sweep { panel_ke: vec![vec![]; model.asm.panels.len()], panel_vrms: vec![vec![]; model.asm.panels.len()], panel_rad: vec![vec![]; model.asm.panels.len()], ..Default::default() },
+            sweep: Sweep { basket_force: vec![vec![]; model.drivers], panel_ke: vec![vec![]; model.asm.panels.len()], panel_vrms: vec![vec![]; model.asm.panels.len()], panel_rad: vec![vec![]; model.asm.panels.len()], ..Default::default() },
             done: 0,
             mesh,
             model,
@@ -192,7 +195,8 @@ impl Variant {
         let freq = lem.freqs[i];
         let w = 2.0 * std::f64::consts::PI * freq;
         let diag: Vec<Complex64> = (0..nm).map(|r| Complex64::new(self.eigenvalues[r], self.eigenvalues[r] * self.modal_loss[r]) - w * w).collect();
-        let coef = coefficients(lem, i, design.sim.voltage)?;
+        let coef = coefficients(lem, i, design.sim.voltage, self.model.ports)?;
+        let nd = coef.drivers();
         // Extra excitations: modal force and prescribed cavity volume velocity.
         let mut f_extra = vec![Complex64::new(0.0, 0.0); nm];
         let mut q_extra = Vec::new();
@@ -208,24 +212,52 @@ impl Variant {
                 q_extra.push(ex.sd * u);
             }
         }
+        let mut forces = Vec::with_capacity(nd);
         let (q, p0, flow0) = if s.pressure == Pressure::Coupled {
-            let (q, p, flow) = coupled_response(w, &diag, &self.b, &self.mount, &self.cav.omega, &self.cav.sources, &coef, s.cavity_loss_factor, lem.coupling.as_ref().unwrap().box_model.vb_eff, &f_extra, &q_extra);
-            (q, p[0], flow[0])
+            let (q, p, flow) = coupled_response(w, &diag, &self.b, &self.mounts, &self.cav.omega, &self.cav.sources, &coef, s.cavity_loss_factor, lem.coupling.as_ref().unwrap().box_model.vb_eff, &f_extra, &q_extra);
+            for (k, f) in flow[..nd].iter().enumerate() {
+                forces.push(coef.f0[k] + coef.reaction[k] * f);
+            }
+            let mut ud = flow[0];
+            for f in &flow[1..nd] {
+                ud += f;
+            }
+            (q, p[0], ud)
         } else {
             let mut pb = Complex64::new(lem.box_pressure_pa[i][0], lem.box_pressure_pa[i][1]);
             let mut ud = Complex64::new(lem.ud[i][0], lem.ud[i][1]);
-            // Extra cavity sources shift the uniform pressure through the lumped node.
-            let qe: Complex64 = q_extra.iter().sum();
-            if qe != Complex64::new(0.0, 0.0) {
-                let ysum: Complex64 = coef.admittance.iter().sum();
-                let dp = -coef.zc * qe / (1.0 + coef.zc * ysum);
-                pb += dp;
-                ud += coef.admittance[0] * dp;
+            if nd == 1 {
+                // Extra cavity sources shift the uniform pressure through the
+                // lumped node (one driver; the cabinet check rejects them
+                // with several).
+                let qe: Complex64 = q_extra.iter().sum();
+                if qe != Complex64::new(0.0, 0.0) {
+                    let ysum: Complex64 = coef.admittance.iter().sum();
+                    let dp = -coef.zc * qe / (1.0 + coef.zc * ysum);
+                    pb += dp;
+                    ud += coef.admittance[0] * dp;
+                }
+                forces.push(coef.f0[0] + coef.reaction[0] * ud);
+            } else {
+                // Every basket from its slot's own current and cone velocity.
+                for k in 0..nd {
+                    forces.push(basket_force(lem, i, k)?);
+                }
             }
-            let force = coef.f0 + coef.reaction * ud;
-            let q: Vec<Complex64> = (0..nm).map(|r| (self.b[0][r] * pb + self.mount[r] * force + f_extra[r]) / diag[r]).collect();
+            let q: Vec<Complex64> = (0..nm)
+                .map(|r| {
+                    let mut f = self.b[0][r] * pb;
+                    for (k, force) in forces.iter().enumerate() {
+                        f += self.mounts[k][r] * *force;
+                    }
+                    (f + f_extra[r]) / diag[r]
+                })
+                .collect();
             (q, pb, ud)
         };
+        for (k, f) in forces.iter().enumerate() {
+            self.sweep.basket_force[k].push([f.re, f.im]);
+        }
         // Nodal w velocity of every node.
         let nodes = ndof / 3;
         let jw = Complex64::new(0.0, w);
@@ -345,6 +377,16 @@ impl Variant {
                     geom_volume - gross
                 ));
             }
+        }
+        if self.model.drivers > 1 {
+            notes.push(format!(
+                "{} drivers: each opening carries its own basket mass (driver_mass_kg) and reaction{}.",
+                self.model.drivers,
+                if s.pressure == Pressure::Uniform { ", from that slot's current and cone velocity in the lumped network" } else { "; the coupled cavity reloads every cone" }
+            ));
+        }
+        if self.model.ports > 1 {
+            notes.push(format!("{} port openings share the lumped port branch equally.", self.model.ports));
         }
         if !s.excitations.is_empty() {
             notes.push("Extra excitations: force sources are prescribed; extra drivers are solved in free air (their box loading is not modelled) and load the panel through their motor and suspension reactions.".into());
@@ -480,6 +522,7 @@ impl Variant {
             "structural_dofs": self.free_dofs,
             "cavity_modes": self.cav.omega.len(),
             "cone_volume_velocity": self.sweep.cone_flow,
+            "basket_force_n": self.sweep.basket_force,
             "interior_mm": {
                 "width": g.dims[0] * 1000.0, "height": g.dims[1] * 1000.0, "depth": g.dims[2] * 1000.0,
                 "origin_mm": g.inner_min.map(|x| x * 1000.0),
