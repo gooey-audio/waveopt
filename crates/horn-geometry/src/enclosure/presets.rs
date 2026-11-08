@@ -5,7 +5,7 @@ use super::drivers;
 
 /// All presets, in UI order.
 pub fn all() -> Vec<EnclosureDesign> {
-    vec![vented_20l(), closed_10l(), pr_sub(), infinite_baffle()]
+    vec![vented_20l(), closed_10l(), pr_sub(), infinite_baffle(), two_woofer_vented()]
 }
 
 /// Look up a preset by name.
@@ -69,6 +69,25 @@ pub fn infinite_baffle() -> EnclosureDesign {
         BoxSpec { box_type: BoxType::InfiniteBaffle, vb: 0.0, ..BoxSpec::default() },
         Cabinet { width: 600.0, height: 900.0, depth: 300.0, edge_radius: 20.0, driver_y: 100.0, ..Cabinet::default() },
     )
+}
+
+/// Two 7" woofers in parallel (4 Ω), about 40 L net tuned to 38 Hz with
+/// two front ports below them: the multi-driver starting point.
+pub fn two_woofer_vented() -> EnclosureDesign {
+    let mut d = base(
+        "2 × RS180 vented",
+        "Dayton Audio RS180-8",
+        BoxSpec { box_type: BoxType::Vented, vb: 40.0, ql: 7.0, fb: Some(38.0), ..BoxSpec::default() },
+        Cabinet { width: 240.0, height: 640.0, depth: 365.0, driver_y: 175.0, port_y: -235.0, ..Cabinet::default() },
+    );
+    // Re-derive the port length for two ports and the second slot.
+    d.box_.port.count = 2;
+    d.box_.port.length = None;
+    d.box_.fb = Some(38.0);
+    let second = DriverSlot { y: -5.0, ..d.drivers[0].clone() };
+    d.drivers.push(second);
+    d.sync();
+    d
 }
 
 #[cfg(test)]

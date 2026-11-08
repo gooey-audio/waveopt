@@ -25,8 +25,8 @@ pub struct EnclosureDesign {
     pub name: String,
     /// Mirror of `drivers[0].driver` (read-only for new code).
     pub driver: Driver,
-    /// Driver slots, 1..=[`MAX_DRIVERS`]. Only slot 0 is solved until the
-    /// N-driver network lands.
+    /// Driver slots, 1..=[`MAX_DRIVERS`]. The lumped model (`horn-lem`)
+    /// solves every slot; the vibration analysis takes one.
     pub drivers: Vec<DriverSlot>,
     /// How the slots are wired to the amplifier.
     pub wiring: Wiring,

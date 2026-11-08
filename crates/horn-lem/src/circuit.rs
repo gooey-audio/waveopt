@@ -1,19 +1,37 @@
 //! The driver/box network, solved per frequency.
 //!
-//! Unknowns are the cone velocity `u` and the port (or passive radiator)
-//! volume velocity `U_p`. The cone sees the electrical drive
-//! `Bl·e/Ze`, its mechanical impedance plus the motional term `Bl²/Ze`,
-//! the front pressure and the box pressure `p_b`. The box node joins the
-//! compliance (with absorption loss Rab in series), leakage Ral and the
-//! port branch. Positive volume velocities point out of the cabinet.
+//! One to [`MAX_DRIVERS`] driver slots share the box. At each frequency
+//! the unknowns are the cone velocities `u_k`, the amplifier currents
+//! `i_k` of the slots, the port (or passive radiator) volume velocity
+//! `U_p` and the voltage `V` after the source resistance Rg, solved as one
+//! small complex system ([`crate::linalg`]):
+//!
+//! - cone k: `Zm_k u_k − s_k Bl_k i_k + Sd_k p_f,k − Sd_k p_b = 0`, with
+//!   `p_f,k = Σ_l Za_kl Sd_l u_l + Za_kp U_p` the front radiation pressure;
+//! - parallel wiring: `V = e − Rg Σ i_k` and, per slot,
+//!   `H_k V = (Ze_k + Zf_k) i_k + s_k Bl_k u_k`, where `H_k` is the
+//!   Butterworth low-pass voltage transfer of the slot's filter (1
+//!   without) and `Zf_k = jωL + R` a series inductor;
+//! - series wiring: every `i_k` equals `i`, `V = e − Rg i` and
+//!   `V = Σ (Ze_k i + s_k Bl_k u_k)`;
+//! - box: `p_b = −(Σ Sd_l u_l + U_p)/Y`, `Y = 1/(Rab + 1/(jωCab)) + 1/Ral`;
+//! - port: `p_b = (Zp + Za_pp) U_p + Σ Za_pl Sd_l u_l`.
+//!
+//! `s_k = ±1` is the polarity: it reverses the coil–cone coupling, so it
+//! multiplies Bl in both the back-EMF and the force. Every current is the
+//! one drawn from the amplifier, so the input impedance is `V / Σ i_k`.
+//! A low-pass is an ideal voltage transfer; counting the driver current
+//! as its branch's amplifier current is a convention (a passive filter
+//! would draw a different current). Positive volume velocities point out
+//! of the cabinet.
 
 use std::f64::consts::PI;
 
-use horn_geometry::enclosure::design::{BoxType, DriverFilter, EnclosureDesign, Polarity, PortShape, Space};
+use horn_geometry::enclosure::design::{BoxType, DriverFilter, EnclosureDesign, Polarity, PortShape, Space, Wiring, MAX_DRIVERS};
 use num_complex::Complex64;
 use serde::Serialize;
 
-use crate::load::Load;
+use crate::load::{Load, Radiator};
 use crate::ts::{air_mass_one_side, DriverSi};
 use crate::{C, RHO};
 
@@ -41,11 +59,13 @@ pub struct BoxModel {
     pub vb_eff: f64,
     /// Acoustic compliance (m⁵/N).
     pub cab: f64,
+    /// Σ Vas / Vb_eff over every driver.
     pub alpha: f64,
     pub rab: f64,
     pub ral: Option<f64>,
     pub port: Option<PortBranch>,
-    /// Box resonance with the driver (closed) in Hz.
+    /// Box resonance with the driver (closed) in Hz: slot 0's Fs·√(1+α),
+    /// exact for identical drivers.
     pub fc: Option<f64>,
     pub qtc: Option<f64>,
     /// Box/port (or radiator) tuning (Hz).
@@ -56,59 +76,141 @@ pub struct BoxModel {
     pub port_length: Option<f64>,
 }
 
+/// One driver slot in SI units.
+#[derive(Debug, Clone, Copy)]
+pub struct Slot {
+    pub drv: DriverSi,
+    /// Polarity sign `s_k` (+1 normal, −1 inverted).
+    pub sign: f64,
+    pub filter: DriverFilter,
+}
+
+impl Slot {
+    /// Low-pass voltage transfer H(jω) (1 without a low-pass).
+    pub fn transfer(&self, w: f64) -> Complex64 {
+        match self.filter {
+            DriverFilter::Lowpass { fc, order } => butterworth_lowpass(w / (2.0 * PI * fc), order),
+            _ => Complex64::new(1.0, 0.0),
+        }
+    }
+
+    /// Series filter impedance jωL + R (0 without a series inductor).
+    pub fn zf(&self, w: f64) -> Complex64 {
+        match self.filter {
+            DriverFilter::SeriesInductor { l_mh, r_ohm } => Complex64::new(r_ohm, w * l_mh * 1e-3),
+            _ => Complex64::new(0.0, 0.0),
+        }
+    }
+
+    /// Voice-coil impedance Re + jωLe + K(jω)ⁿ (no source resistance).
+    pub fn coil(&self, w: f64) -> Complex64 {
+        let d = &self.drv;
+        let mut z = Complex64::new(d.re, w * d.le);
+        if d.semi_k > 0.0 {
+            z += Complex64::new(0.0, w).powf(d.semi_n) * d.semi_k;
+        }
+        z
+    }
+
+    /// DC resistance of the branch (coil plus series-inductor resistance).
+    pub fn r_dc(&self) -> f64 {
+        self.drv.re + if let DriverFilter::SeriesInductor { r_ohm, .. } = self.filter { r_ohm } else { 0.0 }
+    }
+}
+
+/// Butterworth low-pass of order `n` at normalised frequency `x = ω/ωc`:
+/// `1 / Π (jx − p_k)` over the left-half-plane poles on the unit circle.
+pub fn butterworth_lowpass(x: f64, n: u32) -> Complex64 {
+    let s = Complex64::new(0.0, x);
+    let nf = n as f64;
+    let den = (1..=n).fold(Complex64::new(1.0, 0.0), |acc, k| acc * (s - Complex64::from_polar(1.0, PI * (2.0 * k as f64 + nf - 1.0) / (2.0 * nf))));
+    1.0 / den
+}
+
 #[derive(Debug, Clone)]
 pub struct Network {
+    /// Slot 0's driver (the single-driver readers use it).
     pub drv: DriverSi,
+    pub slots: Vec<Slot>,
+    pub wiring: Wiring,
     pub bx: BoxModel,
     pub rg: f64,
     pub voltage: f64,
     pub distance: f64,
     pub space: Space,
     pub load: Load,
+    /// Matrix rows of each cone and of the port when the load is a
+    /// radiation matrix.
+    rows: Option<(Vec<usize>, Option<usize>)>,
+}
+
+/// Per-slot solution at one frequency (rms phasors, SI).
+#[derive(Debug, Clone, Copy)]
+pub struct SlotPoint {
+    /// Cone velocity (m/s) and volume velocity (m³/s).
+    pub u: Complex64,
+    pub ud: Complex64,
+    /// Amplifier current of the slot (A).
+    pub i: Complex64,
+    /// Voltage across the driver terminals (V).
+    pub v: Complex64,
+    /// Electrical power into the driver (W).
+    pub power: f64,
+    /// Far-field pressure of this cone alone (Pa, lumped monopole).
+    pub p: Complex64,
 }
 
 /// Solution at one frequency (rms phasors, SI).
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct Point {
     pub freq: f64,
-    /// Cone velocity (m/s).
+    /// Cone velocity of slot 0 (m/s).
     pub u: Complex64,
-    /// Cone, port and leak volume velocities (m³/s).
+    /// Total cone, port and leak volume velocities (m³/s).
     pub ud: Complex64,
     pub up: Complex64,
     pub ul: Complex64,
-    /// Voice-coil current (A).
+    /// Total amplifier current (A).
     pub i: Complex64,
-    /// Driver terminal impedance (Ω), excluding the series resistance.
+    /// Terminal impedance (Ω), excluding the series resistance.
     pub z_in: Complex64,
     /// Box pressure (Pa).
     pub pb: Complex64,
-    /// Far-field pressures at the listening distance (Pa): total, cone, port.
+    /// Far-field pressures at the listening distance (Pa): total, cones, port.
     pub p: Complex64,
     pub p_cone: Complex64,
     pub p_port: Complex64,
     /// BEM on-axis pressure when a tabulated load covers this frequency.
     pub p_bem: Option<Complex64>,
-    /// Electrical power into the driver (W).
+    /// Electrical power delivered after the series resistance (W).
     pub power: f64,
+    pub slots: Vec<SlotPoint>,
 }
 
 impl Network {
     pub fn new(d: &EnclosureDesign, load: Load) -> Result<(Self, Vec<String>), String> {
-        // One driver until the N-driver network lands (enclosure search M2).
-        let slot = d.single_driver("the lumped model")?;
-        if slot.filter != DriverFilter::None {
-            return Err("the lumped model does not apply per-driver filters yet; set the filter to none".into());
+        let n = d.drivers.len();
+        if !(1..=MAX_DRIVERS).contains(&n) {
+            return Err(format!("the lumped model needs 1 to {MAX_DRIVERS} drivers (has {n})"));
         }
-        let (drv, mut notes) = DriverSi::from_driver(&slot.driver)?;
-        if slot.polarity == Polarity::Inverted {
-            notes.push("inverted polarity on the only driver flips the absolute phase only; it is not applied".into());
+        let mut notes = Vec::new();
+        let mut slots = Vec::with_capacity(n);
+        for (k, s) in d.drivers.iter().enumerate() {
+            let (drv, slot_notes) = DriverSi::from_driver(&s.driver).map_err(|e| if n > 1 { format!("drivers.{k}: {e}") } else { e })?;
+            notes.extend(slot_notes.into_iter().map(|m| if n > 1 { format!("drivers.{k}: {m}") } else { m }));
+            let sign = if s.polarity == Polarity::Inverted { -1.0 } else { 1.0 };
+            slots.push(Slot { drv, sign, filter: s.filter });
         }
+        if d.wiring == Wiring::Series && slots.iter().any(|s| s.filter != DriverFilter::None) {
+            return Err("series wiring does not take per-driver filters".into());
+        }
+        let drv = slots[0].drv;
+        let vas_total: f64 = slots.iter().map(|s| s.drv.vas).sum();
         let b = &d.box_;
         let ws = 2.0 * PI * drv.fs;
         let vb_eff = (b.vb * 1e-3 * b.fill.factor()).max(0.0);
         let cab = vb_eff / (RHO * C * C);
-        let alpha = if vb_eff > 0.0 { drv.vas / vb_eff } else { 0.0 };
+        let alpha = if vb_eff > 0.0 { vas_total / vb_eff } else { 0.0 };
         let ral_at = |w: f64| if b.ql > 0.0 { Some(b.ql / (w * cab)) } else { None };
         let mut bx = BoxModel {
             box_type: b.box_type,
@@ -171,9 +273,11 @@ impl Network {
                     notes.push(format!("port length {:.0} mm exceeds the inside depth of the cabinet ({:.0} mm); fold it or use a slot", lp * 1e3, port_depth_m * 1e3));
                 }
                 if let PortShape::Round { diameter } = b.port.shape {
-                    let min_d = (drv.sd * drv.xmax).sqrt() * 1e3 * 2.0;
+                    let displacement: f64 = slots.iter().map(|s| s.drv.sd * s.drv.xmax).sum();
+                    let min_d = displacement.sqrt() * 1e3 * 2.0;
                     if diameter < 0.5 * min_d {
-                        notes.push(format!("port Ø{diameter:.0} mm is small for this driver's displacement; expect chuffing near Fb"));
+                        let whose = if n > 1 { "the drivers'" } else { "this driver's" };
+                        notes.push(format!("port Ø{diameter:.0} mm is small for {whose} displacement; expect chuffing near Fb"));
                     }
                 }
             }
@@ -207,30 +311,55 @@ impl Network {
                 bx.ral = ral_at(wb);
             }
         }
+        let mut rows = None;
         if let Load::Tabulated(t) = &load {
             t.validate()?;
+            if t.matrix.is_some() {
+                let cones = (0..n)
+                    .map(|k| t.matrix_index(Radiator::Cone(k)).ok_or_else(|| format!("radiation load matrix has no `cone{k}` for drivers.{k}")))
+                    .collect::<Result<Vec<_>, _>>()?;
+                rows = Some((cones, t.matrix_index(Radiator::Port)));
+                if let Some((rel, a, b)) = t.matrix_asymmetry() {
+                    if rel > 0.1 {
+                        notes.push(format!("radiation matrix {a}–{b} is not reciprocal (up to {:.0} % apart); using the average of both directions", rel * 100.0));
+                    }
+                }
+            } else if n > 1 {
+                notes.push("the radiation load has one grouped cone: every cone uses its self impedance and on-axis transfer, and cone–cone coupling is ignored (re-run the BEM for a radiation matrix)".into());
+            }
         }
         let s = &d.sim;
-        Ok((Self { drv, bx, rg: s.rg, voltage: s.voltage, distance: s.distance, space: s.space, load }, notes))
+        Ok((Self { drv, slots, wiring: d.wiring, bx, rg: s.rg, voltage: s.voltage, distance: s.distance, space: s.space, load, rows }, notes))
     }
 
-    /// Moving mass used in Zm: Mms with the lumped load, otherwise the
-    /// diaphragm mass plus the back-side air load (the front comes from Za).
-    pub fn moving_mass(&self) -> f64 {
+    /// Moving mass of slot `k` used in Zm: Mms with the lumped load,
+    /// otherwise the diaphragm mass plus the back-side air load (the front
+    /// comes from Za).
+    pub fn moving_mass_of(&self, k: usize) -> f64 {
+        let d = &self.slots[k].drv;
         match self.load {
-            Load::Lumped => self.drv.mms,
-            _ => self.drv.mmd + air_mass_one_side(self.drv.a),
+            Load::Lumped => d.mms,
+            _ => d.mmd + air_mass_one_side(d.a),
         }
     }
 
-    /// Electrical impedance of the voice coil plus series resistance.
+    /// Moving mass of slot 0.
+    pub fn moving_mass(&self) -> f64 {
+        self.moving_mass_of(0)
+    }
+
+    /// Electrical impedance of slot 0's voice coil plus series resistance.
     pub fn ze(&self, w: f64) -> Complex64 {
-        let jw = Complex64::new(0.0, w);
-        let mut z = Complex64::new(self.drv.re + self.rg, w * self.drv.le);
-        if self.drv.semi_k > 0.0 {
-            z += jw.powf(self.drv.semi_n) * self.drv.semi_k;
-        }
-        z
+        self.slots[0].coil(w) + self.rg
+    }
+
+    /// Source impedance seen by slot `k`'s coil when it is the only
+    /// driver: coil, series inductor and the low-pass-scaled source
+    /// resistance, `Ze_k + Zf_k + H_k·Rg` (the single-driver `ze` without
+    /// a filter).
+    pub fn ze_of(&self, k: usize, w: f64) -> Complex64 {
+        let s = &self.slots[k];
+        s.coil(w) + s.zf(w) + s.transfer(w) * self.rg
     }
 
     /// Radiated far-field pressure of a monopole volume velocity `q`.
@@ -244,80 +373,182 @@ impl Network {
         Complex64::new(0.0, w * RHO) * q * Complex64::from_polar(1.0, -k * r) / (omega * r)
     }
 
+    /// Front radiation impedances at `freq`: `za[k][l]` between cones,
+    /// `za[k][n]` / `za[n][k]` cone–port and `za[n][n]` port self, the
+    /// on-axis transfers (cones then port) when the table covers `freq`,
+    /// and whether the tabulated port impedance replaces the outer end
+    /// correction.
+    fn radiation(&self, freq: f64) -> (Vec<Vec<Complex64>>, Option<Vec<Complex64>>, bool) {
+        let n = self.slots.len();
+        let zero = Complex64::new(0.0, 0.0);
+        let mut za = vec![vec![zero; n + 1]; n + 1];
+        let has_port = self.bx.port.is_some();
+        match &self.load {
+            Load::Lumped => (za, None, false),
+            Load::Piston2pi => {
+                for (k, s) in self.slots.iter().enumerate() {
+                    za[k][k] = crate::radiation::piston_za(freq, s.drv.a);
+                }
+                (za, None, false)
+            }
+            Load::Tabulated(t) => {
+                let own = t.in_range(freq) || freq < t.frequencies[0];
+                match &self.rows {
+                    None => {
+                        let zcp = if has_port { t.za_cone_port(freq).unwrap_or(zero) } else { zero };
+                        for (k, s) in self.slots.iter().enumerate() {
+                            za[k][k] = if own { t.za_cone(freq) } else { crate::radiation::piston_za(freq, s.drv.a) };
+                            za[k][n] = zcp;
+                            za[n][k] = zcp;
+                        }
+                        let tab_port = has_port && t.za.port.is_some();
+                        if tab_port {
+                            za[n][n] = t.za_port(freq).unwrap_or(zero);
+                        }
+                        let h = t.in_range(freq).then(|| {
+                            let hc = t.h_cone(freq);
+                            let mut h = vec![hc; n + 1];
+                            h[n] = t.h_port(freq).unwrap_or(hc);
+                            h
+                        });
+                        (za, h, tab_port)
+                    }
+                    Some((cones, port)) => {
+                        let mut idx = cones.clone();
+                        idx.push(port.unwrap_or(usize::MAX));
+                        for k in 0..=n {
+                            for l in 0..=n {
+                                let (i, j) = (idx[k], idx[l]);
+                                if i == usize::MAX || j == usize::MAX || ((k == n || l == n) && !has_port) {
+                                    continue;
+                                }
+                                za[k][l] = if k == l && k < n && !own { crate::radiation::piston_za(freq, self.slots[k].drv.a) } else { t.matrix_za(i, j, freq) };
+                            }
+                        }
+                        let h = t.in_range(freq).then(|| {
+                            let mut h: Vec<Complex64> = cones.iter().map(|&i| t.matrix_h(i, freq)).collect();
+                            h.push(port.map(|i| t.matrix_h(i, freq)).unwrap_or(h[0]));
+                            h
+                        });
+                        (za, h, has_port && port.is_some())
+                    }
+                }
+            }
+        }
+    }
+
     pub fn solve_at(&self, freq: f64) -> Point {
         let w = 2.0 * PI * freq;
         let jw = Complex64::new(0.0, w);
-        let d = &self.drv;
-        let sd = d.sd;
-        let e = Complex64::new(self.voltage, 0.0);
-        let ze = self.ze(w);
-        let zm = Complex64::new(d.rms, 0.0) + jw * self.moving_mass() + 1.0 / (jw * d.cms);
+        let n = self.slots.len();
         let zero = Complex64::new(0.0, 0.0);
-        let (za_cc, za_cp, za_pp, tab_port) = match &self.load {
-            Load::Lumped => (zero, zero, zero, false),
-            Load::Piston2pi => (crate::radiation::piston_za(freq, d.a), zero, zero, false),
-            Load::Tabulated(t) => {
-                let zcc = if t.in_range(freq) || freq < t.frequencies[0] { t.za_cone(freq) } else { crate::radiation::piston_za(freq, d.a) };
-                let have_port = self.bx.port.is_some() && t.za.port.is_some();
-                let zcp = if self.bx.port.is_some() { t.za_cone_port(freq).unwrap_or(zero) } else { zero };
-                let zpp = if have_port { t.za_port(freq).unwrap_or(zero) } else { zero };
-                (zcc, zcp, zpp, have_port)
-            }
-        };
-        let (g, pb_per_u, ral) = if self.bx.box_type == BoxType::InfiniteBaffle {
-            (zero, zero, None)
+        let e = Complex64::new(self.voltage, 0.0);
+        let (za, h, tab_port) = self.radiation(freq);
+        // Box impedance 1/Y (zero for an infinite baffle) and port branch.
+        let (zb, ral) = if self.bx.box_type == BoxType::InfiniteBaffle {
+            (zero, None)
         } else {
             let zc = Complex64::new(self.bx.rab, 0.0) + 1.0 / (jw * self.bx.cab);
-            let ral = self.bx.ral;
-            let y = 1.0 / zc + ral.map(|r| Complex64::new(1.0 / r, 0.0)).unwrap_or(zero);
-            match self.bx.port {
-                Some(p) => {
-                    let map = if tab_port { p.map - p.map_outer } else { p.map };
-                    let mut zp = Complex64::new(p.rap, 0.0) + jw * map;
-                    if let Some(cap) = p.cap {
-                        zp += 1.0 / (jw * cap);
-                    }
-                    let zpt = zp + za_pp;
-                    let g = -(1.0 + y * za_cp) * sd / (1.0 + y * zpt);
-                    (g, zpt * g + za_cp * sd, ral)
-                }
-                None => (zero, -sd / y, ral),
-            }
+            let y = 1.0 / zc + self.bx.ral.map(|r| Complex64::new(1.0 / r, 0.0)).unwrap_or(zero);
+            (1.0 / y, self.bx.ral)
         };
-        let bl = d.bl;
-        let z_tot = zm + bl * bl / ze + za_cc * sd * sd + za_cp * g * sd - pb_per_u * sd;
-        let u = (e * bl / ze) / z_tot;
-        let ud = u * sd;
-        let up = g * u;
-        let pb = pb_per_u * u;
+        let zp = self.bx.port.map(|p| {
+            let map = if tab_port { p.map - p.map_outer } else { p.map };
+            let mut zp = Complex64::new(p.rap, 0.0) + jw * map;
+            if let Some(cap) = p.cap {
+                zp += 1.0 / (jw * cap);
+            }
+            zp + za[n][n]
+        });
+        // Unknowns: u_0..u_{n-1}, i_0..i_{n-1}, U_p, V.
+        let (iu, ii, ip, iv) = (0, n, 2 * n, 2 * n + 1);
+        let m = 2 * n + 2;
+        let mut a = vec![vec![zero; m]; m];
+        let mut rhs = vec![zero; m];
+        for (k, s) in self.slots.iter().enumerate() {
+            let d = &s.drv;
+            let row = &mut a[iu + k];
+            row[iu + k] += Complex64::new(d.rms, 0.0) + jw * self.moving_mass_of(k) + 1.0 / (jw * d.cms);
+            row[ii + k] = Complex64::new(-s.sign * d.bl, 0.0);
+            for (l, t) in self.slots.iter().enumerate() {
+                row[iu + l] += d.sd * (za[k][l] + zb) * t.drv.sd;
+            }
+            row[ip] = d.sd * (za[k][n] + zb);
+        }
+        match self.wiring {
+            Wiring::Parallel => {
+                for (k, s) in self.slots.iter().enumerate() {
+                    let row = &mut a[ii + k];
+                    row[iv] = s.transfer(w);
+                    row[ii + k] = -(s.coil(w) + s.zf(w));
+                    row[iu + k] = Complex64::new(-s.sign * s.drv.bl, 0.0);
+                }
+                for k in 0..n {
+                    a[iv][ii + k] = Complex64::new(self.rg, 0.0);
+                }
+            }
+            Wiring::Series => {
+                // Loop: Σ (Ze_k i + s_k Bl_k u_k) − V = 0; currents equal.
+                for (k, s) in self.slots.iter().enumerate() {
+                    a[ii][ii + k] = s.coil(w) + s.zf(w);
+                    a[ii][iu + k] = Complex64::new(s.sign * s.drv.bl, 0.0);
+                    if k > 0 {
+                        a[ii + k][ii + k] = Complex64::new(1.0, 0.0);
+                        a[ii + k][ii] = Complex64::new(-1.0, 0.0);
+                    }
+                }
+                a[ii][iv] = Complex64::new(-1.0, 0.0);
+                a[iv][ii] = Complex64::new(self.rg, 0.0);
+            }
+        }
+        a[iv][iv] = Complex64::new(1.0, 0.0);
+        rhs[iv] = e;
+        match zp {
+            // Port: (Σ Ud + U_p)/Y + (Zp + Za_pp) U_p + Σ Za_pl Ud_l = 0.
+            Some(zpt) if self.bx.box_type != BoxType::InfiniteBaffle => {
+                for (l, t) in self.slots.iter().enumerate() {
+                    a[ip][iu + l] = (zb + za[n][l]) * t.drv.sd;
+                }
+                a[ip][ip] = zb + zpt;
+            }
+            _ => a[ip][ip] = Complex64::new(1.0, 0.0),
+        }
+        let x = crate::linalg::solve(&mut a, &mut rhs).unwrap_or_else(|| vec![Complex64::new(f64::NAN, f64::NAN); m]);
+        let up = x[ip];
+        let v = x[iv];
+        let mut slots = Vec::with_capacity(n);
+        let mut ud = zero;
+        for (k, s) in self.slots.iter().enumerate() {
+            let (u, i) = (x[iu + k], x[ii + k]);
+            let udk = u * s.drv.sd;
+            let vk = s.coil(w) * i + s.sign * s.drv.bl * u;
+            ud += udk;
+            slots.push(SlotPoint { u, ud: udk, i, v: vk, power: (vk * i.conj()).re, p: self.monopole(w, udk) });
+        }
+        let i = match self.wiring {
+            Wiring::Parallel => slots.iter().map(|s| s.i).sum(),
+            Wiring::Series => slots[0].i,
+        };
+        let pb = -(ud + up) * zb;
         let ul = ral.map(|r| pb / r).unwrap_or(zero);
-        let i = (e - u * bl) / ze;
-        let v_drv = e - i * self.rg;
-        let z_in = v_drv / i;
         let p_cone = self.monopole(w, ud);
         let p_port = self.monopole(w, up + ul);
-        let p_bem = match &self.load {
-            Load::Tabulated(t) if t.in_range(freq) => {
-                let hc = t.h_cone(freq);
-                let hp = t.h_port(freq).unwrap_or(hc);
-                Some(ud * hc + (up + ul) * hp)
-            }
-            _ => None,
-        };
+        let p_bem = h.map(|h| slots.iter().zip(&h).map(|(s, h)| s.ud * h).sum::<Complex64>() + (up + ul) * h[n]);
         Point {
             freq,
-            u,
+            u: slots[0].u,
             ud,
             up,
             ul,
             i,
-            z_in,
+            z_in: v / i,
             pb,
             p: p_cone + p_port,
             p_cone,
             p_port,
             p_bem,
-            power: (v_drv * i.conj()).re,
+            power: (v * i.conj()).re,
+            slots,
         }
     }
 }
