@@ -36,6 +36,8 @@ The **Enclosure** mode models a driver in a closed, vented or passive-radiator b
 A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
 instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds
 the baffle step and the low-frequency directivity. See [docs/enclosure.md](docs/enclosure.md).
+[docs/enclosure-search-plan.md](docs/enclosure-search-plan.md) plans an enclosure search in the style of
+the waveguide search: several drivers, scorers, distortion, bracing and published findings.
 
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.

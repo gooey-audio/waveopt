@@ -1,0 +1,674 @@
+# Enclosure search plan (ebs)
+
+This is the execution plan for an **enclosure search**. It covers N-driver modelling, pluggable scorers, a
+nonlinearity proxy, bracing as a search knob, the search script and published findings. The work ships as ten
+stacked PRs, `ebs/m01-driver-slots` to `ebs/m10-docs`, on top of the PR that adds this file (`ebs/m00-plan`).
+Every milestone PR links back to its section here. Each section has a stable anchor (`#m00` … `#m10`) that
+does not change if a heading is reworded. Approving the M0 PR is the sign-off on scope.
+
+Contents: [Context](#context) · [Conventions](#conventions) · [Milestones](#milestones)
+([M0](#m00) · [M1](#m01) · [M2](#m02) · [M3](#m03) · [M4](#m04) · [M5](#m05) · [M6](#m06) · [M7](#m07) ·
+[M8](#m08) · [M9](#m09) · [M10](#m10)) · [Compute budget](#budget) · [Workflow usage](#workflow) ·
+[End-to-end verification](#verification) · [Risks](#risks) · [Critical files](#critical-files)
+
+<a id="context"></a>
+## Context
+
+The waveguide search (`scripts/search/waveguide_search.py` with `specs/wgs2.py` and `specs/wgs3.py`, see
+[waveguide-search.md](waveguide-search.md)) varies parameters inside bounds, screens with BEM, runs a local
+search, picks a Pareto set and publishes it. It has produced castable horns that sound good and look unusual.
+The enclosure search brings the same way of working to **enclosures**. Its knobs are port length, size and
+count; driver count and positions; cabinet dimensions; and bracing. It optimises for a flat or
+psychoacoustically "pleasing" response, low distortion and good time-domain behaviour.
+
+What exists today (verified 2026-11-08):
+
+- `crates/horn-lem` is a lumped Thiele/Small model for one driver.
+- There is a cabinet BEM job with cached radiation loads (`python/waveopt_studio/jobs.py`, `cabinet.py`).
+- `crates/horn-fem` models panels and bracing, with one driver and one port only.
+- `enclosure_metrics.analyze` returns **`score: None`**.
+
+These are missing:
+
+- multi-driver support (schema, circuit, BEM grouping, `RadiationTable`, FEM)
+- a distortion model
+- any time-domain output other than group delay
+- a psychoacoustic metric
+- a search script that isn't tied to waveguides: validity, objectives, tiers, export, thumbnails and the web
+  explorer all assume a waveguide
+
+Decisions taken on 2026-11-08:
+
+- The first search target is **multi-driver**: 2 woofers, or 2.5-way.
+- There are **two** pluggable scorers: Olive/Harman-style preference terms, and a target curve with weights.
+- Distortion uses **generic Klippel-style Bl(x)/Cms(x)/Le(x)** curves scaled to Xmax.
+- The work is delivered as **stacked PRs (`gh stack`)**, reviewed one after another.
+
+<a id="conventions"></a>
+## Conventions for every milestone PR
+
+- **Branches and PRs.** `ebs/m00-plan ← ebs/m01-driver-slots ← … ← ebs/m10-docs`, stacked with
+  `gh stack init` / `gh stack add` / `gh stack submit`. PR titles are `Enclosure search M<n>: <title>`, following
+  PR #37 "Physics M1: …". PR body sections: Goal · Design decisions · What changed · Verification output · Out
+  of scope · attribution footer.
+- <a id="baseline"></a>**Baseline (green before and after):**
+  - `cargo test --workspace`
+  - `cargo clippy --workspace --all-targets -- -D warnings`
+  - `cargo build --release -p horn-cli -p horn-bem`
+  - `cargo build -p horn-wasm -p horn-fem-wasm --release --target wasm32-unknown-unknown`
+  - `python/.venv/bin/python -m pytest python/tests -q -k "not beat and not runpod"`
+  - `cd web && npm run typecheck && npx vitest run`
+- <a id="compatibility-gate"></a>**Compatibility gate (M1–M6).** Every preset in
+  `crates/horn-geometry/src/enclosure/presets.rs`, every `python/tests/fixtures/vibration/*.json` and everything
+  in `examples/` must parse, validate and solve. Single-driver numbers stay the same to 1e-9 relative unless
+  the PR says otherwise.
+- **Cache keys.** A change to enclosure analysis bumps `jobs.METRICS_VERSION`. The waveguide `design_hash` of
+  a preset must not move; add a test that checks it.
+- <a id="reviewer-checklist"></a>**Reviewer checklist:**
+  - old JSON still loads in wasm (`normalize_json`) and in the CLI
+  - sign conventions are checked against a closed form
+  - existing kinds get no silent weight or score changes
+  - docs are updated in the same PR
+  - every new equation has a known-answer test
+  - no `unwrap` on user JSON
+  - the PR reports the wasm size delta
+
+<a id="milestones"></a>
+## Milestones
+
+<a id="m00"></a>
+### M0: Exec plan doc
+
+**Goal.** Add this file, `docs/enclosure-search-plan.md`. It holds the milestone list below (goals, files,
+design, tests, out of scope), the conventions, the compute budget, the risks and the Workflow usage. It is
+linked from the README.
+**Files.** `docs/enclosure-search-plan.md`, `README.md` (link), `docs/enclosure.md` (pointer).
+**Tests.** Docs only. `cd web && npm run typecheck` as a sanity check; the rest of the baseline is unaffected.
+**Out of scope.** Any code change.
+
+<a id="m01"></a>
+### M1: Driver slots (N-driver schema, sync/validate/fit, mesh preview, UI compatibility)
+
+**Goal.** `EnclosureDesign` can describe several drivers, each with a position, polarity and filter, plus
+the wiring between them. Old designs still load. Nothing solves N > 1 yet: studio, CLI, wasm and FEM keep
+working on slot 0.
+
+**Schema.**
+
+```json
+"drivers": [
+  {"driver": {…Driver…}, "x": 0, "y": 180, "polarity": "normal", "filter": {"kind": "none"}, "displacement_l": null},
+  {"driver": {…}, "x": 0, "y": -20, "polarity": "normal", "filter": {"kind": "lowpass", "fc": 300, "order": 2}}
+],
+"wiring": "parallel"
+```
+
+Types:
+
+- `DriverSlot{driver, x, y, polarity: Normal|Inverted, filter, displacement_l}`
+- `DriverFilter = None | Lowpass{fc, order} | SeriesInductor{l_mh, r_ohm}`, with `#[serde(tag="kind")]`
+- `Wiring = Parallel|Series`
+- `MAX_DRIVERS = 4`
+
+The legacy `driver`, `cabinet.driver_x` and `cabinet.driver_y` fields stay as a **mirror of slot 0**.
+`#[serde(from = "RawEnclosureDesign")]` turns a design with no `drivers` into one slot. `sync()` updates the
+mirror after clamping, and serialisation writes both.
+
+**Files.**
+
+- `crates/horn-geometry/src/enclosure/design.rs`: the types and the upgrade; `validate_driver(prefix, …)` for
+  each slot; filter ranges (fc 20–5000 Hz, order 1–4, inductor 0.05–50 mH); `series` plus a filter is an error;
+  1..=4 slots.
+- `derived.rs`: `clamp_positions`; `fit_problems` checks cone overlap for every pair, and every port against
+  every cone with the existing `hits` closure; `sync` loops over slots.
+- `crates/horn-mesh/src/cabinet_mesh.rs`: `radiator_spots` gives one cone per slot.
+- `crates/horn-fem/src/cabinet.rs`: errors with "supports one driver" when `len > 1`.
+- `crates/horn-lem/src/circuit.rs`: the same guard (M2 removes it).
+- `crates/horn-cli/src/enclosure.rs`: new `box sync <design>`. The search needs sync outside wasm, and today
+  CLI `solve` doesn't sync.
+- `python/waveopt_studio/geometry.py`: `enclosure_sync()`.
+- `cabinet.py`: `_slots()`; `radiators()` gives one cone per slot (tags still grouped).
+- TypeScript:
+  - `web/src/box_params.ts`: driver paths become `drivers.0.driver.*`.
+  - `box_sketch.ts`: the cone handle moves `drivers.0.x/y`; other slots are read-only.
+  - `main.ts`: the preset-clearing prefix (~L273) and the solve key (~L631).
+  - `box_results.ts`: `radiationKey` includes slot positions and Sd.
+
+**Tests.**
+
+- cargo:
+  - legacy JSON gives one slot with mirrored fields
+  - round trip
+  - overlap, off-baffle and clamp cases
+  - series plus a filter is rejected
+  - presets unchanged apart from the new keys
+  - preview radiator count = slots + ports
+- pytest:
+  - `test_enclosure.py`: sync round trip, and `box check` is empty for every preset
+  - `test_cabinet_mesh.py`: a two-slot stack gives two cone recesses of about Sd each
+- `npm run typecheck` and vitest; `node web/tests/box_smoke.mjs` by hand.
+
+**Out of scope.** Solving N > 1, per-cone BEM, a multi-driver editing UI, N-driver FEM.
+
+<a id="m02"></a>
+### M2: horn-lem N-driver network and radiation matrix
+
+**Goal.** `horn_lem::solve` handles N slots, with wiring, polarity, filters and full radiation coupling.
+`RadiationTable` carries an N×N matrix, the CLI and wasm pass it through, and there is a `2 × RS180 vented`
+preset.
+
+**Design.** At each frequency the unknowns are `x = [u_1..u_N, i_1..i_N, U_p, V]`. A small complex Gaussian
+elimination with partial pivoting solves them; it lives in a new `crates/horn-lem/src/linalg.rs` and handles at
+most 10 unknowns. horn-lem has no linear algebra dependency and must stay small in wasm.
+
+- Electrical side:
+  - Parallel: `V = e − rg·Σ i_k`. Branch k: `s_k·H_k(jω)·V = Ze_k·i_k + Bl_k·u_k (+ (jωL_k+R_k) i_k)`, where
+    `s_k` is the polarity and `H_k` a Butterworth lowpass of the given order (1 when there is no filter).
+  - Series: `i_k = i`, `e = rg·i + Σ(Ze_k i + Bl_k u_k)`.
+- Cone k: `(Rms_k + jωM_k + 1/(jωCms_k)) u_k − Bl_k i_k + Sd_k p_f,k − Sd_k p_b = 0`, with
+  `p_f,k = Σ_l Za_kl Sd_l u_l + Za_kp U_p`.
+- Box: `p_b = −(Σ Sd_l u_l + U_p)/Y`, `Y = 1/(Rab + 1/(jωCab)) + 1/Ral`.
+- Port: `p_b = (Zp + Za_pp) U_p + Σ Za_pl Sd_l u_l`. Tabulated loads keep `map − map_outer`.
+- `α = Σ Vas_k / Vb_eff`.
+- `RadiationTable.matrix: Option<{names, za[i][j][f], h_axis[i][f]}>`:
+  - Diagonals use the existing `interp_z` (Re ∝ f², Im ∝ f).
+  - **Off-diagonals use plain complex log-f interpolation**, because mutual terms oscillate like sin(kd)/kd.
+  - Reciprocity is averaged, with a note if the asymmetry is over 10 %.
+  - A legacy table with N > 1 takes the self terms from `za.cone`, cone–port from `cone_port`, and sets
+    cone–cone to 0 with a note.
+- `LemResponse` gains:
+  - `drivers: Vec<{spl, excursion_mm, current_a, power_w, ud}>`
+  - `drivers_si`
+  - `p_complex`
+  - `p_bem: Option<Vec<Option<[f64;2]>>>`, the complex on-axis BEM pressure that M4 needs
+  - `coupling.drivers`
+  - `derived.n_drivers` and `sd_total_cm2`
+
+  The legacy fields keep working: `ud` is the sum, `excursion_mm` the maximum over drivers at each frequency,
+  `driver_si` is slot 0, and the `max_spl` limit is the minimum over drivers.
+
+**Files.** `crates/horn-lem/src/{circuit,load,sweep,linalg}.rs`; `tests/closed_form.rs` and a new
+`tests/multi_driver.rs`; `presets.rs` (`two_woofer_vented`); `web/src/lem.ts` types;
+`crates/horn-fem/src/circuit.rs` reads `coupling.drivers[0]` (no change in behaviour).
+
+**Tests.**
+
+- N = 1 matches a frozen copy of today's closed form on all presets (≤ 1e-9).
+- 2 identical drivers in parallel in 2·Vb: +6.02 dB, |Z| halved, same excursion.
+- Series: same SPL, |Z| doubled.
+- An inverted pair is ≥ 40 dB down below 200 Hz.
+- LP2: −3.01 dB at fc, −12 dB/oct above.
+- With a 1 mH series inductor the current matches `|e/(Ze+jωL)|`.
+- A matrix table with piston self terms and zero mutuals equals the legacy table.
+- Validation errors.
+- pytest: a 2-slot `box solve` returns 2 `drivers`.
+
+**Out of scope.** Per-port groups, producing the matrix with BEM, UI.
+
+<a id="m03"></a>
+### M3: Cabinet BEM (one solve per cone, full coupling matrix, N-cone superposition)
+
+**Goal.** `_run_enclosure` drives each cone on its own and builds `Za_ij`/`h_i` for all radiators (horn-bem
+already returns `force_by_tag` per solve). It writes the `matrix` load and superposes all radiators on the
+orbits.
+
+**Files.**
+
+- `python/waveopt_studio/cabinet.py`:
+  - `_assign_tags`: parametric cones get tags `10+i`.
+  - `_symmetric`: off when a separately driven cone is off x = 0.
+  - `_cache_key`: unchanged for single-driver designs.
+- `jobs.py`:
+  - `_radiator_groups` becomes `cone0..coneN-1, port`.
+  - `_radiation_load` builds `matrix`, the legacy table and `reciprocity_max_rel`.
+  - `_analyze_enclosure` superposes `Σ ud_i h_i/A_i + up h_port/A_p` using `lem["drivers"][i]["ud"]`.
+  - The "driven together" note goes for slot cones and stays for uploads.
+  - `METRICS_VERSION = 7`.
+  - New `TIERS["lf-screen"]` for search screening: 16 frequencies from 20 Hz to 1.5 kHz, 10° steps.
+- `uploads.py`: `radiators[].driver_index` picks the slot.
+
+The axis point stays on cone 0 (documented).
+
+**Tests.**
+
+- `test_enclosure_jobs.py`: extend `MonopoleBackend` so a non-driven tag's force is the driven group's
+  monopole pressure at the tag's centre times its area. Then the 2-cone load:
+  - has a 3×3 matrix whose mutual terms match `jωρe^{−jkr}/(4πr)`
+  - has reciprocity ≈ 0
+  - takes three solves
+  - gets a new cache key when slot 1 moves, but not when slot 1's Le changes
+- The single-driver load matches a fixture saved before the change.
+- `test_cabinet_mesh.py`: a vertical stack gives tags 10 and 11 with symmetry `x`; side by side gives `off`.
+
+**Verify.** Real `RustBem` `lf-quick` on `two_woofer_vented`, with timing in the PR.
+
+**Out of scope.** BEAT is documented as unsupported for enclosures, since it has no `force_by_tag`. horn-bem
+multi-RHS (one factorisation, N+1 right-hand sides) is an optional follow-up.
+
+<a id="m04"></a>
+### M4: Enclosure scoring module (`flat` and `preference` scorers)
+
+**Goal.** `enclosure_metrics.analyze` returns a real `score`, `subscores`, `weights`, `verdict` and `notes`
+from pluggable scorers. The scorers work with the lumped model alone (for the search screen) or with BEM and
+orbits. This also fixes the `python -m waveopt_studio solve` crash on `a['verdict']` (`__main__.py:63`).
+
+**Design.** Everything lives in a new `python/waveopt_studio/enclosure_score.py`, with ramps from
+`metrics._ramp(x, good, bad)`.
+
+- `Context`:
+  - `f`
+  - complex `P(f)`: `lem.p_bem` where present, otherwise `lem.p_complex` scaled by the complex BEM/lumped
+    ratio at the BEM band edge
+  - `spl`, `gd`, excursion, port and power
+  - optional orbits → `metrics.Polars`, reusing `metrics.spinorama` for LW/ER/SP/PIR
+  - optional `lem.nonlinear` (M5) and `structure` metric (M6)
+  - the spec's `Target`
+- `smooth(f, y, kind)`: a Gaussian in log2 f, FWHM 1/N oct (`1/3|1/6|1/12|1/20`), or `erb`
+  (ERB = 24.7(4.37f/1000+1), floored at 1/6 oct).
+- `Target{kind: flat|tilt|table, tilt_db_oct, points, band_hz, weights, smoothing, f3_hz, f6_hz, f10_hz,
+  max_spl_db, highpass_hz}`. A level fit `L*` gives the residual `r`; `target_error_db` is its weighted RMS.
+- Shared terms:
+  - `extension = 0.5·ramp(f3,t3,1.8t3) + 0.3·ramp(f6,…) + 0.2·ramp(f10,…)`, using `_crossing_below`.
+  - `ripple = sqrt(ramp(pp,1.5,8)·ramp(rough,0.3,2.0))`, where rough = RMS(S₁/₁₂ − S₁/₃).
+  - `time_domain = 0.6·ramp(gd_excess,0.5,2.0) + 0.4·ramp(decay_cycles,2.5,7)`:
+    - Group delay thresholds are Blauert & Laws 1978, {500 Hz: 3.2, 1k: 2.0, 2k: 1.0, 4k: 1.5, 8k: 2.0 ms},
+      log-interpolated. Below 500 Hz the threshold is `max(3.2 ms, 1/f)`, an explicit convention.
+    - The impulse and step come from an IRFFT of `P` on a linear grid: Fs = 4·band_hi, N = 8192, a half-cosine
+      taper over the lowest 1/3 oct, and a lowpass at 1.5·band_hi.
+    - `decay_cycles` is the number of cycles to −20 dB after an octave band-pass around `max(fs,fc,fb)`.
+  - `headroom = 0.4·ramp(x_margin_db,6,−6) + 0.25·ramp(v_port,8,20) + 0.15·ramp(P/Pe,0.5,1.5) +
+    0.2·ramp(max_spl−target,0,−8)`, at drive `V_nl`.
+  - `distortion = 0.7·ramp(THD_max,1 %,10 %) + 0.3·ramp(compression@Fb,0.5,3)` (M5).
+  - `structure = ramp(panel_rad_rel_db,−30,−12)` (M6).
+  - Weights renormalise over the terms that are present.
+- `flat` weights: target_error 30 (`ramp(e,1,6)` dB), extension 15, ripple 15, time_domain 15, headroom 15,
+  distortion 10, structure 10.
+- `preference` uses Olive 2004 terms, limited to 20 Hz–3 kHz and labelled "preference proxy":
+  - `nbd_on` and `nbd_pir`: ½-oct bands from 100 Hz on the 1/20-oct curve; on-axis when there are no orbits.
+  - `sm`: r² of the PIR against log f.
+  - `lfx`: log10(f6_SP/300).
+  - `tilt`: PIR slope against a default of −0.5 dB/oct.
+  - Weights: nbd_on 20, nbd_pir 15, sm 10, lfx 15, tilt 10, time_domain 10, headroom 10, distortion 10.
+  - `pref_proxy = 12.69 − 2.49 NBD_ON − 2.99 NBD_PIR − 4.31 LFX + 2.32 SM_PIR` is reported for information.
+- The result is merged into today's output, so `Job.summary()` and `web/src/box_results.ts` show it:
+  `{scorer, score, verdict (80/65/50), subscores, weights, notes_good/bad, figures{…}, curves{spl_axis,
+  spl_smoothed, target_db, gd_ms, gd_threshold_ms, impulse, step}, scores{flat, preference}}`.
+
+**Files.**
+
+- Add `enclosure_score.py` and `python/tests/test_enclosure_score.py`.
+- Modify:
+  - `enclosure_metrics.py`
+  - `jobs.py`: scorer option; both scores stored
+  - `server.py`: `scorer` and `target` on `/api/box/solve` and on job submit
+  - `__main__.py`
+  - `web/src/box_results.ts`: score, verdict and subscore bars
+
+**Tests.**
+
+- B4 at 40 Hz: `target_error < 0.3 dB` above 2·f3, f3 = 40 ± 1, flat ≥ 80.
+- Qtc 1.2 scores below Qtc 0.7 on both scorers.
+- An inverted pair scores < 30.
+- The IRFFT step of an analytic 2nd-order highpass is within 2 % of the closed form.
+- The NBD of a flat line is 0.
+- Weights renormalise to 100.
+- The preference scorer runs with and without orbits.
+
+**Out of scope.** A TypeScript mirror of the scorer; in-room targets.
+
+<a id="m05"></a>
+### M5: Port nonlinearity and generic driver nonlinearity (`horn-lem::nonlinear`)
+
+**Goal.** `horn-cli box solve --nonlinear [--drive V] [--nl-freqs …]` adds H2/H3/THD, compression and port
+Strouhal figures, and the scorer uses them.
+
+**Design.**
+
+- New fields: `Driver.nonlinear: Option<{bl_xmax_ratio: 0.82, cms_xmax_ratio: 0.75, le_xmax_asym: 0.2,
+  bl_asym: 0.0}>` and `Port.flare: none|radiused`.
+- Driver curves, with `ξ = x/Xmax`:
+  - `Bl(x) = Bl0(1 − a1ξ − a2ξ²)`, `a2 = 1 − bl_xmax_ratio`
+  - `Kms(x) = Kms0(1 + b2ξ² + 0.5ξ⁴)`, `b2 = 1/cms_xmax_ratio − 1`
+  - `Le(x) = Le0(1 − c1ξ)`, with reluctance force `½i² dLe/dx`
+- Port:
+  - Ingard & Ising nonlinear orifice resistance, `Rap,nl = Rap + k_e·ρ|v_p,peak|/S_p` (k_e 1.0/0.7/0.5
+    depending on the ends, ×0.5 when radiused).
+  - A fixed-point iteration at each frequency gives `port_compression_db` and the updated port velocity.
+  - Strouhal `St = d/(2π x_port)`; chuffing risk when `St < 0.3` (Roozen 1998, Vanderkooy 1998,
+    Salvatti/Devantier/Button 2002).
+- Harmonics:
+  - Single-tone RK4 of `[x_k, v_k, i_k, U_p, p_b]` with the lumped box, `dt = 1/(200f)`, 20 periods to
+    settle and 4 analysed.
+  - A DFT of `Σ Sd_k v_k + U_p`, with harmonic k scaled by k, gives `h2_pct, h3_pct, thd_pct, compression_db`.
+  - 8 log-spaced frequencies from `0.7 f_res` to 200 Hz, under 50 ms per frequency.
+- The output is labelled "nonlinearity proxy": the curve shapes are generic, and there is no thermal
+  compression and no turbulence SPL.
+
+**Files.**
+
+- Add `crates/horn-lem/src/nonlinear.rs` and `tests/nonlinear.rs`.
+- Modify:
+  - `design.rs`
+  - `sweep.rs`: `LemResponse.nonlinear`
+  - `horn-cli/src/enclosure.rs`
+  - `horn-wasm/src/lib.rs`: `lem_solve_nonlinear`
+  - `geometry.py`: `lem_solve(..., nonlinear=…)`
+  - `enclosure_score.py`
+  - `docs/enclosure.md`
+
+**Tests.**
+
+- All ratios 1: THD < 0.05 %, and the fundamental within 0.1 dB of the linear model.
+- Symmetric curves: H3 ≫ H2.
+- Asymmetry makes H2 appear.
+- At small drive, H3 ∝ drive².
+- Port compression goes to 0 at 0.1 V and rises monotonically with drive.
+- `St` hand case.
+- Runtime bound.
+
+**Out of scope.** Thermal compression, port turbulence noise SPL, measured (non-generic) Klippel curves.
+
+<a id="m06"></a>
+### M6: Bracing as a knob (horn-fem N-driver/N-port lift, structural metric, brace layouts)
+
+**Goal.** horn-fem accepts slots and several ports. `python/waveopt_studio/bracing.py` expands
+`bracing: {kind, count, section_mm}` into `structure.braces/shelves` and subtracts the brace and driver
+displacement from Vb. A scalar metric feeds the scorer.
+
+**Design.**
+
+- horn-fem:
+  - Remove the one-port/one-PR checks (`crates/horn-fem/src/cabinet.rs:181-186`) and the M1 guard.
+  - Cut holes for each slot and each `port_spots()` entry.
+  - `Coefficients` become per-driver vectors from `lem.coupling.drivers`.
+  - `uniform` pressure supports N drivers and N ports, with a basket reaction per hole.
+  - `coupled` is generalised if that can be done cleanly; otherwise it errors clearly and the search uses
+    `uniform`.
+  - At most 4 drivers and 4 ports; output `VERSION = 3`.
+- `bracing.layout()` kinds:
+  - `ties_x`: side to side at `u = k/(n+1)`, `v = 0.5`
+  - `ties_z`
+  - `shelves_y`: 18 mm, with a 0.6×0.6 window
+- `displacement_l()` is analytic.
+- `apply()` sets `box.displacement = drivers + braces` before `enclosure_sync`. FEM uses the entered Vb, so
+  nothing is counted twice; this is one documented rule.
+- FEM settings for the search: divisions 10, modes 48, uniform, 60–1000 Hz, 24 frequencies, no radiation,
+  no unbraced comparison.
+- Metric: `panel_rad_rel_db = 10log10(⟨radiated_power_proxy_w⟩/⟨P_direct⟩)` over 100–1000 Hz, with
+  `P_direct = p²·2πr²/(ρc)` from `lem.spl`.
+
+**Files.**
+
+- `crates/horn-fem/src/{cabinet,circuit,cavity,response,panel}.rs`
+- add `bracing.py`
+- `vibroacoustics.py`: `VERSION = 3`, `structural_metric()`
+- `web/src/fem/budget.ts`
+- tests: `test_vibroacoustics.py`, `test_fem_parity.py`
+- `docs/vibroacoustics.md`
+
+**Tests.**
+
+- Single-driver parity fixtures match bit for bit.
+- A 2-driver uniform run has two holes, and the summed force passes a sanity check.
+- A 2-port design builds.
+- Layout counts and positions, and the displacement arithmetic.
+- The metric is lower braced than unbraced.
+- Timing is recorded.
+
+**Out of scope.** A fully generalised `coupled` cavity mode if it can't be done cleanly (errors instead);
+more than 4 drivers or 4 ports.
+
+<a id="m07"></a>
+### M7: Extract `scripts/search/common.py` (pure refactor)
+
+**Goal.** The generic search machinery lives in one module, and `waveguide_search.py` behaves exactly as
+before.
+
+**Design.** Code moves verbatim. It is parameterised only where waveguide names leak:
+
+- paths and env
+- `log/load/dump/rpath`
+- `provenance(tiers, backend)`
+- `check_pin`
+- `manager/solve/_solve`, with a backend factory
+- `lhs_sample(knobs, n_valid, seed, validity)`: the inner loop of `stage_sample`, L368-404
+- `coordinate_search(start_unit, knobs, objective, budget, evaluate, rng, step=0.12, min_step=0.02)`: the
+  inner loop of `stage_localsearch`, L474-564
+- `pareto` (L615)
+- `select_by_utility(rows, key_min, key_max, n_select, max_per_family)`, from `stage_select` L624-654
+- `index_entry`, which gains `kind` (default `waveguide`)
+- `publish_index`
+
+**Files.** Add `scripts/search/common.py` and `python/tests/test_search_common.py`; modify
+`scripts/search/waveguide_search.py`.
+
+**Tests.**
+
+- New `python/tests/test_search_common.py`:
+  - pareto on a hand-made set
+  - select ordering and the per-family cap
+  - LHS determinism: reproduces wgs3 sample `fs-EL-000` from `web/public/findings/wgs3/fs-points.json`
+  - coordinate search on a quadratic
+- Regression: `waveguide_search.py meta --spec wgs3 --run-id wgs3` leaves `index.json` and `run.json`
+  unchanged apart from `generated`.
+
+**Out of scope.** The BEAT wrappers, coverage, summarize, export, findings, frontpair and refine stay in
+`waveguide_search.py`.
+
+<a id="m08"></a>
+### M8: `scripts/search/enclosure_search.py` and spec `ebs1`
+
+**Goal.** A resumable enclosure search with these stages:
+
+- `bench`: times one lumped+NL solve, one FEM, one `lf-screen`/`lf-quick` and one `lf-full`, writing
+  `results/bench.json`.
+- `sample`: LHS until there are `N_VALID` valid designs (`enclosure_sync` → `box check` empty → `reasons()`).
+- `screen`: lumped + nonlinear at `NL_DRIVE_V` + the FEM metric for every sample, both scorers, a few seconds
+  each.
+- `bem`: the top `N_BEM` per family at the screen tier.
+- `localsearch`: `common.coordinate_search` on the BEM tier, two runs per family starting from the two ends of
+  the objective.
+- `rescore`: `lf-full`.
+- `select`: `common.pareto`/`select_by_utility` on `OBJECTIVES`.
+- `export`: `design.json`, the cabinet STL from `box preview --stl`, and a `build-sheet.md` with the cut list,
+  port, braces, Vb, Fb and F3.
+- `findings`: see M9.
+
+It uses `RustBem` only. `--dry-run` uses the lumped-only evaluator, for tests.
+
+**Spec interface.** Module globals, as in wgs3:
+
+- `ID, TITLE`
+- `N_VALID, N_BEM, N_SELECT, MAX_PER_FAMILY, LOCAL_BUDGET`
+- `SCREEN_TIER, RESCORE_TIER`
+- `SCORER, TARGET, DRIVE_V, NL_DRIVE_V`
+- `OBJECTIVES = (("target_error_db","min"),("score","max"))`
+- `BUILDS`
+- `FAMILIES{set, knobs, blurb}`
+- `COMMON_KNOBS [(path|derived, lo, hi)]`, `CATEGORICAL`, `STRUCTURE`
+- `build_design()` (uses `explore.put` and `bracing.apply`), `reasons()`, `seed_offset()`, `SEARCH`
+
+**ebs1** (build `w2`, "Two Dayton RS180-8 in a vented floorstander"):
+
+- Settings: 18 mm MDF, Ql 7, Qp 100, 2.83 V / 1 m / 2π, band 30–1500 Hz, `f3_hz 38`, `max_spl_db 102`,
+  `NL_DRIVE_V 12`.
+- Families: `V2P` vented parallel; `V25` 2.5-way (`drivers.1.filter` LP2, fc 150–600 log); `C2` closed.
+- Continuous knobs:
+  - width 200–320, height 650–1000, depth 250–420, edge_radius 6–25
+  - `driver_top` 60–200
+  - `driver_gap` 170–260 (a vertical stack; x = 0 keeps the BEM symmetry)
+  - `port_y_u` 0–1, `box.fb` 28–48, `port_d` 40–100
+  - `bracing.section_mm` 20–40
+- Categorical knobs: `port.count` [1,2], `port.position` [front, rear], `fill` [none, light, heavy],
+  `bracing.count` [0,1,2].
+- Rejections: port length > inner depth − 30 mm, Vb < 15 L, height/width < 2, braces that don't fit, FEM check
+  errors.
+
+**Files.** Add `scripts/search/enclosure_search.py`, `scripts/search/specs/ebs1.py`; extend
+`python/tests/test_search_specs.py`.
+
+**Tests.** In the ebs1 section of `test_search_specs.py`:
+
+- mid-value designs of every family sync, validate and solve
+- the categorical ends
+- the 2.5-way filter is on slot 1 only
+- `bracing.count 0` writes no structure
+- seed determinism
+- `--dry-run` end to end
+
+**Verify.** `EBS_OUT=/tmp/ebs-smoke python scripts/search/enclosure_search.py bench sample screen --spec ebs1`
+and `bem --limit 2`, with timings pasted into the PR.
+
+**Out of scope.** BEAT for enclosures; publishing findings (M9).
+
+<a id="m09"></a>
+### M9: Findings and explorer for enclosure runs
+
+**Goal.** `kind: "enclosure"` runs publish to `web/public/findings/<run>` and render in `/findings`. They get
+their own run page, library columns and cabinet thumbnails, and open in `/studio?mode=enclosure#d=`.
+
+**Files.**
+
+- `enclosure_search.py` `stage_findings`:
+  - run.json: `kind, scorer, target, objectives, builds{candidates[{full{score, scores, subscores, figures,
+    curves}, structure, nonlinear, export}], …}`
+  - points: `id, family, origin, score, score_pref, err, f3, vb, fb, n_drivers, box_type, port_count, braces,
+    freqs, spl, spl_bem, gd, subscores, design`
+- `scripts/search/library.py`: columns per kind; `render()` takes a mesh getter. The enclosure mesh comes from
+  a new `geometry.cabinet_preview()`, which runs `horn-cli box preview - --detail 1.5`.
+- `web/src/findings.ts`: dispatches on `run.kind`; `studioUrl` depends on the kind; kind facet.
+- New `web/src/findings_enclosure.ts`:
+  - objective-vs-score scatter, reusing the SVG helpers
+  - candidate cards: SPL (lumped and BEM), GD with the threshold curve, excursion against Xmax, port
+    velocity, polars/DI, subscore bars, build sheet summary
+- `findings.css`.
+- `docs/waveguide-search.md`: the storage table gains `kind`.
+
+**Tests.**
+
+- `library.render` on the 2-woofer preset gives a PNG.
+- `index_entry` has `kind`.
+- vitest for the pure formatting helpers.
+- `npm run typecheck`.
+- By hand: `/findings?run=ebs1` on a smoke run.
+
+**Out of scope.** Changing how waveguide runs are presented.
+
+<a id="m10"></a>
+### M10: Documentation
+
+**Goal.** Add `docs/enclosure-search.md` in the style of `docs/waveguide-search.md`. It covers:
+
+- the specs table, storage and the spec interface
+- the method
+- the scorer formulas and thresholds
+- the nonlinear and structural proxies, with references and honesty notes
+- the budget from `bench.json`
+- limitations, and a placeholder for learnings
+
+**Files.**
+
+- `docs/enclosure-search.md` (new)
+- `docs/enclosure.md`: the drivers array, wiring and filters, the radiation matrix, nonlinear, and a revised
+  Phase 4
+- `docs/vibroacoustics.md`, `docs/studio.md`, `README.md`
+
+**Tests.** `grep -rn "one driver\|score: None" docs crates/horn-fem python` finds no stale statements.
+
+**Out of scope.** Results and learnings from a full `ebs1` run; they come after the run.
+
+<a id="budget"></a>
+## Compute budget for the first `ebs1` run
+
+Confirm these numbers with `bench` before starting.
+
+| Stage | Solves | Each | Total |
+|---|---|---|---|
+| screen (lumped + NL + FEM) | 360 | 3–5 s | ~25 min |
+| bem (`lf-screen`/`lf-quick`) | 60 | 40–90 s | 0.7–1.5 h |
+| localsearch | 180 | 40–90 s | 2–4.5 h |
+| rescore (`lf-full`) | 12 | 5–10 min | 1–2 h |
+
+That is about 5–9 h on 4 CPUs. To bring it down: use `lf-screen`, set `N_BEM` to 16 and `LOCAL_BUDGET` to 24,
+or do the horn-bem multi-RHS follow-up.
+
+<a id="workflow"></a>
+## Workflow usage
+
+A Workflow run produces the stack, **one milestone range at a time**. Each run takes the range as arguments,
+e.g. `{from: "m01", to: "m03"}`, optionally with `base` (the branch the range stacks on, e.g. `ebs/m00-plan`).
+You review the PRs from one range before starting the next.
+
+The milestones in a range run in order, because each one stacks on the one before. For each milestone the
+script runs four phases:
+
+1. **Implement.** An implementer agent creates the milestone branch on top of the previous one
+   (`gh stack add ebs/mNN-…`) and implements that milestone's section of this file. It runs the
+   [baseline](#baseline), the milestone's own Tests/Verify list and the
+   [compatibility gate](#compatibility-gate) where it applies (M1–M6). It writes the PR body (Goal · Design
+   decisions · What changed · Verification output · Out of scope) and returns
+   `{branch, summary, verify_output}`.
+2. **Review.** Three adversarial reviewers run in parallel. Each one is prompted to refute the implementation
+   through one lens:
+   - **correctness**: physics, maths, sign conventions against closed forms, edge cases
+   - **compatibility gate**: old JSON in wasm (`normalize_json`) and the CLI, presets, fixtures and examples,
+     single-driver numbers to 1e-9, cache keys and `design_hash`, wasm size delta
+   - **tests and docs**: every new equation has a known-answer test, the acceptance tests in this file exist
+     and pass, docs are updated in the same PR
+
+   Reviewers get the diff, the plan section and the acceptance tests. They don't get the implementer's
+   conclusions.
+3. **Fix.** If any reviewer reports a blocking finding, a fix agent addresses the findings, and the reviewer
+   that failed runs once more.
+4. **Submit.** `gh stack submit` pushes the stack and opens or updates the PR, titled
+   `Enclosure search M<n>: <title>`. The run logs the PR URL.
+
+The run returns `{milestone, branch, pr_url, open_findings}` for each milestone in the range.
+
+Review changes come forward automatically. When you push review changes to lower PRs, the next range starts
+with `gh stack sync` (and `gh stack rebase` if needed), so its milestones build on the reviewed code. Each
+agent gets only its milestone's section, the file list and the [conventions](#conventions). The script uses no
+`Date.now()` or randomness: the milestone list and any timestamps come in through `args`, so a run can be
+resumed.
+
+A typical sequence:
+
+1. Run M0 alone and review this plan.
+2. Run `{from: "m01", to: "m03"}`, review M1–M3 and push any changes.
+3. Run `{from: "m04", to: "m06"}`, which starts with `gh stack sync`, and so on up to M10.
+
+<a id="verification"></a>
+## End-to-end verification (after M10)
+
+1. The [baseline](#baseline) commands are green on the top of the stack.
+2. `target/release/horn-cli box solve preset:"2 × RS180 vented" --nonlinear --drive 12` prints two `drivers`
+   and `nonlinear`. `python -m waveopt_studio solve … --tier lf-quick` prints a score and verdict for both
+   scorers.
+3. With reduced budgets (`N_VALID 8`, `N_BEM 2`, `LOCAL_BUDGET 4`),
+   `EBS_OUT=/tmp/ebs-smoke python scripts/search/enclosure_search.py all --spec ebs1 --run-id ebs1-smoke`
+   completes and exports an STL and a build sheet, and `/findings?run=ebs1-smoke` renders in
+   `scripts/studio.sh`.
+4. `waveguide_search.py meta --spec wgs3` shows no diff in the published wgs3 files.
+
+<a id="risks"></a>
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| The schema change ripples into wasm and the UI | Mirror fields, a serde upgrade, and the [compatibility gate](#compatibility-gate) on every PR. |
+| Single-driver physics drifts | A frozen closed-form comparison ([M2](#m02)), a BEM load fixture ([M3](#m03)), FEM parity fixtures ([M6](#m06)). |
+| BEM cost with 3+ radiators | Vertical stacks keep the symmetry, `lf-screen`, `bench` before committing the budget, the multi-RHS follow-up. |
+| The horn-fem coupled cavity with N drivers | `uniform` mode is the search path; `coupled` is generalised or errors clearly. |
+| The scorers aren't credible | Every term has a formula, a ramp, and either a citation or an explicit "convention" label. Both scorers are always stored. |
+| Refactoring a published pipeline | The `meta` diff and the `fs-EL-000` reproduction test ([M7](#m07)). |
+| Brace volume counted twice | One rule in `bracing.apply`, with a test. |
+
+<a id="critical-files"></a>
+## Critical files
+
+- `crates/horn-geometry/src/enclosure/design.rs`, `derived.rs`, `presets.rs`
+- `crates/horn-lem/src/circuit.rs`, `load.rs`, `sweep.rs`
+- `python/waveopt_studio/jobs.py`, `cabinet.py`, `enclosure_metrics.py`, `metrics.py` (`_ramp`, `spinorama`)
+- `crates/horn-fem/src/cabinet.rs`, `circuit.rs`
+- `scripts/search/waveguide_search.py`, `specs/wgs3.py`, `library.py`
+- `web/src/findings.ts`, `box_params.ts`, `box_sketch.ts`, `box_results.ts`
