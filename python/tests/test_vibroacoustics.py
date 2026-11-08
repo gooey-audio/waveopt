@@ -172,3 +172,24 @@ def test_cancel_running_job_does_not_cache_partial_results(tmp_path, monkeypatch
     assert job.state == "cancelled"
     assert job.events[-1]["type"] == "cancelled"
     assert not manager._cache_path(job.key).exists()
+
+
+def test_two_driver_two_port_design_runs():
+    """Enclosure search M6: the N-driver/N-port lift through horn-cli."""
+    d = next(p for p in geometry.enclosure_presets() if p["name"] == "2 × RS180 vented")
+    d["structure"] = {"divisions": 8, "modes": 24, "n_freqs": 12, "f_max": 600, "braces": [{"axis": "x", "u": 0.5, "v": 0.5}]}
+    assert validate(d)["braces"][0]["axis"] == "x"
+    for pressure in ("uniform", "coupled"):
+        d["structure"]["pressure"] = pressure
+        out = run(d, lambda *a, **k: None)
+        assert out["version"] == vibroacoustics.VERSION == 3
+        braced = out["variants"]["braced"]
+        assert sorted(h["tag"] for h in braced["panels"][0]["holes"]) == [10, 20, 21, 31]
+        assert len(braced["basket_force_n"]) == 2
+        assert any(w.startswith("2 drivers") for w in braced["warnings"])
+        assert any(w.startswith("2 port openings") for w in braced["warnings"])
+    d["wiring"] = "series"
+    with pytest.raises(ValueError, match="parallel wiring"):
+        validate(d)
+    d["structure"]["pressure"] = "uniform"
+    assert validate(d)["pressure"] == "uniform"
