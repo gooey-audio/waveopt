@@ -27,7 +27,7 @@ and save/load all work in both modes, because every enclosure design carries
 | Port air velocity with 10 / 17 m/s guides               | Radiation impedance of the cone and port, including mutual coupling |
 | Group delay, input power and current                    | Free-space F3 relative to the 4π bass level           |
 | Max SPL (Xmax, thermal and PR-Xmax limits)              | Max SPL including the baffle step                     |
-| Fb, Fc/Qtc, port length, F3/F6/F10, η0, sensitivity     |                                                      |
+| Fb, Fc/Qtc, port length, F3/F6/F10, η0, sensitivity     | Score and verdict, `flat` and `preference` (see [Scores](#scores)) |
 
 After a BEM run, the radiation load stays attached to the design. Edits to the driver or
 box (Fb, port, losses, driver parameters) re-solve the BEM curve instantly in the browser.
@@ -293,6 +293,110 @@ Sanity checks you can repeat:
 - **A point monopole in place of the BEM** (the test backend) gives a step of exactly
   −6.02 dB against the 2π lumped curve and zero DI.
 
+<a id="scores"></a>
+## Scores
+
+`python/waveopt_studio/enclosure_score.py` gives an enclosure a 0–100 `score` and a
+`verdict` (Excellent ≥ 80, Good ≥ 65, Fair ≥ 50, else Problematic). There are two
+scorers, and both are always computed and stored under `scores`: `flat` judges the
+response against a target curve, and `preference` uses Olive 2004 terms. `scorer` picks
+the headline one. The thresholds are screening heuristics, not a standard. Each term is a
+ramp (1 at "good", 0 at "bad", linear between). Terms without an input are left out and the
+other weights are renormalised to 100.
+
+**Where it runs.**
+
+- A BEM job (`/api/jobs`, `python -m waveopt_studio solve … --tier lf-quick`): the scores
+  are merged into the analysis. The CLI prints both, and the studio shows a **Score** card
+  with subscore bars.
+- `/api/box/solve` and `python -m waveopt_studio box-solve`: lumped-only scores, under
+  `scoring` in the response. A search screen uses the same path.
+
+All of these accept `scorer` (`flat` | `preference`) and `target`. The cache key of a BEM job
+leaves them out, because the analysis is recomputed from the cached solves each time.
+
+**What is scored.**
+
+- `P(f)` is the on-axis pressure without the propagation delay: `lem.p_bem` inside the BEM
+  band, and `lem.p_complex` outside it, scaled by the complex BEM/lumped ratio at the
+  nearest band edge.
+- Excursion, port velocity, power and max SPL come from the lumped model.
+- The H/V orbits (BEM) give the PIR and sound power (`metrics.spinorama`).
+- Optional inputs: `lem.nonlinear` (THD, compression) and a structural metric.
+
+**Target** (JSON, every field optional):
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `kind` | `flat` | `flat`, `tilt` (`tilt_db_oct` about 1 kHz) or `table` (`points: [[f, dB], …]`, log f) |
+| `band_hz` | `[20, 3000]` | scoring band, clipped to the solved range |
+| `weights` | `[]` | `[[f_lo, f_hi, w], …]` multiply the residual weight |
+| `smoothing` | `1/6` | `1/3`, `1/6`, `1/12`, `1/20` oct, or `erb` |
+| `f3_hz`, `f6_hz`, `f10_hz` | 40, B4 ratios | extension targets; F6 = 0.872·F3 and F10 = 0.760·F3 by default (4th-order Butterworth) |
+| `max_spl_db` | none | wanted passband max SPL; also sets the headroom drive |
+| `highpass_hz` | none | a protective 2nd-order Butterworth highpass in the drive, applied before scoring |
+
+**Shared terms.**
+
+- *Smoothing*: a Gaussian in log2 f with FWHM 1/N oct. For `erb`, the width is
+  ERB = 24.7(4.37f/1000 + 1) Hz, floored at 1/6 oct. Curves are resampled to 1/48 oct first.
+- *Level fit and target error*: the residual `r` is the smoothed SPL − target − L\*. It is
+  taken over the error band, from max(band low, 2·`f3_hz`) to the band top. L\* is the
+  weighted mean, and `target_error_db` is the weighted RMS of `r`.
+- *Extension*: `0.5·ramp(f3, t3, 1.8t3) + 0.3·ramp(f6, …) + 0.2·ramp(f10, …)`, measured where
+  the unsmoothed curve first falls 3/6/10 dB below the fitted target, walking down from the
+  error band.
+- *Ripple*: `sqrt(ramp(pp, 1.5, 8)·ramp(rough, 0.3, 2.0))`. `pp` is the peak-to-peak of `r`, and
+  rough = RMS(S₁/₁₂ − S₁/₃).
+- *Time domain*: `0.6·ramp(gd_excess, 0.5, 2.0) + 0.4·ramp(decay_cycles, 2.5, 7)`.
+  - `gd_excess` is the largest ratio of group delay to the audibility threshold from F10 to
+    the band top. The threshold is Blauert & Laws 1978: 500 Hz 3.2, 1 kHz 2.0, 2 kHz 1.0,
+    4 kHz 1.5, 8 kHz 2.0 ms, log-interpolated. Below 500 Hz it is max(3.2 ms, 1/f), a
+    convention.
+  - The impulse and step come from an IRFFT of `P` with Fs = 4·band top and N = 8192. There
+    is a half-cosine taper over the lowest 1/3 oct of the data, and a zero-phase
+    half-cosine lowpass from the band top to 1.5× the band top.
+  - `decay_cycles` counts cycles from the envelope peak to the last −20 dB point, after a
+    zero-phase octave band-pass (cos² in log2 f, FWHM 1 oct) around max(Fs, Fc, Fb).
+- *Headroom*, at the drive V_nl: `0.4·ramp(x_margin_db, 6, −6) + 0.25·ramp(v_port, 8, 20) +
+  0.15·ramp(P/Pe, 0.5, 1.5) + 0.2·ramp(max_spl − target, 0, −8)`.
+  - V_nl is the search's `drive_v` if one is given. Otherwise it is the voltage that reaches
+    `max_spl_db` in the passband, and otherwise the solve voltage.
+  - x_margin is the worst slot (or passive radiator) over the band. Port velocity counts
+    only for vented boxes.
+- *Distortion* (`lem.nonlinear`): `0.7·ramp(THD_max, 1 %, 10 %) + 0.3·ramp(compression@Fb,
+  0.5, 3 dB)`.
+- *Structure*: `ramp(panel_rad_rel_db, −30, −12)`.
+- *Summation gate*: with several slots, the score is multiplied by `ramp(summation_db, −6,
+  −20)`. `summation_db` is the median, over the error band, of the lumped |Σ p_k| against
+  Σ|p_k|. This catches slots that cancel, such as an inverted pair. It is a convention,
+  added because a level-fitted residual cannot see a response that has cancelled away.
+
+**`flat`** weights: target error 30 (`ramp(e, 1, 6)` dB), extension 15, ripple 15, time domain
+15, headroom 15, distortion 10, structure 10. They add up to 110, so they are always
+renormalised.
+
+**`preference`** ("preference proxy": Olive 2004 terms limited to 20 Hz–3 kHz):
+
+- `nbd_on`, `nbd_pir`: the narrow-band deviation of the 1/20-oct curve in ½-oct bands from
+  100 Hz, `ramp(nbd, 0.15, 0.6)`. Without orbits the PIR is the on-axis curve.
+- `sm`: the r² of the PIR against log f, `ramp(sm, 0.9, 0.4)`. By convention the total sum
+  of squares is floored at (0.5 dB)² per point, so a flat line counts as smooth.
+- `lfx`: `ramp(log10(f6_SP/300 Hz), log10(30/300), log10(120/300))`. f6_SP is where the sound
+  power (on axis without orbits) first falls 6 dB below its mean over 300 Hz–3 kHz.
+- `tilt`: `ramp(|PIR slope − want|, 0.25, 1.5)` in dB/oct. `want` is −0.5 with orbits, and
+  the target's on-axis tilt without them.
+- Weights: nbd_on 20, nbd_pir 15, sm 10, lfx 15, tilt 10, time domain 10, headroom 10,
+  distortion 10.
+- `figures.pref_proxy = 12.69 − 2.49 NBD_ON − 2.99 NBD_PIR − 4.31 LFX + 2.32 SM_PIR`, with
+  LFX = log10(f6_SP / 1 Hz), the units Olive's constant assumes. It is reported for
+  information only.
+
+**Output.** `{scorer, score, verdict, subscores, weights, notes_good, notes_bad, figures,
+curves{freqs, spl_axis, spl_smoothed, target_db, gd_ms, gd_threshold_ms, impulse, step},
+scores{flat, preference}, target}`. The impulse is normalised to its peak, and the step to
+the fitted passband level.
+
 ## Uploading a cabinet model
 
 In the **Cabinet** group, set *Model* to *Upload a model* and drop an STL, OBJ, 3MF or PLY
@@ -380,4 +484,5 @@ These parts of the plan are deliberately left out:
 | `cargo test -p horn-lem --test multi_driver` | N drivers: every single-driver preset and load against responses frozen before the network (1e-9) and against a verbatim copy of the old closed form; 2 parallel drivers in 2·Vb give +6.02 dB, half the impedance, the same excursion; series keeps the SPL and doubles the impedance; an inverted pair cancels (≥ 40 dB below 200 Hz) and sees (Ze + Bl²/Zm′)/2 or 2(Ze + Bl²/Zm′); Butterworth magnitudes, LP2 −3.01 dB at fc and −12 dB/oct; a 1 mH series inductor's current; a matrix with piston self terms and no mutuals equals the grouped table (N = 1); a grouped table (Zs + Zm)/2 for two cones equals the matrix with self Zs and mutual Zm; mutual interpolation (plain complex in log f, Re ∝ f², Im ∝ f below, zero above), reciprocity averaging and the asymmetry floor against known values; mutual terms against the Z + M closed form; matrix and slot validation; the 2 × RS180 preset |
 | `cargo test -p horn-lem` | set A ↔ B round trip; closed box against a second-order high-pass (0.05 dB) and its group delay (2 %); the impedance peak at Fs√(1+α); η0 against the passband; the excursion asymptote; vented Fb ↔ L_p; the impedance minimum at Fb; B4 ripple and the 24 dB/oct slope; port/cone cancellation; passive-radiator acoustic and mechanical sets agree; piston small-ka limits; tabulated piston = piston mode |
 | `python/.venv/bin/pytest python/tests/test_enclosure*.py python/tests/test_cabinet_mesh.py python/tests/test_uploads.py` | CLI, server, cabinet tags and areas, enclosure jobs and caching with a monopole backend, uploads |
+| `python/.venv/bin/pytest python/tests/test_enclosure_score.py` | scorers: B4 at 40 Hz (target error < 0.3 dB, F3 40 ± 1, flat ≥ 80); Qtc 1.2 below Qtc 0.7 on both; an inverted pair < 30 (lumped and BEM job); the IRFFT step of a 2nd-order highpass within 2 %; NBD of a flat line = 0 and of a slope = slope/8; the `pref_proxy` hand case 8.105; weights renormalise to 100; preference with and without orbits; smoothing FWHM, the group delay thresholds, headroom against drive; target validation; every preset and vibration fixture scores; CLI, server and job wiring |
 | `node web/tests/box_smoke.mjs http://127.0.0.1:8765/ [--simulate] [--upload] [--backend rust]` | the browser flow, with screenshots in `.context/shots` |

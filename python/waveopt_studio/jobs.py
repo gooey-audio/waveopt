@@ -11,6 +11,8 @@ acoustic impedances between the groups and their on-axis transfers) for the
 lumped model and superpose the radiators with the lumped volume velocities
 of each slot. Their cache key covers only what the radiation depends on
 (cabinet, radiators, distance), so driver and box edits reuse the BEM solve.
+The analysis is recomputed from the cached solves every time, so the
+`scorer` and `target` of an enclosure job are not part of the key either.
 """
 
 from __future__ import annotations
@@ -27,13 +29,13 @@ from typing import Protocol
 
 import numpy as np
 
-from . import enclosure_metrics, geometry, metrics
+from . import enclosure_metrics, enclosure_score, geometry, metrics
 from .beat.request import C, SolveSpec, tag_name
 from .config import RUNS_DIR
 
 log = logging.getLogger(__name__)
 
-METRICS_VERSION = 7  # enclosure jobs: one solve per driver slot, radiation matrix
+METRICS_VERSION = 8  # enclosure jobs: flat and preference scores
 MESH_VERSION = 5  # free-standing waveguides: zero-width flanges and ledges
 
 
@@ -138,6 +140,8 @@ class Job:
     error: str | None = None
     cancel: threading.Event = field(default_factory=threading.Event)
     cached: bool = False
+    scorer: str = "flat"  # enclosure jobs: the headline score
+    target: dict | None = None  # enclosure jobs: `enclosure_score.Target` JSON
 
     def emit(self, kind: str, **payload) -> None:
         payload["type"] = kind
@@ -156,6 +160,7 @@ class Job:
             "error": self.error,
             "n_results": len(self.results),
             "score": None if self.analysis is None else self.analysis.get("score"),
+            "verdict": None if self.analysis is None else self.analysis.get("verdict"),
         }
 
 
@@ -198,9 +203,21 @@ class JobManager:
         self._queue("vibration").put(job)
         return job
 
-    def submit(self, design: dict, tier: str, backend: str, supersede: bool = True, mesh_scale: float = 1.0) -> Job:
+    def submit(
+        self,
+        design: dict,
+        tier: str,
+        backend: str,
+        supersede: bool = True,
+        mesh_scale: float = 1.0,
+        scorer: str = "flat",
+        target: dict | None = None,
+    ) -> Job:
         if tier not in TIERS:
             raise ValueError(f"unknown tier {tier}")
+        if scorer not in enclosure_score.SCORERS:
+            raise ValueError(f"scorer must be one of {', '.join(enclosure_score.SCORERS)}")
+        enclosure_score.Target.from_dict(target)  # ValueError on a bad target
         mesh_scale = geometry.check_mesh_scale(design, mesh_scale)
         if backend not in self.backends:
             raise ValueError(f"unknown backend {backend}")
@@ -211,7 +228,7 @@ class JobManager:
         what = radiation_key(design) if kind == "enclosure" else design
         extra = () if mesh_scale == 1.0 else (mesh_scale,)  # keeps existing cache keys valid
         key = geometry.design_hash(what, tier, family, METRICS_VERSION, MESH_VERSION, TIERS[tier], *extra)
-        job = Job(id=uuid.uuid4().hex[:12], design=design, tier=tier, backend=backend, key=key, mesh_scale=mesh_scale)
+        job = Job(id=uuid.uuid4().hex[:12], design=design, tier=tier, backend=backend, key=key, mesh_scale=mesh_scale, scorer=scorer, target=target)
         with self._lock:
             if supersede:
                 for other in self.jobs.values():
@@ -453,17 +470,19 @@ class JobManager:
             "solve_s": t_solve,
             "stages": {role: [_encode_row(r) for r in sorted(rows, key=lambda r: r["freq"])] for role, rows in raw.items()},
         }
-        job.analysis = self._analyze_enclosure(job.design, data)
+        # Cache the solves first: a failed analysis (e.g. a target band outside
+        # the swept range) must not cost the BEM run.
         try:
             self._cache_path(job.key).write_text(json.dumps(data))
         except OSError:  # pragma: no cover
             log.warning("could not write cache")
+        job.analysis = self._analyze_enclosure(job.design, data, job.scorer, job.target)
         job.emit("analysis", analysis=job.analysis, solve_s=round(t_solve, 1))
         job.state = "done"
         job.emit("done")
 
     @staticmethod
-    def _analyze_enclosure(design: dict, data: dict) -> dict:
+    def _analyze_enclosure(design: dict, data: dict, scorer: str = "flat", target: dict | None = None) -> dict:
         stages = {role: [_decode_row(r) for r in rows] for role, rows in data["stages"].items()}
         load = _radiation_load(stages, data["distance_m"])
         lem = geometry.lem_solve(design, load)
@@ -482,7 +501,7 @@ class JobManager:
         else:
             ph = pv = np.zeros((0, len(angles)), complex)
             freqs = np.zeros(0)
-        analysis = enclosure_metrics.analyze(lem, freqs, angles, ph, pv, design.get("sim", {}).get("space", "half"))
+        analysis = enclosure_metrics.analyze(lem, freqs, angles, ph, pv, design.get("sim", {}).get("space", "half"), design=design, scorer=scorer, target=target)
         analysis["load"] = load
         analysis["lem"] = lem
         analysis["radiators"] = data["radiators"]
@@ -543,8 +562,8 @@ class JobManager:
                     job.results.append(r)
                     job.emit("freq", freq=r["freq"], stage=role, done=len(job.results), total=n, elapsed_s=0.0)
             try:
-                job.analysis = self._analyze_enclosure(job.design, data)
-            except geometry.GeometryError as exc:
+                job.analysis = self._analyze_enclosure(job.design, data, job.scorer, job.target)
+            except (geometry.GeometryError, ValueError) as exc:
                 job.state = "error"
                 job.error = str(exc)
                 job.emit("error", message=str(exc))
