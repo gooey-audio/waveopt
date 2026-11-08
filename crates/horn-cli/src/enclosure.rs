@@ -39,6 +39,18 @@ pub enum BoxCommand {
         /// Use the baffled-piston radiation impedance instead of the lumped air mass
         #[arg(long)]
         piston: bool,
+        /// Add the nonlinearity proxy (`nonlinear`: H2/H3/THD, compression,
+        /// port compression and Strouhal), always on the lumped load
+        #[arg(long)]
+        nonlinear: bool,
+        /// Source voltage of the nonlinear analysis (V rms; default
+        /// `sim.voltage`). Implies `--nonlinear`.
+        #[arg(long)]
+        drive: Option<f64>,
+        /// Frequencies of the nonlinear analysis (Hz, comma-separated;
+        /// default 8 from 0.7·f_res to 200 Hz). Implies `--nonlinear`.
+        #[arg(long, value_delimiter = ',', num_args = 1..)]
+        nl_freqs: Option<Vec<f64>>,
     },
     /// Cabinet panel vibration (horn-fem): `{design, structure}` or a design
     /// with `structure`. Prints the analysis JSON; with `--progress`, NDJSON
@@ -105,7 +117,7 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
             d.sync();
             emit(serde_json::to_value(d)?)
         }
-        BoxCommand::Solve { design, radiation_load, piston } => {
+        BoxCommand::Solve { design, radiation_load, piston, nonlinear, drive, nl_freqs } => {
             let (d, load) = if design == "-" && radiation_load.as_deref() == Some("-") {
                 #[derive(serde::Deserialize)]
                 struct Both {
@@ -126,7 +138,13 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
                 None if piston => Load::Piston2pi,
                 None => Load::Lumped,
             };
-            let r = horn_lem::solve(&d, load).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let r = if nonlinear || drive.is_some() || nl_freqs.is_some() {
+                let opts = horn_lem::NonlinearOptions { drive_v: drive, freqs: nl_freqs };
+                horn_lem::solve_nonlinear(&d, load, &opts)
+            } else {
+                horn_lem::solve(&d, load)
+            }
+            .map_err(|e| anyhow::anyhow!("{e}"))?;
             emit(serde_json::to_value(r)?)
         }
         BoxCommand::Materials => emit(horn_fem::materials_json()),

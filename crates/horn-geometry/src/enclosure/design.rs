@@ -202,6 +202,44 @@ pub struct Driver {
     pub xmax: f64,
     /// Thermal power rating (W).
     pub pe: f64,
+    /// Large-signal curve shapes for the nonlinearity proxy
+    /// (`horn-cli box solve --nonlinear`); `None` uses the generic
+    /// [`DriverNonlinear::default`]. Not written when unset, so designs
+    /// without it serialise as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nonlinear: Option<DriverNonlinear>,
+}
+
+/// Generic Klippel-style large-signal curves, scaled to Xmax (ξ = x/Xmax):
+///
+/// - `Bl(x) = Bl0·(1 − bl_asym·ξ − (1 − bl_xmax_ratio)·ξ²)`
+/// - `Kms(x) = Kms0·(1 + β(ξ² + ξ⁴)/2)` with `β = 1/cms_xmax_ratio − 1`,
+///   so `Cms(±Xmax) = cms_xmax_ratio·Cms0`
+/// - `Le(x) = max(0, Le0·(1 − le_xmax_asym·ξ))`
+///
+/// Each curve is flat when its ratio is 1 and its asymmetry 0.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DriverNonlinear {
+    /// Bl(±Xmax)/Bl0 with no asymmetry, in (0, 1].
+    pub bl_xmax_ratio: f64,
+    /// Cms(±Xmax)/Cms0, in (0, 1].
+    pub cms_xmax_ratio: f64,
+    /// Le slope per Xmax (positive: Le falls as the coil moves out), in [−1, 1].
+    pub le_xmax_asym: f64,
+    /// Linear Bl term per Xmax (positive: Bl falls outwards), in [−1, 1].
+    pub bl_asym: f64,
+}
+
+impl Default for DriverNonlinear {
+    fn default() -> Self {
+        Self { bl_xmax_ratio: 0.82, cms_xmax_ratio: 0.75, le_xmax_asym: 0.2, bl_asym: 0.0 }
+    }
+}
+
+impl DriverNonlinear {
+    /// Every curve flat (the linear model).
+    pub const LINEAR: Self = Self { bl_xmax_ratio: 1.0, cms_xmax_ratio: 1.0, le_xmax_asym: 0.0, bl_asym: 0.0 };
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -283,6 +321,17 @@ impl PortEnds {
             PortEnds::BothFree => 1.22,
         }
     }
+
+    /// Ingard & Ising loss coefficient k_e of the sharp-edged ends, for the
+    /// nonlinear orifice resistance `k_e·ρ|v_peak|/S`: a free (re-entrant)
+    /// end loses more than one flush with a baffle.
+    pub fn loss_coefficient(self) -> f64 {
+        match self {
+            PortEnds::BothFree => 1.0,
+            PortEnds::OneFlanged => 0.7,
+            PortEnds::BothFlanged => 0.5,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -302,6 +351,27 @@ pub struct Port {
     pub length: Option<f64>,
     pub ends: PortEnds,
     pub position: PortPosition,
+    /// Edge treatment of the port ends; a radiused (flared) port halves the
+    /// nonlinear orifice loss. Not written when `none`.
+    #[serde(skip_serializing_if = "PortFlare::is_none")]
+    pub flare: PortFlare,
+}
+
+/// Edge treatment of the port ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PortFlare {
+    /// Sharp edges.
+    #[default]
+    None,
+    /// Rounded (flared) ends.
+    Radiused,
+}
+
+impl PortFlare {
+    pub fn is_none(&self) -> bool {
+        *self == PortFlare::None
+    }
 }
 
 /// Passive radiator. Give either the mechanical set (`mmp`, `cmp`, `rmp`)
@@ -430,7 +500,7 @@ impl Default for BoxSpec {
 
 impl Default for Port {
     fn default() -> Self {
-        Self { count: 1, shape: PortShape::Round { diameter: 50.0 }, length: None, ends: PortEnds::OneFlanged, position: PortPosition::Front }
+        Self { count: 1, shape: PortShape::Round { diameter: 50.0 }, length: None, ends: PortEnds::OneFlanged, position: PortPosition::Front, flare: PortFlare::None }
     }
 }
 
@@ -472,6 +542,15 @@ impl Port {
         match self.shape {
             PortShape::Round { diameter } => 0.25 * std::f64::consts::PI * diameter * diameter,
             PortShape::Rect { width, height } => width * height,
+        }
+    }
+
+    /// Diameter of a round port, or the hydraulic diameter 4A/P = 2wh/(w + h)
+    /// of a slot (mm).
+    pub fn hydraulic_diameter_mm(&self) -> f64 {
+        match self.shape {
+            PortShape::Round { diameter } => diameter,
+            PortShape::Rect { width, height } => 2.0 * width * height / (width + height),
         }
     }
 
@@ -536,6 +615,18 @@ pub fn validate_driver(prefix: &str, d: &Driver, errs: &mut Vec<String>) {
     if let Some(s) = d.semi_inductance {
         if !(0.0..=1.0).contains(&s.n) || s.k < 0.0 {
             errs.push(format!("{prefix}.semi_inductance needs k >= 0 and 0 <= n <= 1"));
+        }
+    }
+    if let Some(nl) = d.nonlinear {
+        for (n, v) in [("bl_xmax_ratio", nl.bl_xmax_ratio), ("cms_xmax_ratio", nl.cms_xmax_ratio)] {
+            if !(v.is_finite() && v > 0.0 && v <= 1.0) {
+                errs.push(format!("{prefix}.nonlinear.{n} must be within (0, 1]"));
+            }
+        }
+        for (n, v) in [("le_xmax_asym", nl.le_xmax_asym), ("bl_asym", nl.bl_asym)] {
+            if !(v.is_finite() && (-1.0..=1.0).contains(&v)) {
+                errs.push(format!("{prefix}.nonlinear.{n} must be within -1..1"));
+            }
         }
     }
 }

@@ -14,12 +14,14 @@
 pub mod circuit;
 pub mod linalg;
 pub mod load;
+pub mod nonlinear;
 pub mod radiation;
 pub mod sweep;
 pub mod ts;
 
 pub use load::{Load, RadiationTable};
-pub use sweep::{solve, DriverResponse, LemResponse};
+pub use nonlinear::{NonlinearOptions, NonlinearResponse};
+pub use sweep::{solve, solve_nonlinear, DriverResponse, LemResponse};
 pub use ts::DriverSi;
 
 /// Air density (kg/m³).

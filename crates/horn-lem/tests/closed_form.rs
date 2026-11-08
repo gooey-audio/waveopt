@@ -91,7 +91,7 @@ fn b4() -> EnclosureDesign {
     // B4: Qts = 0.383, α = √2, h = 1 (lossless).
     let mut d = ideal(BoxType::Vented, 40.0 / 2f64.sqrt(), 0.3826);
     d.box_.fb = Some(30.0);
-    d.box_.port = Port { count: 1, shape: PortShape::Round { diameter: 70.0 }, length: None, ends: PortEnds::OneFlanged, position: PortPosition::Front };
+    d.box_.port = Port { count: 1, shape: PortShape::Round { diameter: 70.0 }, length: None, ends: PortEnds::OneFlanged, position: PortPosition::Front, flare: PortFlare::None };
     d.cabinet.port_y = -100.0;
     d
 }

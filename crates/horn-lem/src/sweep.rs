@@ -8,6 +8,7 @@ use serde::Serialize;
 
 use crate::circuit::{BoxModel, Network, Point};
 use crate::load::Load;
+use crate::nonlinear::{NonlinearOptions, NonlinearResponse};
 use crate::ts::{spl_1w, DriverSi};
 
 /// Derived figures follow slot 0's driver (Fs, Qts, Vas, …) except where
@@ -118,6 +119,10 @@ pub struct LemResponse {
     pub drivers_si: Vec<DriverSi>,
     pub warnings: Vec<String>,
     pub notes: Vec<String>,
+    /// Nonlinearity proxy ([`crate::nonlinear`]); only with
+    /// [`solve_nonlinear`] (`horn-cli box solve --nonlinear`).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub nonlinear: Option<NonlinearResponse>,
 }
 
 /// Response of one driver slot, one value per frequency.
@@ -311,6 +316,14 @@ pub fn solve(design: &EnclosureDesign, load: Load) -> Result<LemResponse, String
     out.derived = derived(design, &net, &out);
     out.warnings = warnings(design, &net, &out);
     Ok(out)
+}
+
+/// [`solve`] plus the nonlinearity proxy at `opts` (always on the lumped
+/// load, whatever `load` is).
+pub fn solve_nonlinear(design: &EnclosureDesign, load: Load, opts: &NonlinearOptions) -> Result<LemResponse, String> {
+    let mut r = solve(design, load)?;
+    r.nonlinear = Some(crate::nonlinear::analyze(design, opts)?);
+    Ok(r)
 }
 
 /// Source voltage at which the first driver reaches Pe, from the DC

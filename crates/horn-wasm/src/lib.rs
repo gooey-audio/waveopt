@@ -283,6 +283,22 @@ pub fn lem_solve_with_load(design_json: &str, load_json: &str) -> Result<String,
     serde_json::to_string(&r).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
+/// Lumped-element solve plus the nonlinearity proxy (`nonlinear` in the
+/// JSON `LemResponse`). `options_json` is `{drive_v?, freqs?}` (`{}` or
+/// empty for the defaults: `sim.voltage`, 8 frequencies from 0.7·f_res to
+/// 200 Hz).
+#[wasm_bindgen]
+pub fn lem_solve_nonlinear(design_json: &str, options_json: &str) -> Result<String, JsValue> {
+    let d = parse_box(design_json)?;
+    let opts: horn_lem::NonlinearOptions = if options_json.trim().is_empty() {
+        horn_lem::NonlinearOptions::default()
+    } else {
+        serde_json::from_str(options_json).map_err(|e| JsValue::from_str(&format!("nonlinear options JSON: {e}")))?
+    };
+    let r = horn_lem::solve_nonlinear(&d, horn_lem::Load::Lumped, &opts).map_err(|e| JsValue::from_str(&e))?;
+    serde_json::to_string(&r).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
 /// Cabinet preview: rounded box plus cone (tag 6) and port (tag 7) disks,
 /// with the inner walls and port tubes inside for section views.
 #[wasm_bindgen]

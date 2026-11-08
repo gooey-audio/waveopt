@@ -453,6 +453,13 @@ impl Network {
     }
 
     pub fn solve_at(&self, freq: f64) -> Point {
+        self.solve_at_with(freq, 0.0)
+    }
+
+    /// [`Network::solve_at`] with `rap_extra` (Pa·s/m³) added to the port
+    /// (or passive-radiator) resistance: the linearised nonlinear orifice
+    /// loss of [`crate::nonlinear`]. `rap_extra = 0` is `solve_at`.
+    pub fn solve_at_with(&self, freq: f64, rap_extra: f64) -> Point {
         let w = 2.0 * PI * freq;
         let jw = Complex64::new(0.0, w);
         let n = self.slots.len();
@@ -469,7 +476,7 @@ impl Network {
         };
         let zp = self.bx.port.map(|p| {
             let map = if tab_port { p.map - p.map_outer } else { p.map };
-            let mut zp = Complex64::new(p.rap, 0.0) + jw * map;
+            let mut zp = Complex64::new(p.rap + rap_extra, 0.0) + jw * map;
             if let Some(cap) = p.cap {
                 zp += 1.0 / (jw * cap);
             }

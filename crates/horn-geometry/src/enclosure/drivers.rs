@@ -45,6 +45,7 @@ fn ts(name: &str, source: &str, re: f64, le: f64, fs: f64, qms: f64, qes: f64, v
             sd,
             xmax,
             pe,
+            nonlinear: None,
         },
     }
 }
