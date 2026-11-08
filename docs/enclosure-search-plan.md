@@ -252,6 +252,23 @@ orbits.
 
 The axis point stays on cone 0 (documented).
 
+**As built.**
+
+- Single-slot designs keep writing exactly the grouped table, with no `matrix`. A one-cone matrix would
+  read `cone_port` with plain complex interpolation instead of `interp_z` and move single-driver numbers
+  off the BEM grid. The load gains only `reciprocity_max_rel`.
+- With several slots the grouped terms are those of all cones moving together
+  (`Σ_kl A_k A_l Za_kl / A²` and area-weighted `h_axis`/`cone_port`), so a reader that ignores `matrix`
+  gets what the old one-solve-for-all-cones job gave.
+- `_symmetric` asks every radiator off x = 0 for a mirror in the same drive group (`cone<slot>` or
+  `port`). That covers parametric slots and upload cones that share a `driver_index`.
+- `_cache_key` and `radiation_key` use `cabinet.radiators_key`, which drops `slot` when every cone is on
+  slot 0. A test pins the single-driver preset keys.
+- A backend without `force_by_tag` (BEAT) still works for one slot. With several slots it stops with an
+  error that asks for horn-bem.
+- `uploads.radiator_slot` checks `driver_index` (an integer slot of the design), and `bem_mesh` needs a
+  cone on every slot. The uploads paragraph of `docs/enclosure.md` now describes `driver_index`.
+
 **Tests.**
 
 - `test_enclosure_jobs.py`: extend `MonopoleBackend` so a non-driven tag's force is the driven group's
@@ -632,9 +649,9 @@ that the only hits are on this allowlist:
 
 The test matches each allowed hit by file and text, not by line number. This plan is excluded because its
 [Context](#context) records what existed on 2026-11-08 and quotes the command. Every other hit counts as a
-stale statement. One is known today: the uploads paragraph of `docs/enclosure.md` says several cones are
-"driven together as one driver". M10 rewrites it for `radiators[].driver_index` ([M3](#m03)). A new allowlist
-entry needs a one-line reason in the test.
+stale statement. [M3](#m03) already rewrote the uploads paragraph of `docs/enclosure.md` (which said several
+cones are "driven together as one driver") for `radiators[].driver_index`. A new allowlist entry needs a
+one-line reason in the test.
 
 **Out of scope.** Results and learnings from a full `ebs1` run; they come after the run.
 

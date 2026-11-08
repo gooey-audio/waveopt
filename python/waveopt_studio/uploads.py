@@ -4,7 +4,8 @@ Files are repaired and oriented by `meshfix` and stored under
 `runs/uploads/<sha16>/` as `body.stl` (studio cabinet frame, mm),
 `meta.json` and the original file. A design refers to an upload by id
 (`cabinet.upload`), so saved designs only resolve on the server that
-holds the file.
+holds the file. Placed radiators (`cabinet.radiators`) name the driver
+slot of each cone with `driver_index`.
 """
 
 from __future__ import annotations
@@ -64,6 +65,15 @@ def save(data: bytes, filename: str, wall_mm: float = 18.0, units: str = "auto")
     m = {"id": sha, "name": Path(filename).name, **info, "radiators": []}
     (d / "meta.json").write_text(json.dumps(m, indent=1))
     return m
+
+
+def radiator_slot(r: dict, n_slots: int, i: int = 0) -> int:
+    """Driver slot of placed radiator `r` (its `driver_index`, default 0).
+    Cones that share a slot are driven together by that slot's driver."""
+    k = r.get("driver_index", 0)
+    if isinstance(k, bool) or not isinstance(k, (int, float)) or k != int(k) or not 0 <= k < n_slots:
+        raise ValueError(f"cabinet.radiators.{i}: driver_index {k!r} is not a driver slot (the design has {n_slots})")
+    return int(k)
 
 
 def meta(upload_id: str) -> dict:
