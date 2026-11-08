@@ -27,12 +27,10 @@ from __future__ import annotations
 
 import argparse
 import copy
-import hashlib
 import importlib
 import json
 import math
 import os
-import platform
 import struct
 import subprocess
 import sys
@@ -41,15 +39,16 @@ from pathlib import Path
 
 import numpy as np
 
-WAVEOPT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import common  # noqa: E402
+from common import dump, load, log  # noqa: E402
+
+WAVEOPT = common.WAVEOPT
 # Run directory: results/, candidates/ and the solve cache. Searches write under runs/ (gitignored); the findings
 # stage publishes the curated data into web/public/findings.
-HERE = Path(os.environ.get("WGS_OUT", WAVEOPT / "runs" / "waveguide-search" / "latest")).resolve()
-FINDINGS = WAVEOPT / "web" / "public" / "findings"
-os.environ.setdefault("WAVEOPT_HORN_CLI", str(WAVEOPT / "target" / "release" / "horn-cli"))
-os.environ.setdefault("WAVEOPT_HORN_BEM", str(WAVEOPT / "target" / "release" / "horn-bem"))
-os.environ.setdefault("WAVEOPT_RUNS", str(HERE / ".cache" / "runs"))
-sys.path.insert(0, str(WAVEOPT / "python"))
+HERE = common.run_dir("WGS_OUT", "waveguide-search")
+FINDINGS = common.FINDINGS
+common.setup_env(HERE)
 
 from waveopt_studio import geometry  # noqa: E402
 from waveopt_studio.jobs import TIERS, JobManager  # noqa: E402
@@ -152,7 +151,6 @@ def summarize(analysis: dict, full: bool = False) -> dict:
 
 # Search backend: BEAT CUDA on a RunPod GPU (owner decision, 2026-10-27) or the local Rust horn-bem.
 BACKEND = os.environ.get("WGS_BACKEND", "beat-cloud")
-_MGRS: dict[str, JobManager] = {}
 _CLOUD = None
 
 
@@ -261,21 +259,24 @@ class BeatWithUnfold:
             return self.inner.solve(full, spec, on_result, cancel)
 
 
-CURRENT: dict = {}
+def backend_impl(backend: str):
+    return BeatWithUnfold(cloud()) if backend == "beat-cloud" else RustBem(threads=THREADS)
+
+
+SOLVER = common.Solver(HERE / ".cache" / "jobs", backend_impl)
+CURRENT = SOLVER.current  # name and tier of the solve in flight (BeatWithUnfold logs its repairs with them)
 
 
 def manager(backend: str) -> JobManager:
-    if backend not in _MGRS:
-        impl = BeatWithUnfold(cloud()) if backend == "beat-cloud" else RustBem(threads=THREADS)
-        _MGRS[backend] = JobManager({backend: impl}, cache_dir=HERE / ".cache" / "jobs")
-    return _MGRS[backend]
+    return SOLVER.manager(backend)
 
 
 def solve(d: dict, tier: str, backend: str | None = None, mesh_scale: float = 1.0) -> dict:
+    """common.Solver.solve, retried while RunPod has no GPU (the BEAT wrapper around the shared solve)."""
     backend = backend or BACKEND
     for attempt in range(int(os.environ.get("WGS_CLOUD_RETRIES", "60"))):
         try:
-            return _solve(d, tier, backend, mesh_scale)
+            return SOLVER.solve(d, tier, backend, mesh_scale)
         except RuntimeError as exc:
             # GPU stock comes and goes: wait and ask RunPod again instead of recording a failed sample.
             if backend != "beat-cloud" or ("cloud GPU" not in str(exc) and "instances" not in str(exc)):
@@ -292,19 +293,6 @@ def solve(d: dict, tier: str, backend: str | None = None, mesh_scale: float = 1.
     raise RuntimeError("cloud GPU unavailable after retries")
 
 
-def _solve(d: dict, tier: str, backend: str, mesh_scale: float = 1.0) -> dict:
-    CURRENT.update(name=d.get("name"), tier=tier)
-    t0 = time.time()
-    job = manager(backend).submit(d, tier, backend, supersede=False, mesh_scale=mesh_scale)
-    while job.state not in ("done", "error", "cancelled"):
-        time.sleep(0.2)
-    if job.state != "done":
-        raise RuntimeError(job.error or job.state)
-    mesh = next((e for e in job.events if e.get("type") == "mesh"), {})
-    return {"analysis": job.analysis, "cached": job.cached, "elapsed_s": round(time.time() - t0, 1), "mesh_event": mesh,
-            "backend": backend}
-
-
 def mesh_info(d: dict, tier: str, scale: float = 1.0) -> dict:
     b = geometry.bem_mesh(d, TIERS[tier]["mesh"], scale=scale)
     from waveopt_studio.jobs import mesh_resolution
@@ -315,92 +303,47 @@ def mesh_info(d: dict, tier: str, scale: float = 1.0) -> dict:
 
 
 def provenance() -> dict:
-    def sha(p):
-        return hashlib.sha256(Path(p).read_bytes()).hexdigest()[:16]
-    head = subprocess.run(["git", "-C", str(WAVEOPT), "rev-parse", "HEAD"], capture_output=True, text=True).stdout.strip()
-    dirty = subprocess.run(["git", "-C", str(WAVEOPT), "status", "--porcelain", "--untracked-files=no"],
-                           capture_output=True, text=True).stdout.strip()
-    return {"waveopt_commit": head, "dirty": bool(dirty),
-            "horn_bem_sha256_16": sha(os.environ["WAVEOPT_HORN_BEM"]),
-            "horn_cli_sha256_16": sha(os.environ["WAVEOPT_HORN_CLI"]),
-            "backend": BACKEND,
-            "backend_detail": ("BEAT Engine (Galerkin P1/DP0 Burton-Miller, float32) CUDA on a RunPod GPU, "
-                               f"beat-engine {os.environ.get('WAVEOPT_BEAT_VERSION', '0.2.0')}"
-                               + (f", {_CLOUD.st.gpu}" if _CLOUD is not None and _CLOUD.st.gpu else ""))
-            if BACKEND == "beat-cloud" else "horn-bem (native Rust collocation Burton-Miller), f32",
-            "rust_precision": "f32", "threads": THREADS, "host": f"{platform.machine()} {os.cpu_count()} cpu",
-            "tiers": {k: {"mesh": TIERS[k]["mesh"], "freqs_hz": [round(x, 1) for x in TIERS[k]["freqs"]]}
-                      for k in ("quick", "full")}}
+    detail = (("BEAT Engine (Galerkin P1/DP0 Burton-Miller, float32) CUDA on a RunPod GPU, "
+               f"beat-engine {os.environ.get('WAVEOPT_BEAT_VERSION', '0.2.0')}"
+               + (f", {_CLOUD.st.gpu}" if _CLOUD is not None and _CLOUD.st.gpu else ""))
+              if BACKEND == "beat-cloud" else common.BACKEND_DETAIL["rust"])
+    return common.provenance(("quick", "full"), BACKEND, detail, THREADS, TIERS)
 
 
 def check_pin() -> None:
     """Refuse to search on a dirty checkout: every result records the WaveOpt commit it was solved with."""
-    p = provenance()
-    if p["dirty"] and not os.environ.get("WGS_ALLOW_DIRTY"):
-        sys.exit("WaveOpt has uncommitted changes; commit them (or set WGS_ALLOW_DIRTY=1) so results are reproducible")
+    common.check_pin(provenance(), "WGS_ALLOW_DIRTY")
 
 
 # ---------------------------------------------------------------- io
 
 def rpath(build: str, name: str) -> Path:
-    p = RESULTS / build / name
-    p.parent.mkdir(parents=True, exist_ok=True)
-    return p
-
-
-def load(path: Path, default=None):
-    return json.loads(path.read_text()) if path.exists() else default
-
-
-def dump(path: Path, obj) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(path.suffix + ".tmp")
-    tmp.write_text(json.dumps(obj, indent=1, allow_nan=False))
-    tmp.replace(path)
-
-
-def log(msg: str) -> None:
-    print(time.strftime("%H:%M:%S"), msg, flush=True)
+    return common.rpath(RESULTS, build, name)
 
 
 # ---------------------------------------------------------------- stages
 
-def stage_sample(build: str) -> None:
-    from scipy.stats import qmc
+CHECK_KEYS = ("plate_size_mm", "overall_depth_mm", "min_flare_slope", "min_crease_radius_mm",
+              "min_mouth_wall_angle_deg", "coverage_deg", "symmetry")  # instant-check fields kept per sample
 
+
+def sample_draw(build: str, fam: str, idx: int, vals: dict[str, float]) -> tuple[dict, list[str], dict]:
+    """Design, rejection reasons and the kept instant-check fields of draw `idx` (common.lhs_sample's validity)."""
+    d = build_design(build, fam, vals)
+    d["name"] = f"{build}-{fam}-{idx:03d}"
+    reasons, chk = validity(build, d)
+    return d, reasons, {"check": {k: chk.get(k) for k in CHECK_KEYS}}
+
+
+def stage_sample(build: str) -> None:
     out = {"build": build, "seed": SEED, "n_valid_target": N_VALID, "families": {}}
     for fi, fam in enumerate(fams(build)):
         ks = knobs_for(build, fam)
         seed = SEED + 1000 * S.seed_offset(build) + fi
-        sampler = qmc.LatinHypercube(d=len(ks), seed=seed)
-        draws, valid = [], 0
-        for batch in range(40):
-            for u in sampler.random(N_VALID):
-                vals = {k: lo + float(x) * (hi - lo) for (k, lo, hi), x in zip(ks, u)}
-                d = build_design(build, fam, vals)
-                idx = len(draws)
-                d["name"] = f"{build}-{fam}-{idx:03d}"
-                reasons, chk = validity(build, d)
-                rec = {"id": d["name"], "batch": batch, "unit": [round(float(x), 6) for x in u],
-                       "values": {k: round(v, 5) for k, v in vals.items()}, "design": d, "valid": not reasons,
-                       "rejected": reasons,
-                       "check": {k: chk.get(k) for k in ("plate_size_mm", "overall_depth_mm", "min_flare_slope",
-                                                          "min_crease_radius_mm", "min_mouth_wall_angle_deg",
-                                                          "coverage_deg", "symmetry")}}
-                if not reasons and valid < N_VALID:
-                    valid += 1
-                    rec["selected"] = True
-                draws.append(rec)
-            if valid >= N_VALID:
-                break
-        reasons_count: dict[str, int] = {}
-        for r in draws:
-            for x in r["rejected"]:
-                key = x.split(":")[0]
-                reasons_count[key] = reasons_count.get(key, 0) + 1
-        out["families"][fam] = {"name": FAMILIES[fam]["name"], "seed": seed, "knobs": ks, "draws": draws,
-                                "n_drawn": len(draws), "n_valid": valid, "rejections_by_reason": reasons_count}
-        log(f"[{build}] {fam}: {valid} valid of {len(draws)} drawn; rejections {reasons_count}")
+        res = common.lhs_sample(ks, N_VALID, seed, lambda idx, vals, fam=fam: sample_draw(build, fam, idx, vals))
+        out["families"][fam] = {"name": FAMILIES[fam]["name"], "seed": seed, "knobs": ks, **res}
+        log(f"[{build}] {fam}: {res['n_valid']} valid of {res['n_drawn']} drawn; "
+            f"rejections {res['rejections_by_reason']}")
     dump(rpath(build, "samples.json"), out)
 
 
@@ -502,57 +445,45 @@ def stage_localsearch(build: str) -> None:
                     return cov + 0.01 * max(0.0, med_s - score)
                 return -(score - 100.0 * max(0.0, cov - med_c))
 
+            def evaluate(idx: int, u: list[float], j: int, step: float, fam=fam, tag=tag, kind=kind) -> dict:
+                # One coordinate step: invalid designs are recorded without a solve; solved ones join the screen.
+                vals = {k: lo + x * (hi - lo) for (k, lo, hi), x in zip(ks, u)}
+                d = build_design(build, fam, vals)
+                d["name"] = f"{build}-{fam}-L{tag}{idx:03d}"
+                reasons, _ = validity(build, d)
+                ev = {"id": d["name"], "unit": [round(x, 6) for x in u], "knob": ks[j][0],
+                      "step": round(step, 4), "values": {k: round(v, 5) for k, v in vals.items()},
+                      "design": d, "rejected": reasons}
+                if reasons:
+                    return ev
+                try:
+                    a = solve(d, "quick")["analysis"]
+                except Exception as exc:  # noqa: BLE001
+                    ev["error"] = str(exc)
+                    return ev
+                cov = coverage(a)
+                ev.update(score=a["score"], coverage_error_oct=cov["error_oct"])
+                screen["results"][d["name"]] = {"family": fam, "origin": f"local-{kind}", **summarize(a),
+                                                "coverage": cov}
+                return ev
+
+            def on_eval(ev: dict, best: float) -> None:
+                log(f"[{build}] {ev['id']} {ev['knob']} {ev['step']:+.3f}: {ev['score']:5.1f} "
+                    f"cov {ev['coverage_error_oct']:.3f} obj {ev['objective']:.4f} (best {best:.4f})")
+
             start = screen["results"][sid]
-            cur_u = list(by_id[sid]["unit"])
             cur_obj = objective(start["score"], start["coverage"]["error_oct"])
             run = {"start": sid, "kind": kind, "why": why, "median_score": med_s, "median_coverage_oct": med_c,
                    "start_objective": cur_obj, "best": sid, "best_objective": cur_obj, "evals": [], "rejected": 0}
             rng = random.Random(SEED + 1000 * S.seed_offset(build) + 100 * fi + (0 if tag == "a" else 1))
-            steps = [LOCAL_STEP] * len(ks)
-            solves = attempts = 0
-            while solves < LOCAL_BUDGET and attempts < 8 * LOCAL_BUDGET and max(steps) >= LOCAL_MIN_STEP:
-                improved = False
-                for j in rng.sample(range(len(ks)), len(ks)):
-                    if solves >= LOCAL_BUDGET:
-                        break
-                    for sign in (1, -1) if rng.random() < 0.5 else (-1, 1):
-                        u = list(cur_u)
-                        u[j] = min(1.0, max(0.0, u[j] + sign * steps[j]))
-                        if u[j] == cur_u[j]:
-                            continue
-                        attempts += 1
-                        vals = {k: lo + x * (hi - lo) for (k, lo, hi), x in zip(ks, u)}
-                        d = build_design(build, fam, vals)
-                        d["name"] = f"{build}-{fam}-L{tag}{len(run['evals']):03d}"
-                        reasons, _ = validity(build, d)
-                        ev = {"id": d["name"], "unit": [round(x, 6) for x in u], "knob": ks[j][0],
-                              "step": round(sign * steps[j], 4), "values": {k: round(v, 5) for k, v in vals.items()},
-                              "design": d, "rejected": reasons}
-                        run["evals"].append(ev)
-                        if reasons:
-                            run["rejected"] += 1
-                            continue
-                        try:
-                            a = solve(d, "quick")["analysis"]
-                        except Exception as exc:  # noqa: BLE001
-                            ev["error"] = str(exc)
-                            continue
-                        solves += 1
-                        cov = coverage(a)
-                        ev.update(score=a["score"], coverage_error_oct=cov["error_oct"])
-                        screen["results"][d["name"]] = {"family": fam, "origin": f"local-{kind}", **summarize(a),
-                                                        "coverage": cov}
-                        obj = objective(a["score"], cov["error_oct"])
-                        ev["objective"] = obj
-                        log(f"[{build}] {d['name']} {ks[j][0]} {sign * steps[j]:+.3f}: {a['score']:5.1f} "
-                            f"cov {cov['error_oct']:.3f} obj {obj:.4f} (best {cur_obj:.4f})")
-                        if obj < cur_obj - 1e-4:
-                            cur_u, cur_obj = u, obj
-                            run["best"], run["best_objective"] = d["name"], obj
-                            improved = True
-                            break
-                if not improved:
-                    steps = [0.5 * x for x in steps]
+            res = common.coordinate_search(by_id[sid]["unit"], ks,
+                                           lambda ev, obj=objective: obj(ev["score"], ev["coverage_error_oct"]),
+                                           LOCAL_BUDGET, evaluate, rng, LOCAL_STEP, LOCAL_MIN_STEP,
+                                           start_objective=cur_obj, on_eval=on_eval)
+            run["evals"], run["rejected"] = res["evals"], res["rejected"]
+            if res["best"] is not None:
+                run["best"], run["best_objective"] = res["best"], res["best_objective"]
+            solves = res["solves"]
             run["solves"], run["complete"] = solves, True
             runs.append(run)
             out["families"][fam] = runs
@@ -612,30 +543,13 @@ def stage_rescore(build: str) -> None:
     dump(path, fin)
 
 
-def pareto(points: list[tuple[float, float]]) -> list[bool]:
-    """Non-dominated flags for (coverage error to minimise, score to maximise)."""
-    flags = []
-    for i, (c, s) in enumerate(points):
-        dom = any((c2 <= c and s2 >= s) and (c2 < c or s2 > s) for j, (c2, s2) in enumerate(points) if j != i)
-        flags.append(not dom)
-    return flags
+pareto = common.pareto  # (coverage error to minimise, score to maximise)
 
 
 def stage_select(build: str) -> None:
     fin = [f for f in load(rpath(build, "finalists.json"))["finalists"] if "error" not in f]
-    pts = [(f["full"]["coverage"]["error_oct"], f["full"]["score"]) for f in fin]
-    front = pareto(pts)
-    c = np.array([p[0] for p in pts])
-    s = np.array([p[1] for p in pts])
-    util = (s - s.min()) / max(1e-9, np.ptp(s)) - (c - c.min()) / max(1e-9, np.ptp(c))
-    for f, on, u in zip(fin, front, util):
-        f["pareto"], f["utility"] = bool(on), round(float(u), 4)
-    chosen, used = [], {}
-    for f in sorted(fin, key=lambda f: (not f["pareto"], -f["utility"])):
-        if used.get(f["family"], 0) < MAX_PER_FAMILY and len(chosen) < N_SELECT:
-            chosen.append(f)
-            used[f["family"]] = used.get(f["family"], 0) + 1
-    chosen.sort(key=lambda f: -f["utility"])
+    chosen = common.select_by_utility(fin, lambda f: f["full"]["coverage"]["error_oct"], lambda f: f["full"]["score"],
+                                      N_SELECT, MAX_PER_FAMILY)
     sel = []
     for rank, f in enumerate(chosen, 1):
         sel.append({"rank": rank, "id": f["id"], "family": f["family"], "pareto": f["pareto"], "utility": f["utility"],
@@ -1022,25 +936,11 @@ def search_meta() -> dict:
     return m
 
 
-def index_entry(run: dict) -> dict:
-    m, prov = run.get("search") or {}, run.get("provenance") or {}
-    return {"id": run["id"], "title": run["title"], "generated": run["generated"], "builds": list(run["builds"]),
-            "waveopt_commit": prov.get("waveopt_commit"), "backend": prov.get("backend"), "spec": m.get("spec"),
-            "question": m.get("question"), "dates": m.get("dates"), "tags": m.get("tags"),
-            "n_designs": sum(b.get("n_points", 0) for b in run["builds"].values()),
-            "builds_detail": {k: {"title": b["title"], "n_points": b.get("n_points"),
-                                  "best": (b.get("candidates") or [{}])[0].get("id")} for k, b in run["builds"].items()},
-            "notes": run.get("notes") or [], "constraints": m.get("constraints") or [],
-            "limitations": m.get("limitations") or [], "targets": m.get("targets") or run.get("targets"),
-            "budget": m.get("budget") or {}}
+index_entry = common.index_entry
 
 
 def publish_index(run: dict) -> None:
-    idx_path = FINDINGS / "index.json"
-    idx = load(idx_path, {"runs": []})
-    idx["runs"] = [e for e in idx["runs"] if e["id"] != run["id"]] + [index_entry(run)]
-    idx["runs"].sort(key=lambda e: ((e.get("dates") or [e["generated"]])[-1], e["generated"]))
-    dump(idx_path, idx)
+    common.publish_index(run, FINDINGS)
 
 
 def stage_meta(run_id: str) -> None:
