@@ -237,6 +237,19 @@ def test_two_cone_load_has_the_full_matrix(setup):
             r = np.linalg.norm(np.subtract(centre[a], centre[b]))
             np.testing.assert_allclose(za[i, j], monopole(freqs, r), rtol=1e-6)
     assert load["reciprocity_max_rel"] < 1e-9
+    # Row i of the on-axis transfers is group i's monopole at the listening
+    # point on slot 0's axis; the grouped cone transfer is their area mean.
+    axis = np.asarray(jobs._axis_point(job.analysis["radiators"], load["distance_m"]))
+    h = np.asarray(m["h_axis"])
+    h = h[..., 0] + 1j * h[..., 1]
+    for i, a in enumerate(m["names"]):
+        np.testing.assert_allclose(h[i], monopole(freqs, np.linalg.norm(axis - centre[a])), rtol=1e-9)
+    assert not np.allclose(h[0], h[1], rtol=1e-3)  # the rows are told apart
+    area = [rads["cone"]["area_m2"], rads["cone2"]["area_m2"]]
+    hc = np.asarray(load["h_axis"]["cone"])
+    np.testing.assert_allclose(hc[:, 0] + 1j * hc[:, 1], (area[0] * h[0] + area[1] * h[1]) / sum(area), rtol=1e-9)
+    hp = np.asarray(load["h_axis"]["port"])
+    np.testing.assert_allclose(hp[:, 0] + 1j * hp[:, 1], h[2], rtol=1e-12)
     # The grouped terms are the load of both cones moving together:
     # (Zs + Zm)/2 for two identical cones.
     cone = np.asarray(load["za"]["cone"])
@@ -353,6 +366,37 @@ def test_matrix_needs_per_radiator_forces():
     assert set(single["za"]) == {"cone", "port"} and single["reciprocity_max_rel"] is None
     with pytest.raises(ValueError, match="horn-bem"):
         jobs._radiation_load({"cone0": [row("cone0", 100.0)], "cone1": [row("cone1", 100.0)]}, 1.0)
+
+
+def test_radiation_load_weights_unequal_cones_and_measures_reciprocity():
+    """Known answers for the grouped terms with cones of different areas
+    and a mutual term that breaks reciprocity by a set amount."""
+    a0, a1, ap = 0.02, 0.005, 0.003
+    zs0, zs1, zp = 3 + 40j, 5 + 90j, 2 + 120j
+    z01, z10 = 1 + 10j, 1.1 + 10j  # |Δ| = 0.1, larger |z10|
+    z0p, zp0, z1p, zp1 = 0.5 + 4j, 0.5 + 4j, 0.2 + 3j, 0.2 + 3j
+    h0, h1, hp = 2 + 1j, -1 + 3j, 0.5 - 2j
+    za = {"cone0": {"cone0": zs0, "cone1": z10, "port": zp0},
+          "cone1": {"cone0": z01, "cone1": zs1, "port": zp1},
+          "port": {"cone0": z0p, "cone1": z1p, "port": zp}}
+    area = {"cone0": a0, "cone1": a1, "port": ap}
+    hx = {"cone0": h0, "cone1": h1, "port": hp}
+    # Stage j holds za[i] = Za_ij (pressure on i per unit volume velocity of j).
+    stage = lambda j: [{"freq": 100.0, "area": area[j], "h_axis": hx[j], "za": za[j]}]
+    load = jobs._radiation_load({"port": stage("port"), "cone1": stage("cone1"), "cone0": stage("cone0")}, 2.0)
+    c = lambda v: complex(*v[0])
+    m = load["matrix"]
+    assert m["names"] == ["cone0", "cone1", "port"]
+    assert [c(row) for row in m["h_axis"]] == [h0, h1, hp]
+    assert [[c(z) for z in row] for row in m["za"]] == [[zs0, z01, z0p], [z10, zs1, z1p], [zp0, zp1, zp]]
+    a = a0 + a1
+    assert c(load["h_axis"]["cone"]) == pytest.approx((a0 * h0 + a1 * h1) / a, rel=1e-12)
+    assert c(load["h_axis"]["port"]) == hp
+    want = (a0 * a0 * zs0 + a0 * a1 * (z01 + z10) + a1 * a1 * zs1) / a**2
+    assert c(load["za"]["cone"]) == pytest.approx(want, rel=1e-12)
+    assert c(load["za"]["port"]) == zp
+    assert c(load["za"]["cone_port"]) == pytest.approx(0.5 * (a0 * (z0p + zp0) + a1 * (z1p + zp1)) / a, rel=1e-12)
+    assert load["reciprocity_max_rel"] == pytest.approx(abs(z01 - z10) / abs(z10), rel=1e-12)
 
 
 def upload_design(cones, n_slots=1):
