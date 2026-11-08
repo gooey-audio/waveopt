@@ -853,12 +853,24 @@ code differed:
 - **Bench.** Each tier is solved in a temporary job cache, so the times are real solves. `bench.json` is
   written after each tier, and it carries the stage estimate (solves × seconds) for the spec's budgets.
 - **Budgets.** The ebs1 defaults are the plan's (`N_VALID 120`, `N_BEM 20`, `LOCAL_BUDGET 30`, `N_SELECT 6`,
-  `MAX_PER_FAMILY 2`). They are not affordable on 4 CPUs: `bench` timed `lf-screen` at 15 min for the mid
-  V2P cabinet (3 radiator groups, 4 328 triangles on the half model), against the 40–90 s the
-  [budget](#budget) assumed. M3 had already measured 9.8 min for the preset. At that rate `bem` and
-  `localsearch` take about 60 h. The run needs fewer solves, the multi-RHS follow-up or more cores; the
-  geometry cache helps only for steps that leave the radiators in place. `lf-full` (5 592 triangles, 48
-  frequencies) was not timed here: by N³ scaling it is about 1.5 h per design.
+  `MAX_PER_FAMILY 2`), and on 4 CPUs they are far over the [budget](#budget). Times from the verify run:
+  - The screen is 0.3 s per design (lumped + nonlinear proxy 0.04 s, FEM 0.28 s), not 3–5 s, so all 360
+    designs take about 2 min.
+  - The bench design has three radiator groups and two 42 mm rear ports. It meshes to 8 381 triangles on
+    the half model. `lf-screen` took 894 s and `lf-full` took 2 736 s, against the 40–90 s and 5–10 min the
+    budget assumed.
+  - Two sampled V2P cabinets with larger ports, at 3 369 and 4 288 triangles, took 141 s and 203 s on
+    `lf-screen`. Small ports refine the mesh, so the cost per design varies about sixfold.
+
+  `bench.json` estimates 69 h for the defaults, about 60 h of it in `bem` and `localsearch`, and about a
+  fifth of that for the cheaper cabinets. The run needs fewer BEM solves (`EBS_N_BEM`, `EBS_LOCAL_BUDGET`),
+  the horn-bem multi-RHS follow-up, more cores, or a smallest port size that meshes coarser. The geometry
+  cache saves only the local-search steps that leave the radiators in place.
+- **The BEM tier scores the baffle step.** The screen scores the lumped half-space response. The BEM tier
+  scores the free-standing cabinet, whose 9–10 dB baffle step the flat target counts as error. On the verify
+  run the two V2P cabinets fell from flat 79 (screen, 0.8 dB target error) to 54 and 57 (`lf-screen`, 2.3–2.4
+  dB). So at the BEM tier the flat target favours V25, whose low-pass works as baffle-step compensation. The
+  spec keeps the plan's flat target. A shelf target (`kind: table`) is the owner's call before the run.
 
 <a id="m09"></a>
 ### M9: Findings and explorer for enclosure runs
