@@ -106,7 +106,14 @@ fn partial_slot_json_uses_defaults() {
     assert_eq!(d.drivers[1].filter, DriverFilter::SeriesInductor { l_mh: 2.0, r_ohm: 0.0 });
     assert_eq!(d.drivers[0].driver, Driver::default());
     assert_eq!(d.cabinet.driver_y, 50.0);
-    assert!(serde_json::from_str::<EnclosureDesign>(r#"{"drivers":[{"filter":{"kind":"bandpass"}}]}"#).is_err());
+    for (bad, want) in [(r#"{"kind":"bandpass"}"#, "unknown filter kind"), (r#"{"kind":"lowpass","fc":300}"#, "order"), (r#"{"kind":"lowpass","order":2}"#, "fc"), (r#"{"kind":"series_inductor"}"#, "l_mh"), (r#"{"fc":300}"#, "kind")] {
+        let e = serde_json::from_str::<DriverFilter>(bad).unwrap_err().to_string();
+        assert!(e.contains(want), "{bad}: {e}");
+        let json = format!(r#"{{"drivers":[{{"filter":{bad}}}]}}"#);
+        assert!(serde_json::from_str::<EnclosureDesign>(&json).is_err(), "{json}");
+    }
+    let f: DriverFilter = serde_json::from_str(r#"{"kind":"lowpass","fc":300,"order":2,"extra":1}"#).unwrap();
+    assert_eq!(f, DriverFilter::Lowpass { fc: 300.0, order: 2 });
 }
 
 #[test]

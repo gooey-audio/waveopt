@@ -82,19 +82,43 @@ pub enum Polarity {
 }
 
 /// Passive filter in series with one driver slot (parallel wiring only).
+///
+/// JSON is internally tagged by `kind`. It is read through the flat
+/// [`FilterRepr`] rather than serde's tagged-enum buffering, which costs
+/// about 15 kB of wasm for the same format.
 #[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
-#[serde(tag = "kind", rename_all = "snake_case")]
+#[serde(tag = "kind", rename_all = "snake_case", try_from = "FilterRepr")]
 pub enum DriverFilter {
     #[default]
     None,
     /// Butterworth low-pass voltage transfer, cut-off `fc` (Hz), order 1..=4.
     Lowpass { fc: f64, order: u32 },
     /// Series inductor (mH) with its DC resistance (Ω).
-    SeriesInductor {
-        l_mh: f64,
-        #[serde(default)]
-        r_ohm: f64,
-    },
+    SeriesInductor { l_mh: f64, r_ohm: f64 },
+}
+
+/// Wire form of [`DriverFilter`]: the tag plus every variant's fields.
+#[derive(Deserialize)]
+struct FilterRepr {
+    kind: String,
+    fc: Option<f64>,
+    order: Option<u32>,
+    l_mh: Option<f64>,
+    r_ohm: Option<f64>,
+}
+
+impl TryFrom<FilterRepr> for DriverFilter {
+    type Error = String;
+
+    fn try_from(r: FilterRepr) -> Result<Self, String> {
+        let need = |v: Option<f64>, what: &str| v.ok_or_else(|| format!("{} filter needs `{what}`", r.kind));
+        match r.kind.as_str() {
+            "none" => Ok(DriverFilter::None),
+            "lowpass" => Ok(DriverFilter::Lowpass { fc: need(r.fc, "fc")?, order: r.order.ok_or("lowpass filter needs `order`")? }),
+            "series_inductor" => Ok(DriverFilter::SeriesInductor { l_mh: need(r.l_mh, "l_mh")?, r_ohm: r.r_ohm.unwrap_or(0.0) }),
+            k => Err(format!("unknown filter kind `{k}`; expected none, lowpass or series_inductor")),
+        }
+    }
 }
 
 /// How the driver slots are connected to the amplifier.
@@ -485,8 +509,14 @@ fn pos(name: &str, v: f64, errs: &mut Vec<String>) {
 /// Range checks of one driver; messages start with `prefix`
 /// (`driver` for a single-driver design, `drivers.<i>.driver` otherwise).
 pub fn validate_driver(prefix: &str, d: &Driver, errs: &mut Vec<String>) {
-    pos(&format!("{prefix}.re"), d.re, errs);
-    pos(&format!("{prefix}.sd"), d.sd, errs);
+    // Format the field name only for a problem: validate runs on every edit.
+    let pos = |n: &str, v: f64, errs: &mut Vec<String>| {
+        if !(v.is_finite() && v > 0.0) {
+            errs.push(format!("{prefix}.{n} must be positive"));
+        }
+    };
+    pos("re", d.re, errs);
+    pos("sd", d.sd, errs);
     if !(d.le.is_finite() && d.le >= 0.0) {
         errs.push(format!("{prefix}.le must be >= 0"));
     }
@@ -495,7 +525,7 @@ pub fn validate_driver(prefix: &str, d: &Driver, errs: &mut Vec<String>) {
     }
     for (n, v) in [("fs", d.fs), ("qms", d.qms), ("qes", d.qes), ("vas", d.vas), ("bl", d.bl), ("mms", d.mms), ("mmd", d.mmd), ("cms", d.cms)] {
         if let Some(v) = v {
-            pos(&format!("{prefix}.{n}"), v, errs);
+            pos(n, v, errs);
         }
     }
     if let Some(r) = d.rms {
@@ -510,8 +540,9 @@ pub fn validate_driver(prefix: &str, d: &Driver, errs: &mut Vec<String>) {
     }
 }
 
-/// Range checks of a slot's filter; `prefix` is `drivers.<i>.filter`.
-fn validate_filter(prefix: &str, f: &DriverFilter, errs: &mut Vec<String>) {
+/// Range checks of the filter of slot `i`.
+fn validate_filter(i: usize, f: &DriverFilter, errs: &mut Vec<String>) {
+    let prefix = format_args!("drivers.{i}.filter");
     match *f {
         DriverFilter::None => {}
         DriverFilter::Lowpass { fc, order } => {
@@ -565,14 +596,17 @@ impl EnclosureDesign {
             errs.push(format!("a design needs 1 to {MAX_DRIVERS} drivers (has {n})"));
         }
         for (i, s) in self.drivers.iter().enumerate() {
-            let prefix = if n == 1 { "driver".to_string() } else { format!("drivers.{i}.driver") };
-            validate_driver(&prefix, &s.driver, &mut errs);
+            if n == 1 {
+                validate_driver("driver", &s.driver, &mut errs);
+            } else {
+                validate_driver(&format!("drivers.{i}.driver"), &s.driver, &mut errs);
+            }
             for (k, v) in [("x", s.x), ("y", s.y)] {
                 if !v.is_finite() {
                     errs.push(format!("drivers.{i}.{k} must be finite"));
                 }
             }
-            validate_filter(&format!("drivers.{i}.filter"), &s.filter, &mut errs);
+            validate_filter(i, &s.filter, &mut errs);
             if let Some(v) = s.displacement_l {
                 if !(v.is_finite() && v >= 0.0) {
                     errs.push(format!("drivers.{i}.displacement_l must be >= 0"));
