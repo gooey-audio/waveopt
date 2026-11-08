@@ -88,12 +88,12 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   `sync` and saving keep in step, so old designs (no `drivers`) load as one slot and old
   readers still see slot 0. If a design carries both and they disagree, slot 0 wins, so edit
   `drivers.0.*`, not the mirror. Validation, `sync` clamping, the fit checks (cones must not
-  overlap each other or a front port) and the 3D preview cover every slot. **Only one driver
-  is solved so far**: the lumped model, the cabinet vibration analysis and the studio panel
-  work on slot 0; a design with several slots validates and previews but `box solve` reports
-  "supports one driver", and a filter on the only slot is rejected (see the
-  [plan](enclosure-search-plan.md#m01)). The studio sketch draws every slot; only slot 0 is
-  draggable.
+  overlap each other or a front port) and the 3D preview cover every slot. The lumped model
+  solves every slot with its wiring, polarity and filter (see
+  [N drivers](#n-drivers) below). The cabinet vibration analysis still takes one driver and
+  reports "supports one driver" for more. The studio panel shows the totals of the lumped
+  solve; the sketch draws every slot and only slot 0 is draggable. The **2 × RS180 vented**
+  preset is two RS180-8 in parallel (4 Ω) in about 40 L, tuned to 38 Hz with two ports.
 - **Cabinet**: the external size of a rounded box, and the port positions relative
   to the panel centre (driver positions are in the slots). Ports (or passive radiators) sit in a row centred on `port_x` with a
   pitch of 1.25 × their width. The driver and the whole row must lie inside the walls, and
@@ -116,6 +116,48 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
 - **Sensitivity** comes from η0 = 4π²Fs³Vas/(c³Qes). The passband of the curve must agree
   with it, and a unit test checks this.
 
+### N drivers
+
+With several driver slots (enclosure search [M2](enclosure-search-plan.md#m02)) every
+frequency is one small complex linear system, solved by Gaussian elimination with scaled
+partial pivoting (`crates/horn-lem/src/linalg.rs`; no linear-algebra dependency, so wasm stays
+small). The unknowns are the cone velocities u_k, the amplifier currents i_k, the port volume
+velocity U_p and the voltage V after Rg:
+
+- Cone k: (Rms_k + jωM_k + 1/(jωCms_k))·u_k − s_k·Bl_k·i_k + Sd_k·p_f,k − Sd_k·p_b = 0, with
+  the front pressure p_f,k = Σ_l Za_kl·Sd_l·u_l + Za_kp·U_p.
+- Parallel wiring: V = e − Rg·Σ i_k and, per slot, H_k·V = (Ze_k + Zf_k)·i_k + s_k·Bl_k·u_k.
+- Series wiring: every i_k = i, V = e − Rg·i and V = Σ (Ze_k·i + s_k·Bl_k·u_k).
+- Box: p_b = −(Σ Sd_l·u_l + U_p)/Y with Y = 1/(Rab + 1/(jωCab)) + 1/Ral; port:
+  p_b = (Zp + Za_pp)·U_p + Σ Za_pl·Sd_l·u_l. α = Σ Vas_k / Vb_eff.
+
+`s_k = ±1` is the polarity. It reverses the coil–cone coupling, so it multiplies Bl in both the
+back-EMF and the force. Every current is the one drawn from the amplifier, so Zin = V/Σ i_k
+(parallel) or V/i (series), and the amplifier power is Re(V·conj(Σ i_k)). `H_k` is the
+Butterworth low-pass of a `lowpass` filter, 1/Π(jω/ωc − p_n) over the poles on the unit circle
+(1 without one). It is an ideal voltage transfer, so counting the driver current as that
+branch's amplifier current is a convention: a real passive filter draws a different current.
+`Zf_k = jωL + R` is a `series_inductor`. With one driver and no filter this reduces to the
+closed form above. The single-driver numbers match a frozen copy of it to 1e-9. The largest
+change, about 2.5e-10, is in the group delay, which is a finite difference of the phase.
+
+The response keeps every single-driver field. `ud` is the sum over the cones, `excursion_mm`
+the largest over the drivers, and `current_a` / `power_w` are at the amplifier. `driver_si` is
+slot 0, and max SPL takes the tightest driver limit. The thermal limit uses each branch's DC
+resistance and ignores the filters. It adds:
+
+- `drivers[k]`: `spl` (that cone alone), `excursion_mm`, `current_a`, `power_w` (into the
+  driver terminals, excluding the inductor's loss) and the complex `ud`.
+- `drivers_si`, `derived.n_drivers` and `derived.sd_total_cm2`.
+- `p_complex` (the lumped far-field pressure) and, with a radiation load, `p_bem` (the complex
+  BEM on-axis pressure).
+- `coupling.drivers[k]` with the slot's `driver_si`, moving mass, polarity sign, its source
+  impedance Ze + Zf + H·Rg and the transfer H. The vibration analysis reads slot 0 from here.
+
+The derived T/S figures (Fs, Qts, Vas, η0, …) are slot 0's. α, Fc/Qtc, the Keele hint and the
+η0 sensitivity (each driver's catalogue pressure at its resistive share of the voltage, summed
+with polarity) cover every driver. Fc and Qtc are exact for identical drivers.
+
 Radiation-load modes:
 
 | Mode | Front load on the cone | Moving mass |
@@ -135,6 +177,7 @@ target/release/horn-cli box check  design.json
 target/release/horn-cli box sync   design.json   # net volume, port length, clamped slots, mirror
 target/release/horn-cli box solve  "preset:Vented 20 L"
 target/release/horn-cli box solve  design.json --radiation-load load.json
+target/release/horn-cli box solve  "preset:2 × RS180 vented"   # per-driver results in `drivers`
 target/release/horn-cli box preview design.json --stl cabinet.stl
 python/.venv/bin/python -m waveopt_studio box-solve "preset:PR sub"
 ```
@@ -179,6 +222,32 @@ these solves the job computes:
 
 These are passed to the lumped solve as a radiation load. The real-cabinet response is
 `p = U_d H_cone + U_p H_port`, and the polars and DI use the same superposition on the orbits.
+
+The load JSON (`RadiationTable`) has `frequencies`, `distance_m`, the grouped
+`za: {cone, port, cone_port}` and `h_axis: {cone, port}` (values `[re, im]`). For several
+drivers it can instead carry the full radiator matrix:
+
+```json
+"matrix": {"names": ["cone0", "cone1", "port"],
+           "za": [[[[re, im], …], …], …],
+           "h_axis": [[[re, im], …], …]}
+```
+
+`za[i][j][f]` is the pressure on radiator i per unit volume velocity of radiator j, and
+`h_axis[i][f]` the on-axis pressure per unit volume velocity. `cone<k>` is driver slot k and
+`port` the port group. With a matrix, the grouped terms may be left out.
+
+- Diagonal terms use the same interpolation as before: Re/f² and Im/f, linear in log f.
+- Off-diagonal (mutual) terms oscillate like sin(kd)/kd, so they are interpolated as plain
+  complex values in log f. Below the table they scale as Re ∝ f², Im ∝ f; above it they are
+  zero, where the cones fall back to isolated pistons.
+- The solver averages Za_ij and Za_ji (reciprocity). It adds a note when they differ by more
+  than 10 % (relative to the larger of the two, floored at 1 % of √(|Za_ii|·|Za_jj|)).
+- A grouped table used with several drivers gives every cone the `za.cone` self term and
+  transfer, and every cone the `cone_port` term. Cone–cone coupling is zero and a note says so.
+
+The studio's BEM job still writes the grouped table (one solve per radiator group); producing
+the matrix is [M3](enclosure-search-plan.md#m03).
 
 Tiers: `lf-quick` (24 frequencies, 20 Hz to 2 kHz, 10° orbits) and `lf-full` (48 frequencies,
 20 Hz to 3 kHz).
@@ -278,6 +347,7 @@ These parts of the plan are deliberately left out:
 | Command | What it checks |
 | --- | --- |
 | `cargo test -p horn-geometry --test enclosure_slots` | driver slots: legacy JSON upgrades to one mirrored slot, presets unchanged apart from the new keys, round trip, filter ranges, series + filter rejected, slot overlap / off-baffle / clamping |
+| `cargo test -p horn-lem --test multi_driver` | N drivers: every single-driver preset and load against responses frozen before the network (1e-9) and against a verbatim copy of the old closed form; 2 parallel drivers in 2·Vb give +6.02 dB, half the impedance, the same excursion; series keeps the SPL and doubles the impedance; an inverted pair cancels (≥ 40 dB below 200 Hz) and sees (Ze + Bl²/Zm′)/2 or 2(Ze + Bl²/Zm′); Butterworth magnitudes, LP2 −3.01 dB at fc and −12 dB/oct; a 1 mH series inductor's current; a matrix with piston self terms and no mutuals equals the grouped table; mutual terms against the Z + M closed form; matrix and slot validation; the 2 × RS180 preset |
 | `cargo test -p horn-lem` | set A ↔ B round trip; closed box against a second-order high-pass (0.05 dB) and its group delay (2 %); the impedance peak at Fs√(1+α); η0 against the passband; the excursion asymptote; vented Fb ↔ L_p; the impedance minimum at Fb; B4 ripple and the 24 dB/oct slope; port/cone cancellation; passive-radiator acoustic and mechanical sets agree; piston small-ka limits; tabulated piston = piston mode |
 | `python/.venv/bin/pytest python/tests/test_enclosure*.py python/tests/test_cabinet_mesh.py python/tests/test_uploads.py` | CLI, server, cabinet tags and areas, enclosure jobs and caching with a monopole backend, uploads |
 | `node web/tests/box_smoke.mjs http://127.0.0.1:8765/ [--simulate] [--upload] [--backend rust]` | the browser flow, with screenshots in `.context/shots` |
