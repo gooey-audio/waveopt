@@ -357,6 +357,7 @@ def stage_bench(build: str, tiers: list[str] | None = None) -> None:
                                       "symmetry": rec["mesh"]["symmetry"], "n_freqs": len(TIERS[tier]["freqs"]),
                                       "score": rec["score"], KEY_MIN: rec[KEY_MIN]}
                 log(f"[bench] {tier}: {rec['timing_s']['bem']} s ({rec['mesh']['triangles']} triangles)")
+                dump(RESULTS / "bench.json", out)  # a long tier interrupted later keeps the ones before it
     n_fam = len(fams(build))
     screen_s = out["lumped_nl_s"] + out["fem_s"]
     est = {"screen": {"solves": n_fam * N_VALID, "each_s": round(screen_s, 2)}}
@@ -514,7 +515,9 @@ def stage_localsearch(build: str, families: list[str] | None = None) -> None:
         fi = fams(build).index(fam)
         if out["families"].get(fam) and all(r.get("complete") for r in out["families"][fam]):
             continue
-        rows = [(i, r) for i, r in bem["results"].items() if r["family"] == fam and "error" not in r]
+        # Starts and medians from the sampled designs only (an interrupted run leaves local-search points in bem.json).
+        rows = [(i, r) for i, r in bem["results"].items()
+                if r["family"] == fam and r.get("origin") == "sample" and "error" not in r]
         if not rows:
             log(f"[{build}] local {fam}: no BEM results, skipped")
             continue
