@@ -123,7 +123,7 @@ def test_cache_hit_on_resubmit_and_box_edits(setup):
     assert j3.cached and j3.analysis["lem"]["derived"]["fb"] == pytest.approx(33.0)
     # Moving the driver does.
     d3 = copy.deepcopy(d)
-    d3["cabinet"]["driver_y"] += 10
+    d3["drivers"][0]["y"] += 10
     j4 = mgr.submit(d3, "lf-quick", "mono")
     wait(j4)
     assert not j4.cached and len(be.calls) == 4

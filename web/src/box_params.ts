@@ -21,8 +21,22 @@ const isType = (...t: string[]) => (d: Design) => t.includes(d.box?.type);
 const isVented = isType("vented");
 const isPr = isType("passive_radiator");
 const hasBox = (d: Design) => d.box?.type !== "infinite_baffle";
-const lumped = (d: Design) => !!d.driver?.use_lumped;
-const ts = (d: Design) => !d.driver?.use_lumped;
+/** Driver slots of a design (`drivers` is the source of truth); a design
+ * saved before driver slots has one, built from the legacy `driver` and
+ * `cabinet.driver_x/y`. */
+export function slots(d: Design): Design[] {
+  if (Array.isArray(d.drivers) && d.drivers.length) return d.drivers;
+  return [{ driver: d.driver, x: d.cabinet?.driver_x ?? 0, y: d.cabinet?.driver_y ?? 0 }];
+}
+
+/** Driver of slot 0, the one the panel edits (the legacy `driver` is its mirror). */
+export const slot0Driver = (d: Design): Design | undefined => slots(d)[0]?.driver;
+
+/** Centre (mm) and Sd (cm²) of every slot: the part of the drivers the BEM
+ * radiation load and the cabinet mesh depend on. */
+export const slotKey = (d: Design): [number, number, number | undefined][] => slots(d).map((s) => [s.x ?? 0, s.y ?? 0, s.driver?.sd]);
+const lumped = (d: Design) => !!slot0Driver(d)?.use_lumped;
+const ts = (d: Design) => !slot0Driver(d)?.use_lumped;
 const portRound = (d: Design) => (d.box?.port?.shape?.kind ?? "round") === "round";
 const parametric = (d: Design) => d.cabinet?.source !== "upload";
 const prMech = (d: Design) => d.box?.pr?.mmp != null || d.box?.pr?.fp == null;
@@ -45,25 +59,25 @@ export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], 
       fields: [
         {
           kind: "select",
-          path: "driver.preset",
+          path: "drivers.0.driver.preset",
           label: "Model",
           options: [["", "Custom"], ...drivers.map((p) => [p.name, p.name] as [string, string])],
           hint: "Load a driver from its datasheet values. Editing any parameter keeps the values but marks the driver as custom.",
-          get: (d) => d.driver?.preset ?? "",
+          get: (d) => slot0Driver(d)?.preset ?? "",
           set: (d, v) => {
             const p = drivers.find((x) => x.name === v);
-            if (p) d.driver = structuredClone(p.driver);
-            else d.driver.preset = null;
+            if (p) d.drivers[0].driver = structuredClone(p.driver);
+            else d.drivers[0].driver.preset = null;
           },
         },
         {
           kind: "toggle",
-          path: "driver.use_lumped",
+          path: "drivers.0.driver.use_lumped",
           label: "Lumped parameters",
           hint: "Edit Bl, Mms, Cms and Rms (Boundary Lab style) instead of Fs, Qms, Qes and Vas. The current driver is converted, so nothing changes until you edit.",
           set: (d, v) => {
             const r = lem();
-            const drv = d.driver;
+            const drv = d.drivers[0].driver;
             if (r) {
               const s = r.driver_si;
               if (v) Object.assign(drv, { bl: +s.bl.toFixed(3), mms: +(s.mms * 1e3).toFixed(3), cms: +(s.cms * 1e3).toFixed(4), rms: +s.rms.toFixed(4), mmd: null, fs: null, qms: null, qes: null, vas: null });
@@ -72,19 +86,19 @@ export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], 
             drv.use_lumped = v;
           },
         },
-        { kind: "range", path: "driver.re", label: "Re", min: 1, max: 16, step: 0.01, unit: "Ω", hint: "DC resistance of the voice coil." },
-        { kind: "range", path: "driver.le", label: "Le", min: 0, max: 5, step: 0.01, unit: "mH", hint: "Voice-coil inductance. Rolls off the top end and lifts the impedance with frequency." },
-        { kind: "range", path: "driver.fs", label: "Fs", min: 10, max: 300, step: 0.1, unit: "Hz", log: true, hint: "Free-air resonance.", when: ts },
-        { kind: "range", path: "driver.qms", label: "Qms", min: 0.5, max: 20, step: 0.01, log: true, hint: "Mechanical Q (suspension losses).", when: ts },
-        { kind: "range", path: "driver.qes", label: "Qes", min: 0.1, max: 3, step: 0.001, log: true, hint: "Electrical Q (motor damping). Qts = QesQms/(Qes+Qms) sets the box type: < 0.4 vented, 0.4–0.7 closed.", when: ts },
-        { kind: "range", path: "driver.vas", label: "Vas", min: 0.5, max: 600, step: 0.1, unit: "L", fixedUnit: true, log: true, hint: "Equivalent air volume of the suspension compliance.", when: ts },
-        { kind: "range", path: "driver.bl", label: "Bl", min: 1, max: 40, step: 0.01, unit: "T·m", log: true, hint: "Force factor of the motor.", when: lumped },
-        { kind: "range", path: "driver.mms", label: "Mms", min: 1, max: 600, step: 0.1, unit: "g", log: true, hint: "Moving mass including the air load.", when: lumped },
-        { kind: "range", path: "driver.cms", label: "Cms", min: 0.02, max: 5, step: 0.001, unit: "mm/N", log: true, hint: "Suspension compliance.", when: lumped },
-        { kind: "range", path: "driver.rms", label: "Rms", min: 0.05, max: 30, step: 0.01, unit: "kg/s", log: true, hint: "Mechanical resistance of the suspension.", when: lumped },
-        { kind: "range", path: "driver.sd", label: "Sd", min: 10, max: 2000, step: 0.1, unit: "cm²", fixedUnit: true, log: true, hint: "Effective piston area." },
-        { kind: "range", path: "driver.xmax", label: "Xmax", min: 0.5, max: 30, step: 0.05, unit: "mm", fixedUnit: true, hint: "Linear excursion, one way. Limits max SPL at low frequencies." },
-        { kind: "range", path: "driver.pe", label: "Pe", min: 5, max: 2000, step: 1, unit: "W", log: true, hint: "Thermal power rating. Limits max SPL where excursion does not." },
+        { kind: "range", path: "drivers.0.driver.re", label: "Re", min: 1, max: 16, step: 0.01, unit: "Ω", hint: "DC resistance of the voice coil." },
+        { kind: "range", path: "drivers.0.driver.le", label: "Le", min: 0, max: 5, step: 0.01, unit: "mH", hint: "Voice-coil inductance. Rolls off the top end and lifts the impedance with frequency." },
+        { kind: "range", path: "drivers.0.driver.fs", label: "Fs", min: 10, max: 300, step: 0.1, unit: "Hz", log: true, hint: "Free-air resonance.", when: ts },
+        { kind: "range", path: "drivers.0.driver.qms", label: "Qms", min: 0.5, max: 20, step: 0.01, log: true, hint: "Mechanical Q (suspension losses).", when: ts },
+        { kind: "range", path: "drivers.0.driver.qes", label: "Qes", min: 0.1, max: 3, step: 0.001, log: true, hint: "Electrical Q (motor damping). Qts = QesQms/(Qes+Qms) sets the box type: < 0.4 vented, 0.4–0.7 closed.", when: ts },
+        { kind: "range", path: "drivers.0.driver.vas", label: "Vas", min: 0.5, max: 600, step: 0.1, unit: "L", fixedUnit: true, log: true, hint: "Equivalent air volume of the suspension compliance.", when: ts },
+        { kind: "range", path: "drivers.0.driver.bl", label: "Bl", min: 1, max: 40, step: 0.01, unit: "T·m", log: true, hint: "Force factor of the motor.", when: lumped },
+        { kind: "range", path: "drivers.0.driver.mms", label: "Mms", min: 1, max: 600, step: 0.1, unit: "g", log: true, hint: "Moving mass including the air load.", when: lumped },
+        { kind: "range", path: "drivers.0.driver.cms", label: "Cms", min: 0.02, max: 5, step: 0.001, unit: "mm/N", log: true, hint: "Suspension compliance.", when: lumped },
+        { kind: "range", path: "drivers.0.driver.rms", label: "Rms", min: 0.05, max: 30, step: 0.01, unit: "kg/s", log: true, hint: "Mechanical resistance of the suspension.", when: lumped },
+        { kind: "range", path: "drivers.0.driver.sd", label: "Sd", min: 10, max: 2000, step: 0.1, unit: "cm²", fixedUnit: true, log: true, hint: "Effective piston area." },
+        { kind: "range", path: "drivers.0.driver.xmax", label: "Xmax", min: 0.5, max: 30, step: 0.05, unit: "mm", fixedUnit: true, hint: "Linear excursion, one way. Limits max SPL at low frequencies." },
+        { kind: "range", path: "drivers.0.driver.pe", label: "Pe", min: 5, max: 2000, step: 1, unit: "W", log: true, hint: "Thermal power rating. Limits max SPL where excursion does not." },
       ],
     },
     {
@@ -203,8 +217,8 @@ export function boxGroups(drivers: DriverPreset[], radiators: RadiatorPreset[], 
         { kind: "range", path: "cabinet.depth", label: "Depth", min: 100, max: 1000, step: 1, unit: "mm", hint: "External depth.", when: parametric },
         { kind: "range", path: "cabinet.edge_radius", label: "Edge radius", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Roundover of the cabinet edges: softens edge diffraction ripple.", when: parametric },
         { kind: "range", path: "cabinet.wall", label: "Wall", min: 6, max: 40, step: 0.5, unit: "mm", hint: "Panel thickness. Sets the net volume, and the driver and ports must fit inside the walls." },
-        { kind: "range", path: "cabinet.driver_y", label: "Driver height", min: -700, max: 700, step: 1, unit: "mm", hint: "Driver centre above the baffle centre. Drag it in the sketch below the 3D view.", when: parametric },
-        { kind: "range", path: "cabinet.driver_x", label: "Driver offset", min: -500, max: 500, step: 1, unit: "mm", hint: "Horizontal offset. Non-zero breaks the left/right symmetry of the BEM model (2× slower).", when: parametric },
+        { kind: "range", path: "drivers.0.y", label: "Driver height", min: -700, max: 700, step: 1, unit: "mm", hint: "Driver centre above the baffle centre. Drag it in the sketch below the 3D view.", when: parametric },
+        { kind: "range", path: "drivers.0.x", label: "Driver offset", min: -500, max: 500, step: 1, unit: "mm", hint: "Horizontal offset. Non-zero breaks the left/right symmetry of the BEM model (2× slower).", when: parametric },
         { kind: "range", path: "cabinet.port_y", label: "Port height", min: -700, max: 700, step: 1, unit: "mm", hint: "Port / radiator centre above the panel centre. Kept inside the walls.", when: (d) => parametric(d) && (isVented(d) || isPr(d)) },
         { kind: "range", path: "cabinet.port_x", label: "Port offset", min: -500, max: 500, step: 1, unit: "mm", hint: "Horizontal offset of the port / radiator row. Kept inside the walls.", when: (d) => parametric(d) && (isVented(d) || isPr(d)) },
       ],

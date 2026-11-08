@@ -43,9 +43,12 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
 {
   "kind": "enclosure",
   "name": "Vented 20 L",
-  "driver": {"preset": "Dayton Audio RS180-8", "re": 6.4, "le": 0.73,
-             "fs": 35.7, "qms": 1.22, "qes": 0.42, "vas": 24.4,
-             "sd": 124.7, "xmax": 6.0, "pe": 60},
+  "drivers": [{"driver": {"preset": "Dayton Audio RS180-8", "re": 6.4, "le": 0.73,
+                          "fs": 35.7, "qms": 1.22, "qes": 0.42, "vas": 24.4,
+                          "sd": 124.7, "xmax": 6.0, "pe": 60},
+               "x": 0, "y": 70, "polarity": "normal", "filter": {"kind": "none"},
+               "displacement_l": null}],
+  "wiring": "parallel",
   "box": {"type": "vented", "vb": 20.2, "displacement": 0, "fill": "none", "qa": 100, "ql": 7,
           "qp": 100, "fb": null, "port": {"count": 1, "shape": {"kind": "round", "diameter": 50},
           "length": 144.3, "ends": "one_flanged", "position": "front"}},
@@ -74,8 +77,25 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   (fold it or use an elbow); the sketch and the 3D section draw it poking out of the back.
 - **Passive radiator**: give the mechanical set (`mmp`, `cmp`, optionally `rmp`) or the
   acoustic set (`fp`, `vap`), plus `qmp`. `count` radiators act in parallel.
-- **Cabinet**: the external size of a rounded box, and the driver and port positions relative
-  to the panel centre. Ports (or passive radiators) sit in a row centred on `port_x` with a
+- **Driver slots**: `drivers` lists 1 to 4 drivers, each
+  `{"driver": {…}, "x": 0, "y": 70, "polarity": "normal" | "inverted", "filter": {…},
+  "displacement_l": null}` with `x`, `y` in mm from the baffle centre. `filter` is
+  `{"kind": "none"}`, `{"kind": "lowpass", "fc": 20–5000, "order": 1–4}` or
+  `{"kind": "series_inductor", "l_mh": 0.05–50, "r_ohm": ≥ 0}`. `wiring` is `"parallel"`
+  (default) or `"series"`; series wiring takes no filters. `displacement_l` is informational
+  for now (`box.displacement` is what the net volume uses). `drivers` is the source of truth:
+  `driver`, `cabinet.driver_x` and `cabinet.driver_y` are a mirror of slot 0 that loading,
+  `sync` and saving keep in step, so old designs (no `drivers`) load as one slot and old
+  readers still see slot 0. If a design carries both and they disagree, slot 0 wins, so edit
+  `drivers.0.*`, not the mirror. Validation, `sync` clamping, the fit checks (cones must not
+  overlap each other or a front port) and the 3D preview cover every slot. **Only one driver
+  is solved so far**: the lumped model, the cabinet vibration analysis and the studio panel
+  work on slot 0; a design with several slots validates and previews but `box solve` reports
+  "supports one driver", and a filter on the only slot is rejected (see the
+  [plan](enclosure-search-plan.md#m01)). The studio sketch draws every slot; only slot 0 is
+  draggable.
+- **Cabinet**: the external size of a rounded box, and the port positions relative
+  to the panel centre (driver positions are in the slots). Ports (or passive radiators) sit in a row centred on `port_x` with a
   pitch of 1.25 × their width. The driver and the whole row must lie inside the walls, and
   front ports must not overlap the driver; `sync` clamps the positions and validation rejects
   rows that cannot fit. `source: "upload"` uses an uploaded model instead (see below).
@@ -112,6 +132,7 @@ CLI:
 ```sh
 target/release/horn-cli box presets | drivers
 target/release/horn-cli box check  design.json
+target/release/horn-cli box sync   design.json   # net volume, port length, clamped slots, mirror
 target/release/horn-cli box solve  "preset:Vented 20 L"
 target/release/horn-cli box solve  design.json --radiation-load load.json
 target/release/horn-cli box preview design.json --stl cabinet.stl
@@ -256,6 +277,7 @@ These parts of the plan are deliberately left out:
 
 | Command | What it checks |
 | --- | --- |
+| `cargo test -p horn-geometry --test enclosure_slots` | driver slots: legacy JSON upgrades to one mirrored slot, presets unchanged apart from the new keys, round trip, filter ranges, series + filter rejected, slot overlap / off-baffle / clamping |
 | `cargo test -p horn-lem` | set A ↔ B round trip; closed box against a second-order high-pass (0.05 dB) and its group delay (2 %); the impedance peak at Fs√(1+α); η0 against the passband; the excursion asymptote; vented Fb ↔ L_p; the impedance minimum at Fb; B4 ripple and the 24 dB/oct slope; port/cone cancellation; passive-radiator acoustic and mechanical sets agree; piston small-ka limits; tabulated piston = piston mode |
 | `python/.venv/bin/pytest python/tests/test_enclosure*.py python/tests/test_cabinet_mesh.py python/tests/test_uploads.py` | CLI, server, cabinet tags and areas, enclosure jobs and caching with a monopole backend, uploads |
 | `node web/tests/box_smoke.mjs http://127.0.0.1:8765/ [--simulate] [--upload] [--backend rust]` | the browser flow, with screenshots in `.context/shots` |

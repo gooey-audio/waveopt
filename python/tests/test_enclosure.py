@@ -35,10 +35,49 @@ def test_solve_round_trip():
 
 def test_invalid_design_reports_errors():
     d = vented()
-    d["driver"]["re"] = -1
+    d["drivers"][0]["driver"]["re"] = -1
     assert any("driver.re" in e for e in geometry.enclosure_check(d))
     with pytest.raises(geometry.GeometryError):
         geometry.lem_solve(d)
+    # A design saved before driver slots: the legacy `driver` is slot 0.
+    legacy = vented()
+    del legacy["drivers"], legacy["wiring"]
+    legacy["driver"]["re"] = -1
+    assert any("driver.re" in e for e in geometry.enclosure_check(legacy))
+
+
+def test_every_preset_checks_clean_and_sync_round_trips():
+    for p in geometry.enclosure_presets():
+        assert geometry.enclosure_check(p) == [], p["name"]
+        assert geometry.enclosure_sync(p) == p, p["name"]
+        # Without the slot keys (an old save) sync restores them unchanged.
+        legacy = {k: v for k, v in p.items() if k not in ("drivers", "wiring")}
+        assert geometry.enclosure_sync(legacy) == p, p["name"]
+
+
+def test_sync_clamps_every_slot_and_mirrors_slot_0():
+    d = vented()
+    d["structure"] = {"divisions": 8}
+    d["cabinet"]["height"] = 520.0
+    d["cabinet"]["port_y"] = -200.0
+    second = {**d["drivers"][0], "y": -45.0}
+    d["drivers"] = [{**d["drivers"][0], "x": 400.0, "y": 100.0}, {**second, "y": -900.0}]
+    s = geometry.enclosure_sync(d)
+    assert s["structure"] == {"divisions": 8}
+    assert len(s["drivers"]) == 2 and s["wiring"] == "parallel"
+    r = (s["drivers"][0]["driver"]["sd"] * 100 / 3.141592653589793) ** 0.5
+    hx, hy = 0.5 * 220 - 18, 0.5 * 520 - 18
+    assert s["drivers"][0]["x"] == pytest.approx(hx - r)
+    assert s["drivers"][1]["y"] == pytest.approx(-(hy - r))
+    assert (s["cabinet"]["driver_x"], s["cabinet"]["driver_y"]) == (s["drivers"][0]["x"], s["drivers"][0]["y"])
+    assert s["driver"] == s["drivers"][0]["driver"]
+    # Two slots validate, but the lumped model solves one driver until M2.
+    s["box"]["port"]["position"] = "rear"
+    assert geometry.enclosure_check(s) == []
+    with pytest.raises(geometry.GeometryError, match="supports one driver"):
+        geometry.lem_solve(s)
+    s["drivers"][1]["y"] = s["drivers"][0]["y"] - 10
+    assert any("overlap" in e for e in geometry.enclosure_check(s))
 
 
 def test_server_box_endpoints():
