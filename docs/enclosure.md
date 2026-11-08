@@ -90,8 +90,10 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
   "displacement_l": null}` with `x`, `y` in mm from the baffle centre. `filter` is
   `{"kind": "none"}`, `{"kind": "lowpass", "fc": 20–5000, "order": 1–4}` or
   `{"kind": "series_inductor", "l_mh": 0.05–50, "r_ohm": ≥ 0}`. `wiring` is `"parallel"`
-  (default) or `"series"`; series wiring takes no filters. `displacement_l` is informational
-  for now (`box.displacement` is what the net volume uses). `drivers` is the source of truth:
+  (default) or `"series"`; series wiring takes no filters. `displacement_l` is the driver's
+  own displacement; the net volume uses `box.displacement`, which the enclosure search's
+  `bracing.apply` sets to the drivers plus the braces (see
+  [vibroacoustics.md](vibroacoustics.md#bracing-as-a-search-knob)). `drivers` is the source of truth:
   `driver`, `cabinet.driver_x` and `cabinet.driver_y` are a mirror of slot 0 that loading,
   `sync` and saving keep in step, so old designs (no `drivers`) load as one slot and old
   readers still see slot 0. If a design carries both and they disagree, slot 0 wins, so edit
@@ -160,7 +162,8 @@ resistance and ignores the filters. It adds:
 - `p_complex` (the lumped far-field pressure) and, with a radiation load, `p_bem` (the complex
   BEM on-axis pressure).
 - `coupling.drivers[k]` with the slot's `driver_si`, moving mass, polarity sign, its source
-  impedance Ze + Zf + H·Rg and the transfer H. The vibration analysis reads slot 0 from here.
+  impedance Ze + Zf + H·Rg, the transfer H and its complex coil `current` from the full
+  network. The vibration analysis reads every slot from here (its basket reactions).
 
 The derived T/S figures (Fs, Qts, Vas, η0, …) are slot 0's. α, Fc/Qtc, the Keele hint and the
 η0 sensitivity (each driver's catalogue pressure at its resistive share of the voltage, summed

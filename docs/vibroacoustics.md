@@ -19,8 +19,11 @@ The solver is the Rust crate `horn-fem`, run by the server through
 (`structure.panels`), orthotropic plates and material presets
 (`horn-cli box materials`, `GET /api/materials`), extra force/motor excitations
 (`structure.excitations`) and shelf/window braces (`structure.shelves`); the UI
-for these lands with the Physics tab. Results are schema `version: 2`, a superset
-of version 1 with per-panel energies, a u16 velocity field and a display mesh.
+for these lands with the Physics tab. Results are schema `version: 3`: version 2
+(a superset of version 1 with per-panel energies, a u16 velocity field and a
+display mesh) plus every driver slot and port (see [Several drivers and
+ports](#several-drivers-and-ports)) and `basket_force_n`. Single-driver numbers
+are unchanged from version 2.
 
 ## Settings
 
@@ -57,6 +60,92 @@ end joints in series with their axial stiffness. They attach through bilinear FE
 interpolation, not nearest-node snapping. Parallel overlapping braces and endpoints
 in meshed openings are rejected; keep braces clear of other braces, the driver
 motor and unmodelled port ducts.
+
+## Several drivers and ports
+
+Every driver slot in `drivers` (up to 4) gets its own round cutout on the baffle
+(effective piston area, tag 10 for slot 0 and 30 + k for slot k), its own rim
+mount carrying `driver_mass_kg` (the value is per driver) and its own basket
+reaction. Every entry of the port row (`port_spots()`, up to 4 ports or passive
+radiators, tags 20 + j) gets its own opening on the front or rear panel; the
+openings split the lumped port branch equally (admittance `Y_p/M` each). The
+output lists each driver's complex RMS basket force per frequency in
+`basket_force_n` (`[driver][frequency][re, im]`, N) and the total cone volume
+velocity in `cone_volume_velocity`.
+
+- **Uniform** pressure takes any wiring. The box pressure is the lumped node's;
+  with one driver the basket force is `f0 + R·Ud` as before, and with several
+  each basket is `−s·Bl·i + (Rms + 1/(jω Cms))·u` from that slot's own coil
+  current and cone velocity in the lumped network (`coupling.drivers[k].current`
+  in the `horn-lem` response), which stays exact with series wiring or a source
+  resistance. Extra cavity sources (`cavity_source`) need `coupled` pressure when
+  there are several drivers.
+- **Coupled** pressure averages the cavity modes over every cone and port
+  opening, one source column each. It treats every cone as its own driver, which
+  is exact for parallel wiring with `sim.rg = 0`; with series wiring or a source
+  resistance and several drivers the check refuses it with a clear message (use
+  `uniform`). With one driver and one port the columns and the arithmetic are the
+  single-driver ones.
+
+`horn-cli box vibration --check` reports more than 4 drivers or 4 ports.
+
+## Bracing as a search knob
+
+`python/waveopt_studio/bracing.py` turns a search's `{kind, count, section_mm}`
+into `structure.braces` / `structure.shelves`:
+
+| kind | members | position |
+|---|---|---|
+| `ties_x` | `count` square ties, left to right, `section_mm` square | `u = k/(count+1)` up the height, `v = 0.5` (half depth) |
+| `ties_z` | `count` square ties, baffle to rear, `section_mm` square | `u = 0.5` (centre line), `v = k/(count+1)` up the height |
+| `shelves_y` | `count` 18 mm shelves with a centred 0.6 × 0.6 window | `position = k/(count+1)` up the height |
+
+`ties_z` and `shelves_y` meet the baffle, so a layout whose ends land in a driver
+or port opening fails the check (the search counts the design invalid).
+
+`displacement_l()` is analytic: `count·s²·span` for ties (horn-fem's
+`brace_volume_l` exactly) and `count·18 mm·w·d·(1 − 0.36)` for shelves (horn-fem
+steps the window on its mesh). Driver displacement is each slot's
+`displacement_l`, or 0.005 L per cm² of Sd when it gives none (a convention:
+about 0.6 L for a 7" woofer; use the datasheet value when you have it).
+
+**One volume rule.** `bracing.apply(design, bracing)` sets `box.displacement` to
+drivers + braces and then runs `enclosure_sync`, so `box.vb` already excludes
+them. horn-fem uses the entered `vb` as it is, so nothing is counted twice, and
+applying twice gives the same design. With no braces a design without
+`structure` gets none.
+
+**Structural metric.** `vibroacoustics.structural_metric(design)` runs horn-fem
+with `SEARCH_STRUCTURE` (divisions 10, modes 48, uniform, 60–1000 Hz, 24
+frequencies, no radiation, no unbraced comparison, no velocity field) over the
+design's own braces and materials, and returns
+
+`panel_rad_rel_db = 10·log10(⟨radiated_power_proxy_w⟩ / ⟨P_direct⟩)` over
+100–1000 Hz, with `P_direct = p²·2πr²/(ρc)` from the lumped `spl` at
+`sim.distance` (solved in half space on the same frequencies), i.e. the
+half-space power of the lumped monopole, `ρω²|U|²/(2πc)`. ⟨·⟩ is the mean over
+the sweep frequencies in the band. Lower is better; the scorer's `structure` term
+is `ramp(panel_rad_rel_db, −30, −12)`. `wall_rad_rel_db` gives the same ratio per
+wall (they sum to the total).
+
+What it shows on the presets (24 frequencies, about 0.4 s per run, 1 400 DOF):
+
+| preset | unbraced | 2 × 30 mm `ties_x` | left/right wall alone |
+|---|---|---|---|
+| Vented 20 L | −23.2 dB | −23.5 dB | −37.8 → −56.8 dB |
+| Closed 10 L | −26.9 dB | −26.9 dB | −50.7 → −62.8 dB |
+| PR sub | −9.5 dB | −9.5 dB | −42.8 → −60.4 dB |
+| 2 × RS180 vented | −20.1 dB | −20.4 dB | −35.3 → −53.8 dB |
+
+The baffle dominates: in uniform pressure it carries the basket reaction of every
+driver, and no brace layout here joins it to anything stiff, so ties quieten the
+walls they join by 12–19 dB but move the total by a few tenths of a dB. The
+proxy `ρc·Σ A|v|²` assumes a radiation efficiency of 1, which overstates panels
+below their coincidence frequency (most of all on a large, heavily loaded baffle
+such as the PR sub's), so read the figure as an upper bound for comparing
+layouts of one cabinet. 24 samples can fall between narrow panel resonances:
+on the layouts tried, 96 frequencies moved the figure by 0.3–2.7 dB (either way),
+more than the ties change it, so compare layouts at the same sampling.
 
 Supports are `clamped`, `simply_supported`, or `elastic`. All restrain transverse
 edge translation; `elastic` adds edge rotation springs in N·m/rad/m. These represent
@@ -102,7 +191,8 @@ This is a panel-bending model. It excludes whole-cabinet rocking, flexible corne
 translation, in-plane shell motion, orthotropic plywood, brace bending, window
 braces, internal partitions and brace acoustic scattering. Rounded edges are
 approximated as square. The driver aperture uses Sd rather than a measured cutout.
-One driver and at most one port or passive radiator are supported. Uploaded
+Up to four drivers and four ports or passive radiators are supported; `coupled`
+pressure with several drivers needs parallel wiring and `sim.rg = 0`. Uploaded
 cabinets and infinite baffles are rejected. Added brace mass/stiffness can move
 or reorder modes and can increase individual vibration peaks.
 
@@ -124,7 +214,8 @@ design/settings with the solver version, independently of rigid radiation caches
 The downloadable JSON includes the input design and normalized settings.
 
 The lumped response adds complex RMS `box_pressure_pa` and `current_complex_a`
-arrays (`[real, imaginary]`) and `coupling` circuit coefficients. The BEM CLI adds
+arrays (`[real, imaginary]`) and `coupling` circuit coefficients (per driver slot in
+`coupling.drivers`, including each slot's complex coil current `current`). The BEM CLI adds
 `element_velocities_by_frequency`: `[frequency][triangle][real, imaginary]`.
 It is mutually exclusive with constant `element_velocities`; existing callers
 remain compatible. BEAT explicitly rejects per-element frequency velocities.
@@ -132,7 +223,7 @@ remain compatible. BEAT explicitly rejects per-element frequency velocities.
 ```sh
 cargo test -p horn-lem -p horn-bem
 cargo test --release -p horn-fem
-python/.venv/bin/pytest python/tests/test_vibroacoustics.py python/tests/test_vibro_reference.py python/tests/test_fem_parity.py
+python/.venv/bin/pytest python/tests/test_vibroacoustics.py python/tests/test_vibro_reference.py python/tests/test_fem_parity.py python/tests/test_bracing.py
 cd web
 npm run wasm && npm run build
 node tests/vibration_smoke.mjs http://127.0.0.1:8765/studio
@@ -141,7 +232,13 @@ node tests/vibration_smoke.mjs http://127.0.0.1:8765/studio
 Tests cover analytical thin-plate convergence, mass normalization, static brace
 compliance, the rigid-wall circuit limit for sealed/vented/PR boxes, reciprocal
 pressure coupling, voltage scaling, closed-mesh radiation mapping, validation,
-caching and cancellation. UI checks cover brace edits, coupled BEM, mode maps,
+caching and cancellation. For several drivers and ports: two identical drivers
+(parallel or series) in twice the box carry the single driver's basket force
+each, the coupled rigid-wall limit with two cones and two ports matches the
+lumped circuit, two-port and two-radiator designs build and solve, and the
+single-driver curves match frozen version-2 output (`fixtures/vibration_v2.json`).
+`test_bracing.py` covers the layouts, the displacement arithmetic, the one
+volume rule and the metric (braced below unbraced). UI checks cover brace edits, coupled BEM, mode maps,
 stale-result handling, undo and shared-URL persistence.
 
 Background: [B&W cabinet vibration study](https://www.comsol.jp/paper/download/199487/cobianchi_paper.pdf),

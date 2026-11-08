@@ -584,6 +584,54 @@ displacement from Vb. A scalar metric feeds the scorer.
 - The metric is lower braced than unbraced.
 - Timing is recorded.
 
+**As built.** The model, the layouts, the volume rule and the metric are documented in
+`docs/vibroacoustics.md` ("Several drivers and ports", "Bracing as a search knob"). Where the
+design above left a choice open, or the code differed:
+
+- **Openings and tags.** Slot k gets tag 10 (k = 0) or 30 + k, port j gets 20 + j, so a
+  single-driver design keeps its tags; excitations stay at 11 + i. Every opening has its own
+  rim mount, and `driver_mass_kg` is per driver. Overlaps are checked for every pair of
+  openings on a panel, not only for two.
+- **`coupled` is generalised where it is exact.** Cavity source columns are the cones, the
+  ports (each `Y_p/M` of the port branch; a closed box keeps one empty port column, so one
+  driver and one port give the old columns) and the leak. Each cone uses its own coefficients,
+  which is exact when the drivers do not share a source. With several drivers, series wiring
+  or `sim.rg ≠ 0` the check errors with "coupled pressure with several drivers needs parallel
+  wiring and sim.rg = 0 … use pressure "uniform"". A rigid-wall test with two cones and two
+  ports matches the lumped circuit to 1e-10.
+- **`uniform` basket forces.** With several drivers each basket is `−s·Bl·i + (Rms +
+  1/(jωCms))·u` from the slot's own coil current, which stays exact with series wiring and
+  `rg`. That current is new in the `horn-lem` response (`coupling.drivers[k].current`), a file
+  outside the list above. One driver keeps `f0 + R·Ud`; a test checks the two agree to 1e-9
+  (with `rg` and inverted polarity too). Extra cavity sources with several drivers need
+  `coupled` (an error otherwise). The output adds `basket_force_n` per driver.
+- **Bit for bit.** The whole version-3 output of every vibration fixture equals the version-2
+  output except `version` and the new `basket_force_n` (diffed in the PR). The committed test
+  compares against frozen version-2 curves (`python/tests/fixtures/vibration_v2.json`) at
+  1e-12, leaving room for faer's SIMD paths on other CPUs.
+- **Layouts.** `layout(bracing)` needs no design. `ties_z` runs on the vertical centre line
+  (`u = 0.5`) at heights `v = k/(n+1)`. Shelves are always 18 mm (`section_mm` sizes ties
+  only). Up to 6 ties or 4 shelves. Layouts that meet a driver or port opening fail horn-fem's
+  check, which the search counts as invalid.
+- **Driver displacement.** A slot's `displacement_l`, else 0.005 L per cm² of Sd, labelled a
+  convention.
+- **`apply()` and the search settings.** `apply()` writes only braces, shelves and the
+  displacement, and with no braces it adds no `structure` (M8's "count 0 writes no structure").
+  The search FEM settings live in `vibroacoustics.SEARCH_STRUCTURE`, which
+  `structural_metric()` lays over the design's `structure`; they also turn the velocity field
+  off (`field: false`).
+- **Metric.** `P_direct` comes from a lumped solve in half space on the FEM's own frequencies,
+  whatever `sim.space` says, so the figure does not move with the display setting.
+  `wall_rad_rel_db` adds the per-wall ratios. On the presets the baffle dominates the figure,
+  so two 30 mm `ties_x` cut the side walls by 12–19 dB but the total by only 0.05–0.3 dB, and a
+  windowed shelf can raise it. The "braced below unbraced" test uses `ties_x` and also checks
+  the side walls; the shelf case only has to solve. 24 frequencies vs 96 moved the figure by
+  0.3–2.7 dB. M8 should weigh the structure term with this in mind.
+- **Browser budget.** `web/src/fem/budget.ts` now defaults to horn-fem's 16 divisions (it
+  assumed 10) and has `femVariants`; N drivers and ports add openings, not DOFs.
+- **Timing.** One `structural_metric` run on the presets: 0.3–0.45 s (about 1 400 DOF, 48
+  modes, 24 frequencies).
+
 **Out of scope.** A fully generalised `coupled` cavity mode if it can't be done cleanly (errors instead);
 more than 4 drivers or 4 ports.
 
