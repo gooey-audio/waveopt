@@ -785,6 +785,81 @@ and `bem --limit 2`, with timings pasted into the PR.
 
 **Out of scope.** BEAT for enclosures; publishing findings (M9).
 
+**As built.** The stages, the spec interface and the ebs1 rules are in the docstrings of
+`scripts/search/enclosure_search.py` and `specs/ebs1.py`. Where the design above left a choice open, or the
+code differed:
+
+- **Spec interface.** As listed, with three changes:
+  - `reasons(build, design, values)` takes the knob values. `enclosure_sync` moves a driver that does not fit
+    back onto the baffle without a word, so `reasons()` compares the synced positions with the ones the knobs
+    asked for and rejects a moved driver (`driver: …`). The recorded knob values then always describe the
+    design.
+  - `seed_offset(build)` takes the build, as in wgs3.
+  - `STRUCTURE = {"bracing": "ties_x", "settings": {}}`: the bracing kind the `bracing.count` and
+    `bracing.section_mm` knobs drive, and horn-fem settings laid over `vibroacoustics.SEARCH_STRUCTURE`.
+    Side-to-side ties never land on a baffle opening. The material is horn-fem's default MDF, because
+    `bracing.count 0` must write no `structure` to hold one.
+  - Optional extras: `TRADE` (score points worth 1 dB of target error in the local-search objectives, 6 for
+    ebs1: the flat scorer's target-error term is 30 points over a 1 → 6 dB ramp) and `DERIVED`.
+- **Knobs.** Design paths (`cabinet.width`, `cabinet.height`, `cabinet.depth`, `cabinet.edge_radius`,
+  `box.fb`, and the categorical `box.fill`, `box.port.count`, `box.port.position`) or derived names:
+  - `driver_top`: outer top edge to the upper woofer's centre; `driver_gap`: centre to centre, downwards.
+    Below about 81 mm (wall plus cone radius) `driver_top` is always rejected.
+  - `port_d`: the round port's inner diameter.
+  - `port_y_u`: the port row's height in its span. A rear port spans the whole rear panel; a front port runs
+    from the bottom to 10 mm below the lower woofer's cone.
+  - `lp_fc_oct` 0–2: the V25 low-pass at `150 Hz · 2^knob`, so fc is log-uniform over 150–600 Hz.
+  - `bracing.count` (categorical) and `bracing.section_mm`.
+
+  Categorical knobs run 0–1 and pick from `CATEGORICAL`, as in wgs3. The port knobs belong to V2P and V25
+  only, so C2 has no dead port knobs.
+- **Validity order.** `build_design` (which runs `bracing.apply` and so `enclosure_sync`), then `box check`,
+  then `reasons()`, then horn-fem's check of the structural screen (`fem: …`). Each reason starts with its
+  kind, which `lhs_sample` counts. Besides the listed rules, `reasons()` rejects an Fb that the box cannot
+  reach (sync leaves `box.fb` set) and a tie brace that crosses a port tube reaching past it (`bracing: …`).
+  This check is how "braces that don't fit" is judged, together with horn-fem's check. Two rules never bind
+  inside the ebs1 ranges: H/W is at least 650/320 = 2.03, and the smallest box nets about 20 L. They stay
+  as guards, and a test checks them with values outside the ranges. On the verify run, about half the draws of
+  V2P and V25 were rejected, mostly for port length and `driver_top`.
+- **Scoring on a BEM tier, with no change to `jobs.py`.** `common.Solver.solve` runs the cabinet job, which
+  caches the radiation by geometry. The search then calls `geometry.lem_solve(design, analysis.load,
+  nonlinear={drive_v: NL_DRIVE_V})` and scores that response with the spec's `TARGET`, `drive_v =
+  NL_DRIVE_V`, the structural figure and orbits rebuilt from the job's normalised `polar` (dB re on axis).
+  The scorer reads only the orbit curves relative to on axis, so magnitudes without phase give the same PIR
+  and SP. Because the job caches by radiation geometry, a step in Fb, fill, the filter or the bracing reuses
+  the BEM solve.
+- **Records.** Every evaluated design carries `score` (`SCORER`, flat for ebs1), `score_pref`,
+  `target_error_db`, both `scores`, the subscores, the figures, a few lumped `derived` values, a
+  nonlinearity summary (THD, H2, H3, compression, chuffing risk) and the structural figure. BEM and rescore
+  records also keep the curves (`freqs`, `spl_axis`, `target_db`, `gd_ms`, `gd_threshold_ms`) and the BEM
+  figures. The structural figure is cached on disk by design.
+- **Stage choices.**
+  - `bem` takes the top `N_BEM` per family by `common.select_by_utility` over `OBJECTIVES` (Pareto first).
+    `--limit N` caps the new BEM solves of one call.
+  - `localsearch` starts from the sampled BEM rows and uses `common.coordinate_search` with the waveguide
+    search's steps.
+  - `rescore` takes the start and best of every run.
+  - `select` writes `selection.json`, and `export` writes `candidates/<build>/<rank>-<id>/{design.json,
+    cabinet.stl, build-sheet.md}`. The build sheet has a butt-joint cut list (front and rear full size, sides
+    between them, top and bottom between the sides, braces between the side walls), driver and port
+    positions, starting values for a 2nd-order low-pass into Re (labelled as such), Vb, Fb, F3 (lumped, and
+    BEM when rescored) and the figures.
+  - `findings` stops with a pointer to M9, and `all` runs `sample` to `export`.
+  - `check_pin` uses `EBS_ALLOW_DIRTY`. `EBS_N_VALID`, `EBS_N_BEM`, `EBS_LOCAL_BUDGET` and `EBS_N_SELECT` lower
+    the budgets.
+- **Dry run.** Every BEM solve becomes the lumped evaluator, and stage files record the tier as
+  `dry-run(<tier>)`. A stage file of another tier starts again rather than mixing the two. `bench --dry-run`
+  times only the lumped and FEM parts.
+- **Bench.** Each tier is solved in a temporary job cache, so the times are real solves. `bench.json` is
+  written after each tier, and it carries the stage estimate (solves × seconds) for the spec's budgets.
+- **Budgets.** The ebs1 defaults are the plan's (`N_VALID 120`, `N_BEM 20`, `LOCAL_BUDGET 30`, `N_SELECT 6`,
+  `MAX_PER_FAMILY 2`). They are not affordable on 4 CPUs: `bench` timed `lf-screen` at 15 min for the mid
+  V2P cabinet (3 radiator groups, 4 328 triangles on the half model), against the 40–90 s the
+  [budget](#budget) assumed. M3 had already measured 9.8 min for the preset. At that rate `bem` and
+  `localsearch` take about 60 h. The run needs fewer solves, the multi-RHS follow-up or more cores; the
+  geometry cache helps only for steps that leave the radiators in place. `lf-full` (5 592 triangles, 48
+  frequencies) was not timed here: by N³ scaling it is about 1.5 h per design.
+
 <a id="m09"></a>
 ### M9: Findings and explorer for enclosure runs
 
