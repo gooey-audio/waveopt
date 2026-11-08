@@ -29,9 +29,12 @@
 //! `|λ·dt| < 2.785`, so `dt = min(1/(200 f), τ_e/2, 1/(2·2π·fc_max))`, where
 //! `τ_e` is the smallest electrical time constant (with the smallest
 //! `Le(x)` over `|ξ| ≤ 2`) of the branches that keep `i_k` in the state. A
-//! branch with `τ_e < 20 µs` (including `Le = 0`) drops `i_k` and uses the
-//! quasi-static current `(y_k − s_k·Bl_k(x)·v_k)/(Re_k + Rs_k)`, solved with
-//! `V = e − Rg·Σ i` at each stage.
+//! branch whose time constant at rest (with Le0) is under 20 µs (including
+//! `Le = 0`) drops `i_k` and uses the quasi-static current
+//! `(y_k − s_k·Bl_k(x)·v_k)/(Re_k + Rs_k)`, solved with `V = e − Rg·Σ i` at
+//! each stage. Deciding on Le0 keeps the Le curve from switching a coil to
+//! the quasi-static model; validation keeps `|le_xmax_asym| ≤ 0.4`, so
+//! `Le_min ≥ 0.2·Le0` and the step stays bounded.
 //!
 //! **Output.** The DFT of the radiated volume velocity `Σ Sd_k v_k + U_p +
 //! U_leak` over the analysed periods gives the harmonics; far-field pressure
@@ -62,7 +65,8 @@ use crate::sweep::{geomspace, spl_db};
 use crate::ts::DriverSi;
 use crate::RHO;
 
-/// Electrical time constant below which a branch's current is quasi-static.
+/// Electrical time constant at rest, `(Le0 + Ls)/(Re + Rs + N·Rg)`, below
+/// which a branch's current is quasi-static (ωτ ≤ 0.025 at 200 Hz).
 pub const TAU_QUASI_STATIC: f64 = 20e-6;
 /// Periods integrated before the analysis window, and analysed.
 pub const SETTLE_PERIODS: usize = 20;
@@ -135,7 +139,7 @@ pub struct NonlinearResponse {
     /// The curves used for each slot (the generic defaults where the
     /// driver has none).
     pub curves: Vec<DriverNonlinear>,
-    /// Per slot: true when `i_k` is quasi-static (τ_e < 20 µs).
+    /// Per slot: true when `i_k` is quasi-static (τ at Le0 under 20 µs).
     pub quasi_static: Vec<bool>,
     /// RK4 steps and step (µs) at each frequency.
     pub steps: Vec<usize>,
@@ -675,10 +679,12 @@ pub fn analyze(design: &EnclosureDesign, opts: &NonlinearOptions) -> Result<Nonl
         let iv = take(1);
         let mut ii = None;
         if !series {
-            let tau = (c.le_min() + ls) / (r + n as f64 * net.rg);
-            if tau >= TAU_QUASI_STATIC {
+            // Quasi-static from Le0, so the Le curve never decides it; the
+            // step from Le_min (≥ 0.2·Le0, see `LE_XMAX_ASYM_MAX`).
+            let g = r + n as f64 * net.rg;
+            if (c.le0 + ls) / g >= TAU_QUASI_STATIC {
                 ii = Some(take(1));
-                tau_e = tau_e.min(tau);
+                tau_e = tau_e.min((c.le_min() + ls) / g);
             } else {
                 quasi[k] = true;
             }
@@ -690,10 +696,10 @@ pub fn analyze(design: &EnclosureDesign, opts: &NonlinearOptions) -> Result<Nonl
     }
     let mut i_loop = None;
     if series {
-        let tau = slots.iter().map(|s| s.c.le_min() + s.ls).sum::<f64>() / (net.rg + slots.iter().map(|s| s.r).sum::<f64>());
-        if tau >= TAU_QUASI_STATIC {
+        let g = net.rg + slots.iter().map(|s| s.r).sum::<f64>();
+        if slots.iter().map(|s| s.c.le0 + s.ls).sum::<f64>() / g >= TAU_QUASI_STATIC {
             i_loop = Some(take(1));
-            tau_e = tau;
+            tau_e = slots.iter().map(|s| s.c.le_min() + s.ls).sum::<f64>() / g;
         } else {
             quasi = vec![true; n];
         }
@@ -702,7 +708,7 @@ pub fn analyze(design: &EnclosureDesign, opts: &NonlinearOptions) -> Result<Nonl
     // too, so that compression is the nonlinearity alone.
     for (k, q) in quasi.iter().enumerate() {
         if *q {
-            notes.push(format!("{}electrical time constant under {:.0} µs: the coil current is quasi-static (Le left out)", who(k), TAU_QUASI_STATIC * 1e6));
+            notes.push(format!("{}electrical time constant (at Le0) under {:.0} µs: the coil current is quasi-static (Le left out)", who(k), TAU_QUASI_STATIC * 1e6));
             net_ref.slots[k].drv.le = 0.0;
         }
     }

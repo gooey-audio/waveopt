@@ -215,7 +215,8 @@ pub struct Driver {
 /// - `Bl(x) = Bl0·(1 − bl_asym·ξ − (1 − bl_xmax_ratio)·ξ²)`
 /// - `Kms(x) = Kms0·(1 + β(ξ² + ξ⁴)/2)` with `β = 1/cms_xmax_ratio − 1`,
 ///   so `Cms(±Xmax) = cms_xmax_ratio·Cms0`
-/// - `Le(x) = max(0, Le0·(1 − le_xmax_asym·ξ))`
+/// - `Le(x) = max(0, Le0·(1 − le_xmax_asym·ξ))`, held beyond |ξ| = 2; with
+///   `|le_xmax_asym| ≤ LE_XMAX_ASYM_MAX` it stays at or above 0.2·Le0
 ///
 /// Each curve is flat when its ratio is 1 and its asymmetry 0.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -225,7 +226,8 @@ pub struct DriverNonlinear {
     pub bl_xmax_ratio: f64,
     /// Cms(±Xmax)/Cms0, in (0, 1].
     pub cms_xmax_ratio: f64,
-    /// Le slope per Xmax (positive: Le falls as the coil moves out), in [−1, 1].
+    /// Le slope per Xmax (positive: Le falls as the coil moves out), in
+    /// [−0.4, 0.4] (see [`LE_XMAX_ASYM_MAX`]).
     pub le_xmax_asym: f64,
     /// Linear Bl term per Xmax (positive: Bl falls outwards), in [−1, 1].
     pub bl_asym: f64,
@@ -236,6 +238,11 @@ impl Default for DriverNonlinear {
         Self { bl_xmax_ratio: 0.82, cms_xmax_ratio: 0.75, le_xmax_asym: 0.2, bl_asym: 0.0 }
     }
 }
+
+/// Largest `|le_xmax_asym|`: Le(x) stays at or above 0.2·Le0 over
+/// |ξ| ≤ 2, so the coil keeps an inductance and the nonlinearity proxy's
+/// RK4 step (bounded by the smallest Le) stays bounded.
+pub const LE_XMAX_ASYM_MAX: f64 = 0.4;
 
 impl DriverNonlinear {
     /// Every curve flat (the linear model).
@@ -623,9 +630,9 @@ pub fn validate_driver(prefix: &str, d: &Driver, errs: &mut Vec<String>) {
                 errs.push(format!("{prefix}.nonlinear.{n} must be within (0, 1]"));
             }
         }
-        for (n, v) in [("le_xmax_asym", nl.le_xmax_asym), ("bl_asym", nl.bl_asym)] {
-            if !(v.is_finite() && (-1.0..=1.0).contains(&v)) {
-                errs.push(format!("{prefix}.nonlinear.{n} must be within -1..1"));
+        for (n, v, m) in [("le_xmax_asym", nl.le_xmax_asym, LE_XMAX_ASYM_MAX), ("bl_asym", nl.bl_asym, 1.0)] {
+            if !(v.is_finite() && (-m..=m).contains(&v)) {
+                errs.push(format!("{prefix}.nonlinear.{n} must be within -{m}..{m}"));
             }
         }
     }

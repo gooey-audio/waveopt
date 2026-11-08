@@ -79,7 +79,8 @@ fn curve_end_points_and_shapes() {
             assert_eq!(c.le(x), (drv.le, 0.0));
         }
     }
-    // Held beyond ±2·Xmax (Bl, Le); Kms keeps stiffening; Le floored at 0.
+    // Held beyond ±2·Xmax (Bl, Le); Kms keeps stiffening; Le floored at 0
+    // (`Curves` alone: validation keeps |le_xmax_asym| ≤ 0.4).
     let (drv, _) = DriverSi::from_driver(&presets::closed_10l().drivers[0].driver).unwrap();
     let c = Curves::new(&drv, &DriverNonlinear { le_xmax_asym: 0.8, ..DriverNonlinear::default() });
     assert_eq!(c.bl(3.0 * drv.xmax), c.bl(2.0 * drv.xmax));
@@ -123,15 +124,19 @@ fn filters_match_the_linear_model_with_and_without_states() {
 
 #[test]
 fn stiff_electrical_side_is_finite() {
-    // SB17NRX2C35-8 (Le 0.15 mH): the generic curves put Le_min at 0.6·Le0
-    // and τ_e under 20 µs, so the current is quasi-static.
+    // SB17NRX2C35-8 (Le 0.15 mH, τ = 26 µs at Le0): the current stays in
+    // the state, and with the generic Le curve (Le_min = 0.6·Le0, τ_e =
+    // 16 µs, dt = 8 µs) and the largest asymmetry (Le_min = 0.2·Le0) too.
     let d = presets::closed_10l();
     assert_eq!(d.drivers[0].driver.preset.as_deref(), Some("SB Acoustics SB17NRX2C35-8"));
     let (net, _) = Network::new(&d, Load::Lumped).unwrap();
     let f_res = net.bx.fc.unwrap();
-    for nl in [DriverNonlinear::default(), DriverNonlinear { le_xmax_asym: 0.0, ..DriverNonlinear::default() }] {
+    for c1 in [0.2, 0.0, LE_XMAX_ASYM_MAX] {
+        let nl = DriverNonlinear { le_xmax_asym: c1, ..DriverNonlinear::default() };
         let r = analyze(&with_curves(d.clone(), nl), &opts(None, &[0.7 * f_res, 20.0])).unwrap();
-        assert_eq!(r.quasi_static, vec![nl.le_xmax_asym > 0.0]);
+        assert_eq!(r.quasi_static, vec![false]);
+        let tau_min = net.slots[0].drv.le * (1.0 - 2.0 * c1.abs()) / net.slots[0].drv.re;
+        assert!(r.dt_us.iter().all(|&dt| dt <= 0.5 * tau_min * 1e6 + 1e-9), "{c1}: dt {:?} µs", r.dt_us);
         for v in [&r.thd_pct, &r.h2_pct, &r.h3_pct, &r.compression_db, &r.spl_db, &r.excursion_mm] {
             assert!(all_some(v).iter().all(|x| x.is_finite()), "{nl:?}: {v:?}");
         }
@@ -144,6 +149,42 @@ fn stiff_electrical_side_is_finite() {
     let r = analyze(&d, &opts(None, &[0.7 * f_res, 20.0, 60.0, 200.0])).unwrap();
     assert_eq!(r.quasi_static, vec![true]);
     assert_linear("Le = 0", &r);
+}
+
+#[test]
+fn le_asymmetry_never_makes_the_coil_quasi_static() {
+    // Review finding: the quasi-static choice used Le_min, which reaches 0
+    // at |c1| = 0.5, so more Le asymmetry dropped the whole coil inductance
+    // (DC160-8: τ = 340 µs at Le0) and gave less H2 and a fundamental off
+    // by up to 2 dB; the 18W/8531G00 (τ = 60 µs at Le0) flipped at c1 =
+    // 0.34. It now uses Le0; validation caps |c1| at 0.4.
+    for name in ["Dayton Audio DC160-8", "Scan-Speak 18W/8531G00"] {
+        let mut d = presets::closed_10l();
+        d.drivers[0].driver = horn_geometry::enclosure::drivers::by_name(name).unwrap().driver;
+        (d.cabinet.width, d.cabinet.height) = (420.0, 500.0);
+        let freqs = [50.0, 200.0];
+        let mut prev: Option<NonlinearResponse> = None;
+        for c1 in [0.0, 0.2, 0.3, LE_XMAX_ASYM_MAX] {
+            for sign in [1.0, -1.0] {
+                let nl = DriverNonlinear { le_xmax_asym: sign * c1, ..DriverNonlinear::default() };
+                let dn = with_curves(d.clone(), nl);
+                assert!(dn.validate().is_ok());
+                let r = analyze(&dn, &opts(Some(2.83), &freqs)).unwrap();
+                assert_eq!(r.quasi_static, vec![false], "{name} c1 {}", sign * c1);
+                for (i, f) in freqs.iter().enumerate() {
+                    let dl = r.spl_db[i].unwrap() - r.spl_linear_db[i];
+                    assert!(dl.abs() < 0.05, "{name} c1 {}: fundamental {dl} dB off the linear model at {f} Hz", sign * c1);
+                    if let (Some(p), true) = (&prev, sign > 0.0) {
+                        let (h, hp) = (r.h2_pct[i].unwrap(), p.h2_pct[i].unwrap());
+                        assert!(h > hp, "{name} c1 {c1}: H2 {h} % not above {hp} % at {f} Hz");
+                    }
+                }
+                if sign > 0.0 {
+                    prev = Some(r);
+                }
+            }
+        }
+    }
 }
 
 #[test]
@@ -355,12 +396,18 @@ fn every_preset_runs_within_the_time_bound() {
         assert!(r.thd_pct.iter().all(|x| x.is_some_and(f64::is_finite)), "{}: {:?}", d.name, r.notes);
         assert!(r.compression_db.iter().all(|x| x.is_some_and(f64::is_finite)));
     }
-    // The stiffest default case: SB17NRX2C35-8 at 20 Hz with its current in
-    // the state (flat Le: τ_e = 0.15 mH / 5.7 Ω = 26 µs, dt = 13 µs).
+    // The SB17NRX2C35-8 at 20 Hz with flat Le (τ_e = 0.15 mH / 5.7 Ω =
+    // 26 µs, dt = 13 µs): the plan's "about 90 000 steps".
     let d = with_curves(presets::closed_10l(), DriverNonlinear { le_xmax_asym: 0.0, ..DriverNonlinear::default() });
     let (el, r) = timed(&d, &opts(None, &[20.0]));
     assert!((85_000..=95_000).contains(&r.steps[0]), "{} steps", r.steps[0]);
     assert!(el < per, "SB17 at 20 Hz: {el:?} for {} steps", r.steps[0]);
+    // With the generic Le curve the current stays in the state too (τ =
+    // 26 µs at Le0; Le_min = 0.6·Le0 gives τ_e = 16 µs, dt = 8 µs).
+    let (el, r) = timed(&presets::closed_10l(), &opts(None, &[20.0]));
+    assert_eq!(r.quasi_static, vec![false]);
+    assert!((145_000..=160_000).contains(&r.steps[0]), "{} steps", r.steps[0]);
+    assert!(el < per, "SB17 at 20 Hz, generic Le: {el:?} for {} steps", r.steps[0]);
 }
 
 #[test]
@@ -373,6 +420,9 @@ fn options_and_curves_are_validated() {
         DriverNonlinear { bl_xmax_ratio: 0.0, ..DriverNonlinear::default() },
         DriverNonlinear { cms_xmax_ratio: 1.5, ..DriverNonlinear::default() },
         DriverNonlinear { le_xmax_asym: -1.5, ..DriverNonlinear::default() },
+        // Le(x) would reach 0 within ±2·Xmax.
+        DriverNonlinear { le_xmax_asym: 0.5, ..DriverNonlinear::default() },
+        DriverNonlinear { le_xmax_asym: -0.45, ..DriverNonlinear::default() },
         DriverNonlinear { bl_asym: f64::NAN, ..DriverNonlinear::default() },
     ] {
         let d = with_curves(presets::vented_20l(), nl);

@@ -65,7 +65,8 @@ Units follow driver catalogues: Ω, mH, Hz, L, cm², mm, g. Example (abridged):
 - **Large-signal curves** (optional): `driver.nonlinear: {"bl_xmax_ratio": 0.82,
   "cms_xmax_ratio": 0.75, "le_xmax_asym": 0.2, "bl_asym": 0.0}` shapes the
   [nonlinearity proxy](#nonlinearity-proxy). Missing fields take these generic values, and a
-  driver without the key uses all four. Ratios are in (0, 1] and asymmetries in −1..1. The key
+  driver without the key uses all four. Ratios are in (0, 1], `bl_asym` in −1..1 and
+  `le_xmax_asym` in −0.4..0.4 (so Le(x) stays at or above 0.2·Le0). The key
   is only written when set, so older designs serialise as before.
 - **Box types**: `closed`, `vented`, `passive_radiator`, `infinite_baffle`. Filling scales the
   effective volume by 1.00 / 1.08 / 1.18. `ql: 0` turns leakage off.
@@ -208,7 +209,8 @@ any BEM radiation load (it always uses the lumped load, Mms). Every result carri
   Bl(±Xmax)/Bl0 = `bl_xmax_ratio` ∓ `bl_asym`.
 - Kms(x) = Kms0·(1 + β(ξ² + ξ⁴)/2), with β = 1/`cms_xmax_ratio` − 1, so Kms(±Xmax) =
   Kms0/`cms_xmax_ratio` and Cms(±Xmax)/Cms0 = `cms_xmax_ratio`. The restoring force is Kms(x)·x.
-- Le(x) = max(0, Le0·(1 − c1·ξ)), with c1 = `le_xmax_asym`. The reluctance force is ½i²·dLe/dx
+- Le(x) = max(0, Le0·(1 − c1·ξ)), with c1 = `le_xmax_asym`. Validation keeps |c1| ≤ 0.4, so
+  Le(x) ≥ 0.2·Le0 over |ξ| ≤ 2 and never reaches 0. The reluctance force is ½i²·dLe/dx
   and the back-EMF gains i·dLe/dx·v. These are the two halves of the magnetic energy ½Le(x)i²,
   so the model conserves energy. With c1 > 0, Le falls as the coil moves out and the force
   pulls the cone in.
@@ -247,16 +249,21 @@ an integrated low-pass adds poles at 2π·fc. RK4 is stable for |λ·dt| < 2.785
   period. τ_e is the smallest (Le_k,min + Ls_k)/(Re_k + Rs_k + N·Rg) over the branches that keep
   their current, with Le_k,min the smallest Le(x) over |ξ| ≤ 2. Series wiring has one loop,
   τ_e = Σ Le_k,min/(Rg + Σ Re_k). fc_max is the highest integrated low-pass.
-- A branch with τ_e < 20 µs, including Le = 0, drops i_k from the state. It uses the
+- A branch whose time constant at rest, (Le0 + Ls_k)/(Re_k + Rs_k + N·Rg), is under 20 µs,
+  including Le = 0, drops i_k from the state (ωτ ≤ 0.025 at 200 Hz). It uses the
   quasi-static current (y_k − s_k·Bl_k(x)·v_k)/(Re_k + Rs_k), solved together with V = e −
   Rg·Σ i at each stage. Its linear reference drops Le too, so `compression_db` stays the
-  nonlinearity alone. The SB17NRX2C35-8 (Le 0.15 mH) with the generic Le curve (Le_min =
-  0.6·Le0, τ_e = 16 µs) is such a branch. Without dropping Le from the reference as well,
-  leaving it out of the time model would show up as about 0.1 dB of false compression at
-  200 Hz.
-- The SB17NRX2C35-8 with flat Le (τ_e = 26 µs) at 20 Hz takes 91 200 steps in about 26 ms,
-  and 96 000 steps in about 30 ms with a 5 kHz 4th-order low-pass and Rg = 0.3 Ω. The 8
-  default frequencies of the presets take 1.3–6.4 ms each on average (optimised build).
+  nonlinearity alone. The choice uses Le0, not Le_min, so the Le curve never switches a coil
+  to the quasi-static model: with Le_min, more Le asymmetry would drop the whole inductance
+  of a coil such as the DC160-8 (τ = 340 µs at Le0), giving less H2 and a fundamental off by
+  up to 2 dB. A branch that keeps its current with |c1| = 0.4 has τ_e ≥ 0.2 × 20 µs, so
+  dt ≥ 2 µs.
+- The SB17NRX2C35-8 (τ = 26 µs at Le0) keeps its current. With flat Le (τ_e = 26 µs) at
+  20 Hz it takes 91 200 steps in about 26 ms, and 96 000 steps in about 30 ms with a 5 kHz
+  4th-order low-pass and Rg = 0.3 Ω. With the generic Le curve (τ_e = 16 µs) it takes
+  152 016 steps at 20 Hz, about 40 ms. The 8 default frequencies of the presets take
+  1.9–12.5 ms each on average (optimised build;
+  Closed 10 L, with the SB17NRX2C35-8, is the slowest).
 
 **Port** (vented boxes). Ingard & Ising's nonlinear orifice resistance is Rap,nl = Rap +
 k_e·ρ·|v_p,peak|/S_p. k_e is 1.0 for both ends free, 0.7 for one flanged and 0.5 for both

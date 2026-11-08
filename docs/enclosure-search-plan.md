@@ -495,11 +495,16 @@ code differed:
   not leak into the DFT. With flat curves, THD is below 1e-10 % (closed, IB and PR boxes).
 - **Linear reference.** Compression is measured against the network the time model
   reproduces: no semi-inductance (it has no lumped ODE), and no Le for quasi-static branches.
-  The generic Le curve puts the SB17NRX2C35-8 at Le_min = 0.6·Le0 and τ_e = 16 µs, so it is
-  quasi-static at the defaults. Against the full linear model, the dropped Le alone would read
-  as about 0.1 dB of compression at 200 Hz. `spl_linear_db` is still the full lumped model.
-  "About 90 000 steps" at 20 Hz holds for the SB17NRX2C35-8 with flat Le (91 200 steps,
-  about 26 ms).
+  `spl_linear_db` is still the full lumped model. "About 90 000 steps" at 20 Hz holds for the
+  SB17NRX2C35-8 with flat Le (91 200 steps, about 26 ms).
+- **Quasi-static choice (M5 review finding).** A branch is quasi-static when its time
+  constant at rest, with Le0, is under 20 µs, not `τ_e,k` with `Le_k,min` as above. With
+  `Le_k,min`, `|le_xmax_asym| ≥ 0.5` put Le_min at 0, so every driver became quasi-static: the
+  DC160-8 (τ = 340 µs at Le0, ωτ = 0.45 at 200 Hz) lost its whole inductance, and more Le
+  asymmetry gave less H2 and a fundamental off by up to 2 dB (the Scan-Speak 18W/8531G00
+  flipped at 0.34 already). `τ_e,k` with `Le_k,min` still bounds the step, and
+  `le_xmax_asym` is validated in −0.4..0.4 (Le_min ≥ 0.2·Le0), so dt ≥ 2 µs. The
+  SB17NRX2C35-8 (τ = 26 µs at Le0) now keeps its current at the defaults.
 - **Port in the RK4.** The orifice loss also enters the time-domain model, as
   `(3π/8)·k_e·ρ|v|v`, whose describing function is the plan's `Rap,nl`. So `compression_db`
   at Fb includes the port, and with flat driver curves it follows `port_compression_db` within
@@ -514,9 +519,9 @@ code differed:
   compliance pressure (Rab in series, the leak Ral in parallel), and the radiated output
   includes the leak.
 - **Curves.** Bl and Le are held at their ±2·Xmax values beyond that (Bl floored at 0), which
-  keeps `Le_k,min` a true minimum. Kms keeps stiffening. Ratios are validated in (0, 1] and
-  asymmetries in −1..1. `nonlinear` and `flare` are written only when set, so existing designs
-  and cache keys do not move.
+  keeps `Le_k,min` a true minimum. Kms keeps stiffening. Ratios are validated in (0, 1],
+  `bl_asym` in −1..1 and `le_xmax_asym` in −0.4..0.4. `nonlinear` and `flare` are written
+  only when set, so existing designs and cache keys do not move.
 - **Outputs and wiring.** The fields are listed in `docs/enclosure.md`, including `spl_db` and
   `spl_linear_db`, `excursion_mm`, `dc_offset_mm`, `quasi_static`, `steps` and `dt_us`. Ratios
   are null where the integration diverges or the slots cancel (an inverted pair).
