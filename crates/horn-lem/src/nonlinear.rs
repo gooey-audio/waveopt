@@ -512,7 +512,8 @@ struct Tone {
 fn run_tone(m: &Model, net: &Network, pt: &Point, f: f64) -> Tone {
     let w = 2.0 * PI * f;
     let dt_max = (1.0 / (MIN_STEPS_PER_PERIOD as f64 * f)).min(m.dt_bound);
-    let spp = ((1.0 / (f * dt_max)).ceil() as usize).max(MIN_STEPS_PER_PERIOD);
+    // Whole steps per period (the factor keeps 200.000…01 from becoming 201).
+    let spp = ((1.0 / (f * dt_max) * (1.0 - 1e-12)).ceil() as usize).max(MIN_STEPS_PER_PERIOD);
     let dt = 1.0 / (f * spp as f64);
     let n_settle = SETTLE_PERIODS * spp;
     let n_an = ANALYSE_PERIODS * spp;
@@ -587,10 +588,11 @@ fn run_tone(m: &Model, net: &Network, pt: &Point, f: f64) -> Tone {
 }
 
 /// Default analysis frequencies: 8 log-spaced from 0.7·f_res to 200 Hz
-/// (to 2 × 0.7·f_res when f_res is high), f_res = max(Fs_k, Fc, Fb).
+/// (to 2 × 0.7·f_res when f_res is high), f_res = max(Fs_k, Fc, Fb),
+/// inside [`FREQ_RANGE`].
 pub fn default_freqs(net: &Network) -> Vec<f64> {
     let f_res = net.slots.iter().map(|s| Some(s.drv.fs)).chain([net.bx.fc, net.bx.fb]).flatten().fold(0.0, f64::max);
-    let lo = (0.7 * f_res).max(FREQ_RANGE.0);
+    let lo = (0.7 * f_res).clamp(FREQ_RANGE.0, 0.5 * FREQ_RANGE.1);
     geomspace(lo, DEFAULT_F_HI.max(2.0 * lo).min(FREQ_RANGE.1), DEFAULT_N_FREQS)
 }
 
