@@ -228,7 +228,7 @@ impl Variant {
             let mut ud = Complex64::new(lem.ud[i][0], lem.ud[i][1]);
             if nd == 1 {
                 // Extra cavity sources shift the uniform pressure through the
-                // lumped node (one driver; the cabinet check rejects them
+                // lumped node (a single slot; the cabinet check rejects them
                 // with several).
                 let qe: Complex64 = q_extra.iter().sum();
                 if qe != Complex64::new(0.0, 0.0) {

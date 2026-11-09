@@ -242,7 +242,7 @@ fn coupled_rigid_limit_with_two_drivers_and_two_ports_matches_the_lumped_circuit
 #[test]
 fn multi_driver_and_multi_port_designs_build_and_solve() {
     let st = json!({"divisions": 8, "modes": 16, "n_freqs": 8, "f_max": 600, "compare_unbraced": false, "field": false});
-    // Two ports on one driver, front and rear; two passive radiators.
+    // Two ports with a single driver, front and rear; two passive radiators.
     for (name, rear) in [("vented", false), ("vented", true), ("pr", true)] {
         let mut d = if name == "pr" { presets::pr_sub() } else { presets::vented_20l() };
         if name == "pr" {

@@ -51,7 +51,7 @@ def test_every_preset_checks_clean_and_sync_round_trips():
         assert geometry.enclosure_check(p) == [], p["name"]
         assert geometry.enclosure_sync(p) == p, p["name"]
         if len(p["drivers"]) > 1:
-            continue  # an old save cannot hold more than one driver
+            continue  # an old save holds a single slot
         # Without the slot keys (an old save) sync restores them unchanged.
         legacy = {k: v for k, v in p.items() if k not in ("drivers", "wiring")}
         assert geometry.enclosure_sync(legacy) == p, p["name"]
@@ -94,7 +94,7 @@ def test_sync_clamps_every_slot_and_mirrors_slot_0():
     assert s["drivers"][1]["y"] == pytest.approx(-(hy - r))
     assert (s["cabinet"]["driver_x"], s["cabinet"]["driver_y"]) == (s["drivers"][0]["x"], s["drivers"][0]["y"])
     assert s["driver"] == s["drivers"][0]["driver"]
-    # Two slots validate, but the lumped model solves one driver until M2.
+    # Two slots validate, and the lumped model solves both.
     s["box"]["port"]["position"] = "rear"
     assert geometry.enclosure_check(s) == []
     assert len(geometry.lem_solve(s)["drivers"]) == 2  # the lumped model solves every slot

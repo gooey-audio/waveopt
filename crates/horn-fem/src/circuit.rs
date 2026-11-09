@@ -12,7 +12,7 @@ use horn_lem::LemResponse;
 ///
 /// Each slot uses its own source impedance `Ze + Zf + H·Rg`, its polarity
 /// sign and the low-pass transfer H on the drive voltage: the classic
-/// `Bl·e/Ze` drive without them. That is exact for one driver, and for
+/// `Bl·e/Ze` drive without them. That is exact for a single slot, and for
 /// several when they do not share a source (parallel wiring, `rg = 0`),
 /// which the cabinet check asks of the coupled model.
 pub fn coefficients(lem: &LemResponse, index: usize, voltage: f64, ports: usize) -> Result<Coefficients, String> {
@@ -55,7 +55,7 @@ pub fn coefficients(lem: &LemResponse, index: usize, voltage: f64, ports: usize)
 
 /// Basket reaction of slot `k` (N, outward along the baffle normal) from
 /// the lumped network's own coil current and cone velocity:
-/// `−s·Bl·i + (Rms + 1/(jωCms))·u`. With one driver this equals
+/// `−s·Bl·i + (Rms + 1/(jωCms))·u`. For a single slot this equals
 /// `f0 + reaction·Ud` of [`coefficients`]; with several it stays exact
 /// when they share the source (series wiring, `rg`).
 pub fn basket_force(lem: &LemResponse, index: usize, k: usize) -> Result<Complex64, String> {
