@@ -46,8 +46,10 @@ fn legacy_json_becomes_one_slot_with_mirrored_fields() {
 #[test]
 fn presets_are_unchanged_apart_from_the_new_keys() {
     let old = legacy();
+    // Presets added since (the multi-driver ones) come after the legacy four.
     let new = presets::all();
-    assert_eq!(old.len(), new.len());
+    assert!(new.len() >= old.len());
+    assert!(new[old.len()..].iter().all(|p| p.drivers.len() > 1), "new single-driver presets belong in the fixture");
     for (o, n) in old.iter().zip(&new) {
         let mut v = serde_json::to_value(n).unwrap();
         let obj = v.as_object_mut().unwrap();

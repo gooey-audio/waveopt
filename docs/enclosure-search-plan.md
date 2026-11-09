@@ -185,8 +185,11 @@ most 10 unknowns. horn-lem has no linear algebra dependency and must stay small 
   - Diagonals use the existing `interp_z` (Re ∝ f², Im ∝ f).
   - **Off-diagonals use plain complex log-f interpolation**, because mutual terms oscillate like sin(kd)/kd.
   - Reciprocity is averaged, with a note if the asymmetry is over 10 %.
-  - A legacy table with N > 1 takes the self terms from `za.cone`, cone–port from `cone_port`, and sets
-    cone–cone to 0 with a note.
+  - A legacy table with N > 1 takes cone–port from `cone_port` and gives every cone pair (self and
+    cone–cone) `za.cone`, with a note. The studio writes `za.cone` with every cone driven at once, so it is
+    (Zs + (N−1)·Zm)/N for N identical in-phase cones, and this reading is exact for them. (The first
+    version of this plan used `za.cone` as the self term with cone–cone 0, which halves the front load
+    for two cones.)
 - `LemResponse` gains:
   - `drivers: Vec<{spl, excursion_mm, current_a, power_w, ud}>`
   - `drivers_si`
@@ -216,7 +219,10 @@ most 10 unknowns. horn-lem has no linear algebra dependency and must stay small 
   pair behave like a normal one.)
 - LP2: −3.01 dB at fc, −12 dB/oct above.
 - With a 1 mH series inductor the current matches `|e/(Ze+jωL)|`.
-- A matrix table with piston self terms and zero mutuals equals the legacy table.
+- A matrix table with piston self terms and zero mutuals equals the legacy table (N = 1).
+- A legacy table with `za.cone = (Zs + Zm)/2` for two cones equals the matrix with self Zs and mutual Zm.
+- Off-diagonal interpolation, its out-of-range rules and the reciprocity average have known-answer tests off
+  the table grid.
 - Validation errors.
 - pytest: a 2-slot `box solve` returns 2 `drivers`.
 

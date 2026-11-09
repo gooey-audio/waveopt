@@ -205,7 +205,7 @@ fn tabulated_piston_equals_piston_mode() {
             [p.re, p.im]
         })
         .collect();
-    let table = RadiationTable { frequencies: freqs, za: ZaTable { cone: za, port: None, cone_port: None }, h_axis: HTable { cone: h, port: None }, distance_m: r };
+    let table = RadiationTable { frequencies: freqs, za: ZaTable { cone: za, port: None, cone_port: None }, h_axis: HTable { cone: h, port: None }, distance_m: r, matrix: None };
     let got = solve(&d, Load::Tabulated(table)).unwrap();
     for (i, s) in reference.spl.iter().enumerate() {
         assert!((got.spl[i] - s).abs() < 1e-6, "{} vs {s}", got.spl[i]);
@@ -236,28 +236,16 @@ fn vented_fb_too_high_for_port_is_an_error() {
 }
 
 #[test]
-fn only_one_unfiltered_driver_is_solved_until_the_n_driver_network() {
+fn inverting_the_only_driver_flips_the_phase() {
+    let base = solve(&presets::vented_20l(), Load::Lumped).unwrap();
     let mut d = presets::vented_20l();
-    d.cabinet.height = 520.0;
-    d.cabinet.port_y = -200.0;
-    d.drivers[0].y = 100.0;
-    let mut second = d.drivers[0].clone();
-    second.y = -45.0;
-    d.drivers.push(second);
-    d.sync();
-    assert!(d.validate().is_ok(), "{:?}", d.validate());
-    let e = solve(&d, Load::Lumped).unwrap_err();
-    assert!(e.contains("supports one driver"), "{e}");
-
-    let mut d = presets::closed_10l();
-    d.drivers[0].filter = DriverFilter::Lowpass { fc: 300.0, order: 2 };
-    assert!(solve(&d, Load::Lumped).unwrap_err().contains("filters"));
-
-    // Inverting the only driver changes nothing but adds a note.
-    let base = solve(&presets::closed_10l(), Load::Lumped).unwrap();
-    let mut d = presets::closed_10l();
     d.drivers[0].polarity = Polarity::Inverted;
     let r = solve(&d, Load::Lumped).unwrap();
-    assert_eq!(r.spl, base.spl);
-    assert!(r.notes.iter().any(|n| n.contains("polarity")), "{:?}", r.notes);
+    for k in 0..r.freqs.len() {
+        assert!((r.spl[k] - base.spl[k]).abs() < 1e-9);
+        assert!((r.z_mag[k] / base.z_mag[k] - 1.0).abs() < 1e-9);
+        let (a, b) = (r.p_complex[k], base.p_complex[k]);
+        assert!((a[0] + b[0]).hypot(a[1] + b[1]) <= 1e-9 * b[0].hypot(b[1]), "p is negated");
+    }
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
 }
