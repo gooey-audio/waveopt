@@ -60,7 +60,9 @@ for a free-standing part.
 ```bash
 scripts/setup-local.sh            # Julia 1.12.6, Python venv, BEAT Engine (CPU), wasm toolchain, npm deps
 scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765 (/studio)
-# In a Conductor cloud workspace: conductor preview set --port 8765
+# Cloud machine (Conductor workspace): Rust BEM only, no Julia/BEAT; optional branch to try;
+# serves on 0.0.0.0:8765 in the background and shares it at the workspace preview URL
+scripts/cloud-studio.sh [branch]
 ```
 
 Headless use:

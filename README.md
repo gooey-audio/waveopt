@@ -16,6 +16,7 @@ one), halves or quarters with printed seam keys, and an optional flat bottom, pl
 ```bash
 scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolchain, npm
 scripts/studio.sh          # http://127.0.0.1:8765 — pick a modeller, or /studio directly
+scripts/cloud-studio.sh    # cloud workspace: Rust BEM studio on a branch, shared at the preview URL
 ```
 
 The hosted build (Vercel) has a picker at `/` and the studio at `/studio`, behind an admin
