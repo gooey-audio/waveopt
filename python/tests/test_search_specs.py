@@ -640,3 +640,5 @@ def test_point_row_fields(es):
     assert p["screen"] == {"score": 80.0, "target_error_db": 0.8} and p["gd"] == [3.0]
     closed = es.point_row("y", rec | {"origin": "sample"}, d | {"box": {"type": "closed", "vb": 30.0}})
     assert closed["fb"] is None and closed["port_count"] == 0 and "screen" not in closed
+    errored = es.point_row("z", rec | {"origin": "sample"}, d, {"error": "solve failed"})
+    assert "screen" not in errored  # an errored screen record has no score to show

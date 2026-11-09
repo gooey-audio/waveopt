@@ -1066,8 +1066,10 @@ A typical sequence:
    and `nonlinear`. `python -m waveopt_studio solve … --tier lf-quick` prints a score and verdict for both
    scorers.
 3. With reduced budgets (`N_VALID 8`, `N_BEM 2`, `LOCAL_BUDGET 4`),
-   `EBS_OUT=/tmp/ebs-smoke python scripts/search/enclosure_search.py all --spec ebs1 --run-id ebs1-smoke`
-   completes and exports an STL and a build sheet, and `/findings?run=ebs1-smoke` renders in
+   `EBS_OUT=/tmp/ebs-smoke python scripts/search/enclosure_search.py all --spec ebs1` completes and exports an STL
+   and a build sheet. `all` does not publish, so then
+   `EBS_OUT=/tmp/ebs-smoke python scripts/search/enclosure_search.py findings --spec ebs1 --run-id ebs1-smoke`
+   writes the run to `web/public/findings` (do not commit it), and `/findings?run=ebs1-smoke` renders in
    `scripts/studio.sh`.
 4. `waveguide_search.py meta --spec wgs3` shows no diff in the published wgs3 files.
 
