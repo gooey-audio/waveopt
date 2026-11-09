@@ -982,8 +982,9 @@ left a choice open, or the code differed:
 - `python/tests/test_docs_stale.py` (new): the stale-statement check below
 
 **Tests.** `python/tests/test_docs_stale.py` runs
-`grep -rn "one driver\|score: None" docs crates/horn-fem python --exclude=enclosure-search-plan.md` and asserts
-that the only hits are on this allowlist:
+`grep -rnI -e "one driver" -e "score: None" docs crates/horn-fem python --exclude=enclosure-search-plan.md
+--exclude=test_docs_stale.py --exclude-dir=__pycache__ --exclude-dir=.venv` and asserts that the only hits are on
+this allowlist:
 
 - `python/waveopt_studio/vibro_reference.py`: the reference model's own scope ("tie braces and one driver"),
   not a statement about the enclosure solver
@@ -991,12 +992,50 @@ that the only hits are on this allowlist:
   keeps for uploaded models
 
 The test matches each allowed hit by file and text, not by line number. This plan is excluded because its
-[Context](#context) records what existed on 2026-11-08 and quotes the command. Every other hit counts as a
+[Context](#context) records what existed on 2026-11-08 and quotes the command. The test file is excluded because
+it holds the pattern and the allowed texts, so it would match itself (M0 review finding), and so are the
+virtualenv and bytecode folders. Every other hit counts as a
 stale statement. [M3](#m03) already rewrote the uploads paragraph of `docs/enclosure.md` (which said several
 cones are "driven together as one driver") for `radiators[].driver_index`. A new allowlist entry needs a
 one-line reason in the test.
 
 **Out of scope.** Results and learnings from a full `ebs1` run; they come after the run.
+
+**As built.** Where the code differed from the design, or the design left a choice open:
+
+- **The grep (M0 review finding).** The command above, run with `subprocess` from the repository root. It passes
+  each phrase with `-e` instead of the GNU-only `\|` alternation, and `-I` skips binary files. The test file and
+  `__pycache__`/`.venv` are excluded, as the open finding asked.
+- **Allowlist.** The two entries above, plus `python/tests/test_enclosure_jobs.py`, whose
+  `test_upload_cones_on_one_slot_keep_the_driven_together_note` asserts the uploads note's text. Each entry has a
+  one-line reason. A second assertion fails when an entry no longer matches, so the list stays exact.
+- **Other hits.** When this was built the grep found nine more lines. One was stale: a comment in
+  `python/tests/test_enclosure.py` said the lumped model "solves one driver until M2". The other eight were true
+  statements about the single-slot case ("with one driver this reduces to the closed form", in `docs/enclosure.md`,
+  `docs/vibroacoustics.md`, `crates/horn-fem/src/{circuit,response}.rs`, `crates/horn-fem/tests/physics.rs` and
+  `test_enclosure.py`). They were reworded to "a single slot" (or "a single driver") rather than allowlisted, so the
+  allowlist keeps to the cases the plan names. Only comments and docs changed, so the Rust output is the same.
+- **`docs/enclosure-search.md`** follows `docs/waveguide-search.md`: the specs table, storage (run folder and
+  published files), the spec interface, the method stage by stage, the scorer formulas and thresholds in two tables
+  (with a pointer to `docs/enclosure.md` for the edge cases), both proxies with references and "what it leaves out"
+  notes, the budget from the M8 `bench.json`, the ebs1 problem and rejection rules, a short "what the verify run
+  showed", placeholders for results and learnings, limitations, how to run a search and the tests. The budget table
+  shows the measured times next to the [estimate](#budget) above, which this section leaves as it was: 69 h
+  measured against 5–9 h planned.
+- **Verify-run observation.** Besides the baffle step M8 recorded, the M8 smoke screen shows that at 12 V the
+  distortion term saturates often: the median THD maximum is 19–48 % per family, and the distortion subscore is 0
+  for 137 of the 360 screens (all vented). The doc records this as an observation for the owner, with no change to
+  the spec.
+- **`docs/enclosure.md`.** The drivers array, wiring, filters, radiation matrix and nonlinearity sections were
+  already written by M1–M5. This milestone changes the pointer at the top to the new doc, says that the search (not
+  the studio's BEM job) runs the proxy on a BEM load, and replaces "Phase 4 (not built)" with a revised Phase 4: a
+  table of what the search built in cheaper forms (N-driver network, per-cone BEM matrix, the nonlinearity proxy,
+  horn-fem's coupled cavity), and what is still not built (interior modes in the radiation path, with the 1-D
+  transmission line as the next step; the BEAT interior FEM and transducer; measured curves and thermal
+  compression; exterior load on the walls).
+- **`README.md`, `docs/studio.md`, `docs/vibroacoustics.md`.** Links to the new doc; the README's enclosure and
+  findings paragraphs describe several drivers, the scorers and enclosure runs, and its crate table gains
+  `horn-lem` and `horn-fem`.
 
 <a id="budget"></a>
 ## Compute budget for the first `ebs1` run
