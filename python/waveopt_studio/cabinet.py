@@ -2,7 +2,11 @@
 
 The cabinet is a closed solid with the radiators imprinted as 1 mm deep
 recesses; each recess floor is a tagged radiating surface (cones 10+i,
-ports / passive radiators 20+j), the rest is rigid (tag 3). The interior
+ports / passive radiators 20+j), the rest is rigid (tag 3). Every cone
+carries the driver `slot` it belongs to: parametric cabinets have one cone
+per slot (tag 10 + slot), uploads pick it per radiator (`driver_index`).
+The job runner solves each slot's cones and the port group separately, so
+it gets the full radiator coupling matrix (enclosure search M3). The interior
 air is not part of the model: the lumped model (horn-lem) supplies the
 cone and port volume velocities, the BEM supplies the radiation load and
 the transfer to the listening point.
@@ -61,17 +65,22 @@ def _slots(design: dict) -> list[dict]:
 def radiators(design: dict) -> list[dict]:
     """Radiators of a design in cabinet coordinates (mm): role, centre,
     unit outward normal and shape (radius, or width/height for slots).
-    Parametric cabinets get one cone per driver slot, then the ports."""
+    Parametric cabinets get one cone per driver slot, then the ports.
+    Cones carry their driver `slot`."""
     c = design.get("cabinet", {})
     b = design.get("box", {})
     slots = _slots(design)
-    drv = slots[0].get("driver", {})
     if c.get("source") == "upload":
+        from .uploads import radiator_slot
+
         out = []
-        for r in c.get("radiators", []):
+        for i, r in enumerate(c.get("radiators", [])):
             n = np.asarray(r.get("normal", [0, 0, 1]), float)
             n /= max(np.linalg.norm(n), 1e-12)
             rr = {"role": r.get("role", "cone"), "centre": [float(x) for x in r["centre_mm"]], "normal": n.tolist()}
+            if rr["role"] == "cone":
+                rr["slot"] = radiator_slot(r, len(slots), i)
+            drv = slots[rr.get("slot", 0)].get("driver", {})
             if r.get("width_mm") and r.get("height_mm"):
                 rr |= {"width": float(r["width_mm"]), "height": float(r["height_mm"])}
             else:
@@ -81,8 +90,8 @@ def radiators(design: dict) -> list[dict]:
         return out
     depth = float(c["depth"])
     out = [
-        {"role": "cone", "centre": [float(s.get("x", 0.0)), float(s.get("y", 0.0)), 0.0], "normal": [0.0, 0.0, 1.0], "radius": math.sqrt(s["driver"]["sd"] * 100.0 / math.pi)}
-        for s in slots
+        {"role": "cone", "slot": k, "centre": [float(s.get("x", 0.0)), float(s.get("y", 0.0)), 0.0], "normal": [0.0, 0.0, 1.0], "radius": math.sqrt(s["driver"]["sd"] * 100.0 / math.pi)}
+        for k, s in enumerate(slots)
     ]
     kind = b.get("type")
     port = b.get("port", {})
@@ -111,27 +120,37 @@ def radiators(design: dict) -> list[dict]:
 
 
 def _assign_tags(rads: list[dict], parametric: bool) -> None:
-    """Parametric cabinets drive all ports together (one tag); uploads tag
-    each radiator separately."""
+    """Parametric cabinets tag each cone by its driver slot (10 + slot) and
+    drive all ports together (one tag); uploads tag each radiator
+    separately (10 + i, 20 + j)."""
     i = j = 0
     for r in rads:
         if r["role"] == "cone":
-            r["tag"] = TAG_CONE + (0 if parametric else i)
+            r["tag"] = TAG_CONE + (int(r.get("slot", 0)) if parametric else i)
             i += 1
         else:
             r["tag"] = TAG_PORT + (0 if parametric else j)
             j += 1
 
 
+def drive_group(r: dict) -> str:
+    """Name of the radiator group `r` moves with: `cone<slot>` or `port`
+    (the names of horn-lem's radiation matrix)."""
+    return f"cone{int(r.get('slot', 0))}" if r["role"] == "cone" else "port"
+
+
 def _symmetric(rads: list[dict], tol: float = 0.5) -> bool:
-    """Mirror symmetry about x = 0: every radiator on the plane or paired."""
+    """Mirror symmetry about x = 0: every radiator on the plane or paired
+    with a mirror image in the same drive group. A half-model solve moves
+    both halves, so a cone off x = 0 whose mirror belongs to another slot
+    (two drivers side by side) breaks the symmetry."""
     for r in rads:
         x = r["centre"][0]
         if abs(x) <= tol and abs(r["normal"][0]) < 1e-6:
             continue
         mirror = [-x, r["centre"][1], r["centre"][2]]
         if not any(
-            q["role"] == r["role"] and np.allclose(q["centre"], mirror, atol=tol) and abs(q.get("radius", 0) - r.get("radius", 0)) < tol and abs(q["normal"][0] + r["normal"][0]) < 1e-6
+            drive_group(q) == drive_group(r) and np.allclose(q["centre"], mirror, atol=tol) and abs(q.get("radius", 0) - r.get("radius", 0)) < tol and abs(q["normal"][0] + r["normal"][0]) < 1e-6
             for q in rads
         ):
             return False
@@ -212,11 +231,21 @@ def _body(design: dict):
     return _rounded_box(w, h, d, max(float(c.get("edge_radius", 0.0)), 0.1)).translate((0.0, 0.0, -d / 2))
 
 
+def radiators_key(design: dict) -> list[dict]:
+    """`radiators(design)` for cache keys. The slot of every cone is left
+    out when all cones are on slot 0, so single-driver designs keep the
+    keys they had before driver slots were tagged separately."""
+    rads = radiators(design)
+    if all(r.get("slot", 0) == 0 for r in rads):
+        rads = [{k: v for k, v in r.items() if k != "slot"} for r in rads]
+    return rads
+
+
 def _cache_key(design: dict, tier: str) -> str:
     from .geometry import design_hash
 
     c = design["cabinet"]
-    keep = {"cabinet": c, "radiators": radiators(design), "tier": tier, "v": MESH_VERSION}
+    keep = {"cabinet": c, "radiators": radiators_key(design), "tier": tier, "v": MESH_VERSION}
     if c.get("source") == "upload":
         keep["upload"] = c.get("upload")
     return design_hash(keep)
@@ -224,11 +253,15 @@ def _cache_key(design: dict, tier: str) -> str:
 
 def bem_mesh(design: dict, tier: str = "lf-quick") -> dict:
     """Cabinet BEM payload (same shape as `horn-cli wg bem`) plus
-    `radiators: [{tag, name, role, area_m2, centre_m, normal}]`."""
+    `radiators: [{tag, name, role, area_m2, centre_m, normal, count}]`;
+    cones also carry their driver `slot`."""
     rads = radiators(design)
     upload = design["cabinet"].get("source") == "upload"
     if not any(r["role"] == "cone" for r in rads):
         raise ValueError("place the driver cone on the cabinet first")
+    for k in range(len(_slots(design))):
+        if not any(r["role"] == "cone" and r.get("slot", 0) == k for r in rads):
+            raise ValueError(f"drivers.{k} has no cone on the cabinet: give one of the cones `driver_index: {k}`")
     _assign_tags(rads, parametric=not upload)
     edge = TIER_EDGE.get(tier, TIER_EDGE["lf-quick"])
     cache = CACHE_DIR / f"cabinet-{_cache_key(design, tier)}.json"
@@ -288,7 +321,10 @@ def bem_mesh(design: dict, tier: str = "lf-quick") -> dict:
                 continue  # mirrored copy only
             raise RuntimeError(f"radiator {tag_name(tag)} has no faces in the mesh (is it on the surface?)")
         centre = np.mean([r["centre"] for r in group], axis=0) / 1000.0
-        out_rads.append({"tag": int(tag), "name": tag_name(tag), "role": group[0]["role"], "area_m2": area, "centre_m": centre.tolist(), "normal": group[0]["normal"], "count": len(group)})
+        rad = {"tag": int(tag), "name": tag_name(tag), "role": group[0]["role"], "area_m2": area, "centre_m": centre.tolist(), "normal": group[0]["normal"], "count": len(group)}
+        if group[0]["role"] == "cone":
+            rad["slot"] = int(group[0].get("slot", 0))
+        out_rads.append(rad)
     e = np.stack([np.linalg.norm(v[f[:, k]] - v[f[:, (k + 1) % 3]], axis=1) for k in range(3)], axis=1).max(axis=1)
     max_edge_by_tag = {str(int(t)): round(float(e[tags == t].max()), 3) for t in np.unique(tags)}
     payload = {

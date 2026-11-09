@@ -69,33 +69,43 @@ def test_offset_driver_breaks_symmetry():
     assert b["mesh"]["symmetry"] == "off"
 
 
-def test_two_slot_stack_has_two_cone_recesses():
+def two_slots(positions, width=200.0, height=420.0):
     d = preset("Closed 10 L")
-    d["cabinet"]["height"] = 420.0
+    d["cabinet"]["width"], d["cabinet"]["height"] = width, height
     slot = d["drivers"][0]
-    d["drivers"] = [{**slot, "y": 70.0}, {**slot, "y": -70.0}]
+    d["drivers"] = [{**slot, "x": x, "y": y} for x, y in positions]
     d = geometry.enclosure_sync(d)
     assert geometry.enclosure_check(d) == []
+    return d, slot
+
+
+def test_two_slot_stack_has_a_cone_tag_per_slot():
+    d, slot = two_slots([(0.0, 70.0), (0.0, -70.0)])
     rads = cabinet.radiators(d)
-    assert [r["role"] for r in rads] == ["cone", "cone"]
+    assert [(r["role"], r["slot"]) for r in rads] == [("cone", 0), ("cone", 1)]
     assert [r["centre"][1] for r in rads] == [70.0, -70.0]
     b = cabinet.bem_mesh(d, "lf-quick")
     areas, _, _ = _areas(b)
     sd = slot["driver"]["sd"] * 100.0  # mm² per cone
-    # Parametric cabinets keep one cone tag; it covers both recesses.
-    assert areas[10] == pytest.approx(2 * sd, rel=0.03)
-    cone = next(r for r in b["radiators"] if r["role"] == "cone")
-    assert cone["count"] == 2 and cone["area_m2"] * 1e6 == pytest.approx(areas[10])
+    # Each slot is driven on its own: tags 10 and 11, one recess each.
+    assert areas[10] == pytest.approx(sd, rel=0.03) and areas[11] == pytest.approx(sd, rel=0.03)
+    cones = [r for r in b["radiators"] if r["role"] == "cone"]
+    assert [(r["tag"], r["name"], r["slot"], r["count"]) for r in cones] == [(10, "cone", 0, 1), (11, "cone2", 1, 1)]
+    assert [r["centre_m"][1] for r in cones] == pytest.approx([0.07, -0.07])
+    for r in cones:
+        assert r["area_m2"] * 1e6 == pytest.approx(areas[r["tag"]])
+    # Both cones sit on x = 0, so the half model still holds.
     assert b["mesh"]["symmetry"] == "x"
-    # Each recess floor is about one Sd: split the cone faces by height.
-    v = np.asarray(b["mesh"]["vertices"])
-    f = np.asarray(b["mesh"]["triangles"])
-    t = np.asarray(b["mesh"]["tags"])
-    a = 0.5 * np.linalg.norm(np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]]), axis=1) * 2.0
-    yc = v[f].mean(axis=1)[:, 1]
-    for upper in (True, False):
-        sel = (t == 10) & ((yc > 0) == upper)
-        assert a[sel].sum() == pytest.approx(sd, rel=0.03)
+
+
+def test_side_by_side_slots_break_symmetry():
+    d, slot = two_slots([(-80.0, 0.0), (80.0, 0.0)], width=420.0, height=320.0)
+    b = cabinet.bem_mesh(d, "lf-quick")
+    assert b["mesh"]["symmetry"] == "off"
+    areas, _, _ = _areas(b)
+    sd = slot["driver"]["sd"] * 100.0
+    assert areas[10] == pytest.approx(sd, rel=0.03) and areas[11] == pytest.approx(sd, rel=0.03)
+    assert [r["centre_m"][0] for r in b["radiators"] if r["role"] == "cone"] == pytest.approx([-0.08, 0.08])
 
 
 def test_bem_mesh_dispatch_through_geometry():

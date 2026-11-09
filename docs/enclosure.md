@@ -203,25 +203,40 @@ steps are:
 1. Build a rounded box (or load the uploaded body).
 2. Cut a 1 mm deep recess for each radiator. The recess floors are the radiating
    surfaces: cones get tags 10+i, ports and passive radiators get tags 20+j. Everything
-   else is rigid (tag 3). Parametric cabinets drive all their ports through one tag.
-3. Cut on the x = 0 symmetry plane when the radiators are mirror-symmetric.
+   else is rigid (tag 3). Parametric cabinets tag each cone by its driver slot (10 + slot)
+   and drive all their ports through one tag. Every cone in the payload carries its `slot`.
+3. Cut on the x = 0 symmetry plane when the radiators are mirror-symmetric. A half model
+   moves both halves together, so each radiator off the plane needs a mirror image in the
+   same drive group: two drivers side by side (separate slots) turn the symmetry off, a
+   vertical stack on x = 0 keeps it.
 4. Remesh isotropically. Elements stay fine around the radiators (at least 28 per
    circumference) and coarsen to 28 mm (`lf-quick`) or 18 mm (`lf-full`) elsewhere.
 
-The job runs one solve per radiator group at unit velocity:
+The job runs one solve per radiator group at unit velocity, with every other radiator
+rigid. The groups are named as in the radiation matrix below:
 
-- cone: `velocities = {10: 1}`
-- port: `velocities = {20: 1}`
+- `cone0` … `coneN-1`: the cones of each driver slot, e.g. `velocities = {10: 1}`, then
+  `{11: 1}` for a second slot
+- `port`: `velocities = {20: 1}` (all ports or passive radiators together)
 
-Each solve also evaluates an extra point on the cone axis at the listening distance. From
-these solves the job computes:
+So a two-woofer vented box takes three solves. Each solve also evaluates an extra point on
+the axis of slot 0's cone at the listening distance; with several drivers the axis stays on
+cone 0. From these solves the job computes:
 
-- `Za_kl = F_l / (A_k A_l)`, from horn-bem's per-tag forces. By reciprocity Za_cp = Za_pc,
-  so the two estimates are averaged. The BEAT backends give only the self impedance.
+- `Za_kl = F_k / (A_k A_l)` with group l driven: the pressure on group k per unit volume
+  velocity of group l, from horn-bem's per-tag forces. That gives the full N+1 × N+1 matrix.
+  By reciprocity Za_kl = Za_lk; the load records the largest relative difference as
+  `reciprocity_max_rel`.
 - `H_k = p_axis / A_k`, and the same for the H/V orbits (pressure per unit volume velocity).
 
 These are passed to the lumped solve as a radiation load. The real-cabinet response is
-`p = U_d H_cone + U_p H_port`, and the polars and DI use the same superposition on the orbits.
+`p = Σ_k U_k H_cone,k + U_p H_port`, with each slot's own volume velocity
+(`drivers[k].ud` of the lumped response), and the polars and DI use the same superposition
+on the orbits.
+
+BEAT is not supported for enclosures: it returns no per-tag forces, so it cannot give the
+mutual terms. A single-driver design still gets the self impedances from it; a design with
+several slots stops with an error that asks for horn-bem.
 
 The load JSON (`RadiationTable`) has `frequencies`, `distance_m`, the grouped
 `za: {cone, port, cone_port}` and `h_axis: {cone, port}` (values `[re, im]`). For several
@@ -250,11 +265,19 @@ drivers it can instead carry the full radiator matrix:
   a group. Every cone also gets the `h_axis.cone` transfer and the `cone_port` term. Above the
   table the cones fall back to isolated pistons with no coupling. A note says the load is grouped.
 
-The studio's BEM job still writes the grouped table (one solve per radiator group); producing
-the matrix is [M3](enclosure-search-plan.md#m03).
+What the studio's BEM job writes ([M3](enclosure-search-plan.md#m03)):
 
-Tiers: `lf-quick` (24 frequencies, 20 Hz to 2 kHz, 10° orbits) and `lf-full` (48 frequencies,
-20 Hz to 3 kHz).
+- One driver slot: the grouped table, exactly as before driver slots had their own solves
+  (no `matrix`, so single-driver results do not move). `za.cone_port` is the average of the
+  two reciprocal estimates.
+- Several slots: the `matrix` (`cone0` … `coneN-1`, `port`) and, for older readers, the
+  grouped table of all cones moving together: `za.cone = Σ_kl A_k A_l Za_kl / A²`,
+  `h_axis.cone = Σ_k A_k H_k / A` and `za.cone_port` the area-weighted mean of Za_kp and
+  Za_pk, with A = Σ A_k.
+
+Tiers: `lf-quick` (24 frequencies, 20 Hz to 2 kHz, 10° orbits), `lf-full` (48 frequencies,
+20 Hz to 3 kHz) and `lf-screen` (16 frequencies, 20 Hz to 1.5 kHz, on the `lf-quick` mesh)
+for screening in the enclosure search.
 
 Sanity checks you can repeat:
 
@@ -288,7 +311,10 @@ file (up to 50 MB). `meshfix.py`:
 Place the radiators by clicking a suggestion chip (*cone* / *port*), or with *+ Cone* or
 *+ Port* followed by a click on the model. A click only counts if the camera did not move,
 so orbiting stays possible. The measured or estimated volume is stored as
-`cabinet.inner_volume` and sets the net volume. Several cones on one model are driven together as one driver; a note says so.
+`cabinet.inner_volume` and sets the net volume. Each placed cone names its driver slot with
+`driver_index` (default 0, the first slot); every slot needs at least one cone. Cones that
+share a slot move together, and a note says so; cones on different slots get separate solves
+and the full coupling matrix, as on a parametric cabinet.
 
 Uploads are stored under `runs/uploads/<id>/` on the server. A design or link that
 references an upload only works on the server that holds the file.
