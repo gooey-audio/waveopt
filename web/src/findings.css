@@ -912,3 +912,22 @@ table.kv td:first-child {
     flex-direction: column;
   }
 }
+
+/* Enclosure runs (findings_enclosure.ts): subscore bars, points out of a weight. */
+table.data.bars td.bar {
+  width: 45%;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+table.data.bars td.bar span {
+  display: block;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--accent);
+  min-width: 1px;
+}
+
+table.data.bars td:last-child {
+  white-space: nowrap;
+}

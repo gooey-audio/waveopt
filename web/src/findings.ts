@@ -3,8 +3,10 @@
 //  - Library (?view=library): every design any search simulated, with a tiny 3D thumbnail, filters and sorting.
 //  - Run (?run=…): one search's coverage-vs-score trade-off, shortlist with polars and casting checks, and a
 //    one-click hand-off of any design to the waveguide modeller.
-// Data is published by scripts/search/waveguide_search.py (stages `findings`, `meta`) and
-// scripts/search/library.py (library rows and thumbnail sprites) into web/public/findings/.
+// Data is published by scripts/search/waveguide_search.py (stages `findings`, `meta`),
+// scripts/search/enclosure_search.py (stage `findings`) and scripts/search/library.py (library rows and thumbnail
+// sprites) into web/public/findings/. A run's `kind` (missing = waveguide) picks its run page: enclosure runs render
+// in findings_enclosure.ts and open in /studio?mode=enclosure.
 
 import "./findings.css";
 
@@ -12,8 +14,9 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 
-import init, { print_mesh } from "./pkg/horn_wasm.js";
+import init, { cabinet_preview, print_mesh } from "./pkg/horn_wasm.js";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
+import { boxSummary, budgetText, type EncPoint, type EncRun, kindOf, renderEnclosureRun, studioUrl, targetText } from "./findings_enclosure";
 
 type Design = Record<string, any>;
 
@@ -111,7 +114,7 @@ interface SearchMeta {
   dates?: string[];
   constraints: [string, string][];
   limitations: string[];
-  tags?: { mounts?: string[]; shapes?: string[]; fronts?: string[]; drivers?: string[] };
+  tags?: { mounts?: string[]; shapes?: string[]; fronts?: string[]; drivers?: string[]; box_types?: string[] };
   targets?: { h_deg: number; v_deg: number; band_hz: [number, number] };
   budget?: Record<string, any>;
   builds?: Record<string, { title: string; families: string[]; common_knobs: [string, number, number][]; family_knobs: Record<string, [string, number, number][]> }>;
@@ -119,6 +122,7 @@ interface SearchMeta {
 
 interface Run {
   id: string;
+  kind?: string;
   title: string;
   generated: string;
   targets: { h_deg: number; v_deg: number; band_hz: [number, number] };
@@ -134,6 +138,7 @@ interface Run {
 
 interface RunEntry {
   id: string;
+  kind?: string;
   title: string;
   generated: string;
   builds: string[];
@@ -148,13 +153,14 @@ interface RunEntry {
   builds_detail?: Record<string, { title: string; n_points: number; best?: string }>;
   constraints?: [string, string][];
   limitations?: string[];
-  targets?: { h_deg: number; v_deg: number; band_hz: [number, number] };
+  targets?: { h_deg: number; v_deg: number; band_hz: [number, number] } & Record<string, any>;
   budget?: Record<string, any>;
 }
 
 // One row per design in <run>/library.json (columns named in the file).
 interface Library {
   run: string;
+  kind?: string; // missing = waveguide
   title: string;
   columns: string[];
   rows: unknown[][];
@@ -167,6 +173,7 @@ interface Library {
 
 interface LibRow {
   run: string;
+  kind: "waveguide" | "enclosure";
   id: string;
   build: string;
   family: string;
@@ -188,6 +195,20 @@ interface LibRow {
   sheet: number;
   tile: number;
   candidate: number; // rank, 0 = not shortlisted
+  // Enclosure rows (library.py ENCLOSURE_COLUMNS): highest tier reached, target error (dB) and the cabinet.
+  tier?: string;
+  score_pref?: number;
+  err?: number;
+  full_err?: number | null;
+  box_type?: string;
+  n_drivers?: number;
+  port_count?: number;
+  port_d?: number | null;
+  braces?: number;
+  fill?: string;
+  vb?: number;
+  fb?: number | null;
+  f3?: number | null;
 }
 
 const H_COLOR = "#3987e5";
@@ -210,6 +231,9 @@ let runs: RunEntry[] = [];
 let run: Run;
 let state = { run: "", build: "", id: "", families: new Set<string>(), fronts: new Set<string>(), freq: 4000 };
 const pointsCache = new Map<string, Point[]>();
+const encPointsCache = new Map<string, EncPoint[]>();
+// The enclosure run page, when one is shown: delegated clicks on [data-id] go to its select().
+let enc: { select: (id: string) => void } | null = null;
 const libCache = new Map<string, Library>();
 const THUMB_CSS = 48; // px a library thumbnail is shown at (sprites are 2x)
 
@@ -224,11 +248,6 @@ async function points(): Promise<Point[]> {
   const key = `${state.run}/${state.build}`;
   if (!pointsCache.has(key)) pointsCache.set(key, await getJson<Point[]>(`/findings/${state.run}/${run.builds[state.build].points}`));
   return pointsCache.get(key)!;
-}
-
-function studioUrl(d: Design): string {
-  const enc = btoa(unescape(encodeURIComponent(JSON.stringify(d))));
-  return `/studio?mode=waveguide#d=${enc}`;
 }
 
 function syncUrl() {
@@ -253,7 +272,7 @@ function libRows(lib: Library): LibRow[] {
   const rank = new Map<string, number>();
   for (const [b, ids] of Object.entries(lib.candidates ?? {})) ids.forEach((id, i) => rank.set(`${b}/${id}`, i + 1));
   return lib.rows.map((r) => {
-    const o: any = { run: lib.run };
+    const o: any = { run: lib.run, kind: kindOf(lib) };
     for (const c of lib.columns) o[c] = r[ci[c]];
     o.candidate = rank.get(`${o.build}/${o.id}`) ?? 0;
     return o as LibRow;
@@ -331,12 +350,41 @@ async function loadRun(id: string, build?: string | null, sel?: string | null) {
   app.innerHTML = `<p class="fx-status">Loading ${esc(id)}…</p>`;
   run = await getJson<Run>(`/findings/${id}/run.json`);
   state.run = id;
+  enc = null;
+  if (kindOf(run) === "enclosure") {
+    await loadEnclosureRun(run as unknown as EncRun, build, sel);
+    return;
+  }
   const builds = Object.keys(run.builds);
   state.build = build && builds.includes(build) ? build : builds[0];
   state.families = new Set(Object.keys(run.builds[state.build].sampling));
   state.fronts = new Set(Object.keys(run.builds[state.build].front_stats ?? { flange: 1 }));
   state.id = sel ?? run.builds[state.build].candidates[0]?.id ?? "";
   await render();
+}
+
+// An enclosure run: findings_enclosure.ts draws the page; this file supplies the nav, data, thumbnails and viewer.
+async function loadEnclosureRun(r: EncRun, build?: string | null, sel?: string | null) {
+  const lb = await library(r.id);
+  const lrows = new Map((lb ? libRows(lb) : []).map((x) => [`${x.build}/${x.id}`, x]));
+  enc = await renderEnclosureRun(r, {
+    app,
+    nav: navHtml("run"),
+    runPicker: runs.length > 1 ? `<select id="run">${runs.map((x) => `<option value="${esc(x.id)}" ${x.id === r.id ? "selected" : ""}>${esc(x.title)}</option>`).join("")}</select>` : "",
+    thumb: (b, id, px) => thumbHtml(lb, lrows.get(`${b}/${id}`), px),
+    points: async (b) => {
+      const key = `${r.id}/${b}`;
+      if (!encPointsCache.has(key)) encPointsCache.set(key, await getJson<EncPoint[]>(`/findings/${r.id}/${r.builds[b].points}`));
+      return encPointsCache.get(key)!;
+    },
+    view3d: (d) => view3d(d),
+    syncUrl: (b, id) => {
+      state.build = b;
+      state.id = id;
+      syncUrl();
+    },
+    onRunChange: (id) => loadRun(id),
+  }, build, sel);
 }
 
 function frontOf(d: Design): string {
@@ -386,17 +434,19 @@ function chipsHtml(tags?: SearchMeta["tags"]): string {
   for (const sh of tags.shapes ?? []) out.push(`<em>${esc(SHAPE_LABEL[sh] ?? sh)}</em>`);
   for (const f of tags.fronts ?? []) out.push(`<em>${esc(FRONT_LABEL[f] ?? f)}</em>`);
   for (const d of tags.drivers ?? []) out.push(`<em class="t-driver">${esc(d)}</em>`);
+  for (const b of tags.box_types ?? []) out.push(`<em>${esc(b)}</em>`);
   return `<p class="tags">${out.join("")}</p>`;
 }
 
 async function renderSearches() {
   state.run = "";
+  enc = null;
   history.replaceState(null, "", `${location.pathname}?view=searches`);
   const last = (r: RunEntry) => r.dates?.[r.dates.length - 1] ?? r.generated;
   const list = [...runs].sort((a, b) => last(b).localeCompare(last(a)) || runs.indexOf(b) - runs.indexOf(a));
   app.innerHTML = `${navHtml("searches")}
   <section class="fx-head"><div class="fx-title">
-    <p class="eyebrow">Waveguide searches</p>
+    <p class="eyebrow">${runs.some((r) => kindOf(r) === "enclosure") ? "Waveguide and enclosure searches" : "Waveguide searches"}</p>
     <h1>Past searches</h1>
     <p class="lede">Each search records the problem it was given (constraints), what it was allowed to vary, its budget and what limited it. Newest first.</p>
   </div></section>
@@ -415,10 +465,13 @@ function searchCard(r: RunEntry): string {
   const t = r.targets;
   const dates = r.dates?.length ? r.dates.join(" – ") : r.generated;
   const budget = r.budget ?? {};
+  const isEnc = kindOf(r) === "enclosure";
+  const targetRow = isEnc ? `<tr><td>Target</td><td>${esc(targetText(t))}</td></tr>` : t ? `<tr><td>Target</td><td>${t.h_deg}° H × ${t.v_deg}° V over ${t.band_hz[0] / 1000}–${t.band_hz[1] / 1000} kHz</td></tr>` : "";
+  const budgetRow = isEnc ? (budgetText(budget) ? `<tr><td>Budget</td><td>${esc(budgetText(budget))}</td></tr>` : "") : budget.samples_per_family ? `<tr><td>Budget</td><td>${budget.samples_per_family} samples per family (Quick) · ${budget.local_solves_per_run} local-search solves per run · ${budget.candidates ?? "?"} candidates, ≤ ${budget.max_per_family ?? 1} per family${budget.fine_mesh_scale ? ` · finalists re-solved at ${budget.fine_mesh_scale}× mesh` : ""}</td></tr>` : "";
   return `<article class="card run-card">
     <div class="run-head">
       <div>
-        <p class="eyebrow">${esc(r.spec ?? r.id)} · ${esc(dates)} · ${r.n_designs ?? "?"} designs solved</p>
+        <p class="eyebrow">${isEnc ? "Enclosure search · " : ""}${esc(r.spec ?? r.id)} · ${esc(dates)} · ${r.n_designs ?? "?"} designs solved</p>
         <h2><a href="?run=${esc(r.id)}" data-go>${esc(r.title)}</a></h2>
         ${r.question ? `<p class="lede">${esc(r.question)}</p>` : ""}
         ${chipsHtml(r.tags)}
@@ -438,8 +491,8 @@ function searchCard(r: RunEntry): string {
         <h3>Search limits</h3>
         ${r.limitations?.length ? `<ul class="notes">${r.limitations.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : `<p class="hint">Not recorded.</p>`}
         <table class="data kv">
-          ${t ? `<tr><td>Target</td><td>${t.h_deg}° H × ${t.v_deg}° V over ${t.band_hz[0] / 1000}–${t.band_hz[1] / 1000} kHz</td></tr>` : ""}
-          ${budget.samples_per_family ? `<tr><td>Budget</td><td>${budget.samples_per_family} samples per family (Quick) · ${budget.local_solves_per_run} local-search solves per run · ${budget.candidates ?? "?"} candidates, ≤ ${budget.max_per_family ?? 1} per family${budget.fine_mesh_scale ? ` · finalists re-solved at ${budget.fine_mesh_scale}× mesh` : ""}</td></tr>` : ""}
+          ${targetRow}
+          ${budgetRow}
           <tr><td>Solver</td><td>${esc(r.backend ?? "?")} · WaveOpt <code>${esc((r.waveopt_commit ?? "?").slice(0, 7))}</code></td></tr>
           ${Object.entries(r.builds_detail ?? {}).map(([k, b]) => `<tr><td>${esc(k)}</td><td><a href="?run=${esc(r.id)}&build=${esc(k)}" data-go>${esc(b.title)}</a> · ${b.n_points} designs</td></tr>`).join("")}
         </table>
@@ -452,65 +505,79 @@ function searchCard(r: RunEntry): string {
 const lib = {
   q: "",
   run: "",
+  kind: "",
   mount: "",
   shape: "",
   front: "",
+  box: "",
   tier: "",
   sort: "score",
   limit: 240,
 };
+const KIND_LABEL: Record<string, string> = { waveguide: "Waveguides", enclosure: "Enclosures" };
+// Score and error of a library row at its best tier (waveguides: coverage error in octaves; enclosures: target
+// error in dB, so a mixed "least error" sort keeps the kinds apart).
+const libScore = (x: LibRow) => x.full_score ?? x.score;
+const libErr = (x: LibRow) => (x.kind === "enclosure" ? x.full_err ?? x.err ?? NaN : x.full_cov ?? x.cov);
 
 async function renderLibrary() {
   state.run = "";
+  enc = null;
   const q = new URLSearchParams(location.search);
-  for (const k of ["q", "run", "mount", "shape", "front", "tier", "sort"] as const) lib[k] = q.get(k) ?? (k === "sort" ? "score" : "");
+  for (const k of ["q", "run", "kind", "mount", "shape", "front", "box", "tier", "sort"] as const) lib[k] = q.get(k) ?? (k === "sort" ? "score" : "");
   lib.limit = 240;
   app.innerHTML = `${navHtml("library")}<p class="fx-status">Loading the library…</p>`;
   const libs = (await Promise.all(runs.map((r) => library(r.id)))).filter((x): x is Library => !!x);
   const all = libs.flatMap(libRows);
   const byRun = new Map(libs.map((l) => [l.run, l]));
   const opts = (vals: string[], cur: string, label: (v: string) => string) => vals.map((v) => `<option value="${esc(v)}" ${v === cur ? "selected" : ""}>${esc(label(v))}</option>`).join("");
-  const uniq = (k: keyof LibRow) => [...new Set(all.map((x) => String(x[k])))].sort();
+  const kinds = [...new Set(all.map((x) => x.kind))].sort().reverse(); // waveguide first
+  const mixed = kinds.length > 1, hasEnc = kinds.includes("enclosure");
+  const uniq = (k: keyof LibRow, kind: LibRow["kind"] = "waveguide") => [...new Set(all.filter((x) => x.kind === kind).map((x) => String(x[k])))].sort();
+  const wgFilters = kinds.includes("waveguide") ? `
+    <select id="lmount"><option value="">Any mount</option>${opts(uniq("mount"), lib.mount, (v) => MOUNT_LABEL[v] ?? v)}</select>
+    <select id="lshape"><option value="">Any mouth shape</option>${opts(uniq("shape"), lib.shape, (v) => SHAPE_LABEL[v] ?? v)}</select>
+    <select id="lfront"><option value="">Any front</option>${opts(uniq("front"), lib.front, (v) => FRONT_LABEL[v] ?? v)}</select>` : "";
   app.innerHTML = `${navHtml("library")}
   <section class="fx-head"><div class="fx-title">
     <p class="eyebrow">Design library</p>
-    <h1>Every searched waveguide</h1>
-    <p class="lede">${all.length} designs from ${libs.length} searches. Scores are Quick tier unless a Full-tier result exists. Thumbnails are the printable body from the WaveOpt geometry at publish time.</p>
+    <h1>${!hasEnc ? "Every searched waveguide" : mixed ? "Every searched design" : "Every searched enclosure"}</h1>
+    <p class="lede">${all.length} designs from ${libs.length} searches. ${!hasEnc ? "Scores are Quick tier unless a Full-tier result exists. Thumbnails are the printable body from the WaveOpt geometry at publish time." : "Waveguide scores are Quick tier unless a Full-tier result exists; enclosure scores are at the highest tier each design reached (lumped screen, BEM, rescore). Thumbnails are the printable body or the cabinet preview from the WaveOpt geometry at publish time."}</p>
   </div></section>
   <section class="card lib-filters">
     <input type="search" id="lq" placeholder="Filter by id, family or build…" value="${esc(lib.q)}">
     <select id="lrun"><option value="">All searches</option>${opts(libs.map((l) => l.run), lib.run, (v) => byRun.get(v)?.title ?? v)}</select>
-    <select id="lmount"><option value="">Any mount</option>${opts(uniq("mount"), lib.mount, (v) => MOUNT_LABEL[v] ?? v)}</select>
-    <select id="lshape"><option value="">Any mouth shape</option>${opts(uniq("shape"), lib.shape, (v) => SHAPE_LABEL[v] ?? v)}</select>
-    <select id="lfront"><option value="">Any front</option>${opts(uniq("front"), lib.front, (v) => FRONT_LABEL[v] ?? v)}</select>
+    ${mixed ? `<select id="lkind"><option value="">Any kind</option>${opts(kinds, lib.kind, (v) => KIND_LABEL[v] ?? v)}</select>` : ""}${wgFilters}
+    ${hasEnc ? `<select id="lbox"><option value="">Any box</option>${opts(uniq("box_type", "enclosure"), lib.box, (v) => v)}</select>` : ""}
     <select id="ltier"><option value="">All designs</option><option value="full" ${lib.tier === "full" ? "selected" : ""}>Full-tier finalists</option><option value="cand" ${lib.tier === "cand" ? "selected" : ""}>Shortlisted candidates</option></select>
-    <select id="lsort">${opts(["score", "cov", "newest", "size"], lib.sort, (v) => ({ score: "Best score", cov: "Least coverage error", newest: "Newest search", size: "Largest mouth" })[v]!)}</select>
+    <select id="lsort">${opts(["score", "cov", "newest", "size"], lib.sort, (v) => ({ score: "Best score", cov: !hasEnc ? "Least coverage error" : mixed ? "Least coverage or target error" : "Least target error", newest: "Newest search", size: !hasEnc ? "Largest mouth" : mixed ? "Largest front" : "Largest baffle" })[v]!)}</select>
     <span class="dim" id="lcount"></span>
   </section>
   <section class="lib" id="lib"></section>`;
   const bind = (id: string, key: keyof typeof lib) => {
     const el = $<HTMLInputElement>(id);
+    if (!el) return; // a filter of a kind no published run has
     el.addEventListener(el.tagName === "INPUT" ? "input" : "change", () => {
       (lib as any)[key] = el.value;
       lib.limit = 240;
       paint();
     });
   };
-  bind("#lq", "q"); bind("#lrun", "run"); bind("#lmount", "mount"); bind("#lshape", "shape"); bind("#lfront", "front"); bind("#ltier", "tier"); bind("#lsort", "sort");
+  bind("#lq", "q"); bind("#lrun", "run"); bind("#lkind", "kind"); bind("#lmount", "mount"); bind("#lshape", "shape"); bind("#lfront", "front"); bind("#lbox", "box"); bind("#ltier", "tier"); bind("#lsort", "sort");
   const order = new Map(runs.map((r, i) => [r.id, i]));
   const paint = () => {
     const q = new URLSearchParams({ view: "library" });
-    for (const k of ["q", "run", "mount", "shape", "front", "tier"] as const) if (lib[k]) q.set(k, lib[k]);
+    for (const k of ["q", "run", "kind", "mount", "shape", "front", "box", "tier"] as const) if (lib[k]) q.set(k, lib[k]);
     if (lib.sort !== "score") q.set("sort", lib.sort);
     history.replaceState(null, "", `${location.pathname}?${q}`);
     const needle = lib.q.trim().toLowerCase();
-    const rows = all.filter((x) => (!lib.run || x.run === lib.run) && (!lib.mount || x.mount === lib.mount) && (!lib.shape || x.shape === lib.shape)
-      && (!lib.front || x.front === lib.front) && (!lib.tier || (lib.tier === "full" ? x.full_score != null : x.candidate > 0))
+    const rows = all.filter((x) => (!lib.run || x.run === lib.run) && (!lib.kind || x.kind === lib.kind) && (!lib.mount || x.mount === lib.mount) && (!lib.shape || x.shape === lib.shape)
+      && (!lib.front || x.front === lib.front) && (!lib.box || x.box_type === lib.box) && (!lib.tier || (lib.tier === "full" ? x.full_score != null : x.candidate > 0))
       && (!needle || `${x.id} ${x.family} ${byRun.get(x.run)?.families[x.family] ?? ""} ${byRun.get(x.run)?.builds[x.build] ?? ""}`.toLowerCase().includes(needle)));
-    const sc = (x: LibRow) => x.full_score ?? x.score, cv = (x: LibRow) => x.full_cov ?? x.cov;
+    const sc = libScore;
     const cmp: Record<string, (a: LibRow, b: LibRow) => number> = {
       score: (a, b) => sc(b) - sc(a),
-      cov: (a, b) => cv(a) - cv(b),
+      cov: (a, b) => (a.kind === b.kind ? libErr(a) - libErr(b) : a.kind === "waveguide" ? -1 : 1),
       newest: (a, b) => (order.get(b.run)! - order.get(a.run)!) || sc(b) - sc(a),
       size: (a, b) => b.w * b.hgt - a.w * a.hgt,
     };
@@ -529,6 +596,7 @@ async function renderLibrary() {
 }
 
 function libItem(x: LibRow, l: Library): string {
+  if (x.kind === "enclosure") return encLibItem(x, l);
   const full = x.full_score != null;
   const frontTxt = x.front === "lip" ? `rolled lip R${f0(x.front_mm)}` : `flange ${f0(x.front_mm)} mm`;
   return `<a class="lib-item" href="?run=${esc(x.run)}&build=${esc(x.build)}&id=${esc(x.id)}" data-go>
@@ -542,6 +610,23 @@ function libItem(x: LibRow, l: Library): string {
     <span class="li-num"><b>${f3(full ? x.full_cov : x.cov)}</b><small>cov. error, oct</small></span>
     <span class="li-num"><b>${f0(x.h)}° × ${f0(x.v)}°</b><small>mean H × V</small></span>
     <span class="li-num"><b>${f0(x.w)} × ${f0(x.hgt)} × ${f0(x.depth)}</b><small>mouth W × H, depth mm</small></span>
+  </a>`;
+}
+
+function encLibItem(x: LibRow, l: Library): string {
+  const full = x.full_score != null;
+  const box = boxSummary({ box: { type: x.box_type, port: x.box_type === "vented" ? { count: x.port_count, shape: { diameter: x.port_d } } : null }, structure: { braces: Array(x.braces ?? 0).fill(0) } });
+  return `<a class="lib-item" href="?run=${esc(x.run)}&build=${esc(x.build)}&id=${esc(x.id)}" data-go>
+    ${thumbHtml(l, x)}
+    <span class="li-main">
+      <span class="li-name">${esc(l.families[x.family] ?? x.family)}${x.candidate ? ` <em class="accent">#${x.candidate}</em>` : ""}</span>
+      <span class="li-sub">${esc(x.id)} · ${esc(l.run)} · ${esc(l.builds[x.build] ?? x.build)}</span>
+      <span class="li-tags"><em class="t-mount">enclosure</em><em>${esc(box)}</em><em>${x.n_drivers ?? "?"} drivers</em>${x.fill && x.fill !== "none" ? `<em>${esc(x.fill)} fill</em>` : ""}</span>
+    </span>
+    <span class="li-num"><b>${f1(full ? x.full_score : x.score)}</b><small>score, ${esc(full ? "rescore" : x.tier === "lumped" ? "lumped screen" : x.tier ?? "")}</small></span>
+    <span class="li-num"><b>${(full ? x.full_err : x.err)?.toFixed(2) ?? "–"}</b><small>target error, dB</small></span>
+    <span class="li-num"><b>F3 ${f0(x.f3)} · Vb ${f1(x.vb)}</b><small>Hz (lumped) · L</small></span>
+    <span class="li-num"><b>${f0(x.w)} × ${f0(x.hgt)} × ${f0(x.depth)}</b><small>cabinet W × H × D mm</small></span>
   </a>`;
 }
 
@@ -644,6 +729,10 @@ function candCard(c: Candidate): string {
 }
 
 function select(id: string) {
+  if (enc) {
+    enc.select(id);
+    return;
+  }
   state.id = id;
   app.querySelectorAll<HTMLElement>(".cand").forEach((c) => c.setAttribute("aria-pressed", String(c.dataset.id === id)));
   scatter(run.builds[state.build], pointsCache.get(`${state.run}/${state.build}`)!);
@@ -988,6 +1077,10 @@ function referenceCard(): string {
 // ------------------------------------------------------------------ 3D
 let three: { dispose: () => void } | null = null;
 
+// Cabinet preview colours: MDF body, the studio's cone blue and port orange (horn-mesh tags 6 and 7).
+const CAB_RGB: Record<number, number> = { 6: 0x3987e5, 7: 0xd95926 };
+const CAB_BODY = 0xb2a084;
+
 async function view3d(design: Design) {
   three?.dispose();
   three = null;
@@ -995,16 +1088,30 @@ async function view3d(design: Design) {
   if (!host) return;
   wasmReady ??= init();
   await wasmReady;
+  const cabinet = kindOf(design) === "enclosure";
   let m;
   try {
-    m = print_mesh(JSON.stringify(design), 1);
+    m = cabinet ? cabinet_preview(JSON.stringify(design), 1.5) : print_mesh(JSON.stringify(design), 1);
   } catch (e) {
     host.innerHTML = `<p class="fx-status">${esc(e)}</p>`;
     return;
   }
   const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(m.positions), 3));
-  geo.setIndex(new THREE.BufferAttribute(new Uint32Array(m.indices), 1));
+  if (cabinet) {
+    // Flat per-triangle colours by tag: one vertex triple per triangle.
+    const pos = m.positions, idx = m.indices, tags = m.tags;
+    const p = new Float32Array(idx.length * 3), c = new Float32Array(idx.length * 3), col = new THREE.Color();
+    for (let i = 0; i < idx.length; i++) {
+      p.set(pos.subarray(3 * idx[i], 3 * idx[i] + 3), 3 * i);
+      col.setHex(CAB_RGB[tags[Math.floor(i / 3)]] ?? CAB_BODY);
+      c.set([col.r, col.g, col.b], 3 * i);
+    }
+    geo.setAttribute("position", new THREE.BufferAttribute(p, 3));
+    geo.setAttribute("color", new THREE.BufferAttribute(c, 3));
+  } else {
+    geo.setAttribute("position", new THREE.BufferAttribute(new Float32Array(m.positions), 3));
+    geo.setIndex(new THREE.BufferAttribute(new Uint32Array(m.indices), 1));
+  }
   geo.computeVertexNormals();
   geo.computeBoundingBox();
   m.free();
@@ -1032,8 +1139,9 @@ async function view3d(design: Design) {
   camera.position.set(center.x + 0.75 * r, center.y + 0.45 * r, center.z + 1.25 * r);
   controls.target.copy(center);
 
-  // Concrete-ish matte grey; halves are the same casting, told apart by a slight shade.
-  const mk = (color: number, planes: THREE.Plane[]) => new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, clippingPlanes: planes }));
+  // Concrete-ish matte grey; halves are the same casting, told apart by a slight shade. Cabinets use their
+  // per-triangle colours.
+  const mk = (color: number, planes: THREE.Plane[]) => new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: cabinet ? 0xffffff : color, vertexColors: cabinet, roughness: 0.92, metalness: 0, side: THREE.DoubleSide, clippingPlanes: planes }));
   const whole = mk(0xa9a6a0, []);
   const upPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
   const loPlane = new THREE.Plane(new THREE.Vector3(0, -1, 0), 0);
@@ -1053,10 +1161,11 @@ async function view3d(design: Design) {
     loPlane.constant = -gap / 2;
   };
   setView("whole");
-  $("#views").onclick = (e) => {
+  const views = $("#views");
+  if (views) views.onclick = (e) => {
     const b = (e.target as HTMLElement).closest<HTMLButtonElement>("button");
     if (!b) return;
-    $("#views").querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
+    views.querySelectorAll("button").forEach((x) => x.setAttribute("aria-pressed", String(x === b)));
     setView(b.dataset.v!);
   };
   const resize = () => {
