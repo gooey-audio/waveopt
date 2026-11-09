@@ -14,9 +14,11 @@ figures by design in <out>/.cache/structure):
     enclosure_search.py rescore                  RESCORE_TIER for the start and best of every local-search run
     enclosure_search.py select                   Pareto front over OBJECTIVES, N_SELECT candidates
     enclosure_search.py export                   design.json, cabinet STL and build-sheet.md per candidate
-    enclosure_search.py findings                 publishing to /findings arrives with M9
+    enclosure_search.py findings [--run-id ID]   publish the run to the hosted /findings explorer (M9)
 
-`all` runs sample to export. `--dry-run` replaces every BEM solve by the lumped evaluator (for tests and smoke runs;
+`all` runs sample to export; `findings` is run on its own, as it writes into web/public/findings (EBS_FINDINGS
+overrides the folder, e.g. for tests). It publishes whatever stages exist: a run stopped after `screen` or `bem`
+shows its points without a shortlist. `--dry-run` replaces every BEM solve by the lumped evaluator (for tests and smoke runs;
 its results say so in their `tier`). Budgets can be lowered with EBS_N_VALID, EBS_N_BEM, EBS_LOCAL_BUDGET and
 EBS_N_SELECT.
 
@@ -28,6 +30,7 @@ From the repository root, with the studio venv (scripts/setup-local.sh) and rele
 from __future__ import annotations
 
 import argparse
+import copy
 import importlib
 import json
 import math
@@ -55,6 +58,7 @@ from waveopt_studio.rust_bem import RustBem  # noqa: E402
 
 RESULTS = HERE / "results"
 CANDIDATES = HERE / "candidates"
+FINDINGS = Path(os.environ.get("EBS_FINDINGS", common.FINDINGS)).resolve()  # the explorer's published data
 SEED = 20261108
 THREADS = int(os.environ.get("EBS_THREADS", os.cpu_count() or 4))
 BACKEND = "rust"  # horn-bem only: BEAT has no per-tag forces, so it cannot build the coupling matrix
@@ -210,7 +214,33 @@ def score_record(d: dict, lem: dict, structure: dict, polars: metrics.Polars | N
     if curves:
         c = sc["curves"]
         rec["curves"] = {k: c[k] for k in ("freqs", "spl_axis", "target_db", "gd_ms", "gd_threshold_ms") if k in c}
+        rec["curves"]["sweep"] = sweep_curves(d, lem)
     return rec
+
+
+def sweep_curves(d: dict, lem: dict) -> dict:
+    """The horn-lem sweep the explorer draws (M9), on the design's sweep grid: the lumped half-space SPL, the BEM SPL
+    where the radiation load covers it (else None), the lumped group delay, each driver's cone excursion with its
+    Xmax, and the port air velocity of a vented box. Excursion and port velocity are scaled linearly from the sweep
+    voltage to NL_DRIVE_V, the drive of the nonlinearity proxy, whose own points (`nl`) sit at the same drive."""
+    scale = S.NL_DRIVE_V / float((d.get("sim") or {}).get("voltage") or S.DRIVE_V)
+    vented = (d.get("box") or {}).get("type") == "vented"
+    drivers = lem.get("drivers") or [{"excursion_mm": lem.get("excursion_mm")}]
+    dsi = lem.get("drivers_si") or [lem.get("driver_si") or {}]
+
+    def scaled(v):
+        return None if v is None else [None if x is None else x * scale for x in v]
+    nl = lem.get("nonlinear")
+    bem = lem.get("spl_bem")
+    return _r({
+        "freqs": lem["freqs"], "spl": lem["spl"], "spl_bem": bem if bem and any(x is not None for x in bem) else None,
+        "gd_ms": lem.get("group_delay_ms"), "drive_v": S.NL_DRIVE_V,
+        "excursion_mm": [scaled(r.get("excursion_mm")) for r in drivers],
+        "xmax_mm": [float(x.get("xmax") or 0.0) * 1e3 for x in dsi],
+        "port_velocity_ms": scaled(lem.get("port_velocity_ms")) if vented else None,
+        "nl": ({"freqs": nl.get("freqs"), "excursion_mm": nl.get("excursion_mm"), "thd_pct": nl.get("thd_pct"),
+                "port_velocity_ms": nl.get("port_velocity_ms") if vented else None} if nl else None),
+    })
 
 
 def evaluate_lumped(d: dict, curves: bool = False) -> dict:
@@ -247,9 +277,10 @@ def _solver_factory(backend: str):
 SOLVER = common.Solver(HERE / ".cache" / "jobs", _solver_factory)
 
 
-def evaluate_bem(d: dict, tier: str, solver: common.Solver | None = None) -> dict:
+def evaluate_bem(d: dict, tier: str, solver: common.Solver | None = None, polars: bool = False) -> dict:
     """A BEM tier: the cabinet radiation (one horn-bem solve per cone and port group, cached by geometry), then the
     lumped model on that load with the nonlinearity proxy, the BEM orbits and the FEM figure, both scorers.
+    The record's curves gain the job's DI and, with `polars` (the rescore tier), its normalised H/V polars.
     In a dry run the lumped evaluator stands in."""
     if DRY_RUN:
         rec = evaluate_lumped(d, curves=True)
@@ -263,6 +294,9 @@ def evaluate_bem(d: dict, tier: str, solver: common.Solver | None = None) -> dic
     rec["tier"] = tier
     rec["bem"] = {k: a.get(k) for k in ("baffle_step_db", "baffle_step_hz", "f3_bem", "bass_level_4pi_db",
                                         "max_spl_bem_db", "di_1k_db")}
+    rec["curves"]["di"] = _r(a.get("di"), 2)
+    if polars:
+        rec["curves"]["polar"] = _r(a.get("polar"), 2)
     summary = (res.get("mesh_event") or {}).get("summary") or {}
     rec["mesh"] = {"triangles": summary.get("triangles"), "symmetry": summary.get("symmetry")}
     rec["timing_s"] = {"bem": res["elapsed_s"], "cached": res["cached"], "rescore": round(time.perf_counter() - t0, 3)}
@@ -602,7 +636,7 @@ def stage_rescore(build: str, families: list[str] | None = None) -> None:
                 continue
             b = bem["results"].get(sid, {})
             try:
-                rec = evaluate_bem(designs[sid], S.RESCORE_TIER)
+                rec = evaluate_bem(designs[sid], S.RESCORE_TIER, polars=True)
                 row = {"id": sid, "family": fam, "why": why, "screen_tier": {KEY_MIN: b.get(KEY_MIN), KEY_MAX: b.get(KEY_MAX)},
                        "full": rec}
                 log(f"[{build}] {sid} {tier} {rec['score']:5.1f} err {rec['target_error_db']:.2f} dB{_took(rec)}")
@@ -768,6 +802,198 @@ def stage_export(build: str) -> None:
     dump(CANDIDATES / build / "export.json", out)
 
 
+# ---------------------------------------------------------------- findings (hosted explorer data, M9)
+
+POINT_EVERY = 4  # sweep points a points-file curve keeps (every 4th of sim.n = 200: 50 per curve)
+FULL_KEYS = ("tier", "score", "score_pref", "target_error_db", "verdict", "scores", "subscores", "figures", "derived",
+             "bem", "curves", "notes_good", "notes_bad", "mesh")
+
+
+def _r(x, nd: int = 3):
+    """Round floats recursively (non-finite to None) so the published JSON stays small and strict."""
+    if isinstance(x, float):
+        return round(x, nd) if math.isfinite(x) else None
+    if isinstance(x, list):
+        return [_r(v, nd) for v in x]
+    if isinstance(x, dict):
+        return {k: _r(v, nd) for k, v in x.items()}
+    return x
+
+
+def _compact(path: Path, obj) -> None:
+    path.write_text(json.dumps(obj, separators=(",", ":"), allow_nan=False))
+
+
+def search_meta() -> dict:
+    """What the search was asked and allowed to do: the spec's SEARCH (question, constraints, limitations, tags) plus
+    the target, scorer, objectives, knob ranges and budget it ran with. Published as run.json `search` and, through
+    common.index_entry, in index.json."""
+    m = copy.deepcopy(getattr(S, "SEARCH", {}))
+    m["spec"] = S.ID
+    m.setdefault("dates", [time.strftime("%Y-%m-%d")])
+    m["targets"] = copy.deepcopy(S.TARGET)
+    m["scorer"], m["objectives"] = S.SCORER, [list(o) for o in S.OBJECTIVES]
+    m["builds"] = {b: {"title": BUILDS[b]["title"], "families": fams(b),
+                       "common_knobs": [list(k) for k in COMMON_KNOBS + BUILDS[b]["knobs"]],
+                       "family_knobs": {f: [list(k) for k in FAMILIES[f]["knobs"]] for f in fams(b)}}
+                   for b in BUILDS}
+    m.setdefault("budget", {})
+    m["budget"].update({
+        "samples_per_family": N_VALID, "bem_per_family": N_BEM, "local_solves_per_run": LOCAL_BUDGET,
+        "candidates": N_SELECT, "max_per_family": MAX_PER_FAMILY, "screen_tier": "lumped",
+        "bem_tier": S.SCREEN_TIER, "rescore_tier": S.RESCORE_TIER, "nl_drive_v": S.NL_DRIVE_V,
+        "tiers": {k: {"freqs": len(TIERS[k]["freqs"]), "to_hz": round(max(TIERS[k]["freqs"]))}
+                  for k in (S.SCREEN_TIER, S.RESCORE_TIER)}})
+    return m
+
+
+def point_curves(rec: dict, d: dict) -> dict:
+    """`freqs, spl, spl_bem, gd` of a points-file entry, every POINT_EVERY-th sweep point: the record's sweep curves
+    (BEM-tier records), else a lumped solve of the design (screen records keep no curves). A BEM-tier record from
+    before M9 has the scored curve but no sweep: its `spl_axis` (the BEM response) stands in for spl_bem,
+    interpolated in log f onto the sweep and None outside it."""
+    cv = rec.get("curves") or {}
+    sw = cv.get("sweep")
+    if sw is None:
+        lem = geometry.lem_solve(d)
+        sw = {"freqs": lem["freqs"], "spl": lem["spl"], "spl_bem": None, "gd_ms": lem.get("group_delay_ms")}
+        bem_tier = rec.get("tier") not in (None, "lumped") and not str(rec.get("tier")).startswith("dry-run")
+        if bem_tier and len(cv.get("freqs") or []) >= 2 and len(cv.get("spl_axis") or []) == len(cv["freqs"]):
+            lf, lc = np.log(np.asarray(sw["freqs"], float)), np.log(np.asarray(cv["freqs"], float))
+            y = np.interp(lf, lc, np.asarray(cv["spl_axis"], float))
+            sw["spl_bem"] = [float(v) if lc[0] <= x <= lc[-1] else None for x, v in zip(lf, y)]
+    k = slice(None, None, POINT_EVERY)
+    bem = sw.get("spl_bem")
+    return {"freqs": sw["freqs"][k], "spl": sw["spl"][k], "spl_bem": bem[k] if bem else None,
+            "gd": (sw.get("gd_ms") or [])[k]}
+
+
+def point_row(pid: str, rec: dict, d: dict, screen: dict | None = None) -> dict:
+    """One design of <build>-points.json at the highest tier it reached (`screen`: its lumped screen, for BEM-tier
+    rows). `obj` is (KEY_MIN, KEY_MAX), the explorer's scatter axes."""
+    der, b = rec.get("derived") or {}, d.get("box") or {}
+    vented = b.get("type") == "vented"
+    row = {"id": pid, "family": rec["family"], "origin": rec.get("origin", "sample"), "tier": rec["tier"],
+           "obj": [rec[KEY_MIN], rec[KEY_MAX]], "score": rec["score"], "score_pref": rec.get("score_pref"),
+           "err": rec.get("target_error_db"), "f3": der.get("f3"), "f3_bem": (rec.get("bem") or {}).get("f3_bem"),
+           "vb": b.get("vb"), "fb": der.get("fb") if vented else None,
+           "n_drivers": len(d.get("drivers") or []) or 1, "box_type": b.get("type"),
+           "port_count": (b.get("port") or {}).get("count", 1) if vented else 0,
+           "braces": len((d.get("structure") or {}).get("braces") or []),
+           **point_curves(rec, d), "subscores": rec.get("subscores"), "design": d}
+    if screen is not None and "error" not in screen:
+        row["screen"] = {"score": screen.get("score"), "target_error_db": screen.get("target_error_db")}
+    return row
+
+
+def build_summary(build: str, rank: int, sid: str, d: dict, rec: dict, tier: str) -> dict:
+    """The candidate's build sheet for the explorer: the cut list and LP2 starting values (the same functions as
+    `export`), the exported folder if `export` ran, and the build-sheet markdown (the exported file, else built
+    now)."""
+    folder = CANDIDATES / build / f"{rank}-{sid}"
+    sheet = folder / "build-sheet.md"
+    lowpass = []
+    for k, s in enumerate(d["drivers"]):
+        f = s["filter"]
+        if f["kind"] == "lowpass" and f.get("order") == 2:
+            l_h, c_f = lp2_values(s["driver"]["re"], f["fc"])
+            lowpass.append({"slot": k + 1, "fc": f["fc"], "l_mh": l_h * 1e3, "c_uf": c_f * 1e6})
+    return {"folder": str(folder.relative_to(HERE)) if folder.exists() else None,
+            "files": sorted(x.name for x in folder.iterdir()) if folder.exists() else [],
+            "markdown": sheet.read_text() if sheet.exists() else build_sheet(sid, rank, d, rec, tier),
+            "cut_list": [list(x) for x in cut_list(d)], "lowpass": lowpass}
+
+
+def findings_build(build: str) -> tuple[dict, list[dict]] | None:
+    """run.json `builds[build]` and the points of one build, from whatever stages exist (None before `screen`)."""
+    screen = load(rpath(build, "screen.json"))
+    if screen is None:
+        return None
+    bem = load(rpath(build, "bem.json"), {"results": {}, "tier": tier_name(S.SCREEN_TIER)})
+    fin_data = load(rpath(build, "finalists.json"), {"finalists": [], "tier": tier_name(S.RESCORE_TIER)})
+    sel = load(rpath(build, "selection.json"))
+    lsearch = load(rpath(build, "localsearch.json"), {"families": {}})["families"]
+    sdata = load(rpath(build, "samples.json"), {"families": {}})
+    designs = all_designs(build)
+    fin = {f["id"]: f for f in fin_data["finalists"] if "error" not in f}
+    points = []
+    for pid, r in screen["results"].items():
+        if "error" in r or pid not in designs or (pid in bem["results"] and "error" not in bem["results"][pid]):
+            continue
+        points.append(point_row(pid, r, designs[pid]))
+    for pid, r in bem["results"].items():
+        if "error" not in r and pid in designs:
+            points.append(point_row(pid, r, designs[pid], screen["results"].get(pid)))
+    sel_rows = {x["id"]: x for x in (sel or {}).get("finalists", [])}
+    cands = []
+    for x in (sel or {}).get("selected", []):
+        f, d = fin[x["id"]], designs[x["id"]]
+        full = f["full"]
+        sc, bm = screen["results"].get(x["id"]), bem["results"].get(x["id"])
+        cands.append({
+            **x, "obj": [full[KEY_MIN], full[KEY_MAX]], "why": f["why"], "design": d,
+            "screen": ({"score": sc["score"], "target_error_db": sc["target_error_db"]}
+                       if sc and "error" not in sc else None),
+            "bem": ({"tier": bm["tier"], "score": bm["score"], "target_error_db": bm["target_error_db"]}
+                    if bm and "error" not in bm else None),
+            "full": {k: full[k] for k in FULL_KEYS if k in full}, "structure": full.get("structure"),
+            "nonlinear": full.get("nonlinear"),
+            "export": build_summary(build, x["rank"], x["id"], d, full, fin_data["tier"])})
+    finalists = [{"id": f["id"], "family": f["family"], "why": f["why"], "pareto": sel_rows.get(f["id"], {}).get("pareto"),
+                  "utility": sel_rows.get(f["id"], {}).get("utility"), "obj": [f["full"][KEY_MIN], f["full"][KEY_MAX]],
+                  "full": {k: f["full"].get(k) for k in ("score", "score_pref", "target_error_db", "verdict")}}
+                 for f in fin.values()]
+    out = {
+        "title": BUILDS[build]["title"], "assumptions": BUILDS[build].get("assumptions", []),
+        "rule": sel["rule"] if sel else "No shortlist yet: the run stopped before `select`.",
+        "tiers": {"screen": screen.get("tier", "lumped"), "bem": bem.get("tier"), "rescore": fin_data.get("tier")},
+        "candidates": cands, "finalists": finalists, "points": f"{build}-points.json", "n_points": len(points),
+        "localsearch": {fam: [{k: r.get(k) for k in ("start", "kind", "best", "start_objective", "best_objective",
+                                                      "solves", "rejected")} for r in runs]
+                        for fam, runs in lsearch.items()},
+        "sampling": {fam: {"drawn": f["n_drawn"], "valid": f["n_valid"], "rejections": f["rejections_by_reason"]}
+                     for fam, f in sdata["families"].items() if fam in fams(build)},
+        "provenance": screen.get("provenance"),
+    }
+    return out, points
+
+
+def stage_findings(run_id: str, title: str | None = None, notes: list[str] | None = None) -> None:
+    """Publish the run for the hosted explorer (`kind: "enclosure"`): <FINDINGS>/<run_id>/run.json, one points file
+    per build, the run's index.json entry and its library rows and cabinet thumbnails. Every solved design is
+    included, so any point opens in /studio?mode=enclosure."""
+    import library
+
+    out = FINDINGS / run_id
+    out.mkdir(parents=True, exist_ok=True)
+    run = {"id": run_id, "kind": "enclosure", "title": title or S.TITLE, "generated": time.strftime("%Y-%m-%d"),
+           "spec": S.ID, "scorer": S.SCORER, "target": copy.deepcopy(S.TARGET),
+           "objectives": [list(o) for o in S.OBJECTIVES], "trade": TRADE, "drive_v": S.DRIVE_V,
+           "nl_drive_v": S.NL_DRIVE_V,
+           "weights": {"flat": dict(enclosure_score.FLAT_WEIGHTS), "preference": dict(enclosure_score.PREF_WEIGHTS)},
+           "families": {k: {"name": v["name"], "blurb": v["blurb"]} for k, v in FAMILIES.items()},
+           "builds": {}, "notes": list(notes or []), "search": search_meta()}
+    for build in BUILDS:
+        res = findings_build(build)
+        if res is None:
+            continue
+        b, points = res
+        prov = b.pop("provenance")
+        run.setdefault("provenance", prov)
+        _compact(out / b["points"], _r(points))
+        run["builds"][build] = _r(b)
+    if not run["builds"]:
+        sys.exit("nothing to publish: run `sample` and `screen` first")
+    if any(str(t).startswith("dry-run") for b in run["builds"].values() for t in b["tiers"].values()):
+        run["notes"].insert(0, "Dry run: the lumped evaluator stood in for every BEM solve, so no score here is a "
+                               "BEM result.")
+    _compact(out / "run.json", run)
+    common.publish_index(run, FINDINGS)
+    library.build_library(run_id, findings=FINDINGS)
+    log(f"wrote {out} (" + ", ".join(f"{k}: {v['n_points']} points, {len(v['candidates'])} candidates"
+                                    for k, v in run["builds"].items()) + ")")
+
+
 # ---------------------------------------------------------------- main
 
 STAGES = ["sample", "screen", "bem", "localsearch", "rescore", "select", "export"]
@@ -786,16 +1012,20 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument("--limit", type=int, help="bem: at most this many new BEM solves")
     ap.add_argument("--bench-tiers", nargs="*", choices=sorted(TIERS), help="bench: BEM tiers to time "
                     "(default SCREEN_TIER and RESCORE_TIER)")
+    ap.add_argument("--run-id", default=os.environ.get("EBS_RUN_ID", S.ID), help="findings: run folder name")
+    ap.add_argument("--title", default=None, help="findings: run title (default the spec's TITLE)")
+    ap.add_argument("--note", action="append", default=[], help="findings: note shown above the run (repeatable)")
     a = ap.parse_args(argv)
     if a.spec != SPEC_NAME:
         sys.exit("--spec is read before the arguments; pass it on the command line or as EBS_SPEC")
     DRY_RUN = a.dry_run
     stages = [s for st in a.stages for s in (STAGES if st == "all" else [st])]
-    if "findings" in stages:
-        sys.exit("publishing enclosure runs to /findings arrives with M9 (docs/enclosure-search-plan.md#m09)")
-    if not DRY_RUN:
+    if not DRY_RUN and any(st != "findings" for st in stages):
         check_pin()
     for st in stages:
+        if st == "findings":
+            stage_findings(a.run_id, a.title, a.note)
+            continue
         for b in a.build:
             fam = [f for f in (a.family or fams(b)) if f in fams(b)]
             if st == "bench":

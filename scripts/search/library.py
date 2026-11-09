@@ -4,11 +4,16 @@
 Works from the published findings only (web/public/findings/<run>/run.json and its points files), so it covers every
 run, including ones whose raw results live elsewhere. For each run it writes
 
-    <run>/library.json          one row per design (run, build, family, shape, front, mount, scores, size, thumbnail)
+    <run>/library.json          one row per design, columns per run kind (COLUMNS_BY_KIND): for waveguides run, build,
+                                family, shape, front, mount, scores, size; for enclosures box type, drivers, ports,
+                                braces, Vb, Fb, F3, scores, size; and the thumbnail tile
     <run>/thumbs/<build>-N.webp  sprite sheets of THUMB px tiles, COLS x COLS per sheet
 
-Thumbnails are the printable body from the *current* WaveOpt geometry (horn-cli `wg print`, preview tier), seen from
-the front-right, flat-shaded. Renders are cached by design hash under runs/.thumbcache.
+Thumbnails come from the *current* WaveOpt geometry, seen from the front-right and flat-shaded: the printable body
+of a waveguide (horn-cli `wg print`, preview tier) or the cabinet preview of an enclosure (horn-cli `box preview`,
+geometry.cabinet_preview), whose cones and ports keep the studio's colours. Renders are cached by design hash under
+runs/.thumbcache. A run's kind is its run.json `kind` (missing = waveguide); library.json carries `kind` only when it
+is not a waveguide, as index.json does.
 
     python/.venv/bin/python scripts/search/library.py [--run wgs2 wgs3] [--force]
 """
@@ -40,6 +45,40 @@ LIGHT = np.array([-0.35, 0.75, 0.6])
 BASE_RGB = np.array([176, 172, 165], float)  # concrete grey
 COLUMNS = ["id", "build", "family", "origin", "score", "cov", "h", "v", "full_score", "full_cov", "shape", "front",
            "front_mm", "mount", "w", "hgt", "depth", "organic", "sheet", "tile"]
+# Enclosure rows: `tier` is the highest tier the design reached (lumped screen or the BEM tier), `err` its target
+# error (dB), `full_*` the rescore tier of a finalist; w, hgt, depth are the outer cabinet size (mm).
+ENCLOSURE_COLUMNS = ["id", "build", "family", "origin", "tier", "score", "score_pref", "err", "full_score", "full_err",
+                     "box_type", "n_drivers", "port_count", "port_d", "braces", "fill", "vb", "fb", "f3", "w", "hgt",
+                     "depth", "sheet", "tile"]
+COLUMNS_BY_KIND = {"waveguide": COLUMNS, "enclosure": ENCLOSURE_COLUMNS}
+# Per-triangle colours by mesh tag (horn-mesh TAG_CONE 6, TAG_PORT 7: the studio's cone blue and port orange) and the
+# body colour of each kind (concrete grey castings, MDF cabinets).
+BODY_RGB = {"waveguide": BASE_RGB, "enclosure": np.array([178, 160, 132], float)}
+TAG_RGB = {"waveguide": {}, "enclosure": {6: np.array([57, 135, 229], float), 7: np.array([217, 89, 38], float)}}
+THUMB_NOTE = {"waveguide": "printable body from the WaveOpt geometry at library build time (see waveopt_commit)",
+              "enclosure": "cabinet preview from the WaveOpt geometry at library build time (see waveopt_commit)"}
+
+
+def kind_of(x: dict) -> str:
+    """"enclosure" for an enclosure design or run, else "waveguide" (every run published before the enclosure search)."""
+    return "enclosure" if x.get("kind") == "enclosure" else "waveguide"
+
+
+def print_mesh(design: dict) -> dict:
+    """A waveguide's printable body (preview tier)."""
+    from waveopt_studio import geometry
+
+    return geometry.print_body(design, "preview")["mesh"]
+
+
+def cabinet_mesh(design: dict) -> dict:
+    """An enclosure's cabinet preview (rounded box with cone and port disks)."""
+    from waveopt_studio import geometry
+
+    return geometry.cabinet_preview(design)["mesh"]
+
+
+MESH_BY_KIND = {"waveguide": print_mesh, "enclosure": cabinet_mesh}
 
 
 def _unit(v):
@@ -47,15 +86,24 @@ def _unit(v):
     return v / np.linalg.norm(v)
 
 
-def render(design: dict, size: int = THUMB) -> bytes:
-    """Flat-shaded PNG (RGBA, transparent background) of the design's printable body."""
+def render(design: dict, size: int = THUMB, mesh_of=None) -> bytes:
+    """Flat-shaded PNG (RGBA, transparent background) of a design. `mesh_of(design)` returns the mesh to draw
+    (`{vertices, triangles}` in mm, optional per-triangle `tags`, +z towards the listener); by default the
+    printable body of a waveguide or the cabinet preview of an enclosure (MESH_BY_KIND)."""
     from PIL import Image, ImageDraw
 
-    from waveopt_studio import geometry
-
-    mesh = geometry.print_body(design, "preview")["mesh"]
+    kind = kind_of(design)
+    mesh = (mesh_of or MESH_BY_KIND[kind])(design)
     v = np.asarray(mesh["vertices"], float)
     t = np.asarray(mesh["triangles"], np.int64)
+    base = np.repeat(BODY_RGB[kind][None, :], len(t), axis=0)
+    decal = np.zeros(len(t), bool)  # tagged triangles; the disks among them are drawn after the body
+    tags = mesh.get("tags")
+    if tags is not None and len(tags) == len(t):
+        tags = np.asarray(tags)
+        for tag, rgb in TAG_RGB[kind].items():
+            base[tags == tag] = rgb
+            decal |= tags == tag
     c = _unit(VIEW)
     right = _unit(np.cross([0.0, 1.0, 0.0], c))
     up = np.cross(c, right)
@@ -65,7 +113,15 @@ def render(design: dict, size: int = THUMB) -> bytes:
     keep = ln > 1e-12
     n[keep] /= ln[keep, None]
     facing = keep & (n @ c > 0)  # closed solid: back faces are hidden
-    t, n = t[facing], n[facing]
+    disk = np.abs(n[:, 2]) > 0.99  # the cone and port disks lie on the baffle or the rear panel; port tubes do not
+    if kind == "enclosure":
+        # Only the outer shell: the preview also carries the inner walls and the port tubes (for section views),
+        # whose triangles a painter's sort can draw over the large outer ones. On the convex box an outer face
+        # looks away from the centre and a cavity face towards it.
+        mid = 0.5 * (v.min(axis=0) + v.max(axis=0))
+        facing &= (np.einsum("ij,ij->i", n, (a + b + d) / 3.0 - mid) > 0) & ~(decal & ~disk)
+    decal &= disk
+    t, n, base, decal = t[facing], n[facing], base[facing], decal[facing]
     px, py, depth = v @ right, v @ up, v @ c
     lo, hi = np.array([px.min(), py.min()]), np.array([px.max(), py.max()])
     span = max(hi - lo) * 1.08
@@ -76,8 +132,11 @@ def render(design: dict, size: int = THUMB) -> bytes:
     sy = full - ((py - lo[1]) * scale + off[1])
     lam = np.clip(n @ _unit(LIGHT), 0, 1)
     shade = 0.22 + 0.72 * lam + 0.12 * np.clip(n @ c, 0, 1)
-    rgb = np.clip(BASE_RGB[None, :] * shade[:, None], 0, 255).astype(int)
-    order = np.argsort(depth[t].mean(axis=1))  # far to near
+    rgb = np.clip(base * shade[:, None], 0, 255).astype(int)
+    # Far to near; the disks on a face last (they sit a fraction of a mm proud of it, closer than any depth sort
+    # can tell apart from the large body triangles around them).
+    far = depth[t].mean(axis=1)
+    order = np.lexsort((far, decal)) if decal.any() else np.argsort(far)
     img = Image.new("RGBA", (full, full), (0, 0, 0, 0))
     draw = ImageDraw.Draw(img)
     for i in order:
@@ -137,9 +196,44 @@ def _r(x, nd=3):
     return None if x is None else round(float(x), nd)
 
 
-def build_library(run_id: str, workers: int = 3) -> dict:
-    out = FINDINGS / run_id
+def _waveguide_row(build: str, p: dict, f: dict | None) -> list:
+    """COLUMNS up to `tile` for a waveguide point (`f`: its Full-tier finalist record, if any)."""
+    d = p["design"]
+    front, front_mm = _front(d)
+    return [
+        p["id"], build, p["family"], p.get("origin", "sample"), _r(p["score"], 1), _r(p["cov"]),
+        _r(p["geo"][0], 0), _r(p["geo"][1], 0), _r(f["score"], 1) if f else None,
+        _r(f["coverage"]["error_oct"]) if f else None, d["rim"]["shape"], front, _r(front_mm, 1),
+        d["mount"]["mode"], _r(d["rim"]["width"], 1), _r(d["rim"]["height"], 1), _r(d["depth"], 1),
+        bool((d.get("organic") or {}).get("enabled")),
+    ]
+
+
+def _enclosure_row(build: str, p: dict, f: dict | None) -> list:
+    """ENCLOSURE_COLUMNS up to `tile` for an enclosure point (`f`: its rescore-tier finalist record, if any)."""
+    d = p["design"]
+    b, c = d.get("box") or {}, d.get("cabinet") or {}
+    vented = b.get("type") == "vented"
+    port = (b.get("port") or {}) if vented else {}
+    return [
+        p["id"], build, p["family"], p.get("origin", "sample"), p.get("tier"), _r(p["score"], 1),
+        _r(p.get("score_pref"), 1), _r(p.get("err"), 2), _r(f["score"], 1) if f else None,
+        _r(f["target_error_db"], 2) if f else None, b.get("type"), p.get("n_drivers", len(d.get("drivers") or [])),
+        port.get("count", 0) if vented else 0, _r((port.get("shape") or {}).get("diameter"), 0),
+        p.get("braces", len((d.get("structure") or {}).get("braces") or [])), b.get("fill"), _r(b.get("vb"), 1),
+        _r(p.get("fb"), 1), _r(p.get("f3"), 1), _r(c.get("width"), 0), _r(c.get("height"), 0), _r(c.get("depth"), 0),
+    ]
+
+
+ROW_BY_KIND = {"waveguide": _waveguide_row, "enclosure": _enclosure_row}
+
+
+def build_library(run_id: str, workers: int = 3, findings: Path | None = None) -> dict:
+    """Write <findings>/<run_id>/library.json and its thumbnail sheets (findings: default web/public/findings)."""
+    out = (findings or FINDINGS) / run_id
     run = json.loads((out / "run.json").read_text())
+    kind = kind_of(run)
+    row_of = ROW_BY_KIND[kind]
     (out / "thumbs").mkdir(exist_ok=True)
     for old in (out / "thumbs").glob("*.webp"):
         old.unlink()
@@ -157,26 +251,17 @@ def build_library(run_id: str, workers: int = 3) -> dict:
         names = _sheets(pngs, out, build)
         sheets[build] = names
         for i, p in enumerate(pts):
-            d = p["design"]
-            f = full.get(p["id"])
-            front, front_mm = _front(d)
-            rows.append([
-                p["id"], build, p["family"], p.get("origin", "sample"), _r(p["score"], 1), _r(p["cov"]),
-                _r(p["geo"][0], 0), _r(p["geo"][1], 0), _r(f["score"], 1) if f else None,
-                _r(f["coverage"]["error_oct"]) if f else None, d["rim"]["shape"], front, _r(front_mm, 1),
-                d["mount"]["mode"], _r(d["rim"]["width"], 1), _r(d["rim"]["height"], 1), _r(d["depth"], 1),
-                bool((d.get("organic") or {}).get("enabled")), i // (COLS * COLS) if pngs[i] else -1,
-                i % (COLS * COLS),
-            ])
+            rows.append(row_of(build, p, full.get(p["id"])) + [i // (COLS * COLS) if pngs[i] else -1, i % (COLS * COLS)])
         print(f"{run_id}/{build}: {len(pts)} designs, {len(names)} sheets, "
               f"{sum(1 for x in pngs if x is None)} without thumbnail", flush=True)
-    lib = {"run": run_id, "title": run["title"], "columns": COLUMNS, "rows": rows,
+    lib = {"run": run_id, "title": run["title"], "columns": COLUMNS_BY_KIND[kind], "rows": rows,
            "families": {k: v["name"] for k, v in run["families"].items()},
            "builds": {k: b["title"] for k, b in run["builds"].items()},
            "candidates": {k: [c["id"] for c in b.get("candidates", [])] for k, b in run["builds"].items()},
-           "thumb": {"size": THUMB, "cols": COLS, "sheets": sheets,
-                     "note": "printable body from the WaveOpt geometry at library build time (see waveopt_commit)"},
+           "thumb": {"size": THUMB, "cols": COLS, "sheets": sheets, "note": THUMB_NOTE[kind]},
            "waveopt_commit": _head(), "failures": failures}
+    if kind != "waveguide":
+        lib = {**lib, "kind": kind}
     (out / "library.json").write_text(json.dumps(lib, separators=(",", ":")))
     return lib
 

@@ -458,3 +458,185 @@ def test_ends_for_picks_both_ends_of_the_family(es):
     picks = es.ends_for(dom)
     assert [i for i, _ in picks] == ["X", "W"] and "runner-up" in picks[1][1]
     assert [i for i, _ in es.ends_for([("solo", _ends_row(1.0, 70.0))])] == ["solo"]  # one start, not two
+
+
+# ---------------------------------------------------------------- findings and explorer for enclosure runs (M9)
+
+def _two_woofer_preset():
+    from waveopt_studio import geometry
+
+    return next(p for p in geometry.enclosure_presets() if len(p.get("drivers") or []) == 2)
+
+
+@needs_release
+def test_cabinet_preview_and_library_thumbnail_of_the_two_woofer_preset():
+    from PIL import Image
+
+    import library
+    from waveopt_studio import geometry
+
+    d = _two_woofer_preset()
+    prev = geometry.cabinet_preview(d)
+    m = prev["mesh"]
+    v = np.asarray(m["vertices"])
+    assert prev["units"] == "mm" and len(m["tags"]) == len(m["triangles"])
+    assert {6, 7} <= set(m["tags"])  # cones and ports
+    c = d["cabinet"]
+    assert np.allclose(v.max(axis=0)[:2], [c["width"] / 2, c["height"] / 2])
+    assert v[:, 2].min() == pytest.approx(-c["depth"]) and v[:, 2].max() < 1.0  # baffle at z = 0, facing +z
+    assert len([r for r in prev["radiators"] if r["role"] == "cone"]) == 2
+    with pytest.raises(geometry.GeometryError):
+        geometry.cabinet_preview(wgs3.build_design("fs", "EOP", mid_values(wgs3, "fs", "EOP")))
+
+    im = Image.open(io.BytesIO(library.render(d, 64))).convert("RGBA")
+    assert im.size == (64, 64) and im.getchannel("A").getpixel((0, 0)) == 0
+    px = np.asarray(im)
+    opaque = px[..., 3] == 255
+    assert 0.1 < opaque.mean() < 0.9
+    # The cones keep the studio's blue on the MDF body: blue-dominant opaque pixels exist.
+    blue = opaque & (px[..., 2].astype(int) > px[..., 0].astype(int) + 60)
+    assert blue.sum() > 10
+    # A mesh getter replaces the default mesh: a single front-facing triangle (drawn as a waveguide body; the
+    # enclosure renderer keeps only the outer shell of a closed box).
+    tri = {"vertices": [[0, 0, 0], [100, 0, 0], [0, 100, 0]], "triangles": [[0, 1, 2]]}
+    one = np.asarray(Image.open(io.BytesIO(library.render({}, 32, mesh_of=lambda _d: tri))))
+    assert 0 < (one[..., 3] > 0).mean() < 0.7
+
+
+def test_waveguide_library_rows_are_unchanged(tmp_path):
+    """library.py takes its columns from the run kind; a waveguide run keeps the published columns and rows."""
+    import json
+
+    import library
+
+    src = SEARCH.parents[1] / "web" / "public" / "findings" / "wgs3"
+    run = json.loads((src / "run.json").read_text())
+    pts = json.loads((src / "fs-points.json").read_text())
+    lib = json.loads((src / "library.json").read_text())
+    rows = {r[0]: r for r in lib["rows"]}
+    full = {f["id"]: f["full"] for f in run["builds"]["fs"]["finalists"]}
+    picks = [p for p in pts if p["id"] in full][:2] + [p for p in pts if p["id"] not in full][:2]
+    for p in picks:
+        assert library._waveguide_row("fs", p, full.get(p["id"])) == rows[p["id"]][:-2]
+    assert library.kind_of(run) == "waveguide" and library.COLUMNS_BY_KIND["waveguide"] == lib["columns"]
+    assert "kind" not in lib
+
+
+@needs_release
+def test_ebs1_findings_publish_a_dry_run(tmp_path):
+    import json
+
+    pub = tmp_path / "findings"
+    _ebs(tmp_path / "run", "all", "--dry-run")
+    out = _ebs(tmp_path / "run", "findings", "--dry-run", "--run-id", "ebs1-test", "--note", "test note",
+               EBS_FINDINGS=str(pub))
+    assert "ebs1-test" in out
+    run = json.loads((pub / "ebs1-test" / "run.json").read_text())
+    assert run["kind"] == "enclosure" and run["spec"] == "ebs1" and run["scorer"] == "flat"
+    assert run["objectives"] == [["target_error_db", "min"], ["score", "max"]]
+    assert run["target"]["band_hz"] == [30.0, 1500.0] and run["weights"]["flat"]["target_error"] == 30
+    assert run["notes"][0].startswith("Dry run") and run["notes"][1] == "test note"
+    assert run["search"]["budget"]["samples_per_family"] == 3 and run["search"]["targets"]["f3_hz"] == 38.0
+    b = run["builds"]["w2"]
+    assert b["tiers"] == {"screen": "lumped", "bem": "dry-run(lf-screen)", "rescore": "dry-run(lf-full)"}
+    assert set(b["sampling"]) == {"V2P", "V25", "C2"} and set(b["localsearch"]) == {"V2P", "V25", "C2"}
+    # Candidates: the plan's run.json shape, ranked, with the build sheet of the exported folder.
+    sel = json.loads((tmp_path / "run" / "results" / "w2" / "selection.json").read_text())["selected"]
+    assert [c["id"] for c in b["candidates"]] == [x["id"] for x in sel]
+    for c in b["candidates"]:
+        assert c["obj"] == [c["target_error_db"], c["score"]]
+        assert {"score", "scores", "subscores", "figures", "curves"} <= set(c["full"])
+        assert set(c["full"]["scores"]) == {"flat", "preference"}
+        sw = c["full"]["curves"]["sweep"]
+        assert len(sw["excursion_mm"]) == 2 and sw["xmax_mm"] == [6.0, 6.0] and sw["drive_v"] == 12.0
+        assert (sw["port_velocity_ms"] is not None) == (c["design"]["box"]["type"] == "vented")
+        assert c["nonlinear"]["drive_v"] == 12.0 and "panel_rad_rel_db" in c["structure"]
+        ex = c["export"]
+        assert ex["folder"] == f"candidates/w2/{c['rank']}-{c['id']}"
+        assert ex["files"] == ["build-sheet.md", "cabinet.stl", "design.json"]
+        assert ex["markdown"] == (tmp_path / "run" / ex["folder"] / "build-sheet.md").read_text()
+        assert ex["cut_list"][0][0] == "baffle (front)"
+        assert len(ex["lowpass"]) == (1 if c["family"] == "V25" else 0)
+    # Points: every sampled and local-search design once, at its highest tier.
+    pts = json.loads((pub / "ebs1-test" / "w2-points.json").read_text())
+    ids = [p["id"] for p in pts]
+    assert len(ids) == len(set(ids)) == b["n_points"]
+    keys = {"id", "family", "origin", "score", "score_pref", "err", "f3", "vb", "fb", "n_drivers", "box_type",
+            "port_count", "braces", "freqs", "spl", "spl_bem", "gd", "subscores", "design"}
+    for p in pts:
+        assert keys <= set(p) and p["obj"] == [p["err"], p["score"]] and p["n_drivers"] == 2
+        assert len(p["freqs"]) == len(p["spl"]) == len(p["gd"]) == 50
+        assert p["spl_bem"] is None  # a dry run has no BEM response
+        assert (p["fb"] is None) == (p["box_type"] == "closed") and p["design"]["kind"] == "enclosure"
+        # A sampled design at the BEM tier keeps its lumped screen; local-search steps were never screened.
+        assert ("screen" in p) == (p["tier"] != "lumped" and p["origin"] == "sample")
+    assert {p["tier"] for p in pts} == {"lumped", "dry-run(lf-screen)"}
+    assert {p["origin"] for p in pts} >= {"sample", "local-min"}
+    # index.json carries the kind; library.json has the enclosure columns, one row and one tile per point.
+    entry = next(e for e in json.loads((pub / "index.json").read_text())["runs"] if e["id"] == "ebs1-test")
+    assert entry["kind"] == "enclosure" and entry["n_designs"] == len(pts)
+    assert entry["builds_detail"]["w2"]["best"] == b["candidates"][0]["id"]
+    lib = json.loads((pub / "ebs1-test" / "library.json").read_text())
+    assert lib["kind"] == "enclosure" and lib["columns"][:5] == ["id", "build", "family", "origin", "tier"]
+    assert len(lib["rows"]) == len(pts) and all(r[-2] == 0 for r in lib["rows"]) and not lib["failures"]
+    assert lib["candidates"]["w2"] == [c["id"] for c in b["candidates"]]
+    assert (pub / "ebs1-test" / "thumbs" / "w2-0.webp").exists()
+
+
+def _sweep_lem(vented=True):
+    f = [20.0, 40.0, 80.0]
+    return {"freqs": f, "spl": [80.0, 90.0, 91.0], "spl_bem": [None, None, None], "group_delay_ms": [9.0, 5.0, 2.0],
+            "drivers": [{"excursion_mm": [2.0, 1.0, 0.5]}, {"excursion_mm": [1.0, 0.5, None]}],
+            "drivers_si": [{"xmax": 0.006}, {"xmax": 0.004}], "port_velocity_ms": [1.0, 2.0, 0.5],
+            "nonlinear": {"freqs": [26.6], "excursion_mm": [7.5], "thd_pct": [12.0], "port_velocity_ms": [13.0]}}
+
+
+def test_sweep_curves_scale_to_the_nonlinear_drive(es):
+    d = {"sim": {"voltage": 2.0}, "box": {"type": "vented"}}
+    sw = es.sweep_curves(d, _sweep_lem())  # NL_DRIVE_V 12 V over a 2 V sweep: x 6
+    assert sw["excursion_mm"] == [[12.0, 6.0, 3.0], [6.0, 3.0, None]] and sw["port_velocity_ms"] == [6.0, 12.0, 3.0]
+    assert sw["xmax_mm"] == [6.0, 4.0] and sw["drive_v"] == 12.0 and sw["spl_bem"] is None
+    assert sw["nl"] == {"freqs": [26.6], "excursion_mm": [7.5], "thd_pct": [12.0], "port_velocity_ms": [13.0]}
+    lem = _sweep_lem() | {"spl_bem": [None, 85.0, 86.0]}
+    closed = es.sweep_curves({"sim": {"voltage": 2.0}, "box": {"type": "closed"}}, lem)
+    assert closed["port_velocity_ms"] is None and closed["nl"]["port_velocity_ms"] is None
+    assert closed["spl_bem"] == [None, 85.0, 86.0] and closed["gd_ms"] == [9.0, 5.0, 2.0]
+
+
+def test_point_curves_thin_the_sweep_and_fill_spl_bem_from_older_records(es):
+    f = [10.0 * 2 ** (k / 4) for k in range(12)]
+    sweep = {"freqs": f, "spl": list(range(12)), "spl_bem": list(range(100, 112)), "gd_ms": [1.0] * 12}
+    pc = es.point_curves({"curves": {"sweep": sweep}}, {})
+    assert pc["freqs"] == f[::4] and pc["spl"] == [0, 4, 8] and pc["spl_bem"] == [100, 104, 108]
+    # A BEM-tier record from before M9 (no sweep): the scored BEM curve is interpolated in log f onto the lumped
+    # sweep, None outside it.
+    d = _two_woofer_preset()
+    from waveopt_studio import geometry
+
+    lem = geometry.lem_solve(d)
+    old = {"tier": "lf-screen", "curves": {"freqs": [100.0, 400.0], "spl_axis": [80.0, 90.0]}}
+    pc = es.point_curves(old, d)
+    k = slice(None, None, es.POINT_EVERY)
+    assert pc["freqs"] == lem["freqs"][k] and pc["spl"] == lem["spl"][k]
+    for fr, y in zip(pc["freqs"], pc["spl_bem"]):
+        if 100.0 <= fr <= 400.0:
+            assert y == pytest.approx(80.0 + 10.0 * np.log(fr / 100.0) / np.log(4.0))
+        else:
+            assert y is None
+    assert es.point_curves({"tier": "lumped"}, d)["spl_bem"] is None
+
+
+def test_point_row_fields(es):
+    d = {"kind": "enclosure", "drivers": [{}, {}], "box": {"type": "vented", "vb": 50.0, "port": {"count": 2}},
+         "structure": {"braces": [{}]}}
+    sweep = {"freqs": [20.0], "spl": [90.0], "spl_bem": None, "gd_ms": [3.0]}
+    rec = {"family": "V2P", "origin": "local-min", "tier": "lf-screen", "score": 60.0, "score_pref": 55.0,
+           "target_error_db": 2.0, "derived": {"f3": 35.0, "fb": 38.0}, "bem": {"f3_bem": 41.0},
+           "subscores": {"ripple": 0.5}, "curves": {"sweep": sweep}}
+    p = es.point_row("x", rec, d, {"score": 80.0, "target_error_db": 0.8})
+    assert p["obj"] == [2.0, 60.0] and p["err"] == 2.0 and p["origin"] == "local-min" and p["tier"] == "lf-screen"
+    assert (p["f3"], p["f3_bem"], p["vb"], p["fb"]) == (35.0, 41.0, 50.0, 38.0)
+    assert (p["n_drivers"], p["box_type"], p["port_count"], p["braces"]) == (2, "vented", 2, 1)
+    assert p["screen"] == {"score": 80.0, "target_error_db": 0.8} and p["gd"] == [3.0]
+    closed = es.point_row("y", rec | {"origin": "sample"}, d | {"box": {"type": "closed", "vb": 30.0}})
+    assert closed["fb"] is None and closed["port_count"] == 0 and "screen" not in closed

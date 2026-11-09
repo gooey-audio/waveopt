@@ -184,6 +184,15 @@ def print_body(design: dict, tier: str = "preview") -> dict:
     return _run(["print", "-", "--tier", tier], design)  # type: ignore[return-value]
 
 
+def cabinet_preview(design: dict, detail: float = 1.5) -> dict:
+    """The cabinet preview mesh of an enclosure design (`horn-cli box preview - --detail`): `{units, mesh{vertices,
+    triangles, tags, symmetry}, radiators}` in mm, the baffle at z = 0 facing +z, cones tagged 6 and ports 7.
+    `detail` scales the element size (1 = the studio's fine preview; larger is coarser)."""
+    if not is_enclosure(design):
+        raise GeometryError("only enclosure designs have a cabinet preview")
+    return _run(["preview", "-", "--detail", str(float(detail))], design, family="box")  # type: ignore[return-value]
+
+
 def design_hash(design: dict, *extra) -> str:
     blob = json.dumps([design, *extra], sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(blob.encode()).hexdigest()[:16]
