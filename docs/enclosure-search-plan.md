@@ -6,6 +6,9 @@ stacked PRs, `ebs/m01-driver-slots` to `ebs/m10-docs`, on top of the PR that add
 Every milestone PR links back to its section here. Each section has a stable anchor (`#m00` … `#m10`) that
 does not change if a heading is reworded. Approving the M0 PR is the sign-off on scope.
 
+> **Status (2026-11-09):** M0–M4 are on `main`. M5–M10 are deferred and replaced by the narrower
+> [headless Rust enclosure pipeline](enclosure-headless-plan.md) (ehr). PRs #54–#59 are parked as drafts.
+
 Contents: [Context](#context) · [Conventions](#conventions) · [Milestones](#milestones)
 ([M0](#m00) · [M1](#m01) · [M2](#m02) · [M3](#m03) · [M4](#m04) · [M5](#m05) · [M6](#m06) · [M7](#m07) ·
 [M8](#m08) · [M9](#m09) · [M10](#m10)) · [Compute budget](#budget) · [Workflow usage](#workflow) ·

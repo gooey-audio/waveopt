@@ -38,6 +38,8 @@ instantly. An optional BEM solve of the cabinet (parametric, or a model you uplo
 the baffle step and the low-frequency directivity. See [docs/enclosure.md](docs/enclosure.md).
 [docs/enclosure-search-plan.md](docs/enclosure-search-plan.md) plans an enclosure search in the style of
 the waveguide search: several drivers, scorers, distortion, bracing and published findings.
+[docs/enclosure-headless-plan.md](docs/enclosure-headless-plan.md) narrows it to a headless, Rust-only
+cabinet BEM, scoring and search pipeline that runs on any server.
 
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
