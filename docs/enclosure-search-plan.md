@@ -844,7 +844,7 @@ code differed:
     between them, top and bottom between the sides, braces between the side walls), driver and port
     positions, starting values for a 2nd-order low-pass into Re (labelled as such), Vb, Fb, F3 (lumped, and
     BEM when rescored) and the figures.
-  - `findings` stops with a pointer to M9, and `all` runs `sample` to `export`.
+  - `findings` stopped with a pointer to M9 (M9 implements it), and `all` runs `sample` to `export`.
   - `check_pin` uses `EBS_ALLOW_DIRTY`. `EBS_N_VALID`, `EBS_N_BEM`, `EBS_LOCAL_BUDGET` and `EBS_N_SELECT` lower
     the budgets.
 - **Dry run.** Every BEM solve becomes the lumped evaluator, and stage files record the tier as
@@ -904,6 +904,62 @@ their own run page, library columns and cabinet thumbnails, and open in `/studio
 - By hand: `/findings?run=ebs1` on a smoke run.
 
 **Out of scope.** Changing how waveguide runs are presented.
+
+**As built.** The publishing side is in the docstrings of `stage_findings` and `library.py`. Where the design above
+left a choice open, or the code differed:
+
+- **Stage.** `enclosure_search.py findings [--run-id ID] [--title …] [--note …]` writes to `web/public/findings`
+  (`EBS_FINDINGS` overrides the folder, which the tests use). It is not part of `all`, because it writes into the
+  repository. It publishes whatever stages exist, so a run that stopped after `screen` or `bem` shows its points
+  with an empty shortlist. A dry run gets a note at the top of the run page.
+- **run.json.** `kind: "enclosure"`, `scorer`, `target`, `objectives`, `trade`, `drive_v`, `nl_drive_v`, the nominal
+  `weights` of both scorers, `families`, `notes`, `search` and `provenance`. Each build has `tiers`
+  (`{screen: "lumped", bem, rescore}`, read from the stage files, so a dry run says `dry-run(…)`), `rule`,
+  `sampling`, `localsearch`, `finalists` (scores only) and `candidates`. A candidate is the selection row plus
+  `obj`, `why`, `design`, its `screen` and `bem` scores, `full` (`tier, score, score_pref, target_error_db, verdict,
+  scores, subscores, figures, derived, bem, curves, notes_bad, mesh`), `structure`, `nonlinear` and `export`. The
+  `export` holds the folder and its files if `export` ran, the build-sheet markdown (the exported file, else built
+  now), the cut list and the LP2 starting values.
+- **Records gain curves (no score change).** The curves the cards draw were not in the M8 records, so
+  `score_record(curves=True)` now adds `curves.sweep`: the lumped and BEM SPL, the lumped group delay, each
+  driver's excursion with its Xmax, the port velocity, and the proxy's points. Excursion and port velocity are
+  scaled linearly from the sweep voltage to `NL_DRIVE_V`, where the proxy runs. BEM records add the job's `di`. The
+  rescore tier also adds the normalised H/V `polar` (`evaluate_bem(…, polars=True)`). Screen records stay as they
+  were.
+- **points.** The plan's fields, plus `tier` (each design appears once, at the highest tier it reached: a BEM
+  result replaces its screen result, which is kept as `screen`), `obj` (the `OBJECTIVES` pair the scatter plots),
+  `f3_bem` and `score_pref`. `freqs, spl, spl_bem, gd` are every 4th point of the sweep (50 points). They come
+  from the record's sweep. Screen records have no sweep, so they get a lumped solve, and `spl_bem` is then
+  None. A BEM record from before M9 uses its scored BEM curve, interpolated onto the sweep.
+- **library.py.** `COLUMNS_BY_KIND` holds the columns for each kind. The enclosure columns are `tier`, `score`,
+  `score_pref`, `err`, the rescore `full_score`/`full_err`, box type, drivers, ports, port diameter, braces, fill,
+  Vb, Fb, F3 and the outer size. `render(design, size, mesh_of=None)` takes a mesh getter, and its default
+  depends on the design's kind: `print_mesh` (`wg print`) or `cabinet_mesh`, which is the new
+  `geometry.cabinet_preview(design, detail=1.5)`. Cabinet thumbnails are MDF-coloured with the studio's blue
+  cones and orange ports. They draw only the outer shell, because the preview's inner walls and port tubes would
+  show through a painter's sort. `library.json` gets `kind` only for enclosures, as `index.json` does.
+  Rebuilding wgs2 and wgs3 into a temporary folder gives a `library.json` identical to the committed one apart
+  from `waveopt_commit`.
+- **Web.** `findings.ts` dispatches on `kindOf(run)`. An enclosure run page is drawn by `findings_enclosure.ts`,
+  and `findings.ts` supplies the nav, the points, the library thumbnails and the 3D view. The view is
+  `cabinet_preview` from `horn_wasm`, with colours per triangle tag. `studioUrl` takes the mode from the
+  design's kind.
+  - The scatter plots `obj` with chips for each tier and family. Lumped-screen and BEM-tier points sit on
+    different footings (the baffle step), so the lumped ones can be hidden.
+  - The cards also show the scorer's target over the SPL, the DI, the nonlinearity and cabinet figures, and the
+    design parameters.
+  - The kind facet is a library filter (`?kind=`) together with a box-type filter. It is shown only when both
+    kinds are published, and the waveguide filters are shown only when there are waveguide runs. Searches and
+    library headings change only when an enclosure run is published, so with only wgs2 and wgs3 the pages read
+    as before.
+  - The pure helpers (`kindOf`, `studioUrl`, `tierLabel`, `targetText`, `budgetText`, `boxSummary`,
+    `subscoreRows`, `xmaxUse`, `scatterDomain`, `niceStep`, `cutListRows`, `curve`) have a vitest suite. The
+    module imports no wasm, so vitest can load it.
+- **By hand.** The page was checked in headless Chrome against a Vite server with a stubbed `horn_wasm`, because
+  `wasm-bindgen` is not installed here, so the 3D view showed a stub box. Two runs were published to a scratch
+  folder: the M8 smoke run (360 screens and two `lf-screen` solves, no shortlist) and a full dry run with
+  candidates. On both, `/findings?run=…` and the searches and library views rendered with no console errors, and
+  `?run=wgs3` was unchanged. No enclosure run is committed to `web/public/findings`.
 
 <a id="m10"></a>
 ### M10: Documentation

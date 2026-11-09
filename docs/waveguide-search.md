@@ -22,10 +22,16 @@ Browse the published runs at **`/findings`** on the hosted studio:
 
 | File (under `web/public/findings/`) | Written by | What |
 |---|---|---|
-| `index.json` | `findings`, `meta` | One entry per run: title, dates, spec, question, tags (mounts, mouth shapes, fronts, drivers), constraints, limitations, targets, budget, WaveOpt commit, design count. |
-| `<run>/run.json` | `findings` | Everything the run page shows, plus `search`: the spec's constraints and limitations and the knob ranges and budget it ran with. |
+| `index.json` | `findings`, `meta` | One entry per run: `kind`, title, dates, spec, question, tags (mounts, mouth shapes, fronts, drivers), constraints, limitations, targets, budget, WaveOpt commit, design count. |
+| `<run>/run.json` | `findings` | Everything the run page shows, plus `search`: the spec's constraints and limitations and the knob ranges and budget it ran with. Enclosure runs also carry `kind: "enclosure"`. |
 | `<run>/<build>-points.json` | `findings` | Every solved design with its curves and design JSON. |
-| `<run>/library.json`, `<run>/thumbs/*.webp` | `scripts/search/library.py` | One compact row per design and 96 px thumbnail sprite sheets (16 × 16 tiles). |
+| `<run>/library.json`, `<run>/thumbs/*.webp` | `scripts/search/library.py` | One compact row per design, with columns per `kind`, and 96 px thumbnail sprite sheets (16 × 16 tiles). |
+
+`kind` is `waveguide` or `enclosure`. It is written only for enclosure runs, so a missing `kind` means a waveguide run;
+wgs2 and wgs3 have none. `scripts/search/enclosure_search.py findings` publishes enclosure runs into the same
+files: the run page draws target error against score, SPL, group delay, excursion, port velocity, polars and the
+build sheet. Library rows show the cabinet and its preview, and **Open in enclosure modeller** sends a design to
+`/studio?mode=enclosure#d=…`. [enclosure-search-plan.md](enclosure-search-plan.md#m09) has the details.
 
 The search machinery that is not specific to waveguides lives in `scripts/search/common.py`: run paths and env,
 JSON io, provenance and the dirty-checkout pin, the cached solver, Latin hypercube sampling, coordinate search,
