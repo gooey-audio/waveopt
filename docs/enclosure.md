@@ -4,10 +4,11 @@ For panel flex, brace comparisons and coupled internal pressure, see
 [Cabinet vibration](vibroacoustics.md). This is a separate structural analysis;
 the radiation workflow below continues to use rigid cabinet walls.
 
-For the planned multi-driver enclosure search (driver slots, scorers, a nonlinearity proxy,
-bracing as a search knob), see the [Enclosure search plan](enclosure-search-plan.md).
+For the enclosure search (cabinets, ports, driver layouts and bracing, screened, solved with BEM and
+published to `/findings`), see [Enclosure search](enclosure-search.md); the plan it was built from is
+[enclosure-search-plan.md](enclosure-search-plan.md).
 
-The studio's second design family is the loudspeaker enclosure: a driver in a closed,
+The studio's second design family is the loudspeaker enclosure: one to four drivers in a closed,
 vented or passive-radiator box. It works the way VituixCAD's Enclosure tool does: a lumped
 Thiele/Small model with Qa/Ql/Qp losses that updates as you drag. On top of that, the
 studio can model how the real cabinet radiates, in the style of Boundary Lab. The cabinet
@@ -148,7 +149,7 @@ back-EMF and the force. Every current is the one drawn from the amplifier, so Zi
 Butterworth low-pass of a `lowpass` filter, 1/Π(jω/ωc − p_n) over the poles on the unit circle
 (1 without one). It is an ideal voltage transfer, so counting the driver current as that
 branch's amplifier current is a convention: a real passive filter draws a different current.
-`Zf_k = jωL + R` is a `series_inductor`. With one driver and no filter this reduces to the
+`Zf_k = jωL + R` is a `series_inductor`. For a single slot without a filter this reduces to the
 closed form above. The single-driver numbers match a frozen copy of it to 1e-9. The largest
 change, about 2.5e-10, is in the group delay, which is a finite difference of the phase.
 
@@ -306,8 +307,10 @@ flag excursions beyond the curves' ±2·Xmax range.
 (at f_res, interpolated in log f on the proxy's grid). The Strouhal minimum, the chuffing risk
 and the port compression at f_res are reported as figures, and a chuffing risk is also a note,
 but they carry no weight of their own: the port's loss is already in `compression_db`. A
-response without `nonlinear` is scored as before, without the distortion term. BEM jobs do not
-run the proxy yet ([M8](enclosure-search-plan.md#m08) picks the drive).
+response without `nonlinear` is scored as before, without the distortion term. The studio's BEM
+jobs do not run the proxy. The [enclosure search](enclosure-search.md) does: it solves the
+lumped model on each BEM job's radiation load with the proxy at its `NL_DRIVE_V` (the proxy
+itself still uses the lumped load) and passes the same drive to the headroom term.
 
 ### Driver presets
 
@@ -608,19 +611,36 @@ Match the conditions of the export:
 - Use the same Ql, Qa and Qp.
 - Use the same end-correction setting (`ends`).
 
-## Phase 4 (not built): coupled interior and transducer
+## Phase 4: coupled interior and transducer (revised)
 
-These parts of the plan are deliberately left out:
+The original Phase 4 was one step: replace the lumped box with an interior FEM coupled to the
+exterior BEM and an electrodynamic transducer. The enclosure search
+([plan](enclosure-search-plan.md)) built the parts of it that a search needs, in cheaper forms:
 
+| Part | Built as | Where |
+| --- | --- | --- |
+| Several transducers and their electrical network | the N-driver lumped network: wiring, polarity, low-pass and series-inductor filters, amplifier currents | [N drivers](#n-drivers) |
+| Exterior radiation coupling between radiators | one horn-bem solve per cone and per port group, giving the full radiation matrix `Za_kl` and the per-radiator transfers | [Cabinet radiation](#cabinet-radiation-bem) |
+| Large-signal transducer behaviour | the nonlinearity proxy: generic Bl(x)/Kms(x)/Le(x) curves and the nonlinear port loss, integrated in time | [Nonlinearity proxy](#nonlinearity-proxy) |
+| Interior acoustics coupled to the walls | horn-fem's cavity modes with wall motion, the drivers, ports and passive radiators (`coupled` pressure), for the structural analysis | [vibroacoustics.md](vibroacoustics.md) |
+
+Still not built:
+
+- **Interior modes in the radiation path.** The radiation workflow and the search still use the
+  lumped box compliance, so standing waves along the depth or height of a tall cabinet do not
+  appear in the SPL. horn-fem's cavity modes feed only the vibration results. The cheapest step
+  is still a 1-D transmission line for the interior: a `box.interior: lumped | tline` switch
+  whose box branch becomes a lossy line, Za_b = −j(ρc/S)·cot(kL), damped with Qa.
 - **Coupled interior FEM with an electrodynamic transducer**: BEAT Engine ≥ 0.4.0 (contract
   v3) offers `electrodynamic_transducer` components and `radiation_impedance_matrix`
   outputs. It would replace the lumped box with an interior acoustic FEM coupled to the
   exterior BEM. That needs gmsh tetrahedral meshes of the cavity, and Julia, so it is
-  cloud-only here.
-- **Cheaper interim step: a 1-D transmission line for the interior**. Add a
-  `box.interior: lumped | tline` switch. The box branch would become a lossy line,
-  Za_b = −j(ρc/S)·cot(kL), damped with Qa. That captures the standing waves along the
-  depth of tall or deep cabinets that a lumped Cab cannot show.
+  cloud-only here. BEAT also returns no per-tag forces today, which is why the radiation matrix
+  comes from horn-bem.
+- **Measured large-signal curves and thermal compression.** The proxy's curves are generic
+  shapes scaled to Xmax; there is no voice-coil heating and no port turbulence noise.
+- **Exterior radiation fed back into the walls.** Wall-only SPL is computed from the panel
+  velocities, but the exterior load does not act back on the structure.
 
 ## Tests
 

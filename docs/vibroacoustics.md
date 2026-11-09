@@ -74,7 +74,7 @@ output lists each driver's complex RMS basket force per frequency in
 velocity in `cone_volume_velocity`.
 
 - **Uniform** pressure takes any wiring. The box pressure is the lumped node's;
-  with one driver the basket force is `f0 + R·Ud` as before, and with several
+  for a single slot the basket force is `f0 + R·Ud` as before, and with several
   each basket is `−s·Bl·i + (Rms + 1/(jω Cms))·u` from that slot's own coil
   current and cone velocity in the lumped network (`coupling.drivers[k].current`
   in the `horn-lem` response), which stays exact with series wiring or a source
@@ -84,15 +84,17 @@ velocity in `cone_volume_velocity`.
   opening, one source column each. It treats every cone as its own driver, which
   is exact for parallel wiring with `sim.rg = 0`; with series wiring or a source
   resistance and several drivers the check refuses it with a clear message (use
-  `uniform`). With one driver and one port the columns and the arithmetic are the
+  `uniform`). For a single slot and one port the columns and the arithmetic are the
   single-driver ones.
 
 `horn-cli box vibration --check` reports more than 4 drivers or 4 ports.
 
 ## Bracing as a search knob
 
-`python/waveopt_studio/bracing.py` turns a search's `{kind, count, section_mm}`
-into `structure.braces` / `structure.shelves`:
+The [enclosure search](enclosure-search.md) varies the bracing and screens every
+design with the structural metric below. `python/waveopt_studio/bracing.py` turns
+a search's `{kind, count, section_mm}` into `structure.braces` /
+`structure.shelves`:
 
 | kind | members | position |
 |---|---|---|

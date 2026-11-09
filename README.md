@@ -26,18 +26,23 @@ Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cab
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
-**Search findings** (`/findings` on the hosted build) lists every waveguide search with the constraints it was
-given and what limited it, and keeps a library of every simulated design with a small 3D thumbnail. Each search
-shows the coverage-versus-score trade-off and the shortlisted castings, with one click into the modeller.
-`scripts/search/waveguide_search.py` runs the searches from a spec in `scripts/search/specs/`; see
-[docs/waveguide-search.md](docs/waveguide-search.md) for the method, results and learnings.
+**Search findings** (`/findings` on the hosted build) lists every search with the constraints it was
+given and what limited it, and keeps a library of every simulated design with a small 3D thumbnail. A waveguide
+search shows the coverage-versus-score trade-off and the shortlisted castings; an enclosure search shows target
+error against score and the shortlisted cabinets with their build sheets. Each has one click into the modeller.
+`scripts/search/waveguide_search.py` and `scripts/search/enclosure_search.py` run the searches from a spec in
+`scripts/search/specs/`; see [docs/waveguide-search.md](docs/waveguide-search.md) and
+[docs/enclosure-search.md](docs/enclosure-search.md) for the method, results and learnings.
 
-The **Enclosure** mode models a driver in a closed, vented or passive-radiator box.
-A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
-instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds
-the baffle step and the low-frequency directivity. See [docs/enclosure.md](docs/enclosure.md).
-[docs/enclosure-search-plan.md](docs/enclosure-search-plan.md) plans an enclosure search in the style of
-the waveguide search: several drivers, scorers, distortion, bracing and published findings.
+The **Enclosure** mode models one to four drivers (with wiring, polarity and filters) in a closed, vented or
+passive-radiator box. A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
+instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds the baffle step, the
+low-frequency directivity and the radiation coupling between the cones and ports. Two scorers (a target curve and
+Olive-style preference terms), a nonlinearity proxy and a panel-vibration analysis round it off. See
+[docs/enclosure.md](docs/enclosure.md) and [docs/vibroacoustics.md](docs/vibroacoustics.md). The enclosure search
+([docs/enclosure-search.md](docs/enclosure-search.md)) varies cabinets, ports, driver layouts and bracing in the
+style of the waveguide search; [docs/enclosure-search-plan.md](docs/enclosure-search-plan.md) is the plan it was
+built from.
 
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
@@ -104,6 +109,8 @@ Export best design for printing/testing
 | `horn-cli` | CLI interface (`wg` subcommands drive the studio geometry) |
 | `horn-wasm` | Browser bindings for live preview |
 | `horn-bem` | Native Rust Burton–Miller BEM solver (studio default) |
+| `horn-lem` | Lumped Thiele/Small enclosure model: N drivers, radiation matrix, nonlinearity proxy |
+| `horn-fem` | Cabinet panel vibration and bracing (plate FEM with coupled cavity modes) |
 
 ## Supported Features
 
