@@ -493,6 +493,126 @@ pub fn solve_sweep_multi<F: FnMut(&[FrequencyResult])>(
     sweep_with(prep, frequencies, |f, par| solve_impl_multi(prep, f, &ex, par), |r| callback(r))
 }
 
+/// How [`solve_sweep_multi_planned`] spreads a sweep over the cores:
+/// `concurrency` frequencies are solved at the same time (each holds its
+/// own dense matrix), and each LU uses `lu_threads` threads. Matrix
+/// assembly, right-hand sides and field evaluation always share the whole
+/// rayon pool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SweepPlan {
+    pub concurrency: usize,
+    pub lu_threads: usize,
+}
+
+impl SweepPlan {
+    /// Bytes of one dense system matrix for this problem.
+    pub fn matrix_bytes(prep: &PreparedProblem) -> usize {
+        let n = prep.num_unknowns();
+        n * n
+            * match prep.options.precision {
+                Precision::F64 => 16,
+                Precision::F32 => 8,
+            }
+    }
+
+    /// As many frequencies in flight as there are threads, limited by the
+    /// number of frequencies and by `memory_bytes` (one matrix each, plus
+    /// 15 % for factorisation scratch); the threads left over go to each LU.
+    pub fn auto(prep: &PreparedProblem, n_freqs: usize, memory_bytes: usize) -> Self {
+        let threads = rayon::current_num_threads().max(1);
+        let per = (Self::matrix_bytes(prep) as f64 * 1.15).max(1.0);
+        let fit = ((memory_bytes as f64 / per).floor() as usize).max(1);
+        let concurrency = threads.min(n_freqs.max(1)).min(fit).max(1);
+        Self { concurrency, lu_threads: (threads / concurrency).max(1) }
+    }
+}
+
+/// [`solve_sweep_multi`] with an explicit [`SweepPlan`]. Frequencies are
+/// handed out to `plan.concurrency` workers in input order as each one
+/// frees up (no batches), and `callback` still sees them in input order.
+pub fn solve_sweep_multi_planned<F: FnMut(&[FrequencyResult])>(
+    prep: &PreparedProblem,
+    frequencies: &[f64],
+    excitations: &[Vec<C>],
+    plan: SweepPlan,
+    mut callback: F,
+) -> Result<Vec<Vec<FrequencyResult>>, BemError> {
+    let ex: Vec<&[C]> = excitations.iter().map(|e| e.as_slice()).collect();
+    let par = lu_par(plan.lu_threads);
+    let solve = |f: f64| solve_impl_multi(prep, f, &ex, par);
+    let mut out = Vec::with_capacity(frequencies.len());
+    if plan.concurrency <= 1 || frequencies.len() <= 1 || cfg!(target_arch = "wasm32") {
+        for &f in frequencies {
+            let r = solve(f)?;
+            callback(&r);
+            out.push(r);
+        }
+        return Ok(out);
+    }
+    #[cfg(target_arch = "wasm32")]
+    unreachable!();
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let next_job = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let workers = plan.concurrency.min(frequencies.len());
+            let (next_job, stop_ref, solve) = (&next_job, &stop, &solve);
+            // Workers run on the rayon pool (no oversubscription); their
+            // nested assembly and LU work is shared by work stealing.
+            scope.spawn(move || {
+                rayon::scope(|rs| {
+                    for _ in 0..workers {
+                        let tx = tx.clone();
+                        rs.spawn(move |_| loop {
+                            if stop_ref.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            let i = next_job.fetch_add(1, Ordering::Relaxed);
+                            let Some(&f) = frequencies.get(i) else { return };
+                            if tx.send((i, solve(f))).is_err() {
+                                return;
+                            }
+                        });
+                    }
+                });
+            });
+            let mut pending: BTreeMap<usize, Result<Vec<FrequencyResult>, BemError>> = BTreeMap::new();
+            let mut next = 0;
+            for (i, r) in rx {
+                pending.insert(i, r);
+                while let Some(r) = pending.remove(&next) {
+                    match r {
+                        Ok(r) => {
+                            callback(&r);
+                            out.push(r);
+                        }
+                        Err(e) => {
+                            stop.store(true, Ordering::Relaxed);
+                            return Err(e);
+                        }
+                    }
+                    next += 1;
+                }
+            }
+            Ok(out)
+        })
+    }
+}
+
+/// LU parallelism for `threads` threads (sequential on wasm32).
+fn lu_par(threads: usize) -> faer::Par {
+    #[cfg(not(target_arch = "wasm32"))]
+    return if threads <= 1 { faer::Par::Seq } else { faer::Par::rayon(threads) };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = threads;
+        faer::Par::Seq
+    }
+}
+
 /// Whether [`solve_sweep`] runs frequencies side by side.
 fn sweep_parallel(prep: &PreparedProblem, n_freqs: usize) -> bool {
     let n = prep.num_unknowns();

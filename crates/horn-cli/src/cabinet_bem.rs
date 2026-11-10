@@ -52,6 +52,26 @@ pub struct Options {
     pub precision: Precision,
     pub scorer: horn_score::Scorer,
     pub target: horn_score::Target,
+    /// Frequencies solved at once (None: as many as threads and memory allow).
+    pub concurrency: Option<usize>,
+    /// Memory budget for the matrices in flight (bytes; None: 60 % of RAM).
+    pub max_memory_bytes: Option<usize>,
+}
+
+/// Physical memory in bytes (Linux `/proc/meminfo`, macOS `sysctl
+/// hw.memsize`); 8 GiB when it cannot be read.
+pub fn physical_memory_bytes() -> usize {
+    if let Ok(text) = std::fs::read_to_string("/proc/meminfo") {
+        if let Some(kb) = text.lines().find_map(|l| l.strip_prefix("MemTotal:")).and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<usize>().ok()) {
+            return kb * 1024;
+        }
+    }
+    if let Ok(out) = std::process::Command::new("sysctl").args(["-n", "hw.memsize"]).output() {
+        if let Ok(b) = String::from_utf8_lossy(&out.stdout).trim().parse::<usize>() {
+            return b;
+        }
+    }
+    8 << 30
 }
 
 /// Progress reporting on stderr: human lines or NDJSON events.
@@ -75,9 +95,6 @@ impl Progress {
             let _ = writeln!(e, "{}", human());
         }
         let _ = e.flush();
-    }
-    fn status(&self, stage: &str, message: String) {
-        self.event(json!({"type": "status", "stage": stage, "message": message, "t": self.elapsed()}), || message.clone());
     }
     fn elapsed(&self) -> f64 {
         (self.t0.elapsed().as_secs_f64() * 100.0).round() / 100.0
@@ -358,23 +375,35 @@ pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<V
     let problem = Problem { mesh, velocities: Default::default(), element_velocities: None, observation_points: points };
     let prep = PreparedProblem::new(problem, options).context("preparing the BEM problem")?;
     let n = prep.num_unknowns();
-    let bytes = (n * n) as f64 * if opts.precision == Precision::F32 { 8.0 } else { 16.0 };
-    progress.status(
-        "solving",
-        format!(
-            "solve: {n} unknowns ({:.0} MB per matrix), {} excitations ({}), {} frequencies",
-            bytes / 1e6,
-            groups.len(),
-            groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", "),
-            tier.freqs.len()
-        ),
+    let bytes = horn_bem::SweepPlan::matrix_bytes(&prep) as f64;
+    let budget = opts.max_memory_bytes.unwrap_or_else(|| (physical_memory_bytes() as f64 * 0.6) as usize);
+    let mut plan = horn_bem::SweepPlan::auto(&prep, tier.freqs.len(), budget);
+    if let Some(k) = opts.concurrency {
+        let k = k.clamp(1, tier.freqs.len().max(1));
+        plan = horn_bem::SweepPlan { concurrency: k, lu_threads: (threads / k).max(1) };
+    }
+    progress.event(
+        json!({"type": "status", "stage": "solving", "unknowns": n, "matrix_mb": (bytes / 1e6).round(), "excitations": groups.len(),
+               "frequencies": tier.freqs.len(), "concurrency": plan.concurrency, "lu_threads": plan.lu_threads, "memory_budget_gb": (budget as f64 / 1e9 * 10.0).round() / 10.0, "t": progress.elapsed()}),
+        || {
+            format!(
+                "solve: {n} unknowns, {} excitations ({}), {} frequencies · {} in flight × {} LU thread(s) · matrices {:.2} of {:.1} GB",
+                groups.len(),
+                groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", "),
+                tier.freqs.len(),
+                plan.concurrency,
+                plan.lu_threads,
+                bytes * plan.concurrency as f64 / 1e9,
+                budget as f64 / 1e9
+            )
+        },
     );
 
     // 3. Sweep, one assembly + LU per frequency for all groups.
     let t_solve = Instant::now();
     let total = tier.freqs.len();
     let mut done = 0usize;
-    let results = horn_bem::solve_sweep_multi(&prep, &tier.freqs, &excitations, |r: &[FrequencyResult]| {
+    let results = horn_bem::solve_sweep_multi_planned(&prep, &tier.freqs, &excitations, plan, |r: &[FrequencyResult]| {
         done += 1;
         let el = t_solve.elapsed().as_secs_f64();
         let eta = el / done as f64 * (total - done) as f64;
@@ -461,7 +490,7 @@ pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<V
         m.insert("notes_good".into(), json!(notes_good));
         m.insert("notes_bad".into(), json!(notes_bad));
     }
-    let timings = json!({"mesh_s": mesh_s, "setup_s": prep.setup_seconds(), "solve_s": solve_s, "per_freq_s": solve_s / nf as f64, "threads": threads});
+    let timings = json!({"mesh_s": mesh_s, "setup_s": prep.setup_seconds(), "solve_s": solve_s, "per_freq_s": solve_s / nf as f64, "threads": threads, "concurrency": plan.concurrency, "lu_threads": plan.lu_threads});
     let out = json!({
         "kind": "enclosure_bem",
         "version": 1,
@@ -598,7 +627,7 @@ mod tests {
     fn coarse_closed_box_end_to_end() {
         let d = presets::closed_10l();
         let tier = Tier { name: "test".into(), freqs: geomspace(20.0, 400.0, 8), step_deg: 10.0, edge_mm: 70.0 };
-        let opts = Options { tier, precision: Precision::F64, scorer: horn_score::Scorer::Flat, target: horn_score::Target::default() };
+        let opts = Options { tier, precision: Precision::F64, scorer: horn_score::Scorer::Flat, target: horn_score::Target::default(), concurrency: None, max_memory_bytes: None };
         let out = run(&d, &opts, &Progress::new(false, true)).unwrap();
         // ka ≪ 1: the box is a monopole, Re Za = ρω²/(4πc).
         let za = &out["load"]["za"]["cone"][0];

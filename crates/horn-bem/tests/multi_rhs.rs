@@ -84,3 +84,22 @@ fn sweep_multi_delivers_in_order() {
     let single = solve_frequency_multi(&prep, 500.0, &ex).unwrap();
     assert!(rel(all[2][1].pressure_at_points[0], single[1].pressure_at_points[0]) < 1e-12);
 }
+
+#[test]
+fn planned_sweep_matches_for_any_concurrency() {
+    let prep = PreparedProblem::new(problem(), SolveOptions::default()).unwrap();
+    let ex = hemisphere_excitations(&prep);
+    let freqs = [80.0, 200.0, 500.0, 1200.0, 1500.0];
+    let base = solve_sweep_multi(&prep, &freqs, &ex, |_| {}).unwrap();
+    for plan in [SweepPlan { concurrency: 1, lu_threads: 1 }, SweepPlan { concurrency: 3, lu_threads: 1 }, SweepPlan { concurrency: 8, lu_threads: 2 }] {
+        let mut seen = Vec::new();
+        let r = solve_sweep_multi_planned(&prep, &freqs, &ex, plan, |r| seen.push(r[0].frequency_hz)).unwrap();
+        assert_eq!(seen, freqs, "{plan:?}");
+        for (a, b) in r.iter().flatten().zip(base.iter().flatten()) {
+            assert!(rel(a.pressure_at_points[0], b.pressure_at_points[0]) < 1e-10, "{plan:?}");
+        }
+    }
+    let auto = SweepPlan::auto(&prep, freqs.len(), 1 << 30);
+    assert!(auto.concurrency >= 1 && auto.concurrency <= freqs.len());
+    assert_eq!(SweepPlan::auto(&prep, 5, 1).concurrency, 1, "no memory: one at a time");
+}

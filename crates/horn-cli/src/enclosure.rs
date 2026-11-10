@@ -97,6 +97,13 @@ pub enum BoxCommand {
         /// Worker threads (default: all cores)
         #[arg(long, short = 'j')]
         threads: Option<usize>,
+        /// Frequencies solved at once (default: as many as threads and the
+        /// memory budget allow; leftover threads go to each LU)
+        #[arg(long)]
+        concurrency: Option<usize>,
+        /// Memory budget for the matrices in flight, GB (default: 60 % of RAM)
+        #[arg(long)]
+        max_memory_gb: Option<f64>,
         /// Write the result JSON here instead of stdout
         #[arg(long, short = 'o')]
         out: Option<String>,
@@ -191,7 +198,7 @@ fn emit(v: serde_json::Value) -> Result<()> {
 
 pub fn run(cmd: BoxCommand) -> Result<()> {
     match cmd {
-        BoxCommand::Bem { design, tier, freqs, scorer, target, precision, threads, out, progress, quiet } => {
+        BoxCommand::Bem { design, tier, freqs, scorer, target, precision, threads, concurrency, max_memory_gb, out, progress, quiet } => {
             if let Some(n) = threads {
                 rayon::ThreadPoolBuilder::new().num_threads(n).build_global().context("configuring the thread pool")?;
             }
@@ -218,6 +225,8 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
                 },
                 scorer: scorer.parse().map_err(|e| anyhow::anyhow!("{e}"))?,
                 target,
+                concurrency,
+                max_memory_bytes: max_memory_gb.filter(|g| g.is_finite() && *g > 0.0).map(|g| (g * 1e9) as usize),
             };
             let p = crate::cabinet_bem::Progress::new(progress, quiet);
             let result = crate::cabinet_bem::run(&d, &opts, &p)?;

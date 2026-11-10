@@ -30,6 +30,8 @@ stderr.
 | `--target` | | `Target` JSON (path or inline), same fields as the studio: `{"f3_hz": 45, "kind": "tilt", "tilt_db_oct": -0.5}` |
 | `--precision` | `f32` | Matrix precision, as the studio. `f64` doubles the memory and is slower. |
 | `-j/--threads` | all cores | Rayon worker threads. |
+| `--concurrency` | auto | Frequencies solved at once. Auto uses one per thread, limited by the frequency count and the memory budget. Spare threads go to each LU. |
+| `--max-memory-gb` | 60 % of RAM | Budget for the dense matrices in flight (one per concurrent frequency). |
 
 Design sources: a JSON path, `preset:<name>` (`horn-cli box presets`), `blob:<name>` (the studio's saved
 designs, fetched with `curl` using `WAVEOPT_BLOB_TOKEN` or `BLOB_READ_WRITE_TOKEN`), or `-` for stdin.
@@ -91,8 +93,12 @@ Against the studio's Python pipeline (Python mesh, horn-bem), at `lf-screen`:
 
 The Rust mesh has fewer triangles than the Python one (1.6k against 3.7k for Vented 20 L and 2.7k against 6.1k for 2 × RS180, both X half models)
 because the radiators are flush instead of recessed 1 mm. Together with the multi-RHS solve, that makes
-it several times faster. On a multi-core Mac all cores are used. Small meshes (≤ 2500 unknowns) run one
-frequency per core.
+it several times faster. Frequencies are independent, so by default every thread solves its own frequency, with the
+frequencies handed out as each worker frees up. This is limited only by memory: one f32 matrix is
+`8·N²` bytes, so about 67 MB for the 2.9k-unknown `ehr-03` tower. When fewer frequencies fit than there
+are threads, the spare threads go to each LU. On this 2-thread VM, 2 frequencies in flight ran 2× faster
+than 1 frequency using both threads (6.3 s against 12.7 s for 4 frequencies of `ehr-03`), with
+identical results. The start line shows the plan, e.g. `2 in flight × 1 LU thread(s)`.
 For a native-CPU build use `RUSTFLAGS="-C target-cpu=native" cargo build --release -p horn-cli`.
 
 Not built yet: `--shard`/merge, the search (`box search`), uploaded cabinets, distortion and panel score
