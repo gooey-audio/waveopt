@@ -434,6 +434,11 @@ export class ResultsPanel {
       kv.append(ks, h("b", "", v));
     };
     add("Nominal coverage H × V", `${rep.coverage_deg[0].toFixed(0)}° × ${rep.coverage_deg[1].toFixed(0)}°`, "Twice the OS-SE asymptotic angle including creases. The BEM result is the real answer.");
+    const [vu, vd] = rep.coverage_v_up_down_deg ?? [0, 0];
+    const [hb, ht] = rep.coverage_h_bottom_top_deg ?? [0, 0];
+    if (Math.abs(vu - vd) > 0.5 || Math.abs(hb - ht) > 0.5) {
+      add("Defined coverage", `V ${vu.toFixed(0)}° up / ${vd.toFixed(0)}° down · H ${hb.toFixed(0)}° bottom → ${ht.toFixed(0)}° top`, "Keele-style asymmetric horn: vertical half-angles from the axis, and horizontal coverage at the bottom and top of the pattern. Compare with the BEM vertical polar.");
+    }
     add("Pattern control from (Keele)", `${fmtHz(rep.pattern_control_hz[0])} / ${fmtHz(rep.pattern_control_hz[1])} Hz`, "Rule of thumb from mouth size and coverage: horizontal / vertical");
     add("Wall angle at rim", `${rep.min_mouth_wall_angle_deg.toFixed(0)}°`, "90° = tangent to the baffle (smooth). Below ~60° expect mouth diffraction.");
     add("Sharpest crease radius", fmtLen(rep.min_crease_radius_mm, 1), "Cross-section curvature at 80% depth");
@@ -644,7 +649,10 @@ export class ResultsPanel {
     const good = a.score >= 65;
     const icon = h("span", good ? "icon-good" : a.score >= 50 ? "icon-warn" : "icon-bad", good ? "✓" : a.score >= 50 ? "!" : "✕");
     verdict.append(icon, document.createTextNode(`${a.verdict}${good ? ": likely to sound good" : a.score >= 50 ? ": usable, with caveats" : ": expect audible problems"}`));
-    const sub = h("div", "muted", `Coverage ≈ ${a.median_beamwidth[0].toFixed(0)}° H × ${a.median_beamwidth[1].toFixed(0)}° V · control from ${fmtHz(Math.min(...a.pattern_control_hz))} Hz`);
+    const [vDown, vUp] = a.median_beam_edges_v ?? [0, 0];
+    const aim = 0.5 * (vDown + vUp);
+    const aimText = Math.abs(aim) >= 2 ? ` · V aims ${Math.abs(aim).toFixed(0)}° ${aim < 0 ? "down" : "up"} (${vUp.toFixed(0)}° up, ${(-vDown).toFixed(0)}° down)` : "";
+    const sub = h("div", "muted", `Coverage ≈ ${a.median_beamwidth[0].toFixed(0)}° H × ${a.median_beamwidth[1].toFixed(0)}° V${aimText} · control from ${fmtHz(Math.min(...a.pattern_control_hz))} Hz`);
     s.append(hero, verdict, sub);
     b.appendChild(s);
     const meters = h("div", "meters");

@@ -5,7 +5,7 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
-use super::design::{FaceplateStyle, MountMode, WaveguideDesign};
+use super::design::{CoverageMode, FaceplateStyle, MountMode, WaveguideDesign};
 use super::lip::Lip;
 use super::shapes::{base_floor, front_top_z, mount_axis_height, plate_size, rim_outline};
 use super::surface::HornSurface;
@@ -31,8 +31,15 @@ pub struct InstantReport {
     pub symmetry: Symmetry,
     /// Relative solve cost versus a quarter model (1, ~8 or ~64 for LU).
     pub solve_cost_factor: f64,
-    /// Nominal full coverage angles at the mouth (deg): horizontal, vertical, diagonal.
+    /// Nominal full coverage angles at the mouth (deg): horizontal, vertical
+    /// (up + down half-angles), diagonal.
     pub coverage_deg: [f64; 3],
+    /// Vertical half-angles from the axis (deg): up, down. Equal unless the
+    /// design is a defined-coverage (skewed or offset) horn.
+    pub coverage_v_up_down_deg: [f64; 2],
+    /// Full horizontal coverage (deg) at the bottom and top of the vertical
+    /// pattern: differs from `coverage_deg[0]` with a Keele taper.
+    pub coverage_h_bottom_top_deg: [f64; 2],
     /// Keele pattern-control frequency estimate (Hz) per plane: H, V.
     pub pattern_control_hz: [f64; 2],
     pub throat_wall_angle_deg: f64,
@@ -92,11 +99,31 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
 
     // Nominal coverage: twice the OS-SE asymptotic half-angle, including
     // crease layers. Rule-of-thumb only; BEM gives the real beamwidth.
-    let cov = |theta: f64| 2.0 * s.alpha(theta, 1.0).to_degrees();
-    let coverage_deg = [cov(0.0), cov(0.5 * PI), cov(0.25 * PI)];
+    let half = |theta: f64| s.alpha(theta, 1.0).to_degrees();
+    let (v_up, v_down) = (half(0.5 * PI), half(-0.5 * PI));
+    let coverage_deg = [2.0 * half(0.0), v_up + v_down, 2.0 * half(0.25 * PI)];
+    let taper = if d.profile.coverage_mode == CoverageMode::Manual { d.profile.h_taper_deg } else { 0.0 };
+    let coverage_h_bottom_top_deg = [coverage_deg[0] + 0.5 * taper, coverage_deg[0] - 0.5 * taper];
     let rim = rim_outline(d);
     let w_h = 2.0 * rim.radius(0.0) / 1000.0;
-    let w_v = 2.0 * rim.radius(0.5 * PI) / 1000.0;
+    let w_v = (rim.radius(0.5 * PI) + rim.radius(-0.5 * PI)) / 1000.0;
+    if (v_down - v_up).abs() > 0.5 || taper.abs() > 0.5 || d.rim.offset_y != 0.0 {
+        let aim = 0.5 * (v_down - v_up);
+        let dir = if aim >= 0.0 { "down" } else { "up" };
+        let mut msg = format!(
+            "Defined-coverage horn: the vertical pattern runs {:.0}° up and {:.0}° down, so the beam aims about {:.0}° {dir}",
+            v_up,
+            v_down,
+            aim.abs()
+        );
+        if taper.abs() > 0.5 {
+            msg += &format!("; H coverage {:.0}° at the bottom → {:.0}° at the top", coverage_h_bottom_top_deg[0], coverage_h_bottom_top_deg[1]);
+        }
+        if d.rim.offset_y != 0.0 {
+            msg += &format!("; the mouth sits {:.0} mm {} the throat axis", d.rim.offset_y.abs(), if d.rim.offset_y > 0.0 { "above" } else { "below" });
+        }
+        push(Level::Info, "asymmetric", msg + ". Keele, AES preprint 2052 (1983).");
+    }
     let keele = |theta_deg: f64, w: f64| 25_300.0 / (theta_deg.max(1.0) * w.max(1e-6));
     let pattern_control_hz = [keele(coverage_deg[0], w_h), keele(coverage_deg[1], w_v)];
 
@@ -251,6 +278,8 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         symmetry,
         solve_cost_factor,
         coverage_deg,
+        coverage_v_up_down_deg: [v_up, v_down],
+        coverage_h_bottom_top_deg,
         pattern_control_hz,
         throat_wall_angle_deg,
         min_mouth_wall_angle_deg,
@@ -287,5 +316,19 @@ mod tests {
         assert!(codes(&d).contains(&"roundover_baffle".to_string()));
         d.mount.mode = MountMode::Free;
         assert!(!codes(&d).contains(&"roundover_baffle".to_string()));
+    }
+
+    #[test]
+    fn defined_coverage_reports_up_and_down() {
+        let d = presets::keele_defined_coverage();
+        let r = instant_report(&d);
+        let [up, down] = r.coverage_v_up_down_deg;
+        assert!(down > up + 20.0, "up {up}, down {down}");
+        assert!((r.coverage_deg[1] - (up + down)).abs() < 1e-9);
+        assert!(r.coverage_h_bottom_top_deg[0] > r.coverage_h_bottom_top_deg[1] + 60.0);
+        assert!(r.findings.iter().any(|f| f.code == "asymmetric"));
+        let r = instant_report(&presets::rect_90x60());
+        assert!((r.coverage_v_up_down_deg[0] - r.coverage_v_up_down_deg[1]).abs() < 1e-9);
+        assert!(!r.findings.iter().any(|f| f.code == "asymmetric"));
     }
 }

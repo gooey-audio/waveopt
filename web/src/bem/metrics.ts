@@ -42,22 +42,29 @@ export function normalized(splDb: number[][], angles: number[]): number[][] {
   return splDb.map((row) => row.map((v) => v - row[i0]));
 }
 
+/** Signed −6 dB crossing (deg) walking from 0° in direction `dir`; ±180 when none. */
+function edgeAngle(row: number[], angles: number[], level: number, dir: number): number {
+  let i = nearest(angles, 0);
+  while (i + dir >= 0 && i + dir < angles.length) {
+    const j = i + dir;
+    if (row[j] <= level) {
+      const t = row[j] === row[i] ? 0 : (level - row[i]) / (row[j] - row[i]);
+      return angles[i] + t * (angles[j] - angles[i]);
+    }
+    i = j;
+  }
+  return dir * 180.0;
+}
+
 /** −6 dB beamwidth (deg): first crossings walking outward from 0°. */
 export function beamwidth(row: number[], angles: number[], level = -6.0): number {
-  const i0 = nearest(angles, 0);
-  const edge = (dir: number): number => {
-    let i = i0;
-    while (i + dir >= 0 && i + dir < angles.length) {
-      const j = i + dir;
-      if (row[j] <= level) {
-        const t = row[j] === row[i] ? 0 : (level - row[i]) / (row[j] - row[i]);
-        return Math.abs(angles[i] + t * (angles[j] - angles[i]));
-      }
-      i = j;
-    }
-    return 180.0;
-  };
-  return edge(+1) + edge(-1);
+  return Math.abs(edgeAngle(row, angles, level, +1)) + Math.abs(edgeAngle(row, angles, level, -1));
+}
+
+/** Signed −6 dB edges (deg) [negative side, positive side]. On the vertical
+ *  arc that is [down, up]; the beam aims at their mean. */
+export function beamEdges(row: number[], angles: number[], level = -6.0): [number, number] {
+  return [edgeAngle(row, angles, level, -1), edgeAngle(row, angles, level, +1)];
 }
 
 export function controlBand(freqs: number[], bw: number[], tol = 0.22): [number, number] {
@@ -224,6 +231,12 @@ export function analyze(input: PolarInput, fTop = F_TOP): any {
   const bandIdx = fq.map((x, i) => [x, i] as const).filter(([x]) => x <= fTop).map(([, i]) => i);
   const [fcH, medH] = controlBand(bandIdx.map((i) => fq[i]), bandIdx.map((i) => bwH[i]));
   const [fcV, medV] = controlBand(bandIdx.map((i) => fq[i]), bandIdx.map((i) => bwV[i]));
+  // Vertical −6 dB edges: a defined-coverage horn aims off axis. Fixed
+  // 1.5 kHz–F_TOP band (as for constancy): above the control band a narrow
+  // throat often pulls the beam back on axis.
+  const edgesV = nv.map((r) => beamEdges(r, ang));
+  const bandV = bandIdx.filter((i) => fq[i] >= 1500.0);
+  const medEdgesV = [median(bandV.map((i) => edgesV[i][0])), median(bandV.map((i) => edgesV[i][1]))];
 
   const bandStd = (bw: number[]) => {
     const m = fq.map((x, i) => [x, i] as const).filter(([x]) => x >= 1500.0 && x <= fTop).map(([, i]) => Math.log2(bw[i]));
@@ -299,6 +312,8 @@ export function analyze(input: PolarInput, fTop = F_TOP): any {
     beamwidth_v: bwV,
     pattern_control_hz: [fcH, fcV],
     median_beamwidth: [medH, medV],
+    beam_edges_v: edgesV,
+    median_beam_edges_v: medEdgesV,
     lobing_db: lobing,
     onaxis_dip_db: worstDip,
     spin,

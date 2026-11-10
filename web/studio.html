@@ -67,7 +67,8 @@
     <dialog id="export-dialog" class="dialog" aria-labelledby="export-dialog-title">
       <form method="dialog">
         <h2 id="export-dialog-title">Export</h2>
-        <div class="export-options" role="radiogroup">
+        <h3 class="export-group" id="export-kind-title">What</h3>
+        <div class="export-options" role="radiogroup" aria-labelledby="export-kind-title">
           <label class="export-option">
             <input type="radio" name="export-kind" value="1" />
             <span><b>Whole body</b><small>One STL with the mounting holes cut. Prints mouth-up; the slim body needs supports outside the horn (or set Max overhang to 45°).</small></span>
@@ -93,6 +94,17 @@
               ><b>TPU mould – quadrants</b
               ><small>The same mould cut on x = 0 and y = 0 for smaller beds: four keyed core quarters and four bolted quadrants that print without supports. Zip of 8 STLs and a README.</small></span
             >
+          </label>
+        </div>
+        <h3 class="export-group" id="export-tier-title">Surface</h3>
+        <div class="export-options export-tiers" role="radiogroup" aria-labelledby="export-tier-title">
+          <label class="export-option">
+            <input type="radio" name="export-tier" value="print" checked />
+            <span><b>Smoothest</b><small>0.6–2 mm facets, ~0.01 mm off the true surface. Larger files (whole body ~30 MB). For printing and mould masters.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-tier" value="preview" />
+            <span><b>Standard</b><small>The 3D-view mesh (2.5–10 mm facets, up to ~0.2 mm off). Small files; fine for checking fit.</small></span>
           </label>
         </div>
         <div class="dialog-actions">

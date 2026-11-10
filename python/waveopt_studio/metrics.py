@@ -65,23 +65,29 @@ def normalized(spl_db: np.ndarray, angles: np.ndarray) -> np.ndarray:
     return spl_db - spl_db[:, i0 : i0 + 1]
 
 
+def _edge(norm_row: np.ndarray, angles: np.ndarray, level: float, direction: int) -> float:
+    """Signed −6 dB crossing (deg) walking from 0° in `direction`; ±180 when none."""
+    i = int(np.argmin(np.abs(angles)))
+    while 0 <= i + direction < len(angles):
+        j = i + direction
+        if norm_row[j] <= level:
+            a0, a1 = angles[i], angles[j]
+            v0, v1 = norm_row[i], norm_row[j]
+            t = 0.0 if v1 == v0 else (level - v0) / (v1 - v0)
+            return float(a0 + t * (a1 - a0))
+        i = j
+    return direction * 180.0
+
+
 def beamwidth(norm_row: np.ndarray, angles: np.ndarray, level: float = -6.0) -> float:
     """−6 dB beamwidth (deg): first crossings walking outward from 0°."""
-    i0 = int(np.argmin(np.abs(angles)))
+    return abs(_edge(norm_row, angles, level, +1)) + abs(_edge(norm_row, angles, level, -1))
 
-    def edge(direction: int) -> float:
-        i = i0
-        while 0 <= i + direction < len(angles):
-            j = i + direction
-            if norm_row[j] <= level:
-                a0, a1 = angles[i], angles[j]
-                v0, v1 = norm_row[i], norm_row[j]
-                t = 0.0 if v1 == v0 else (level - v0) / (v1 - v0)
-                return abs(a0 + t * (a1 - a0))
-            i = j
-        return 180.0
 
-    return edge(+1) + edge(-1)
+def beam_edges(norm_row: np.ndarray, angles: np.ndarray, level: float = -6.0) -> tuple[float, float]:
+    """Signed −6 dB edges (deg) (negative side, positive side). On the
+    vertical arc that is (down, up); the beam aims at their mean."""
+    return _edge(norm_row, angles, level, -1), _edge(norm_row, angles, level, +1)
 
 
 def control_band(freqs: np.ndarray, bw: np.ndarray, tol: float = 0.22) -> tuple[float, float]:
@@ -215,6 +221,12 @@ def analyze(p: Polars, f_top: float = F_TOP) -> dict:
     band_label = f"1–{f_top / 1000:.0f} kHz" if f_top < F_TOP else "1–16 kHz"
     fc_h, med_h = control_band(f[band], bw_h[band])
     fc_v, med_v = control_band(f[band], bw_v[band])
+    # Vertical −6 dB edges: a defined-coverage horn aims off axis. Fixed
+    # 1.5 kHz–F_TOP band (as for constancy): above the control band a narrow
+    # throat often pulls the beam back on axis.
+    edges_v = np.array([beam_edges(r, p.angles) for r in nv])
+    band_v = band & (f >= 1500.0)
+    med_edges_v = [float(np.median(edges_v[band_v, 0])), float(np.median(edges_v[band_v, 1]))]
 
     # Constancy is judged over a fixed band (1.5 kHz up), not only inside the
     # detected control band, so a horn that beams continuously scores low.
@@ -293,6 +305,8 @@ def analyze(p: Polars, f_top: float = F_TOP) -> dict:
         "beamwidth_v": bw_v.tolist(),
         "pattern_control_hz": [fc_h, fc_v],
         "median_beamwidth": [med_h, med_v],
+        "beam_edges_v": edges_v.tolist(),
+        "median_beam_edges_v": med_edges_v,
         "lobing_db": lobing,
         "onaxis_dip_db": worst_dip,
         "spin": {k: v.tolist() for k, v in spin.items()},

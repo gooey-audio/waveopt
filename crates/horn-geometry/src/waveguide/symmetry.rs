@@ -4,7 +4,7 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
-use super::design::{CreaseKind, MountMode, WaveguideDesign};
+use super::design::{CoverageMode, CreaseKind, MountMode, WaveguideDesign};
 
 /// Model reduction available to the solver. Matches BEAT's modes: `X`
 /// keeps x >= 0 (mirror about the x = 0 plane), `XY` keeps the x >= 0,
@@ -64,8 +64,9 @@ pub fn detect(d: &WaveguideDesign) -> Symmetry {
     let mut mirror_x = true; // x -> -x : theta -> pi - theta
     let mut mirror_y = true; // y -> -y : theta -> -theta
 
-    // A periodic even feature has mirror axes every half-period. Rim, base
-    // profile, morph and centered mounting outlines already have both mirrors.
+    // A periodic even feature has mirror axes every half-period. A centred
+    // rim, the base profile without skew/taper, the morph and centred
+    // mounting outlines already have both mirrors.
     let aligned = |cycles: f64| cycles.is_finite() && (cycles - cycles.round()).abs() <= 1e-12;
     for c in &d.creases {
         if c.amplitude_deg == 0.0 || c.harmonic == 0 {
@@ -91,6 +92,11 @@ pub fn detect(d: &WaveguideDesign) -> Symmetry {
         mirror_y &= aligned(f.count as f64 * phase / 180.0);
     }
     if d.mount.mode == MountMode::Baffle && d.mount.axis_offset_y != 0.0 {
+        mirror_y = false;
+    }
+    // Defined-coverage (Keele) asymmetry: the up and down halves differ.
+    let manual = d.profile.coverage_mode == CoverageMode::Manual;
+    if d.rim.offset_y != 0.0 || manual && (d.profile.v_skew_deg != 0.0 || d.profile.h_taper_deg != 0.0) {
         mirror_y = false;
     }
     // Slant plates tilt one way and a stack of parallel zigzags is never
@@ -194,6 +200,34 @@ mod tests {
         d.creases[0].amplitude_deg = 0.0;
         assert_eq!(detect(&d), Symmetry::Xy);
         d.mount.axis_offset_y = 1.0;
+        assert_eq!(detect(&d), Symmetry::X);
+    }
+
+    #[test]
+    fn defined_coverage_breaks_only_the_vertical_mirror() {
+        let base = presets::rect_90x60();
+        assert_eq!(detect(&base), Symmetry::Xy);
+        for (skew, taper, offset) in [(20.0, 0.0, 0.0), (0.0, 30.0, 0.0), (0.0, 0.0, -15.0), (20.0, 30.0, -15.0)] {
+            let mut d = base.clone();
+            d.profile.v_skew_deg = skew;
+            d.profile.h_taper_deg = taper;
+            d.rim.offset_y = offset;
+            assert_eq!(detect(&d), Symmetry::X, "skew {skew}, taper {taper}, offset {offset}");
+            d.mount.axis_offset_y = 30.0;
+            assert_eq!(detect(&d), Symmetry::X);
+            let s = HornSurface::new(&d);
+            for t in [0.2, 0.6, 1.0] {
+                for i in 0..48 {
+                    let theta = i as f64 * 2.0 * PI / 48.0;
+                    assert!((s.radius(t * d.depth, theta) - s.radius(t * d.depth, PI - theta)).abs() < 1e-9);
+                }
+            }
+        }
+        // Skew/taper only act in manual mode; the rim offset acts in both.
+        let mut d = presets::crease_rect();
+        d.profile.v_skew_deg = 20.0;
+        assert_eq!(detect(&d), Symmetry::Xy);
+        d.rim.offset_y = 10.0;
         assert_eq!(detect(&d), Symmetry::X);
     }
 

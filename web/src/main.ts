@@ -23,7 +23,7 @@ import init, {
 
 import { api } from "./api";
 import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
-import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
+import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
@@ -58,6 +58,7 @@ const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
 const SPLIT_KEY = "waveopt.exportSplit";
+const TIER_KEY = "waveopt.exportTier";
 const EXPORT_LABEL = "Export…";
 const EXPORT_TITLE = "Download printable STLs: whole body, halves, quarters or a TPU casting mould";
 let fineTimer = 0;
@@ -271,7 +272,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
   setField(design, field, v, path);
   if (kind() === "enclosure") {
     // Editing a datasheet value turns the driver into a custom one.
-    if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
+    if (path.startsWith("drivers.0.driver.") && path !== "drivers.0.driver.preset" && path !== "drivers.0.driver.use_lumped") design.drivers[0].driver.preset = null;
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
@@ -629,7 +630,7 @@ let boxMeshSeq = 0;
 async function renderBoxBem(json: string) {
   const seq = ++boxMeshSeq;
   const errBox = $("view-error");
-  const key = JSON.stringify([design.cabinet, design.driver.sd, design.box.type, design.box.port, design.box.pr]);
+  const key = JSON.stringify([design.cabinet, slotKey(design), design.box.type, design.box.port, design.box.pr]);
   if (!hasFeature("cabinet-bem")) {
     errBox.hidden = false;
     errBox.textContent = `Cabinet BEM mesh: ${featureNote("cabinet-bem")}. The Cabinet view and the lumped model work here.`;
@@ -994,7 +995,7 @@ async function main() {
     },
     viewer: () => viewer,
     toast,
-    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((design.driver.sd * 100) / Math.PI)),
+    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((slot0Driver(design)!.sd * 100) / Math.PI)),
   });
   profile = new ProfileEditor($("profile"), (path, v, fin) => {
     setPath(design, path, v);
@@ -1147,32 +1148,23 @@ async function main() {
   // Export opens a dialog to pick the type; the last choice is remembered.
   const exportDialog = $("export-dialog") as HTMLDialogElement;
   const kinds = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-kind"]'));
+  const tiers = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-tier"]'));
   $("export").addEventListener("click", () => {
     if (!canExportStl()) {
       toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
       return;
     }
     let last = "1";
+    let tier = "print";
     try {
       last = localStorage.getItem(SPLIT_KEY) ?? "1";
+      tier = localStorage.getItem(TIER_KEY) ?? "print";
     } catch {
       /* storage disabled */
     }
-    // The TPU mould parts on a flat faceplate front, which a rolled lip lacks;
-    // a cradle stand still gets its own cup.
-    const rolled = design.faceplate?.style === "roundover";
-    const stand = design.print?.base?.kind === "stand";
-    for (const r of kinds()) {
-      const mould = r.value === "mould" || r.value === "mould4";
-      r.disabled = rolled && mould && !stand;
-      r.closest("label")!.title = !(rolled && mould)
-        ? ""
-        : stand
-          ? "Rolled lip: only the cradle stand's cup. The body mould needs a flat faceplate front (Faceplate > Front: Flat flange)"
-          : "The TPU mould needs a flat faceplate front (Faceplate > Front: Flat flange)";
-    }
-    const pick = kinds().find((r) => r.value === last && !r.disabled) ?? kinds()[0];
+    const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
     pick.checked = true;
+    (tiers().find((r) => r.value === tier) ?? tiers()[0]).checked = true;
     exportDialog.showModal();
     pick.focus();
   });
@@ -1182,27 +1174,30 @@ async function main() {
   exportDialog.addEventListener("close", () => {
     if (exportDialog.returnValue !== "export") return;
     const split = kinds().find((r) => r.checked)?.value ?? "1";
+    const tier = tiers().find((r) => r.checked)?.value ?? "print";
     try {
       localStorage.setItem(SPLIT_KEY, split);
+      localStorage.setItem(TIER_KEY, tier);
     } catch {
       /* storage disabled */
     }
-    void exportStl(split);
+    void exportStl(split, tier);
   });
-  // Double-clicking an option downloads it straight away.
+  // Double-clicking an option downloads it straight away (at the selected surface).
   for (const r of kinds()) r.closest("label")!.addEventListener("dblclick", () => exportDialog.close("export"));
   const EXPORT_NAMES: Record<string, string> = { "1": "whole body", "2": "halves", "4": "quarters", mould: "TPU mould – halves", mould4: "TPU mould – quadrants" };
-  async function exportStl(split: string) {
+  async function exportStl(split: string, tier: string) {
     const btn = $("export") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "Exporting…";
-    const what = EXPORT_NAMES[split] ?? "STL";
+    const surface = tier === "print" ? "smoothest" : "standard";
+    const what = `${EXPORT_NAMES[split] ?? "STL"} (${surface})`;
     const started = performance.now();
     const busy = () => toast(`Exporting ${what}… ${Math.round((performance.now() - started) / 1000)} s`, 0, "busy");
     busy();
     const ticker = setInterval(busy, 1000);
     try {
-      const r = await fetch(`/api/export/stl?split=${split}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
+      const r = await fetch(`/api/export/stl?split=${split}&tier=${tier}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
       if (!r.ok) {
         const body = await r.text();
         let detail = "";
@@ -1229,16 +1224,10 @@ async function main() {
         rep.extras?.brackets ? ` · + ${rep.extras.brackets.patterns.length} steel bracket drawings (SVG, DXF)` : "",
       ].join("");
       clearInterval(ticker);
-      if ((split === "mould" || split === "mould4") && rep.body_mould === false) {
-        const cup = rep.extras?.stand;
-        const thin = cup?.thin ? ` · thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : "";
-        toast(
-          `Stand cup ready (zip): ~${cup?.concrete?.kg?.toFixed(2)} kg concrete · ~${cup?.tpu?.est_grams?.toFixed(0)} g TPU${thin} · no body mould: a rolled lip needs Faceplate > Front: Flat flange`,
-          10000,
-        );
-      } else if (split === "1") {
+      if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
-        toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
+        const tris = rep.triangles ? `, ${Math.round(rep.triangles / 1000)}k triangles` : "";
+        toast(`${extras ? "Kit (zip)" : "STL"} ready (${surface}${tris}): ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
       } else if (split === "mould" || split === "mould4") {
         const quads = split === "mould4";
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
@@ -1253,7 +1242,7 @@ async function main() {
           ? ` · + stand cup (~${cup.concrete.kg.toFixed(2)} kg concrete)${cup.thin ? `: thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : ""}`
           : "";
         toast(
-          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
+          `TPU mould ready (zip, ${surface}): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
           9000,
         );
       } else {
@@ -1263,7 +1252,7 @@ async function main() {
         const same = rep.c4 ? " · identical quarters" : "";
         const n = rep.pins?.count ?? 0;
         const keys = rep.pins?.key === "rail" ? `${rep.rails ?? 0} rails${n ? ` + ${n} pegs` : ""}` : `${n} ${rep.pins?.key === "dowels" ? "dowel sockets" : "pegs"}`;
-        toast(`${parts.length} parts ready (zip): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
+        toast(`${parts.length} parts ready (zip, ${surface}): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
       }
     } catch (e: any) {
       clearInterval(ticker);

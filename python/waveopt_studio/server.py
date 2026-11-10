@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, blob, designs, export, geometry, imports, references, uploads
+from . import __version__, blob, designs, enclosure_score, export, geometry, imports, references, uploads
 from .config import WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -99,9 +99,16 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         design = payload.get("design", payload)
         if not geometry.is_enclosure(design):
             raise HTTPException(400, "not an enclosure design (kind must be \"enclosure\")")
+        scorer = payload.get("scorer", "flat")
         try:
-            return geometry.lem_solve(design, payload.get("load"))
-        except geometry.GeometryError as exc:
+            if scorer not in enclosure_score.SCORERS:
+                raise ValueError(f"scorer must be one of {', '.join(enclosure_score.SCORERS)}")
+            target = enclosure_score.Target.from_dict(payload.get("target"))
+            r = geometry.lem_solve(design, payload.get("load"))
+            # Lumped (or lumped × BEM load) scores; no orbits here.
+            r["scoring"] = enclosure_score.score_lem(r, design=design, scorer=scorer, target=target)
+            return r
+        except (geometry.GeometryError, ValueError) as exc:
             raise HTTPException(422, str(exc))
 
     @app.get("/api/tiers")
@@ -252,22 +259,25 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     def export_stl(
         design: dict = Body(...),
         split: str = Query("1", description="1 = whole body; 2 = halves, 4 = quarters, mould / mould4 = TPU casting mould in halves / quadrants (zip)"),
+        tier: str = Query("preview", description="preview = the 3D-view mesh; print = fine facets (~0.01 mm) for printing and mould masters"),
     ):
         _no_enclosure(design, "STL export")
         if split not in ("1", "2", "4", "mould", "mould4"):
             raise HTTPException(422, "split must be 1, 2, 4, mould or mould4")
+        if tier not in ("preview", "print"):
+            raise HTTPException(422, "tier must be preview or print")
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
         try:
             if split == "1":
-                data, report = export.export_stl(design, "preview", stem=name)
+                data, report = export.export_stl(design, tier, stem=name)
             elif split in ("mould", "mould4"):
                 from . import mould
 
-                data, report = mould.export_mould(design, "preview", stem=name, split=4 if split == "mould4" else 2)
+                data, report = mould.export_mould(design, tier, stem=name, split=4 if split == "mould4" else 2)
             else:
                 from . import split as splitter
 
-                data, report = splitter.export_parts(design, int(split), "preview", stem=name)
+                data, report = splitter.export_parts(design, int(split), tier, stem=name)
         except (geometry.GeometryError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
         if split == "1" and "extras" in report:
@@ -326,7 +336,15 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     @app.post("/api/jobs")
     def submit(payload: dict = Body(...)):
         try:
-            job = manager.submit(payload["design"], payload.get("tier", "quick"), payload.get("backend", "beat-cpu"), payload.get("supersede", True), payload.get("mesh_scale", 1.0))
+            job = manager.submit(
+                payload["design"],
+                payload.get("tier", "quick"),
+                payload.get("backend", "beat-cpu"),
+                payload.get("supersede", True),
+                payload.get("mesh_scale", 1.0),
+                scorer=payload.get("scorer", "flat"),
+                target=payload.get("target"),
+            )
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc))
         return job.summary()
