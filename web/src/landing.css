@@ -118,6 +118,15 @@ h1 {
   gap: 18px;
 }
 
+.card[hidden] {
+  display: none;
+}
+
+/* One modeller on offer (the enclosure modeller is behind a flag). */
+.cards:has(> .card[hidden]) {
+  grid-template-columns: minmax(0, 560px);
+}
+
 .card {
   position: relative;
   display: flex;
@@ -340,4 +349,32 @@ footer a:hover {
   grid-column: 2;
   grid-row: 1 / span 3;
   padding-top: 0;
+}
+
+.masthead nav {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.masthead nav .account {
+  margin-left: 8px;
+}
+
+.masthead nav a.account-signin {
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+}
+
+.masthead nav .account button {
+  color: var(--text-muted);
+  background: none;
+  border: 0;
+  padding: 6px 8px;
+  border-radius: 7px;
+}
+
+.masthead nav .account button:hover {
+  color: var(--text-primary);
+  background: var(--surface-2);
 }
