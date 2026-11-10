@@ -7,6 +7,11 @@ import { currentUser, hasFeature, isHosted } from "./server";
 
 const here = () => location.pathname + location.search + location.hash;
 
+/** Start Google sign-in, coming back to `next` (default: this page as it is now). */
+export function signIn(next = here()): void {
+  location.href = `/api/auth/google?next=${encodeURIComponent(next)}`;
+}
+
 export function mountAccount(host: HTMLElement): void {
   host.replaceChildren();
   host.hidden = !(isHosted() && hasFeature("accounts"));

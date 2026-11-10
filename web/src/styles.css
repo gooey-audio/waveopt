@@ -1054,6 +1054,16 @@ input:focus-visible {
   font-size: 12px;
 }
 
+.dialog-text {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.dialog-text.muted {
+  color: var(--text-muted);
+}
+
 .dialog-actions {
   display: flex;
   justify-content: flex-end;

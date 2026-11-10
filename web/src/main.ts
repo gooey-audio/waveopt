@@ -21,7 +21,7 @@ import init, {
 
 import { api } from "./api";
 import { FLAGS, featureNote, hasFeature, hasFlag, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
-import { mountAccount } from "./account";
+import { mountAccount, signIn } from "./account";
 import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
@@ -117,12 +117,15 @@ function updateUndoButtons() {
 }
 
 let hashTimer = 0;
+/** This page with the current design in the hash. */
+function designPath(): string {
+  const enc = btoa(unescape(encodeURIComponent(JSON.stringify(design))));
+  return `${location.pathname}?mode=${kind()}#d=${enc}`;
+}
+
 function scheduleHash() {
   clearTimeout(hashTimer);
-  hashTimer = window.setTimeout(() => {
-    const enc = btoa(unescape(encodeURIComponent(JSON.stringify(design))));
-    history.replaceState(null, "", `${location.pathname}?mode=${kind()}#d=${enc}`);
-  }, 400);
+  hashTimer = window.setTimeout(() => history.replaceState(null, "", designPath()), 400);
 }
 
 function designFromHash(): Design | null {
@@ -919,9 +922,14 @@ async function loadSavedList() {
     o0.textContent = text;
     return o0;
   };
-  if (!hasFeature("designs") || needsSignIn()) {
+  // Signed out on the hosted build: one "Log in to save" button stands in for Load and Delete.
+  const out = needsSignIn();
+  sel.hidden = out;
+  $("delete-design").hidden = out;
+  $("signin-designs").hidden = !out;
+  if (!hasFeature("designs") || out) {
     sel.replaceChildren(head("Load…"));
-    sel.title = needsSignIn() ? SIGN_IN_NOTE : `Saved designs unavailable: ${featureNote("designs")}`;
+    sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
     savedNames = new Set();
     updateDeleteBtn();
     return;
@@ -947,7 +955,11 @@ async function loadSavedList() {
   updateDeleteBtn();
 }
 
-const SIGN_IN_NOTE = "Sign in with Google to save and load designs";
+/** Explain that saving needs an account and offer Google sign-in. */
+function askToSignIn(why: string) {
+  $("signin-dialog-why").textContent = why;
+  ($("signin-dialog") as HTMLDialogElement).showModal();
+}
 
 /** Saved-design name for the current design (the server's naming rule). */
 const savedName = () => (design.name || "untitled").replace(/[^A-Za-z0-9 _.-]+/g, "").trim();
@@ -1088,10 +1100,17 @@ async function main() {
       $(e.shiftKey ? "redo" : "undo").click();
     }
   });
-  if (needsSignIn()) ($("save") as HTMLButtonElement).title = SIGN_IN_NOTE;
+  const signinDialog = $("signin-dialog") as HTMLDialogElement;
+  signinDialog.addEventListener("close", () => {
+    if (signinDialog.returnValue === "signin") signIn(designPath());
+  });
+  $("signin-designs").addEventListener("click", () =>
+    askToSignIn("Saving designs, and loading the ones you saved, needs a WaveOpt account."),
+  );
+  if (needsSignIn()) ($("save") as HTMLButtonElement).title = "Saving needs an account: sign in with Google";
   $("save").addEventListener("click", async () => {
     if (needsSignIn()) {
-      toast("Sign in with Google (top right) to save designs to your account. Copy link works without an account.", 6000);
+      askToSignIn(`“${design.name || "untitled"}” has not been saved: saving needs a WaveOpt account.`);
       return;
     }
     if (!hasFeature("designs")) {
@@ -1103,7 +1122,8 @@ async function main() {
       toast(`Saved “${r.name}”`);
       loadSavedList();
     } catch (e: any) {
-      toast(`Save failed: ${e.message}`, 6000);
+      if (/sign in/i.test(e.message)) askToSignIn(`“${design.name || "untitled"}” has not been saved: your session has ended.`);
+      else toast(`Save failed: ${e.message}`, 6000, "error");
     }
   });
   $("delete-design").addEventListener("click", async () => {

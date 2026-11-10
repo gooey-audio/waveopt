@@ -202,11 +202,29 @@ await page.waitForTimeout(500);
 const toast = await page.textContent("#toast");
 console.log("save toast:", toast);
 if (!signedIn) {
-  check(/Sign in/.test(toast), `signed-out save toast: ${toast}`);
+  // Save explains that it needs an account and offers sign-in.
+  check(await page.isVisible("#signin-dialog"), "Save did not open the sign-in dialog");
+  const why = (await page.textContent("#signin-dialog")) ?? "";
+  check(/Smoke test horn.*has not been saved/.test(why) && /Sign in with Google/.test(why), `sign-in dialog: ${why}`);
+  await page.screenshot({ path: `${out}/03-signin-dialog.png` });
+  await page.click('#signin-dialog button[value="cancel"]');
+  check(!(await page.isVisible("#signin-dialog")), "sign-in dialog stayed open after Not now");
   check(saved.size === 0, "saved while signed out");
-  check(await page.isDisabled("#delete-design"), "delete enabled while signed out");
-  check(/Sign in/.test((await page.getAttribute("#load", "title")) ?? ""), "load title does not ask to sign in");
-} else if (withDesigns) {
+  // Load and Delete give way to one "Log in to save" button.
+  check(!(await page.isVisible("#load")) && !(await page.isVisible("#delete-design")), "Load/Delete shown while signed out");
+  check(await page.isVisible("#signin-designs"), "no Log in to save button");
+  await page.click("#signin-designs");
+  check(await page.isVisible("#signin-dialog"), "Log in to save did not open the sign-in dialog");
+  const nav = page.waitForRequest((r) => r.url().includes("/api/auth/google?next="));
+  await page.click("#signin-go");
+  const next = decodeURIComponent(new URL((await nav).url()).searchParams.get("next") ?? "");
+  check(/^\/studio\?mode=waveguide#d=/.test(next), `sign-in next: ${next}`);
+  await page.goto(`${base}/studio`);
+  await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
+} else {
+  check(!(await page.isVisible("#signin-designs")), "Log in to save shown while signed in");
+}
+if (signedIn && withDesigns) {
   check(saved.has("Smoke test horn"), "design not saved");
   const opts = await page.$$eval("#load option", (os) => os.map((o) => o.textContent));
   check(opts.includes("Smoke test horn"), `load options: ${opts}`);
@@ -219,7 +237,7 @@ if (!signedIn) {
   await page.click("#delete-design");
   await page.waitForTimeout(500);
   check(!saved.has("Smoke test horn"), "design not deleted");
-} else {
+} else if (signedIn) {
   check(/unavailable/.test(toast) && /BLOB_READ_WRITE_TOKEN/.test(toast), `no-designs toast: ${toast}`);
 }
 await page.screenshot({ path: `${out}/03-saved.png` });
