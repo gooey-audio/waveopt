@@ -269,9 +269,9 @@ def test_two_cone_superposition_uses_each_slots_volume_velocity(setup, monkeypat
     seen = {}
     real = enclosure_metrics.analyze
 
-    def spy(lem, freqs, angles, ph, pv, space="half"):
+    def spy(lem, freqs, angles, ph, pv, space="half", **kw):
         seen.update(freqs=freqs, angles=angles, ph=ph)
-        return real(lem, freqs, angles, ph, pv, space)
+        return real(lem, freqs, angles, ph, pv, space, **kw)
 
     monkeypatch.setattr(enclosure_metrics, "analyze", spy)
     d = two_woofers()
