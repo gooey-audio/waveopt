@@ -1,5 +1,6 @@
 import { parseDesign, remove, save } from "../_lib/designs.js";
-import { handle, json } from "../_lib/http.js";
+import { FLAGS } from "../_lib/flags.js";
+import { HttpError, handle, json } from "../_lib/http.js";
 import { requireSameOrigin, requireUser } from "../_lib/session.js";
 
 function nameOf(request: Request): string {
@@ -11,6 +12,9 @@ export function PUT(request: Request): Promise<Response> {
     requireSameOrigin(request);
     const user = await requireUser(request);
     const design = parseDesign(await request.text());
+    if (design.kind === "enclosure" && !user.flags.includes(FLAGS.enclosure)) {
+      throw new HttpError(403, "enclosure modelling is not enabled for this account yet");
+    }
     return json({ ok: true, name: await save(user.id, nameOf(request), design) });
   });
 }

@@ -406,6 +406,10 @@ input:focus-visible {
   overflow: hidden;
 }
 
+.seg[hidden] {
+  display: none;
+}
+
 .seg button {
   border: 0;
   border-radius: 0;

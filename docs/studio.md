@@ -164,6 +164,15 @@ node scripts/db.mjs revoke <email> <flag>
 node scripts/db.mjs copy-legacy-designs <email>   # copy waveopt/designs/* into that account
 ```
 
+**Feature flags.** Unfinished features are switched on per account, as rows in `user_flags`
+(`scripts/db.mjs grant <email> <flag>`), listed in `api/_lib/flags.ts` and `FLAGS` in
+`web/src/server.ts`. `/api/me` returns the signed-in user's flags. The local studio and a plain
+preview have every flag on.
+
+| Flag | Gates |
+| --- | --- |
+| `enclosure` | The enclosure modeller. Without it, the landing card and the studio's Waveguide/Enclosure switch are hidden; `?mode=enclosure`, enclosure design links and saved enclosure designs open the waveguide modeller instead; `PUT /api/designs` refuses `kind: "enclosure"` (403). The code still ships in the bundle: the flag hides the feature, it does not protect it. |
+
 **Environment variables** (Vercel project settings):
 
 | Variable | Purpose |

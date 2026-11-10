@@ -48,6 +48,17 @@ export function currentUser(): User | null {
   return me.user;
 }
 
+/** Features still in progress, switched on per account (user_flags). */
+export const FLAGS = { enclosure: "enclosure" } as const;
+
+/**
+ * A feature flag. On the hosted build it comes from the signed-in account
+ * (/api/me); the local studio and a plain preview have every flag on.
+ */
+export function hasFlag(f: string): boolean {
+  return !isHosted() || me.flags.includes(f);
+}
+
 /** Hosted saved designs need a signed-in user; the local studio has no accounts. */
 export function needsSignIn(): boolean {
   return isHosted() && hasFeature("accounts") && !me.user;
