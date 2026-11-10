@@ -21,7 +21,7 @@ fn driver(name: &str) -> Driver {
 fn base(name: &str, drv: &str, box_: BoxSpec, cabinet: Cabinet) -> EnclosureDesign {
     let driver = driver(drv);
     let slot = DriverSlot { driver: driver.clone(), x: cabinet.driver_x, y: cabinet.driver_y, ..DriverSlot::default() };
-    let mut d = EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver, drivers: vec![slot], wiring: Wiring::Parallel, box_, cabinet, sim: SimSpec::default() };
+    let mut d = EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver, drivers: vec![slot], wiring: Wiring::Parallel, box_, cabinet, sim: SimSpec::default(), style: None };
     d.sync();
     d
 }

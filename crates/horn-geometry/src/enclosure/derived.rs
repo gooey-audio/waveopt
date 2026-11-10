@@ -254,6 +254,18 @@ mod tests {
     use crate::enclosure::presets;
 
     #[test]
+    fn style_survives_load_sync_and_save() {
+        let mut v = serde_json::to_value(presets::vented_20l()).unwrap();
+        assert!(v.get("style").is_none(), "unstyled designs serialise without `style`");
+        let style = serde_json::json!({"v": 1, "form": {"archetype": "lute"}, "materials": {"body": "walnut"}});
+        v["style"] = style.clone();
+        let mut d: EnclosureDesign = serde_json::from_value(v).unwrap();
+        d.sync();
+        let back = serde_json::to_value(&d).unwrap();
+        assert_eq!(back["style"], style);
+    }
+
+    #[test]
     fn net_volume_is_inside_less_port_and_displacement() {
         let mut d = presets::vented_20l();
         d.cabinet = Cabinet { width: 200.0, height: 300.0, depth: 250.0, wall: 20.0, ..d.cabinet };
