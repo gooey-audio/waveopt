@@ -6,6 +6,10 @@ scorers). It replaces M5–M10 with a **Rust-only, UI-free pipeline**: clone the
 `cargo build --release`, and run cabinet BEM, scoring and an enclosure search from one binary. No Python,
 browser, studio server or GPU needed.
 
+**Status.** A first slice has landed: H1 (multi-RHS), H2 (Rust cabinet mesh), H3 without
+`--shard`/merge, and H4 (`horn-score`). See the usage guide in [enclosure-headless.md](enclosure-headless.md).
+H5 (search) and H6 (packaging) are still open.
+
 Contents: [Why](#why) · [Baseline](#baseline) · [Target](#target) · [Milestones](#milestones)
 ([H0](#h0) · [H1](#h1) · [H2](#h2) · [H3](#h3) · [H4](#h4) · [H5](#h5) · [H6](#h6)) ·
 [Deferred](#deferred) · [Conventions](#conventions) · [Budget](#budget) · [Risks](#risks)
