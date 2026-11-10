@@ -1,5 +1,8 @@
 # Enclosure modelling
 
+On the hosted site the enclosure modeller is behind the `enclosure` feature flag, on per
+account (see [Feature flags](studio.md)). The local studio always has it.
+
 For panel flex, brace comparisons and coupled internal pressure, see
 [Cabinet vibration](vibroacoustics.md). This is a separate structural analysis;
 the radiation workflow below continues to use rigid cabinet walls.

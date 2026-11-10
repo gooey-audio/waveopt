@@ -3,8 +3,9 @@
 // designs, /api/me, the contract of api/), then runs a Quick simulation and a
 // few "Suggest tweaks" steps on the in-browser solver and saves / loads /
 // deletes a design (signed in), or checks that saving asks you to sign in
-// (--signed-out).
-//   npm run build && node tests/hosted_smoke.mjs [--no-designs] [--signed-out] [--full-explore] [--out dir]
+// (--signed-out). Enclosure modelling stays hidden unless the account has the
+// enclosure flag (--enclosure).
+//   npm run build && node tests/hosted_smoke.mjs [--no-designs] [--signed-out] [--enclosure] [--full-explore] [--out dir]
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import http from "node:http";
@@ -14,6 +15,7 @@ const args = process.argv.slice(2);
 const withDesigns = !args.includes("--no-designs");
 const fullExplore = args.includes("--full-explore");
 const signedIn = !args.includes("--signed-out");
+const enclosure = signedIn && args.includes("--enclosure");
 const USER = { email: "smoke@example.com", name: "Smoke Test", picture: null };
 const outIdx = args.indexOf("--out");
 const out = outIdx >= 0 ? args[outIdx + 1] : "../.context/shots-hosted";
@@ -36,7 +38,7 @@ const server = http.createServer(async (req, res) => {
         : { ok: true, hosted: true, features: ["export", "accounts"], notes: { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" } },
     );
   }
-  if (url.pathname === "/api/me") return json(res, signedIn ? { user: USER, flags: [] } : { user: null, flags: [] });
+  if (url.pathname === "/api/me") return json(res, signedIn ? { user: USER, flags: enclosure ? ["enclosure"] : [] } : { user: null, flags: [] });
   // Stand-in for api/export/stl.ts. Whole-body returns an STL; splits return a
   // small PK-prefixed body (the UI only downloads it, it never unzips) with a
   // report shaped like the real one, so the zip branch can be exercised.
@@ -222,12 +224,33 @@ if (!signedIn) {
 }
 await page.screenshot({ path: `${out}/03-saved.png` });
 
-// Enclosure: cabinet BEM explains itself instead of failing.
-await page.click('#kind-mode button[data-kind="enclosure"]');
-await page.waitForTimeout(800);
-console.log("box run note:", await page.evaluate(() => document.querySelector("#box-results .muted")?.textContent));
-await page.screenshot({ path: `${out}/04-enclosure.png` });
-check(await page.isDisabled("#export"), "export left enabled for an enclosure design");
+if (enclosure) {
+  // Enclosure: cabinet BEM explains itself instead of failing.
+  check(await page.isVisible("#kind-mode"), "design-family switch hidden with the enclosure flag");
+  await page.click('#kind-mode button[data-kind="enclosure"]');
+  await page.waitForTimeout(800);
+  console.log("box run note:", await page.evaluate(() => document.querySelector("#box-results .muted")?.textContent));
+  await page.screenshot({ path: `${out}/04-enclosure.png` });
+  check(await page.isDisabled("#export"), "export left enabled for an enclosure design");
+} else {
+  // Without the flag no way in: the switch is hidden, and ?mode= and design
+  // links fall back to the waveguide modeller.
+  check(!(await page.isVisible("#kind-mode")), "design-family switch shown without the enclosure flag");
+  const box = await page.evaluate(() => btoa(JSON.stringify({ kind: "enclosure", name: "box" })));
+  for (const url of [`${base}/studio?mode=enclosure`, `${base}/studio?mode=enclosure#d=${box}`]) {
+    await page.goto(url);
+    await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
+    check((await page.getAttribute("body", "data-kind")) === "waveguide", `${url} opened ${await page.getAttribute("body", "data-kind")}`);
+    check(/isn't available yet/.test((await page.textContent("#toast")) ?? ""), `no fallback toast for ${url}`);
+  }
+  await page.screenshot({ path: `${out}/04-enclosure-off.png` });
+}
+
+// Landing page: the enclosure card only with the flag.
+await page.goto(base);
+await page.waitForFunction(() => !document.getElementById("account")?.hidden, null, { timeout: 10000 });
+check((await page.isVisible("#enclosure-card")) === enclosure, `enclosure card visible: ${await page.isVisible("#enclosure-card")}`);
+await page.screenshot({ path: `${out}/05-landing.png` });
 
 console.log("errors:", errors.length ? errors : "none");
 await browser.close();

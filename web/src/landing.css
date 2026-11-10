@@ -118,6 +118,15 @@ h1 {
   gap: 18px;
 }
 
+.card[hidden] {
+  display: none;
+}
+
+/* One modeller on offer (the enclosure modeller is behind a flag). */
+.cards:has(> .card[hidden]) {
+  grid-template-columns: minmax(0, 560px);
+}
+
 .card {
   position: relative;
   display: flex;

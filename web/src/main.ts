@@ -20,7 +20,7 @@ import init, {
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { featureNote, hasFeature, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
+import { FLAGS, featureNote, hasFeature, hasFlag, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
 import { mountAccount } from "./account";
 import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
@@ -52,6 +52,9 @@ let builtKind: Kind | null = null;
 const lastByKind: Partial<Record<Kind, Design>> = {};
 const kindOf = (d: Design | undefined): Kind => (d?.kind === "enclosure" ? "enclosure" : "waveguide");
 const kind = () => kindOf(design);
+/** Enclosure modelling is unfinished: behind a per-account flag on the hosted build. */
+const enclosureOn = () => hasFlag(FLAGS.enclosure);
+const ENCLOSURE_OFF = "Enclosure modelling isn't available yet; opened the waveguide modeller instead.";
 const undoStack: string[] = [];
 const redoStack: string[] = [];
 let lastCommitted = "";
@@ -66,7 +69,8 @@ let dragging = false;
 
 function kindFromUrl(): Kind | null {
   const m = new URLSearchParams(location.search).get("mode");
-  return m === "enclosure" || m === "waveguide" ? m : null;
+  if (m === "enclosure") return enclosureOn() ? m : null;
+  return m === "waveguide" ? m : null;
 }
 
 /**
@@ -420,7 +424,7 @@ function updateServerUi() {
 }
 
 function switchKind(k: Kind) {
-  if (k === kind()) return;
+  if (k === kind() || (k === "enclosure" && !enclosureOn())) return;
   lastByKind[kind()] = design;
   design = lastByKind[k] ?? structuredClone(k === "enclosure" ? boxPresets[0] : presets[0]);
   ensureKindUi();
@@ -927,6 +931,7 @@ async function loadSavedList() {
     sel.replaceChildren(head(list.length ? "Load…" : "No saved designs"));
     sel.title = "Load a saved design";
     for (const it of list) {
+      if (kindOf(it.design) === "enclosure" && !enclosureOn()) continue;
       const o = document.createElement("option");
       o.value = it.name;
       o.textContent = it.name;
@@ -961,8 +966,15 @@ async function main() {
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));
   await probeServer();
   mountAccount($("account"));
-  const fromHash = designFromHash();
+  let fromHash = designFromHash();
   const wantKind = kindFromUrl();
+  if (kindOf(fromHash ?? undefined) === "enclosure" && !enclosureOn()) {
+    fromHash = null;
+    toast(ENCLOSURE_OFF, 6000);
+  } else if (new URLSearchParams(location.search).get("mode") === "enclosure" && !enclosureOn()) {
+    toast(ENCLOSURE_OFF, 6000);
+  }
+  ($("kind-mode") as HTMLElement).hidden = !enclosureOn();
   design = fromHash
     ? normalized(fromHash)
     : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);

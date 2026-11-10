@@ -160,6 +160,18 @@ describe("/api/designs per account", () => {
     expect(ok.status).toBe(200);
   });
 
+  it("saves enclosures only for accounts with the enclosure flag", async () => {
+    const ann = await signIn("ann");
+    const box = JSON.stringify({ kind: "enclosure", name: "box" });
+    const r = await put(req("/api/designs/box", as(ann, { method: "PUT", body: box })));
+    expect(r.status).toBe(403);
+    expect((await r.json()).detail).toMatch(/enclosure/);
+    expect(blob.data.size).toBe(0);
+    mem.flags.set(ann.id, new Set(["enclosure"]));
+    expect((await put(req("/api/designs/box", as(ann, { method: "PUT", body: box })))).status).toBe(200);
+    expect(await (await me(req("/api/me", as(ann)))).json()).toMatchObject({ flags: ["enclosure"] });
+  });
+
   it("rejects bad names and bodies", async () => {
     const ann = await signIn("ann");
     expect((await put(req("/api/designs/!!", as(ann, { method: "PUT", body: "{}" })))).status).toBe(400);

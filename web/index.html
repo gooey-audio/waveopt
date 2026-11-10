@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>WaveOpt Studio — pick a modeller</title>
-    <meta name="description" content="Parametric loudspeaker waveguide and enclosure modellers, running in the browser." />
+    <meta name="description" content="Parametric loudspeaker waveguide modelling, running in the browser." />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
   </head>
   <body>
@@ -22,12 +22,12 @@
         <p class="eyebrow">Parametric acoustic design</p>
         <h1>What are you modelling?</h1>
         <p class="lede">
-          Two browser modellers over the same Rust geometry and acoustics core. Pick one to start; you can
-          switch family inside the studio at any time.
+          Browser modellers built on one Rust geometry and acoustics core: live 3D geometry, acoustic
+          simulation and printable exports, without installing anything.
         </p>
 
         <div class="cards">
-          <a class="card" href="/studio?mode=enclosure">
+          <a class="card" id="enclosure-card" href="/studio?mode=enclosure" hidden>
             <div class="art enclosure" aria-hidden="true">
               <svg viewBox="0 0 240 170" fill="none">
                 <rect x="26" y="14" width="188" height="142" rx="12" stroke="currentColor" stroke-opacity=".35" />
