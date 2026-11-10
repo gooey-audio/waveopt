@@ -39,6 +39,11 @@ the baffle step and the low-frequency directivity. See [docs/enclosure.md](docs/
 [docs/enclosure-search-plan.md](docs/enclosure-search-plan.md) plans an enclosure search in the style of
 the waveguide search: several drivers, scorers, distortion, bracing and published findings.
 
+The **Design** page (`/design`) is for styling rather than acoustics. It generates contact sheets of distinct
+speakers (form, driver layout, baffle, waveguide, port, grille, feet and materials) that you breed and edit, then
+hands the cabinet to the Enclosure mode and back. `scripts/design/sheet.mjs` renders the same sheets headless. See
+[docs/design.md](docs/design.md).
+
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
 See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,
