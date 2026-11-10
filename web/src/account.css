@@ -1,0 +1,49 @@
+.account {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+
+.account[hidden] {
+  display: none;
+}
+
+.account form {
+  margin: 0;
+}
+
+.account-face {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  flex: none;
+  display: grid;
+  place-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--surface-3, #2c2c2a);
+  color: var(--text-primary, #fff);
+  object-fit: cover;
+}
+
+.account-signin {
+  font-size: 13px;
+  white-space: nowrap;
+  text-decoration: none;
+  color: var(--text-primary, #fff);
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.1));
+  background: var(--surface-2, #222220);
+}
+
+.account-signin:hover {
+  border-color: var(--accent, #3987e5);
+}
+
+.account button {
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}

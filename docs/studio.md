@@ -88,9 +88,10 @@ command, `scripts/vercel-build.sh`, does the following:
 
 Two other pieces deploy alongside the static site:
 
-- `api/`: Vercel Functions for saved designs and whole-body STL export, plus `/api/health`,
-  which tells the UI what the deployment can do.
-- `middleware.ts`: an admin password gate in front of every path.
+- `api/`: Vercel Functions for Google sign-in (`api/auth/[action].ts`), per-account saved
+  designs and STL export, plus `/api/health`, which tells the UI what the deployment can do, and
+  `/api/me`, which says who is signed in and which feature flags they have.
+- `db/migrations/`: the accounts database schema (Neon Postgres), applied with `scripts/db.mjs`.
 
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
@@ -99,7 +100,7 @@ Two other pieces deploy alongside the static site:
 | **Simulate** (waveguides, Quick and Full) in the browser | BEAT CPU and the RunPod GPU |
 | **Suggest tweaks** in the browser | |
 | Enclosure lumped model | |
-| Saved designs (Blob store) | |
+| Saved designs (Blob store, per Google account) | |
 | Search findings explorer (`/findings`) | |
 
 **Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
@@ -138,26 +139,59 @@ count on other machines.
 
 The tab must stay open while a run is going. Results are cached in memory for the session.
 
+**Accounts.** The hosted site is public: the studio, the browser solver, STL export and
+`/findings` work signed out. **Sign in** (Google) is needed to save, load and delete designs.
+Sign-in is the OpenID Connect code flow with PKCE (`api/auth/[action].ts`):
+
+- `GET /api/auth/google?next=…` sends the browser to Google. The state and PKCE verifier ride in a
+  10-minute signed cookie.
+- `GET /api/auth/callback` exchanges the code, checks the ID token's issuer, audience, expiry and
+  verified email, upserts the user (keyed by Google's `sub`), and sets a 30-day `HttpOnly`
+  `waveopt_session` cookie.
+- `POST /api/auth/logout` deletes the session.
+
+The database keeps only the SHA-256 of each session token, so deleting rows from `sessions` signs
+people out. Design writes also check the `Origin` header.
+
+**Database** (Neon Postgres via the Vercel Marketplace): `users`, `sessions`, `user_flags`
+(`db/migrations/`). `scripts/db.mjs` reads `.env.local` (`vercel env pull .env.local`):
+
+```bash
+node scripts/db.mjs migrate                       # apply db/migrations/*.sql (idempotent)
+node scripts/db.mjs users                         # accounts and their flags
+node scripts/db.mjs grant <email> <flag>          # the account must have signed in once
+node scripts/db.mjs revoke <email> <flag>
+node scripts/db.mjs copy-legacy-designs <email>   # copy waveopt/designs/* into that account
+```
+
 **Environment variables** (Vercel project settings):
 
 | Variable | Purpose |
 | --- | --- |
-| `WAVEOPT_ADMIN_PASSWORD` | Required. The site answers 503 until it is set. Signing in sets a 30-day `HttpOnly` cookie, an HMAC of the password, so changing the password signs everyone out. `POST /api/logout` clears it. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | A Google Cloud OAuth client of type *Web application*. Its authorised redirect URIs must include `<origin>/api/auth/callback` for every origin that signs in (production, and `http://localhost:3000` for `vercel dev`). |
+| `WAVEOPT_SESSION_SECRET` | Signs the short-lived sign-in cookie (`openssl rand -hex 32`). |
+| `DATABASE_URL` | Set by the Neon integration. |
+| `WAVEOPT_AUTH_ORIGIN` | Optional, e.g. `https://waveopt.example`. Pins sign-in to one origin, so preview deployments do not each need a registered redirect URI: signing in from a preview finishes on this origin. |
 | `BLOB_READ_WRITE_TOKEN` | Set by Vercel when a Blob store is connected to the project; `WAVEOPT_BLOB_TOKEN` also works. The store must be **private**, the same store the reference horns use. Without it, Save and Load say why instead of doing nothing. |
-| `WAVEOPT_DESIGNS_PREFIX` | Optional. Defaults to `waveopt/designs/`. |
+| `WAVEOPT_USERS_PREFIX` | Optional. Defaults to `waveopt/users/`. |
 
-**Saved designs** live in the store as `waveopt/designs/<name>.json`, one file per design.
-Names keep only `A–Z a–z 0–9 space _ . -`.
+Without the Google variables or the database, `/api/health` drops `accounts` and `designs` and
+says what is missing; the rest of the site still works.
 
-The local studio uses the same store whenever a Blob token is set (`designs.py`), so local and
-hosted designs form one library. Without a token, the local studio writes to `designs/`
-(`WAVEOPT_DESIGNS`).
+**Saved designs** live in the store as `waveopt/users/<user id>/designs/<name>.json`, one
+library per account. Names keep only `A–Z a–z 0–9 space _ . -`.
+
+The local studio has no accounts. With a Blob token it uses the older shared library,
+`waveopt/designs/<name>.json` (`designs.py`, `WAVEOPT_DESIGNS_PREFIX`), and without one it
+writes to `designs/` (`WAVEOPT_DESIGNS`). `scripts/db.mjs copy-legacy-designs` copies that
+library into an account and leaves the originals in place. To have the local studio share your
+hosted library, set `WAVEOPT_DESIGNS_PREFIX=waveopt/users/<your user id>/designs/`.
 
 The header's **Delete** button removes the saved design whose name matches the current one.
 
 ```bash
 npx vercel --prod        # from the repo root; the Cargo workspace must stay in the deployment root
-npm run typecheck        # api/ and middleware.ts (root package.json)
+npm run typecheck        # api/ (root package.json)
 ```
 
 ## The waveguide family
@@ -498,6 +532,6 @@ waveopt is MIT. BEAT Engine and Boundary Lab are GPL-3.0. BEAT is installed at r
 cargo test --workspace --release                     # geometry, meshing, watertightness, symmetry
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
-(cd web && npm test)                                 # browser solver parity, hosted api/ and middleware
+(cd web && npm test)                                 # browser solver parity, hosted api/ and sign-in
 (cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```

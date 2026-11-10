@@ -1,17 +1,20 @@
 // Hosted (Vercel) health: what this deployment can do. The local studio
-// server answers the same route with the full feature list.
+// server answers the same route with the full feature list. Who is signed in
+// (and their flags) is /api/me.
 import { token } from "./_lib/blob.js";
-import { json } from "./_lib/designs.js";
+import { json } from "./_lib/http.js";
+import { authConfigured } from "./_lib/session.js";
 
 export function GET(): Response {
-  const designs = token() !== null;
-  return json({
-    ok: true,
-    hosted: true,
-    // "export" = STL export (api/export/stl.ts): whole body, halves,
-    // quarters and the TPU casting mould (halves or quadrants). Cabinet BEM still needs the local
-    // studio server.
-    features: designs ? ["export", "designs"] : ["export"],
-    notes: designs ? {} : { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" },
-  });
+  const accounts = authConfigured();
+  const store = token() !== null;
+  const features = ["export"];
+  const notes: Record<string, string> = {};
+  if (accounts) features.push("accounts");
+  else notes.accounts = "Google sign-in is not configured on this deployment (GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, WAVEOPT_SESSION_SECRET, DATABASE_URL)";
+  if (accounts && store) features.push("designs");
+  else notes.designs = store ? notes.accounts : "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)";
+  // "export" = STL export (api/export/stl.ts): whole body, halves, quarters
+  // and the TPU casting mould. Cabinet BEM still needs the local studio server.
+  return json({ ok: true, hosted: true, features, notes });
 }

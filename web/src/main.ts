@@ -20,7 +20,8 @@ import init, {
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
+import { featureNote, hasFeature, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
+import { mountAccount } from "./account";
 import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
@@ -398,7 +399,11 @@ function updateServerUi() {
   note.textContent = isHosted() ? "Hosted" : "Preview only";
   note.title = [
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
-    hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
+    !hasFeature("designs")
+      ? `Saved designs: ${featureNote("designs")}.`
+      : isHosted()
+        ? "Saved designs are stored in your account (sign in with Google)."
+        : "Saved designs are stored in the shared Blob store.",
     canExportStl() ? "STL export (whole body, halves, quarters and the TPU casting mould) runs on this deployment." : `STL export: ${featureNote("export")}.`,
     "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
@@ -910,9 +915,9 @@ async function loadSavedList() {
     o0.textContent = text;
     return o0;
   };
-  if (!hasFeature("designs")) {
+  if (!hasFeature("designs") || needsSignIn()) {
     sel.replaceChildren(head("Load…"));
-    sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
+    sel.title = needsSignIn() ? SIGN_IN_NOTE : `Saved designs unavailable: ${featureNote("designs")}`;
     savedNames = new Set();
     updateDeleteBtn();
     return;
@@ -937,13 +942,15 @@ async function loadSavedList() {
   updateDeleteBtn();
 }
 
+const SIGN_IN_NOTE = "Sign in with Google to save and load designs";
+
 /** Saved-design name for the current design (the server's naming rule). */
 const savedName = () => (design.name || "untitled").replace(/[^A-Za-z0-9 _.-]+/g, "").trim();
 
 function updateDeleteBtn() {
   const btn = $("delete-design") as HTMLButtonElement;
   const name = savedName();
-  btn.disabled = !hasFeature("designs") || !savedNames.has(name);
+  btn.disabled = !hasFeature("designs") || needsSignIn() || !savedNames.has(name);
   btn.title = btn.disabled ? "Delete the saved design with this name (none saved)" : `Delete the saved design “${name}”`;
 }
 
@@ -953,6 +960,7 @@ async function main() {
   boxPresets = JSON.parse(enclosure_presets_json());
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));
   await probeServer();
+  mountAccount($("account"));
   const fromHash = designFromHash();
   const wantKind = kindFromUrl();
   design = fromHash
@@ -1068,7 +1076,12 @@ async function main() {
       $(e.shiftKey ? "redo" : "undo").click();
     }
   });
+  if (needsSignIn()) ($("save") as HTMLButtonElement).title = SIGN_IN_NOTE;
   $("save").addEventListener("click", async () => {
+    if (needsSignIn()) {
+      toast("Sign in with Google (top right) to save designs to your account. Copy link works without an account.", 6000);
+      return;
+    }
     if (!hasFeature("designs")) {
       toast(`Saving designs is unavailable: ${featureNote("designs")}. Use Copy link instead.`, 6000);
       return;

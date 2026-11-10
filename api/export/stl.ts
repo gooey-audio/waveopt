@@ -13,7 +13,7 @@ import { zipSync } from "fflate";
 import { GeometryError, TIERS, type Tier, buildSolid, extraFiles, manifold, slug, stlBytes } from "../_lib/print.js";
 import { exportMould } from "../_lib/mould.js";
 import { exportParts } from "../_lib/split.js";
-import { json } from "../_lib/designs.js";
+import { json } from "../_lib/http.js";
 
 /**
  * The file as a streamed body: Vercel caps buffered function responses at
