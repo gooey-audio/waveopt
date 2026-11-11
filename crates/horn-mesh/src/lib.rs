@@ -4,6 +4,7 @@
 //! and format conversion utilities.
 
 pub mod bracket;
+pub mod cabinet_bem;
 pub mod cabinet_mesh;
 pub mod export;
 pub mod loft;

@@ -321,16 +321,53 @@ fn solve_impl(
     element_velocities: &[C],
     lu_par: faer::Par,
 ) -> Result<FrequencyResult, BemError> {
+    let mut r = solve_impl_multi(prep, f_hz, &[element_velocities], lu_par)?;
+    Ok(r.remove(0))
+}
+
+/// Solve one frequency for several excitations (per-element normal
+/// velocities, m/s) with one matrix assembly and one LU factorisation.
+///
+/// Returns one result per excitation, in order. Each result's `timings`
+/// carry the shared assembly and LU times plus its own right-hand side,
+/// substitution and field times; `total_s` is the whole frequency.
+/// `impedance_by_tag` uses the problem's per-tag velocities as for
+/// [`solve_frequency_with_velocities`] (empty when the problem has none).
+pub fn solve_frequency_multi(
+    prep: &PreparedProblem,
+    f_hz: f64,
+    excitations: &[Vec<C>],
+) -> Result<Vec<FrequencyResult>, BemError> {
+    let ex: Vec<&[C]> = excitations.iter().map(|e| e.as_slice()).collect();
+    solve_impl_multi(prep, f_hz, &ex, default_par())
+}
+
+fn solve_impl_multi(
+    prep: &PreparedProblem,
+    f_hz: f64,
+    excitations: &[&[C]],
+    lu_par: faer::Par,
+) -> Result<Vec<FrequencyResult>, BemError> {
     let t_total = Instant::now();
     if !(f_hz.is_finite() && f_hz > 0.0) {
         return Err(BemError::InvalidFrequency(f_hz));
     }
     let n = prep.num_unknowns();
-    if element_velocities.len() != n {
-        return Err(BemError::ElementVelocityCount {
-            got: element_velocities.len(),
-            expected: n,
-        });
+    if excitations.is_empty() {
+        return Err(BemError::InvalidInput("no excitations".into()));
+    }
+    for ev in excitations {
+        if ev.len() != n {
+            return Err(BemError::ElementVelocityCount {
+                got: ev.len(),
+                expected: n,
+            });
+        }
+        if ev.iter().any(|v| !(v.re.is_finite() && v.im.is_finite())) {
+            return Err(BemError::InvalidInput(
+                "excitation velocities must be finite".into(),
+            ));
+        }
     }
     let o = &prep.options;
     let omega = 2.0 * std::f64::consts::PI * f_hz;
@@ -346,13 +383,13 @@ fn solve_impl(
     } else {
         C::new(0.0, 0.0)
     };
-    // Neumann data ∂p/∂n = -iωρ v_n.
-    let q: Vec<C> = element_velocities
+    // Neumann data ∂p/∂n = -iωρ v_n, per excitation.
+    let qs: Vec<Vec<C>> = excitations
         .iter()
-        .map(|v| C::new(0.0, -omega * o.density) * v)
+        .map(|ev| ev.iter().map(|v| C::new(0.0, -omega * o.density) * v).collect())
         .collect();
 
-    let mut timings = Timings::default();
+    let mut shared = Timings::default();
     // Frequency-dependent quadrature for elements that are large compared
     // with the wavelength (computed once per frequency, shared by matrix,
     // RHS and field).
@@ -363,51 +400,64 @@ fn solve_impl(
         .map(|e| oscillatory_rule(e, k, &o.quadrature))
         .collect();
     let osc_s = t.elapsed().as_secs_f64();
-    let p = match o.precision {
-        Precision::F64 => solve_typed::<C>(prep, k, alpha, &q, &osc, lu_par, &mut timings),
-        Precision::F32 => solve_typed::<Complex32>(prep, k, alpha, &q, &osc, lu_par, &mut timings),
+    let (ps, per) = match o.precision {
+        Precision::F64 => solve_typed::<C>(prep, k, alpha, &qs, &osc, lu_par, &mut shared),
+        Precision::F32 => solve_typed::<Complex32>(prep, k, alpha, &qs, &osc, lu_par, &mut shared),
     };
-    timings.assembly_s += osc_s;
-    if p.iter().any(|z| !(z.re.is_finite() && z.im.is_finite())) {
-        return Err(BemError::SingularSystem(f_hz));
-    }
-
-    let t = Instant::now();
-    let pressure_at_points = evaluate_field(prep, k, &p, &q, &osc, &prep.observation_points);
-    timings.field_s = t.elapsed().as_secs_f64();
-
-    // Integrated quantities over the full (symmetry-expanded) body.
+    shared.assembly_s += osc_s;
     let factor = o.symmetry.factor();
-    let mut force_by_tag: BTreeMap<u32, C> = BTreeMap::new();
-    let mut power = 0.0;
-    for (j, el) in prep.elements.iter().enumerate() {
-        *force_by_tag.entry(prep.tags[j]).or_insert(C::new(0.0, 0.0)) += p[j] * el.area * factor;
-        power += 0.5 * factor * el.area * (p[j] * element_velocities[j].conj()).re;
-    }
-    let mut impedance_by_tag = BTreeMap::new();
-    for (tag, f) in &force_by_tag {
-        if let Some(v) = prep.tag_velocity.get(tag) {
-            if v.norm() > 0.0 {
-                impedance_by_tag.insert(*tag, f / v);
+    let mut out = Vec::with_capacity(excitations.len());
+    for (e, (p, (rhs_s, solve_s))) in ps.into_iter().zip(per).enumerate() {
+        if p.iter().any(|z| !(z.re.is_finite() && z.im.is_finite())) {
+            return Err(BemError::SingularSystem(f_hz));
+        }
+        let q = &qs[e];
+        let ev = excitations[e];
+        let t = Instant::now();
+        let pressure_at_points = evaluate_field(prep, k, &p, q, &osc, &prep.observation_points);
+        let field_s = t.elapsed().as_secs_f64();
+
+        // Integrated quantities over the full (symmetry-expanded) body.
+        let mut force_by_tag: BTreeMap<u32, C> = BTreeMap::new();
+        let mut power = 0.0;
+        for (j, el) in prep.elements.iter().enumerate() {
+            *force_by_tag.entry(prep.tags[j]).or_insert(C::new(0.0, 0.0)) += p[j] * el.area * factor;
+            power += 0.5 * factor * el.area * (p[j] * ev[j].conj()).re;
+        }
+        let mut impedance_by_tag = BTreeMap::new();
+        for (tag, f) in &force_by_tag {
+            if let Some(v) = prep.tag_velocity.get(tag) {
+                if v.norm() > 0.0 {
+                    impedance_by_tag.insert(*tag, f / v);
+                }
             }
         }
+        out.push(FrequencyResult {
+            frequency_hz: f_hz,
+            wavenumber: k,
+            pressure_at_points,
+            impedance_by_tag,
+            force_by_tag,
+            radiated_power: power,
+            surface_pressure: if o.compute_surface_pressure {
+                Some(p)
+            } else {
+                None
+            },
+            num_unknowns: n,
+            timings: Timings {
+                rhs_s,
+                solve_s,
+                field_s,
+                ..shared
+            },
+        });
     }
-    timings.total_s = t_total.elapsed().as_secs_f64();
-    Ok(FrequencyResult {
-        frequency_hz: f_hz,
-        wavenumber: k,
-        pressure_at_points,
-        impedance_by_tag,
-        force_by_tag,
-        radiated_power: power,
-        surface_pressure: if o.compute_surface_pressure {
-            Some(p)
-        } else {
-            None
-        },
-        num_unknowns: n,
-        timings,
-    })
+    let total_s = t_total.elapsed().as_secs_f64();
+    for r in &mut out {
+        r.timings.total_s = total_s;
+    }
+    Ok(out)
 }
 
 /// Solve a list of frequencies, invoking `callback` with each result in
@@ -426,24 +476,74 @@ pub fn solve_sweep<F: FnMut(&FrequencyResult)>(
     frequencies: &[f64],
     mut callback: F,
 ) -> Result<Vec<FrequencyResult>, BemError> {
-    let n = prep.num_unknowns();
-    let threads = rayon::current_num_threads();
-    let matrix_bytes = n
-        * n
-        * match prep.options.precision {
-            Precision::F64 => 16,
-            Precision::F32 => 8,
-        };
-    let parallel = frequencies.len() > 1
-        && threads > 1
-        && n <= prep.options.parallel_frequencies_max_n
-        && matrix_bytes.saturating_mul(threads) <= PARALLEL_SWEEP_MEMORY;
-    // wasm32 has no threads: always one frequency at a time.
-    let parallel = parallel && !cfg!(target_arch = "wasm32");
+    sweep_with(prep, frequencies, |f, par| solve_impl(prep, f, &prep.element_velocity, par), |r| callback(r))
+}
+
+/// [`solve_sweep`] for several excitations: every frequency is assembled
+/// and factorised once and solved for each excitation (see
+/// [`solve_frequency_multi`]). `callback` receives each frequency's results
+/// (one per excitation) in input order.
+pub fn solve_sweep_multi<F: FnMut(&[FrequencyResult])>(
+    prep: &PreparedProblem,
+    frequencies: &[f64],
+    excitations: &[Vec<C>],
+    mut callback: F,
+) -> Result<Vec<Vec<FrequencyResult>>, BemError> {
+    let ex: Vec<&[C]> = excitations.iter().map(|e| e.as_slice()).collect();
+    sweep_with(prep, frequencies, |f, par| solve_impl_multi(prep, f, &ex, par), |r| callback(r))
+}
+
+/// How [`solve_sweep_multi_planned`] spreads a sweep over the cores:
+/// `concurrency` frequencies are solved at the same time (each holds its
+/// own dense matrix), and each LU uses `lu_threads` threads. Matrix
+/// assembly, right-hand sides and field evaluation always share the whole
+/// rayon pool.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SweepPlan {
+    pub concurrency: usize,
+    pub lu_threads: usize,
+}
+
+impl SweepPlan {
+    /// Bytes of one dense system matrix for this problem.
+    pub fn matrix_bytes(prep: &PreparedProblem) -> usize {
+        let n = prep.num_unknowns();
+        n * n
+            * match prep.options.precision {
+                Precision::F64 => 16,
+                Precision::F32 => 8,
+            }
+    }
+
+    /// As many frequencies in flight as there are threads, limited by the
+    /// number of frequencies and by `memory_bytes` (one matrix each, plus
+    /// 15 % for factorisation scratch); the threads left over go to each LU.
+    pub fn auto(prep: &PreparedProblem, n_freqs: usize, memory_bytes: usize) -> Self {
+        let threads = rayon::current_num_threads().max(1);
+        let per = (Self::matrix_bytes(prep) as f64 * 1.15).max(1.0);
+        let fit = ((memory_bytes as f64 / per).floor() as usize).max(1);
+        let concurrency = threads.min(n_freqs.max(1)).min(fit).max(1);
+        Self { concurrency, lu_threads: (threads / concurrency).max(1) }
+    }
+}
+
+/// [`solve_sweep_multi`] with an explicit [`SweepPlan`]. Frequencies are
+/// handed out to `plan.concurrency` workers in input order as each one
+/// frees up (no batches), and `callback` still sees them in input order.
+pub fn solve_sweep_multi_planned<F: FnMut(&[FrequencyResult])>(
+    prep: &PreparedProblem,
+    frequencies: &[f64],
+    excitations: &[Vec<C>],
+    plan: SweepPlan,
+    mut callback: F,
+) -> Result<Vec<Vec<FrequencyResult>>, BemError> {
+    let ex: Vec<&[C]> = excitations.iter().map(|e| e.as_slice()).collect();
+    let par = lu_par(plan.lu_threads);
+    let solve = |f: f64| solve_impl_multi(prep, f, &ex, par);
     let mut out = Vec::with_capacity(frequencies.len());
-    if !parallel {
+    if plan.concurrency <= 1 || frequencies.len() <= 1 || cfg!(target_arch = "wasm32") {
         for &f in frequencies {
-            let r = solve_frequency(prep, f)?;
+            let r = solve(f)?;
             callback(&r);
             out.push(r);
         }
@@ -452,21 +552,127 @@ pub fn solve_sweep<F: FnMut(&FrequencyResult)>(
     #[cfg(target_arch = "wasm32")]
     unreachable!();
     #[cfg(not(target_arch = "wasm32"))]
-    return sweep_concurrent(prep, frequencies, callback, out);
+    {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        let next_job = AtomicUsize::new(0);
+        let stop = AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let workers = plan.concurrency.min(frequencies.len());
+            let (next_job, stop_ref, solve) = (&next_job, &stop, &solve);
+            // Workers run on the rayon pool (no oversubscription); their
+            // nested assembly and LU work is shared by work stealing.
+            scope.spawn(move || {
+                rayon::scope(|rs| {
+                    for _ in 0..workers {
+                        let tx = tx.clone();
+                        rs.spawn(move |_| loop {
+                            if stop_ref.load(Ordering::Relaxed) {
+                                return;
+                            }
+                            let i = next_job.fetch_add(1, Ordering::Relaxed);
+                            let Some(&f) = frequencies.get(i) else { return };
+                            if tx.send((i, solve(f))).is_err() {
+                                return;
+                            }
+                        });
+                    }
+                });
+            });
+            let mut pending: BTreeMap<usize, Result<Vec<FrequencyResult>, BemError>> = BTreeMap::new();
+            let mut next = 0;
+            for (i, r) in rx {
+                pending.insert(i, r);
+                while let Some(r) = pending.remove(&next) {
+                    match r {
+                        Ok(r) => {
+                            callback(&r);
+                            out.push(r);
+                        }
+                        Err(e) => {
+                            stop.store(true, Ordering::Relaxed);
+                            return Err(e);
+                        }
+                    }
+                    next += 1;
+                }
+            }
+            Ok(out)
+        })
+    }
+}
+
+/// LU parallelism for `threads` threads (sequential on wasm32).
+fn lu_par(threads: usize) -> faer::Par {
+    #[cfg(not(target_arch = "wasm32"))]
+    return if threads <= 1 { faer::Par::Seq } else { faer::Par::rayon(threads) };
+    #[cfg(target_arch = "wasm32")]
+    {
+        let _ = threads;
+        faer::Par::Seq
+    }
+}
+
+/// Whether [`solve_sweep`] runs frequencies side by side.
+fn sweep_parallel(prep: &PreparedProblem, n_freqs: usize) -> bool {
+    let n = prep.num_unknowns();
+    let threads = rayon::current_num_threads();
+    let matrix_bytes = n
+        * n
+        * match prep.options.precision {
+            Precision::F64 => 16,
+            Precision::F32 => 8,
+        };
+    let parallel = n_freqs > 1
+        && threads > 1
+        && n <= prep.options.parallel_frequencies_max_n
+        && matrix_bytes.saturating_mul(threads) <= PARALLEL_SWEEP_MEMORY;
+    // wasm32 has no threads: always one frequency at a time.
+    parallel && !cfg!(target_arch = "wasm32")
+}
+
+fn sweep_with<R: Send, S, F>(
+    prep: &PreparedProblem,
+    frequencies: &[f64],
+    solve: S,
+    mut callback: F,
+) -> Result<Vec<R>, BemError>
+where
+    S: Fn(f64, faer::Par) -> Result<R, BemError> + Sync,
+    F: FnMut(&R),
+{
+    let mut out = Vec::with_capacity(frequencies.len());
+    if !sweep_parallel(prep, frequencies.len()) {
+        for &f in frequencies {
+            let r = solve(f, default_par())?;
+            callback(&r);
+            out.push(r);
+        }
+        return Ok(out);
+    }
+    #[cfg(target_arch = "wasm32")]
+    unreachable!();
+    #[cfg(not(target_arch = "wasm32"))]
+    return sweep_concurrent(frequencies, solve, callback, out);
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn sweep_concurrent<F: FnMut(&FrequencyResult)>(
-    prep: &PreparedProblem,
+fn sweep_concurrent<R: Send, S, F>(
     frequencies: &[f64],
+    solve: S,
     mut callback: F,
-    mut out: Vec<FrequencyResult>,
-) -> Result<Vec<FrequencyResult>, BemError> {
+    mut out: Vec<R>,
+) -> Result<Vec<R>, BemError>
+where
+    S: Fn(f64, faer::Par) -> Result<R, BemError> + Sync,
+    F: FnMut(&R),
+{
     use std::sync::atomic::{AtomicBool, Ordering};
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
         let (tx, rx) = std::sync::mpsc::channel();
         let stop = &stop;
+        let solve = &solve;
         scope.spawn(move || {
             frequencies
                 .par_iter()
@@ -475,11 +681,10 @@ fn sweep_concurrent<F: FnMut(&FrequencyResult)>(
                     if stop.load(Ordering::Relaxed) {
                         return;
                     }
-                    let r = solve_impl(prep, f, &prep.element_velocity, faer::Par::Seq);
-                    let _ = tx.send((i, r));
+                    let _ = tx.send((i, solve(f, faer::Par::Seq)));
                 });
         });
-        let mut pending: BTreeMap<usize, Result<FrequencyResult, BemError>> = BTreeMap::new();
+        let mut pending: BTreeMap<usize, Result<R, BemError>> = BTreeMap::new();
         let mut next = 0;
         for (i, r) in rx {
             pending.insert(i, r);
@@ -504,29 +709,36 @@ fn sweep_concurrent<F: FnMut(&FrequencyResult)>(
 /// Memory budget for concurrent per-frequency matrices in [`solve_sweep`].
 const PARALLEL_SWEEP_MEMORY: usize = 2 << 30;
 
+/// Assemble and factorise once, then solve every right-hand side.
+/// Returns the surface pressures per excitation and, per excitation,
+/// (rhs seconds, substitution seconds).
+#[allow(clippy::type_complexity)]
 fn solve_typed<T: Scalar>(
     prep: &PreparedProblem,
     k: f64,
     alpha: C,
-    q: &[C],
+    qs: &[Vec<C>],
     osc: &[Vec<(V3, f64)>],
     lu_par: faer::Par,
     timings: &mut Timings,
-) -> Vec<C> {
+) -> (Vec<Vec<C>>, Vec<(f64, f64)>) {
     let n = prep.num_unknowns();
+    let m = qs.len();
     let t = Instant::now();
     let mut a: Vec<T> = assemble_matrix::<T>(prep, k, alpha, osc);
     timings.assembly_s = t.elapsed().as_secs_f64();
-    let t = Instant::now();
-    let mut b: Vec<T> = assemble_rhs(prep, k, alpha, q, osc)
-        .into_iter()
-        .map(T::from_c64)
-        .collect();
-    timings.rhs_s = t.elapsed().as_secs_f64();
-    let (lu_s, solve_s) = lu_solve_in_place(&mut a, n, &mut b, lu_par);
+    let mut rhs_s = Vec::with_capacity(m);
+    let mut b: Vec<T> = Vec::with_capacity(n * m);
+    for q in qs {
+        let t = Instant::now();
+        b.extend(assemble_rhs(prep, k, alpha, q, osc).into_iter().map(T::from_c64));
+        rhs_s.push(t.elapsed().as_secs_f64());
+    }
+    let (lu_s, solve_s) = lu_solve_in_place(&mut a, n, &mut b, m, lu_par);
     timings.lu_s = lu_s;
-    timings.solve_s = solve_s;
-    b.into_iter().map(T::to_c64).collect()
+    let per = rhs_s.into_iter().map(|r| (r, solve_s / m as f64)).collect();
+    let ps = b.chunks(n).map(|c| c.iter().map(|x| x.to_c64()).collect()).collect();
+    (ps, per)
 }
 
 /// Collocation at element centroids of the Burton–Miller equation
@@ -653,9 +865,10 @@ fn evaluate_field(
     }
 }
 
-/// In-place partial-pivoting LU (faer) followed by a single-RHS solve.
+/// In-place partial-pivoting LU (faer) followed by a solve for the `m`
+/// right-hand sides in `b` (column-major, `n × m`).
 /// Returns (lu seconds, solve seconds).
-fn lu_solve_in_place<T: Scalar>(a: &mut [T], n: usize, b: &mut [T], par: faer::Par) -> (f64, f64) {
+fn lu_solve_in_place<T: Scalar>(a: &mut [T], n: usize, b: &mut [T], m: usize, par: faer::Par) -> (f64, f64) {
     use faer::dyn_stack::{MemBuffer, MemStack};
     use faer::linalg::lu::partial_pivoting::{factor, solve};
     let t = Instant::now();
@@ -678,8 +891,8 @@ fn lu_solve_in_place<T: Scalar>(a: &mut [T], n: usize, b: &mut [T], par: faer::P
     );
     let lu_s = t.elapsed().as_secs_f64();
     let t = Instant::now();
-    let rhs = faer::MatMut::from_column_major_slice_mut(b, n, 1);
-    let mut buf2 = MemBuffer::new(solve::solve_in_place_scratch::<usize, T>(n, 1, par));
+    let rhs = faer::MatMut::from_column_major_slice_mut(b, n, m);
+    let mut buf2 = MemBuffer::new(solve::solve_in_place_scratch::<usize, T>(n, m, par));
     solve::solve_in_place_with_conj(
         mat.as_ref(),
         mat.as_ref(),
