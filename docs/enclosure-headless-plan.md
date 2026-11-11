@@ -6,9 +6,12 @@ scorers). It replaces M5–M10 with a **Rust-only, UI-free pipeline**: clone the
 `cargo build --release`, and run cabinet BEM, scoring and an enclosure search from one binary. No Python,
 browser, studio server or GPU needed.
 
-**Status.** A first slice has landed: H1 (multi-RHS), H2 (Rust cabinet mesh), H3 without
-`--shard`/merge, and H4 (`horn-score`). See the usage guide in [enclosure-headless.md](enclosure-headless.md).
-H5 (search) and H6 (packaging) are still open.
+**Status.** H1 (multi-RHS), H2 (Rust cabinet mesh), H3 (`box bem` with `--shard` and `box bem-merge`), H4
+(`horn-score`), H5 (`box search`, spec `specs/ehr1.toml`) and H6 (`Dockerfile`, `scripts/headless.sh`, docs)
+are built. See the usage guide in [enclosure-headless.md](enclosure-headless.md). Differences from the
+plan below: sharded and merged `box bem` results equal the unsharded ones to rounding, not bit for bit
+(rayon field sums); the search shards with a stage barrier (repeat the command once the other shards'
+files are in `--out`), and `--merge` is a flag of the same command.
 
 Contents: [Why](#why) · [Baseline](#baseline) · [Target](#target) · [Milestones](#milestones)
 ([H0](#h0) · [H1](#h1) · [H2](#h2) · [H3](#h3) · [H4](#h4) · [H5](#h5) · [H6](#h6)) ·
