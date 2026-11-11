@@ -4,6 +4,7 @@
 
 pub mod checks;
 pub mod design;
+pub mod lens;
 pub mod lip;
 pub mod presets;
 pub mod organic;

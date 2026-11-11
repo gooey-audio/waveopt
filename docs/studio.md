@@ -299,6 +299,52 @@ A finer mesh is not proof of convergence. Run the same design twice at different
 
 Measured times are in `docs/benchmarks.md`.
 
+## Acoustic lens
+
+A waveguide can carry a path-length lens in front of its mouth (**Acoustic lens** group, `lens` in the design JSON). The lens follows the classic JBL designs: HL89 "Gold Wing" (serpentine), and HL91 and 537-500 (slant plate). The geometry lives in `crates/horn-geometry/src/waveguide/lens.rs` and the plate mesher in `crates/horn-mesh/src/lens_mesh.rs`.
+
+**How it works.** A stack of plates forces the sound between them along a longer path than the lens depth. The path index n is the path length per unit of depth:
+
+- **Slant plates (Kock):** flat plates tilted by α, so n = 1/cos α.
+- **Serpentine:** plates bent into a filleted ±β zigzag, so n ≈ 1/cos β, in a shorter stack.
+
+A lens that is deeper at its ends delays the edges and spreads the beam horizontally. The plan outline is a hyperbola, T(x) = T0 + Δ(x)/(n − 1), where:
+
+- Δ(x) = (√(F²+x²) − F) − (√(R²+x²) − R)
+- the focus is F = (W/2)/tan(spread/2)
+- R is the radius of the wavefront arriving from the horn (0 = plane).
+
+The presets reproduce the published lens depths: HL91-style is 62 mm against the datasheet's 60, and HL89-style is 120 mm against 118.
+
+**Presets:**
+
+| Preset | Lens | Mesh size |
+|---|---|---|
+| JBL HL91-style · slant-plate lens | 10 plates at 45°, 250 × 150 mm | ≈5.4k triangles on Lens quick |
+| JBL HL89-style · serpentine lens | 10 plates in a 45° waveform, 505 × 178 mm | ≈15k triangles on Lens quick (a 1.8 GB matrix): GPU, or a long CPU run |
+| Lens demo · compact slant | 6 plates, 180 × 96 mm | ≈2.1k triangles, about 10 s in the browser |
+
+Ticking **Enable lens** on any design adds a slant-plate lens sized to its mouth.
+
+**In the BEM:**
+
+- **Plates.** The solver needs closed surfaces, so every plate is its own closed thin slab (tag 31). It has top and bottom faces at ±t/2 along the centreline normal, joined by bands along the rear edge, the front edge and the ends.
+- **No contact.** Plates touch nothing: there are no side cheeks, and a standoff separates them from the mouth. Expect a small leak round the plate ends compared with a real lens.
+- **Symmetry.** Neither family is top/bottom symmetric, so a lens forces a half model (`x`).
+- **Accuracy checks.** `thin_slab_beside_interior_source` (horn-bem validation) checks plates 1.5–4.5 mm thick with elements up to 6t wide against an exact solution: within 0.05 dB and 0.4°. `lens_widens_the_horizontal_beam` checks the physics end to end (run with `cargo test --release -p horn-mesh -- --ignored lens`): on the demo, the horizontal beamwidth at 4 kHz goes from 64° bare to 128° with the lens. Plate thickness moves it by less than 3°, and f32 agrees with f64 to 0.1°.
+
+**Tiers.** Plates add unknowns over their whole area, so lens designs get their own tiers:
+
+| Tier | Frequencies | Lens element size |
+|---|---|---|
+| **Lens quick** | 16 frequencies, 300 Hz–5 kHz | 11 mm |
+| **Lens full** | 24 frequencies, 250 Hz–8 kHz | 7 mm |
+
+- The score is judged over the tier's band, for example "1–5 kHz".
+- Problem size: the usual dense-matrix memory limits apply (half the RAM on the server, 3 GB in the browser). Full-size HL89 runs are best on the GPU backend.
+- Auto-run uses Lens quick and is skipped above 6k triangles.
+- **Plate gap.** A gap g between plates carries cross modes above c/2g, so the checks warn when that falls below 12 kHz.
+
 ## "Will it sound decent?" — the score
 
 `python/waveopt_studio/metrics.py` computes everything from the H/V polars:

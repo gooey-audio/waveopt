@@ -208,14 +208,17 @@ def _ramp(x: float, good: float, bad: float) -> float:
     return float(np.clip(t, 0.0, 1.0))
 
 
-def analyze(p: Polars) -> dict:
+def analyze(p: Polars, f_top: float = F_TOP) -> dict:
+    """Score a sweep. `f_top` is the top of the judged band: lens tiers stop
+    at 5 or 8 kHz instead of the waveguide tiers' 16 kHz."""
     p = p.sorted()
     f = p.freqs
     sh, sv = spl(p.h), spl(p.v)
     nh, nv = normalized(sh, p.angles), normalized(sv, p.angles)
     bw_h = np.array([beamwidth(r, p.angles) for r in nh])
     bw_v = np.array([beamwidth(r, p.angles) for r in nv])
-    band = f <= F_TOP
+    band = f <= f_top
+    band_label = f"1–{f_top / 1000:.0f} kHz" if f_top < F_TOP else "1–16 kHz"
     fc_h, med_h = control_band(f[band], bw_h[band])
     fc_v, med_v = control_band(f[band], bw_v[band])
     # Vertical −6 dB edges: a defined-coverage horn aims off axis. Fixed
@@ -252,7 +255,7 @@ def analyze(p: Polars) -> dict:
         z_rough = _roughness(f, z_norm.real, 1000.0, 12000.0)
 
     sub = {
-        "pattern_control": 0.5 * (control_fraction(f, bw_h) + control_fraction(f, bw_v)),
+        "pattern_control": 0.5 * (control_fraction(f, bw_h, f_hi=f_top) + control_fraction(f, bw_v, f_hi=f_top)),
         "constant_directivity": 0.5 * (_ramp(std_h, 0.05, 0.35) + _ramp(std_v, 0.05, 0.35)),
         "lobing": _ramp(lobing, 0.3, 3.0) * _ramp(worst_dip, 0.5, 3.0) ** 0.5,
         "di_smoothness": _ramp(di_rough, 0.4, 2.5),
@@ -264,9 +267,9 @@ def analyze(p: Polars) -> dict:
     notes_good, notes_bad = [], []
     pct = 100 * sub["pattern_control"]
     if sub["pattern_control"] > 0.75:
-        notes_good.append(f"Beamwidth stays on target over {pct:.0f}% of 1–16 kHz (strictly constant from H {fc_h:.0f} Hz / V {fc_v:.0f} Hz).")
+        notes_good.append(f"Beamwidth stays on target over {pct:.0f}% of {band_label} (strictly constant from H {fc_h:.0f} Hz / V {fc_v:.0f} Hz).")
     else:
-        notes_bad.append(f"Beamwidth stays on target over only {pct:.0f}% of 1–16 kHz (strictly constant from H {fc_h:.0f} Hz / V {fc_v:.0f} Hz). A larger mouth or wider coverage lowers this.")
+        notes_bad.append(f"Beamwidth stays on target over only {pct:.0f}% of {band_label} (strictly constant from H {fc_h:.0f} Hz / V {fc_v:.0f} Hz). A larger mouth or wider coverage lowers this.")
     if sub["constant_directivity"] > 0.7:
         notes_good.append(f"Beamwidth is steady at about {med_h:.0f}° H × {med_v:.0f}° V.")
     else:
@@ -279,17 +282,17 @@ def analyze(p: Polars) -> dict:
     else:
         notes_good.append("Polars fall off cleanly with little lobing.")
     if np.isfinite(di_rough):
-        (notes_good if sub["di_smoothness"] > 0.7 else notes_bad).append(f"DI ripple {di_rough:.1f} dB RMS (1–16 kHz).")
+        (notes_good if sub["di_smoothness"] > 0.7 else notes_bad).append(f"DI ripple {di_rough:.1f} dB RMS ({band_label}).")
     if np.isfinite(z_rough):
         (notes_good if sub["impedance"] > 0.7 else notes_bad).append(
             f"Throat impedance ripple {z_rough:.2f} (normalized Re, RMS), which indicates {'low' if sub['impedance'] > 0.7 else 'noticeable'} mouth reflections."
         )
 
-    above = f > F_TOP
+    above = f > f_top
     if above.any():
         top_bw = (float(np.min(bw_h[above])), float(np.min(bw_v[above])))
         if min(top_bw) < 0.7 * min(med_h, med_v):
-            notes_bad.append(f"Above {F_TOP / 1000:.1f} kHz the beam narrows to {top_bw[0]:.0f}° H / {top_bw[1]:.0f}° V (throat-limited; often acceptable).")
+            notes_bad.append(f"Above {f_top / 1000:.1f} kHz the beam narrows to {top_bw[0]:.0f}° H / {top_bw[1]:.0f}° V (throat-limited; often acceptable).")
     verdict = "Excellent" if score >= 80 else "Good" if score >= 65 else "Fair" if score >= 50 else "Problematic"
     return {
         "freqs": f.tolist(),

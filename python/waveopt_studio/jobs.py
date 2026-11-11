@@ -46,6 +46,9 @@ def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:
 TIERS: dict[str, dict] = {
     "quick": {"kind": "waveguide", "mesh": "quick", "freqs": tier_frequencies(400, 16000, 16), "step": 5.0, "label": "Quick (16 freqs to 16 kHz)"},
     "full": {"kind": "waveguide", "mesh": "full", "freqs": tier_frequencies(250, 20000, 32), "step": 5.0, "label": "Full (32 freqs to 20 kHz)"},
+    # Lens plates add unknowns over their whole area, so lens tiers stop lower.
+    "lens-quick": {"kind": "waveguide", "mesh": "lens-quick", "freqs": tier_frequencies(300, 5000, 16), "step": 5.0, "label": "Lens quick (16 freqs to 5 kHz)", "f_top": 5000.0},
+    "lens-full": {"kind": "waveguide", "mesh": "lens-full", "freqs": tier_frequencies(250, 8000, 24), "step": 5.0, "label": "Lens full (24 freqs to 8 kHz)", "f_top": 8000.0},
     "lf-quick": {"kind": "enclosure", "mesh": "lf-quick", "freqs": tier_frequencies(20, 2000, 24), "step": 10.0, "label": "LF quick · 24 freqs to 2 kHz"},
     "lf-full": {"kind": "enclosure", "mesh": "lf-full", "freqs": tier_frequencies(20, 3000, 48), "step": 10.0, "label": "LF full · 48 freqs to 3 kHz"},
     # Search screening (enclosure search): the lf-quick mesh, fewer and lower frequencies.
@@ -372,14 +375,14 @@ class JobManager:
             job.emit("cancelled")
             return
         angles = np.asarray(summary["layout"]["angles_deg"], float)
-        job.analysis = self._analyze(job.results, angles, throat_area, bem["summary"]["resolution"])
+        job.analysis = self._analyze(job.results, angles, throat_area, bem["summary"]["resolution"], tier.get("f_top", metrics.F_TOP))
         self._save_cache(job, angles, throat_area, bem["summary"], summary["elapsed_s"])
         job.emit("analysis", analysis=job.analysis, solve_s=round(summary["elapsed_s"], 1))
         job.state = "done"
         job.emit("done")
 
     @staticmethod
-    def _analyze(results: list[dict], angles: np.ndarray, throat_area: float, resolution: dict) -> dict:
+    def _analyze(results: list[dict], angles: np.ndarray, throat_area: float, resolution: dict, f_top: float = metrics.F_TOP) -> dict:
         p = metrics.Polars(
             np.array([r["freq"] for r in results]),
             angles,
@@ -388,7 +391,7 @@ class JobManager:
             np.array([r.get("z", np.nan) for r in results], dtype=complex),
             throat_area,
         )
-        analysis = metrics.analyze(p)
+        analysis = metrics.analyze(p, f_top)
         analysis["mesh_resolution"] = resolution
         if resolution["warning"]:
             analysis["notes_bad"].insert(0, resolution["warning"])
@@ -587,7 +590,8 @@ class JobManager:
                 total=len(data["results"]),
                 elapsed_s=0.0,
             )
-        job.analysis = self._analyze(job.results, np.asarray(data["angles"]), throat_area, data["mesh"]["resolution"])
+        f_top = TIERS.get(job.tier, {}).get("f_top", metrics.F_TOP)
+        job.analysis = self._analyze(job.results, np.asarray(data["angles"]), throat_area, data["mesh"]["resolution"], f_top)
         job.emit("analysis", analysis=job.analysis, solve_s=data.get("solve_s"), cached=True)
         job.state = "done"
         job.emit("done")

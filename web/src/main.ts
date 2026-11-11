@@ -10,6 +10,8 @@ import init, {
   lem_solve,
   lem_solve_with_load,
   lem_validate_json,
+  lens_defaults_json,
+  lens_json,
   normalize_json,
   port_length_for_fb,
   presets_json,
@@ -28,7 +30,7 @@ import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
 import { setupMeshImport } from "./mesh_import";
 import type { LemResponse } from "./lem";
-import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type Field, type Group } from "./params";
+import { CREASE_FIELDS, GROUPS, getField, lensWasm, setField, setPath, type Design, type Field, type Group } from "./params";
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
@@ -282,7 +284,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path.startsWith("lens.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -788,6 +790,7 @@ function render(fine: boolean, redraw = false) {
       let mesh: MeshData = withExtras({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? [], 8);
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.solids, 9);
       if (info.brackets) mesh = withExtras(mesh, info.brackets.preview, 30);
+      mesh = withExtras(mesh, info.lens ?? [], 31);
       // Stand screw holes are vertical solids: draw them like the other cuts.
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
       viewer.show(mesh, info.holes);
@@ -973,6 +976,8 @@ function updateDeleteBtn() {
 
 async function main() {
   await init();
+  lensWasm.defaults = (d) => JSON.parse(lens_defaults_json(JSON.stringify(d)));
+  lensWasm.info = (d) => JSON.parse(lens_json(JSON.stringify(d)));
   presets = JSON.parse(presets_json());
   boxPresets = JSON.parse(enclosure_presets_json());
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));

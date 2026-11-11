@@ -216,7 +216,8 @@ export interface PolarInput {
   throatAreaM2: number;
 }
 
-export function analyze(input: PolarInput): any {
+/** `fTop`: top of the judged band (lens tiers stop at 5 or 8 kHz). */
+export function analyze(input: PolarInput, fTop = F_TOP): any {
   const order = input.freqs.map((_, i) => i).sort((a, b) => input.freqs[a] - input.freqs[b]);
   const fq = order.map((i) => input.freqs[i]);
   const sh = order.map((i) => input.splH[i]);
@@ -227,7 +228,7 @@ export function analyze(input: PolarInput): any {
   const nv = normalized(sv, ang);
   const bwH = nh.map((r) => beamwidth(r, ang));
   const bwV = nv.map((r) => beamwidth(r, ang));
-  const bandIdx = fq.map((x, i) => [x, i] as const).filter(([x]) => x <= F_TOP).map(([, i]) => i);
+  const bandIdx = fq.map((x, i) => [x, i] as const).filter(([x]) => x <= fTop).map(([, i]) => i);
   const [fcH, medH] = controlBand(bandIdx.map((i) => fq[i]), bandIdx.map((i) => bwH[i]));
   const [fcV, medV] = controlBand(bandIdx.map((i) => fq[i]), bandIdx.map((i) => bwV[i]));
   // Vertical −6 dB edges: a defined-coverage horn aims off axis. Fixed
@@ -238,7 +239,7 @@ export function analyze(input: PolarInput): any {
   const medEdgesV = [median(bandV.map((i) => edgesV[i][0])), median(bandV.map((i) => edgesV[i][1]))];
 
   const bandStd = (bw: number[]) => {
-    const m = fq.map((x, i) => [x, i] as const).filter(([x]) => x >= 1500.0 && x <= F_TOP).map(([, i]) => Math.log2(bw[i]));
+    const m = fq.map((x, i) => [x, i] as const).filter(([x]) => x >= 1500.0 && x <= fTop).map(([, i]) => Math.log2(bw[i]));
     return m.length >= 3 ? std(m) : NaN;
   };
   const stdH = bandStd(bwH);
@@ -246,7 +247,7 @@ export function analyze(input: PolarInput): any {
   const rebH = nh.map((r) => reboundDb(r, ang));
   const rebV = nv.map((r) => reboundDb(r, ang));
   const hfLo = Math.max(1000.0, Math.min(fcH, fcV));
-  const hf = fq.map((x, i) => [x, i] as const).filter(([x]) => x >= hfLo && x <= F_TOP).map(([, i]) => i);
+  const hf = fq.map((x, i) => [x, i] as const).filter(([x]) => x >= hfLo && x <= fTop).map(([, i]) => i);
   const lobing = hf.length ? mean(hf.map((i) => Math.max(rebH[i], rebV[i]))) : NaN;
   const near = ang.map((a, i) => [a, i] as const).filter(([a]) => Math.abs(a) <= 30).map(([, i]) => i);
   const onaxisDip = fq.map((_, k) => Math.max(...near.map((i) => nh[k][i]), ...near.map((i) => nv[k][i])));
@@ -259,7 +260,7 @@ export function analyze(input: PolarInput): any {
   const zRough = roughness(fq, zNorm.map((c) => c[0]), 1000.0, 12000.0);
 
   const sub: Record<string, number> = {
-    pattern_control: 0.5 * (controlFraction(fq, bwH) + controlFraction(fq, bwV)),
+    pattern_control: 0.5 * (controlFraction(fq, bwH, 1000.0, fTop) + controlFraction(fq, bwV, 1000.0, fTop)),
     constant_directivity: 0.5 * (ramp(stdH, 0.05, 0.35) + ramp(stdV, 0.05, 0.35)),
     lobing: ramp(lobing, 0.3, 3.0) * ramp(worstDip, 0.5, 3.0) ** 0.5,
     di_smoothness: ramp(diRough, 0.4, 2.5),
@@ -268,13 +269,14 @@ export function analyze(input: PolarInput): any {
   const weights: Record<string, number> = { pattern_control: 25, constant_directivity: 25, lobing: 20, di_smoothness: 15, impedance: 15 };
   const score = Object.keys(weights).reduce((s, k) => s + weights[k] * sub[k], 0);
 
+  const bandLabel = fTop < F_TOP ? `1–${f(fTop / 1000)} kHz` : "1–16 kHz";
   const good: string[] = [];
   const bad: string[] = [];
   const pct = 100 * sub.pattern_control;
   if (sub.pattern_control > 0.75) {
-    good.push(`Beamwidth stays on target over ${f(pct)}% of 1–16 kHz (strictly constant from H ${f(fcH)} Hz / V ${f(fcV)} Hz).`);
+    good.push(`Beamwidth stays on target over ${f(pct)}% of ${bandLabel} (strictly constant from H ${f(fcH)} Hz / V ${f(fcV)} Hz).`);
   } else {
-    bad.push(`Beamwidth stays on target over only ${f(pct)}% of 1–16 kHz (strictly constant from H ${f(fcH)} Hz / V ${f(fcV)} Hz). A larger mouth or wider coverage lowers this.`);
+    bad.push(`Beamwidth stays on target over only ${f(pct)}% of ${bandLabel} (strictly constant from H ${f(fcH)} Hz / V ${f(fcV)} Hz). A larger mouth or wider coverage lowers this.`);
   }
   if (sub.constant_directivity > 0.7) good.push(`Beamwidth is steady at about ${f(medH)}° H × ${f(medV)}° V.`);
   else bad.push(`Beamwidth wanders (σ log2 H ${f(stdH, 2)}, V ${f(stdV, 2)}): look for narrowing or waistbanding in the beamwidth plot.`);
@@ -285,17 +287,17 @@ export function analyze(input: PolarInput): any {
   } else {
     good.push("Polars fall off cleanly with little lobing.");
   }
-  if (Number.isFinite(diRough)) (sub.di_smoothness > 0.7 ? good : bad).push(`DI ripple ${f(diRough, 1)} dB RMS (1–16 kHz).`);
+  if (Number.isFinite(diRough)) (sub.di_smoothness > 0.7 ? good : bad).push(`DI ripple ${f(diRough, 1)} dB RMS (${bandLabel}).`);
   if (Number.isFinite(zRough)) {
     (sub.impedance > 0.7 ? good : bad).push(
       `Throat impedance ripple ${f(zRough, 2)} (normalized Re, RMS), which indicates ${sub.impedance > 0.7 ? "low" : "noticeable"} mouth reflections.`,
     );
   }
-  const above = fq.map((x, i) => [x, i] as const).filter(([x]) => x > F_TOP).map(([, i]) => i);
+  const above = fq.map((x, i) => [x, i] as const).filter(([x]) => x > fTop).map(([, i]) => i);
   if (above.length) {
     const top = [Math.min(...above.map((i) => bwH[i])), Math.min(...above.map((i) => bwV[i]))];
     if (Math.min(...top) < 0.7 * Math.min(medH, medV)) {
-      bad.push(`Above ${f(F_TOP / 1000, 1)} kHz the beam narrows to ${f(top[0])}° H / ${f(top[1])}° V (throat-limited; often acceptable).`);
+      bad.push(`Above ${f(fTop / 1000, 1)} kHz the beam narrows to ${f(top[0])}° H / ${f(top[1])}° V (throat-limited; often acceptable).`);
     }
   }
   const verdict = score >= 80 ? "Excellent" : score >= 65 ? "Good" : score >= 50 ? "Fair" : "Problematic";
