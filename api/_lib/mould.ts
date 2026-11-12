@@ -23,6 +23,12 @@
 //
 // A cradle stand (print.base.kind = "stand") comes with its own one-piece cup
 // (see partCup): the stand is cast upside down, its floor face the open top.
+//
+// A box (print.base.kind = "box") is a prism, so it needs no slab or shell: see
+// boxFrame. Four bolted wall quadrants stand on a flat board you supply (glass
+// or acrylic gives the front a gloss finish), a core plugs the horn, and a
+// bridge across the wall tops carries the tweeter-pocket puck. One rod through
+// the board, core and bridge clamps it all down. Pour to the line on the walls.
 
 import { zipSync } from "fflate";
 import type { Manifold, Mat4, Vec3 } from "manifold-3d";
@@ -57,6 +63,18 @@ export const CUP = {
   floor: 5.0, // TPU under the deepest point of the cavity
 };
 const CONCRETE_MIN_MM = 10.0; // thinner concrete sections chip and crack
+const RESIN_G_CM3 = 1.1; // clear casting epoxy
+
+// The open-top box mould (boxFrame).
+export const BOX = {
+  lift: 3.0, // walls stand this far above the fill line; the bridge clears it by as much
+  groove: 0.6, // fill-line groove depth in the wall faces
+  barWidth: 30.0,
+  barThickness: 10.0,
+  pin: 6.0, // bridge pins into sockets in the wall tops
+  pinDepth: 5.0,
+  fit: 0.3,
+};
 
 type Named = [string, Manifold];
 
@@ -69,7 +87,7 @@ export interface MouldResult {
   cast: Manifold;
   /** The outer envelope of the mould (block, ears, slab), before any cuts. */
   envelope: Manifold;
-  /** The plane the halves split on: x = 0 or y = 0; "xy" for quadrants. */
+  /** The plane the halves split on: x = 0 or y = 0; "xy" for quadrants (and a box's walls). */
   seam: Seam | "xy";
   report: Record<string, any>;
   /** A cup and its cast per separate part (the cradle stand), in print position. */
@@ -206,10 +224,10 @@ function inside(polys: number[][][], x: number, y: number): boolean {
 /**
  * Vents over the biggest flat ceiling (the faceplate back, cast mouth-down):
  * air under it has nowhere to go, so drill straight up from its outer edge
- * through the halves to the open top, every `ventSpacing` mm.
+ * through the halves to the open top (`zOpen`, default the rear face), every
+ * `ventSpacing` mm. `every` vents each flat ceiling over 500 mm².
  */
-function vents(M: M3D, body: Manifold, zRear: number): Manifold[] {
-  const { vent, ventSpacing } = MOULD;
+function vents(M: M3D, body: Manifold, zRear: number, zOpen = zRear, every = false): Manifold[] {
   const mesh = body.getMesh();
   const p = mesh.vertProperties;
   const n = mesh.numProp;
@@ -230,7 +248,12 @@ function vents(M: M3D, body: Manifold, zRear: number): Manifold[] {
   let most = 500; // mm²: smaller flat ceilings are left to vibration
   for (const [z, area] of byZ) if (area > most) [zPlate, most] = [z, area];
   if (Number.isNaN(zPlate)) return [];
+  if (every) return [...byZ].filter(([, area]) => area > 500).flatMap(([z]) => ventsAt(M, body, z, zOpen));
+  return ventsAt(M, body, zPlate, zOpen);
+}
 
+function ventsAt(M: M3D, body: Manifold, zPlate: number, zOpen: number): Manifold[] {
+  const { vent, ventSpacing } = MOULD;
   const r = vent / 2;
   const plate = body.slice(zPlate + 0.3);
   const behind = body.slice(zPlate - 0.3);
@@ -251,10 +274,12 @@ function vents(M: M3D, body: Manifold, zRear: number): Manifold[] {
         const x = a[0] + ((b[0] - a[0]) * s) / seg;
         const y = a[1] + ((b[1] - a[1]) * s) / seg;
         if (inside(blocked, x, y) || sites.some(([sx, sy]) => Math.hypot(x - sx, y - sy) < ventSpacing / 2)) continue;
-        const v = rod(M, "z", [x, y, zRear - 1], zPlate - zRear + 1.01, vent);
-        const clash = v.intersect(body.translate(0, 0, -0.05));
+        const v = rod(M, "z", [x, y, zOpen - 1], zPlate - zOpen + 1.01, vent);
+        const lowered = body.translate(0, 0, -0.05);
+        const clash = v.intersect(lowered);
         const ok = clash.volume() < 0.5;
         clash.delete();
+        lowered.delete();
         if (ok) {
           sites.push([x, y]);
           out.push(v);
@@ -584,6 +609,371 @@ function quadRelease(parts: Named[], cast: Manifold): Record<string, any> {
   return release;
 }
 
+/** A cross-section with its holes filled: the outer (counter-clockwise) rings. Consumes `cs`. */
+function filled(M: M3D, cs: ReturnType<Manifold["slice"]>) {
+  const rings = cs.toPolygons().filter((r) => r.reduce((s, a, i) => {
+    const b = r[(i + 1) % r.length];
+    return s + a[0] * b[1] - b[0] * a[1];
+  }, 0) > 0);
+  cs.delete();
+  return new M.CrossSection(rings, "Positive");
+}
+
+function slab(cs: ReturnType<Manifold["slice"]>, z0: number, z1: number): Manifold {
+  const e = cs.extrude(z1 - z0);
+  const out = e.translate(0, 0, z0);
+  e.delete();
+  return out;
+}
+
+const halfWidth = (m: Manifold) => {
+  const { min, max } = m.boundingBox();
+  return Math.max(-min[0], max[0]);
+};
+
+interface BoxFrame {
+  parts: Named[];
+  envelope: Manifold;
+  seamBolts: number;
+  vents: number;
+  rodMm: number;
+  puck: boolean;
+  coreKeys: number;
+  /** The body less the cast-in sockets. */
+  cast: Manifold;
+  holesCast: number;
+  drill: Hole[];
+}
+
+/** How far `m` reaches from the axis along the half-seam direction `d` at height z (0 if it does not). */
+function seamReach(M: M3D, m: Manifold, d: [number, number], z: number): number {
+  const big = 1e4;
+  const [x0, x1] = d[0] > 0 ? [0, big] : d[0] < 0 ? [-big, 0] : [-0.3, 0.3];
+  const [y0, y1] = d[1] > 0 ? [0, big] : d[1] < 0 ? [-big, 0] : [-0.3, 0.3];
+  const strip = box(M, x0, x1, y0, y1, z - 0.3, z + 0.3);
+  const hit = m.intersect(strip);
+  strip.delete();
+  if (hit.isEmpty()) {
+    hit.delete();
+    return 0;
+  }
+  const { min, max } = hit.boundingBox();
+  hit.delete();
+  return d[0] ? Math.max(max[0], -min[0]) : Math.max(max[1], -min[1]);
+}
+
+/**
+ * Key sites for a core cut on x = 0 and y = 0, in addKeys order (+x, +y, -x,
+ * -y per level): a third and two thirds of the way from the throat to the
+ * mouth, midway between the rod hole and the horn wall on each half-seam,
+ * wherever the wall leaves room for a key all round.
+ */
+function coreKeySites(M: M3D, core: Manifold, rIn: number): Vec3[] {
+  const k = MOULD.key + MOULD.keyFit;
+  const { min, max } = core.boundingBox();
+  const sites: Vec3[] = [];
+  for (const f of [1 / 3, 2 / 3]) {
+    const z = min[2] + f * (max[2] - min[2]);
+    const level: Vec3[] = [];
+    for (const d of [[1, 0], [0, 1], [-1, 0], [0, -1]] as [number, number][]) {
+      // The narrower section a key-radius towards the throat bounds it.
+      const reach = Math.min(seamReach(M, core, d, z), seamReach(M, core, d, z - k - 1));
+      const r = Math.max(rIn + k + 1.5, 0.5 * (rIn + reach));
+      if (reach - r < k + 2.5) break;
+      level.push([d[0] * r, d[1] * r, z]);
+    }
+    if (level.length === 4) sites.push(...level);
+  }
+  return sites;
+}
+
+/**
+ * Open-top mould for a box base, in design coordinates (cast mouth-down on a
+ * flat board at zFront; the rear face, zRear, is the free surface).
+ *
+ * The walls are the block's outside less the body, standing `lift` mm proud of
+ * the fill line with a groove marking it, cut into four bolted quadrants (each
+ * fits a 256 mm bed where two halves would not). The core is the horn's
+ * inside: the flare and the bore pull out through the mouth. A dome tweeter's
+ * pocket is wider than the bore, so its puck hangs from a bridge pinned across
+ * the wall tops. A rod through the board, the core and the bridge clamps the
+ * lot down: the bridge holds the walls on the board, the core against its
+ * buoyancy and the walls square to it.
+ *
+ * split=4 also cuts the core into four keyed quarters on x = 0 and y = 0, for
+ * beds too small for it whole; the bridge's puck (or stem) clamps their tops
+ * down together.
+ */
+function boxFrame(M: M3D, design: any, body: Manifold, holes: Hole[], split: MouldSplit = 2): BoxFrame {
+  const { wall, ear, flange, bolt, pocket, boltSpacing } = MOULD;
+  const { lift, groove, barThickness: tb, pin, pinDepth: pd, fit } = BOX;
+  const bb = body.boundingBox();
+  const [zRear, zFront] = [bb.min[2], bb.max[2]];
+  const zTop = zRear - lift;
+  const Xb = Math.max(-bb.min[0], bb.max[0]) + wall;
+  const Yb = Math.max(-bb.min[1], bb.max[1]) + wall;
+
+  const block = box(M, -Xb, Xb, -Yb, Yb, zRear, zFront);
+  const rest = block.subtract(body);
+  block.delete();
+  const pieces = rest.decompose();
+  rest.delete();
+  const outside: Manifold[] = [];
+  const insideParts: Manifold[] = [];
+  for (const c of pieces) {
+    if (halfWidth(c) >= Xb - 1e-3) outside.push(c);
+    else if (c.volume() > 1) insideParts.push(c);
+    else c.delete();
+  }
+  if (!outside.length) throw new Error("mould: no material outside the body");
+  if (!insideParts.length) throw new Error("mould: the box has no horn to plug");
+  const rear = filled(M, body.slice(zRear + 0.25));
+  const ring = box(M, -Xb, Xb, -Yb, Yb, zTop, zRear);
+  const rearPrism = slab(rear, zTop - 1, zRear + 0.01);
+  const collar = ring.subtract(rearPrism);
+  for (const x of [ring, rearPrism]) x.delete();
+  const ears: Manifold[] = [];
+  for (const sx of [1, -1])
+    for (const sy of [1, -1]) ears.push(seamEar(M, sx, sy, Yb, Xb, zTop, zFront), seamEar(M, sx, sy, Xb, Yb, zTop, zFront, true));
+  const walls0 = unionAll(M, [...outside, collar, ...ears]);
+
+  // Fill line: a groove round the inside at the rear face's height.
+  const grown = rear.offset(groove, "Miter");
+  const grooveCut = slab(grown, zRear - 0.5, zRear + 0.5);
+  grown.delete();
+  let walls = walls0.subtract(grooveCut);
+  for (const x of [walls0, grooveCut]) x.delete();
+
+  // Core and puck: the horn's inside (the biggest piece), cut just into the
+  // bore where a tweeter pocket meets it (a cut on the pocket ceiling itself
+  // leaves a skin). Anything else open on the rear face (a pegged tweeter's
+  // relief) joins the puck. The puck rides on the bridge on a stem; with no
+  // puck the core gets the stem.
+  insideParts.sort((a, b) => b.volume() - a.volume());
+  const allInside = M.Manifold.union(insideParts);
+  const [plug, ...extras] = insideParts;
+  const dome = design?.print?.driver?.kind === "dome_tweeter";
+  const pegged = dome && design?.print?.tweeter?.seat === "pegs";
+  const zCut = zRear + Number(design?.print?.tweeter?.pocket_depth ?? 0);
+  let core: Manifold;
+  let puck: Manifold | null = null;
+  if (dome && !pegged && zCut > zRear + 0.1) {
+    [core, puck] = plug.splitByPlane([0, 0, 1], zCut + 0.05);
+  } else core = plug.translate(0, 0, 0);
+  if (extras.length) puck = unionAll(M, [...(puck ? [puck] : []), ...extras]);
+  const plugTop = filled(M, plug.slice(zRear + 0.25));
+  plug.delete();
+  const face = filled(M, allInside.slice(zRear + 0.25));
+  allInside.delete();
+  const stem = slab(face, zTop - 0.01, zRear + 0.01);
+  face.delete();
+  const stemCopy = stem.translate(0, 0, 0);
+
+  // Bridge: a bar along y over the axis, resting on the wall tops with two
+  // pins at each end in sockets (holes from the bed when the walls print).
+  // At least as wide as the stem, so it prints bar down unsupported.
+  const hw = Math.max(BOX.barWidth / 2, halfWidth(stem));
+  const rb = rear.bounds();
+  const bar = box(M, -hw, hw, -Yb, Yb, zTop - tb, zTop);
+  // Mid-wall at each end (a box with a flat bottom sits off the axis).
+  const pinSites: [number, number][] = [];
+  for (const sx of [1, -1]) for (const y of [(rb.max[1] + Yb) / 2, (rb.min[1] - Yb) / 2]) pinSites.push([(sx * hw) / 2, y]);
+  const barPins = pinSites.map(([x, y]) => rod(M, "z", [x, y, zTop - 0.01], pd, pin));
+  const sockets = pinSites.map(([x, y]) => rod(M, "z", [x, y, zTop - 1], pd + fit + 1, pin + 2 * fit));
+  let bridge: Manifold;
+  if (puck) {
+    const joined = unionAll(M, [bar, ...barPins, puck, stem]);
+    bridge = joined.subtract(core); // the stem bears on the core's top, not into it
+    joined.delete();
+  } else {
+    bridge = unionAll(M, [bar, ...barPins]);
+    stem.delete();
+    const coreStem = slab(plugTop, zTop, zRear + 0.01);
+    const withStem = core.add(coreStem);
+    for (const x of [core, coreStem]) x.delete();
+    core = withStem;
+  }
+  plugTop.delete();
+  rear.delete();
+
+  // Holes that open on the rear face under the bridge (a pegged tweeter's
+  // sockets) are cast in: pins hang from the bridge down into them. The rest
+  // are drilled after casting.
+  const underParts = [box(M, -hw, hw, -Yb, Yb, zTop - 1, zTop + 0.5), stemCopy, bridge.translate(0, 0, 0)];
+  const under = unionAll(M, underParts);
+  const capBox = box(M, -1e4, 1e4, -1e4, 1e4, zTop - 0.01, zRear);
+  const pinCols: Manifold[] = [];
+  const socks: Manifold[] = [];
+  const drill: Hole[] = [];
+  for (const h of holes) {
+    const hs = holeSolid(M, h);
+    const sock = hs.intersect(body);
+    hs.delete();
+    if (sock.isEmpty()) {
+      sock.delete();
+      continue;
+    }
+    const col = rod(M, "z", [h.center[0], h.center[1], zTop - 0.01], sock.boundingBox().max[2] - zTop + 0.01, h.diameter);
+    const inBody = col.intersect(body);
+    const top = col.intersect(capBox);
+    const held = top.intersect(under);
+    const ok = Math.abs(inBody.volume() - sock.volume()) < 0.5 && Math.abs(held.volume() - top.volume()) < 0.5;
+    for (const x of [inBody, top, held]) x.delete();
+    if (ok) {
+      pinCols.push(col);
+      socks.push(sock);
+    } else {
+      col.delete();
+      sock.delete();
+      drill.push(h);
+    }
+  }
+  for (const x of [under, capBox]) x.delete();
+  const holesCast = pinCols.length;
+  if (pinCols.length) {
+    const cols = unionAll(M, pinCols);
+    const b = bridge.add(cols);
+    for (const x of [bridge, cols]) x.delete();
+    bridge = b;
+  }
+  let cast: Manifold;
+  if (socks.length) {
+    const all = unionAll(M, socks);
+    cast = body.subtract(all);
+    all.delete();
+  } else cast = body.translate(0, 0, 0);
+  {
+    // The stem's overlap onto the ring round the throat.
+    const b = bridge.subtract(cast);
+    bridge.delete();
+    bridge = b;
+  }
+
+  // Clamp bolts across both wall seams, and the rod down the axis.
+  const [xBolt, yBolt] = [Xb + ear / 2, Yb + ear / 2];
+  const [zb0, zb1] = [zTop + pocket / 2 + 2, zFront - pocket / 2 - 2];
+  const nb = zb1 > zb0 ? Math.max(2, Math.ceil((zb1 - zb0) / boltSpacing) + 1) : 1;
+  const boltZ = linspace(zb0, Math.max(zb0, zb1), nb);
+  const length = flange + ear + 1;
+  const cutters: Manifold[] = [];
+  for (const s of [1, -1])
+    for (const z of boltZ) {
+      cutters.push(rod(M, "x", [-length, s * yBolt, z], 2 * length, bolt));
+      cutters.push(rod(M, "x", [flange, s * yBolt, z], length, pocket));
+      cutters.push(rod(M, "x", [-flange - length, s * yBolt, z], length, pocket));
+      cutters.push(rod(M, "y", [s * xBolt, -length, z], 2 * length, bolt));
+      cutters.push(rod(M, "y", [s * xBolt, flange, z], length, pocket));
+      cutters.push(rod(M, "y", [s * xBolt, -flange - length, z], length, pocket));
+    }
+  const theRod = rod(M, "z", [0, 0, zTop - tb - 1], zFront - zTop + tb + 2, bolt);
+
+  // Flat ceilings (the step's back under the walls, the pocket ceiling under
+  // the puck) get vents up through the walls or the bridge.
+  const both = walls.add(bridge);
+  const ventCuts = vents(M, body, zRear, zTop - tb - 1, true).filter((v) => {
+    const hit = v.intersect(both);
+    const keep = hit.volume() > 1;
+    hit.delete();
+    if (!keep) v.delete();
+    return keep;
+  });
+  both.delete();
+  const nVents = ventCuts.length;
+  const ventSolid = nVents ? unionAll(M, ventCuts) : null;
+  const wallCut = unionAll(M, [...cutters, ...sockets, ...(ventSolid ? [ventSolid.translate(0, 0, 0)] : [])]);
+  const cutWalls = walls.subtract(wallCut);
+  for (const x of [walls, wallCut]) x.delete();
+  walls = cutWalls;
+  if (ventSolid) {
+    const b = bridge.subtract(ventSolid);
+    for (const x of [bridge, ventSolid]) x.delete();
+    bridge = b;
+  }
+  const zKey = nb >= 2 ? (boltZ[0] + boltZ[1]) / 2 : (zTop + zFront) / 2;
+  const quads = splitQuads(walls);
+  addKeys(M, quads, [
+    [xBolt, 0, zKey],
+    [0, yBolt, zKey],
+    [-xBolt, 0, zKey],
+    [0, -yBolt, zKey],
+  ]);
+  const coreOut = core.subtract(theRod);
+  const bridgeOut = bridge.subtract(theRod);
+  for (const x of [core, bridge, theRod]) x.delete();
+  let cores: Named[];
+  let keySites: Vec3[] = [];
+  if (split === 4) {
+    keySites = coreKeySites(M, coreOut, bolt / 2);
+    const quarters = splitQuads(coreOut);
+    addKeys(M, quarters, keySites);
+    cores = quarters.map((m, i) => [`core-${i + 1}`, solid(M, m)] as Named);
+  } else cores = [["core", solid(M, coreOut)]];
+  const parts: Named[] = [
+    ...cores,
+    ["bridge", solid(M, bridgeOut)],
+    ...quads.map((m, i) => [`quad-${i + 1}`, solid(M, m)] as Named),
+  ];
+  return {
+    parts,
+    envelope: box(M, -Xb, Xb, -Yb, Yb, zTop, zFront),
+    seamBolts: 4 * nb,
+    vents: nVents,
+    rodMm: zFront - zTop + tb,
+    puck: !!puck,
+    coreKeys: keySites.length,
+    cast,
+    holesCast,
+    drill,
+  };
+}
+
+function buildBoxMould(M: M3D, design: any, body: Manifold, info: ReturnType<typeof buildBody>["info"], split: MouldSplit): MouldResult {
+  const bb = body.boundingBox();
+  const [zRear, zFront] = [bb.min[2], bb.max[2]];
+  const frame = boxFrame(M, design, body, info.holes ?? [], split);
+  body.delete();
+  const cast = frame.cast;
+  const parts = frame.parts;
+  const release = quadRelease(parts.filter(([n]) => n !== "bridge"), cast);
+  const bridge = parts.find(([n]) => n === "bridge")![1];
+  const at1 = overlap(bridge, cast, [0, 0, -1], 1);
+  const at5 = overlap(bridge, cast, [0, 0, -1], 5);
+  release.bridge = { undercut_cm3_per_mm: at1 / 1000, overlap_5mm_cm3: at5 / 1000, locked: at5 > LOCKED_MM3, pull: [0, 0, -1] };
+  const tpuCm3 = parts.reduce((s, [, m]) => s + m.volume(), 0) / 1000;
+  const castCm3 = cast.volume() / 1000;
+  const { wall, ear, flange } = MOULD;
+  const rodLen = frame.rodMm;
+  const report: Record<string, any> = {
+    ...info.report,
+    mould: true,
+    split: "box",
+    seam: "xy",
+    parting: { rolled_lip: false, z_mm: zFront, below_front_mm: 0 },
+    parts: {} as Record<string, any>,
+    pieces: Object.fromEntries(parts.map(([n, m]) => [n, count(m)])),
+    release,
+    concrete: { volume_cm3: castCm3, kg: (castCm3 * CONCRETE_G_CM3) / 1000 },
+    resin: { volume_cm3: castCm3, kg: (castCm3 * RESIN_G_CM3) / 1000 },
+    tpu: { solid_cm3: tpuCm3, est_grams: tpuCm3 * TPU_G_CM3 * TPU_FILL },
+    bolts: {
+      size: "M5",
+      seam: { count: frame.seamBolts, grip_mm: 2 * flange, suggest: "M5 × 25 + 2 washers + nut" },
+      rod: { count: 1, length_mm: rodLen, suggest: `M5 threaded rod, ${(rodLen + 30).toFixed(0)} mm + board thickness, 2 nuts + 2 washers` },
+    },
+    box: {
+      lift_mm: BOX.lift,
+      puck: frame.puck,
+      core_split: split === 4 ? 4 : 1,
+      board_mm: [bb.max[0] - bb.min[0] + 2 * wall + 2 * ear + 40, bb.max[1] - bb.min[1] + 2 * wall + 2 * ear + 40],
+    },
+    holes_cast: frame.holesCast,
+    holes_drill: frame.drill.map((h) => ({ kind: (h as any).kind, center: h.center, diameter: h.diameter, from_z: h.z0, to_z: h.z1 })),
+    pour: { ...pourLoads(cast, zRear), fill_height_mm: zFront - zRear, vents: frame.vents, vent_diameter_mm: MOULD.vent },
+  };
+  if (split === 4) report.keys = { core: frame.coreKeys, radius_mm: MOULD.key, fit_mm: MOULD.keyFit };
+  return { parts, cast, envelope: frame.envelope, seam: "xy", report, extras: cups(M, info.parts ?? [], report) };
+}
+
 /** Design -> frame: the y seam builds in a frame turned -90° about z (design y -> frame x). */
 const TURN: Record<Seam, number> = { x: 0, y: -90 };
 const turn = (m: Manifold, deg: number) => (deg ? m.rotate([0, 0, deg]) : m.translate(0, 0, 0));
@@ -594,11 +984,13 @@ export type Seam = "x" | "y";
 /**
  * The mould parts in cast position (design coordinates), the cast, the
  * envelope and the report. split=2: core and two halves; split=4: four core
- * quarters and four shell quadrants.
+ * quarters and four shell quadrants. A box base takes the open-top path
+ * (boxFrame) whatever the split.
  */
 export function buildMould(M: M3D, design: any, seams: Seam[] = ["x", "y"], split: MouldSplit = 2, tier: Tier = "preview"): MouldResult {
   const rolled = design?.faceplate?.style === "roundover";
   const { body, info } = buildBody(M, design, tier);
+  if (design?.print?.base?.kind === "box") return buildBoxMould(M, design, body, info, split);
   const zFront = body.boundingBox().max[2];
   const zRear = body.boundingBox().min[2];
   const zPart = partingZ(body, rolled);
@@ -809,11 +1201,12 @@ function designPull(seam: Seam, v: Vec3): Vec3 {
 
 /**
  * Lay each part on the bed: halves parting-face up, core (and core quarters)
- * slab down, quadrants rear face down as cast.
+ * slab down, quadrants rear face down as cast. A box mould's core lies on its
+ * mouth face and its bridge on its top, puck up.
  */
 function printPose(name: string, design: Manifold, seam: Seam | "xy"): Manifold {
   let turned: Manifold;
-  if (name.startsWith("quad-")) turned = design.translate(0, 0, 0);
+  if (name.startsWith("quad-") || name === "bridge") turned = design.translate(0, 0, 0);
   else {
     const m = turn(design, seam === "xy" ? 0 : TURN[seam]);
     // Column-major: x' = z, z' = -x (R) / x' = -z, z' = x (L) / flip about x (core).
@@ -835,7 +1228,84 @@ function pullLabel(v: number[]): string {
   return axes.length === 2 ? `diagonal (${axes.join(" ")})` : `along ${axes[0]}`;
 }
 
+function boxReadme(stem: string, rep: Record<string, any>): string {
+  const standCups = Object.entries(rep.extras ?? {}).flatMap(([name, r]) => ["", ...cupReadme(stem, name, r)]);
+  const f = (v: number, d = 0) => v.toFixed(d);
+  const locked = Object.entries(rep.release).filter(([, r]: any) => r.locked).map(([n]) => n);
+  const drill = rep.holes_drill as any[];
+  const { bolts, pour, box: bx } = rep;
+  const quartered = bx.core_split === 4;
+  const core = quartered
+    ? [`  ${stem}-mould-core-1..4.stl  mouth face down; the horn plug in four keyed quarters (core-N fills quad-N's corner)`]
+    : [`  ${stem}-mould-core.stl       mouth face down; plugs the horn and its bore`];
+  const coreNote = quartered
+    ? [
+      `Core quarters: ${rep.keys.core} key bumps and sockets on their seam faces (Ø${2 * rep.keys.radius_mm} mm,`,
+      `${rep.keys.fit_mm} mm fit). Press the four together round the rod, keys engaged, and run tape round the mouth end`,
+      "before standing them on the board. Wipe Vaseline on the seam faces: the seams touch the horn surface and",
+      "any liquid that creeps in leaves a fine fin there. Sand it off (and polish, for clear resin).",
+      "",
+    ]
+    : [];
+  return [
+    `Open-top TPU mould for ${stem} (box base${quartered ? ", core in quarters" : ""})`,
+    "",
+    "The box is a straight-sided block, so this mould is just walls, a core and a bridge on a flat board.",
+    "",
+    "Parts (STLs are already in print orientation):",
+    `  ${stem}-mould-quad-1..4.stl  wall quadrants, top (rear) end down; no supports needed`,
+    ...core,
+    `  ${stem}-mould-bridge.stl     bar down${bx.puck ? ", tweeter-pocket puck up" : ""}`,
+    "Quadrants are numbered counter-clockwise from +x +y, seen from the mouth. Each has a key bump on one seam face",
+    "and a key socket on the other.",
+    "",
+    ...coreNote,
+    `Print: TPU 95A, about ${f(rep.tpu.est_grams)} g in total. Dry the spool (about 70 °C for 8 h) and print from a dry box.`,
+    "  0.4 mm nozzle: 0.16 mm layers for the core (it moulds the horn), 0.20 mm for the rest, 3 walls, 5 top / 4 bottom layers,",
+    "  10-15% gyroid. No supports, no brim.",
+    "",
+    "Hardware:",
+    `  ${bolts.seam.count} x ${bolts.seam.suggest} (wall seams)`,
+    `  1 x ${bolts.rod.suggest} (down the axis: board, core, bridge)`,
+    `  A flat board at least ${f(bx.board_mm[0])} x ${f(bx.board_mm[1])} mm with a Ø5.5 mm hole in the middle:`,
+    "  acrylic or glass-smooth melamine. The front of the cast takes its finish, so for clear resin use acrylic.",
+    "",
+    "Cast (mouth down on the board, rear face is the open top):",
+    "  1. Coat the walls, core, bridge and board with mould release (for epoxy: a PVA or wax release; for concrete:",
+    "     form oil). Wipe Vaseline on the seam faces.",
+    `  2. Bolt the four quadrants into a ring on the board. Stand the core${quartered ? " (quarters taped together)" : ""} mouth-down inside it, run the rod up from`,
+    "     under the board through the core and the bridge, seat the bridge's pins in the sockets on the wall tops",
+    "     and tighten: the bridge centres the core and holds walls and core down on the board.",
+    "  3. Run a thin bead of silicone round the outside foot of the walls and the core's mouth edge; let it skin.",
+    `  4. Pour to the groove on the walls (the fill line), ${f(pour.fill_height_mm)} mm deep:`,
+    `     resin about ${f(rep.resin.kg, 2)} kg (${f(rep.resin.volume_cm3)} cm³), or concrete about ${f(rep.concrete.kg, 2)} kg.`,
+    "     Pour slowly into one corner so the level rises under the step's back without trapping air.",
+    "  5. Demould: undo the rod and lift the bridge off, unbolt the quadrants and pull each one away on its",
+    "     diagonal, lift the cast off the board and draw the core out through the mouth.",
+    "",
+    "Clear resin: use a deep-pour casting epoxy rated for this thickness, or pour in layers inside its rated depth",
+    "(each layer shows as a faint line). Degas it, keep the room warm and still, and let it cure fully",
+    "before demoulding. A pressure pot gives bubble-free castings if the mould fits in it.",
+    "",
+    `Air traps: ${f(pour.ceiling_area_cm2)} cm² of mould face points within 45° of straight down (mostly the step's back).`,
+    ...(pour.vents
+      ? [`${pour.vents} × Ø${pour.vent_diameter_mm} mm vents run up through the walls from the step's back: liquid showing in them means it is full. Snap the sprues off the cast.`]
+      : []),
+    `Uplift at full fill (concrete): ${f(pour.uplift_N, 1)} N; the rod and bridge carry it.`,
+    ...(rep.holes_cast ? [`Holes cast in by pins on the bridge: ${rep.holes_cast}.`] : []),
+    ...((rep.notes ?? []) as string[]).filter((n) => n.startsWith("Pegged tweeter")),
+    ...locked.map((n) => `Undercut: ${n} does not come straight off (${f(rep.release[n].undercut_cm3_per_mm, 2)} cm³ in the way per mm of pull).`),
+    ...(locked.length ? [] : ["Release check: every part comes straight off."]),
+    ...(drill.length
+      ? [`Drill after casting (${drill.length}):`, ...drill.map((h) => `  ${h.kind} Ø${f(h.diameter, 1)} at (${f(h.center[0], 1)}, ${f(h.center[1], 1)}), z ${f(h.from_z, 1)}..${f(h.to_z, 1)}`)]
+      : []),
+    ...standCups,
+    "",
+  ].join("\n");
+}
+
 function readme(stem: string, rep: Record<string, any>): string {
+  if (rep.split === "box") return boxReadme(stem, rep);
   const standCups = Object.entries(rep.extras ?? {}).flatMap(([name, r]) => ["", ...cupReadme(stem, name, r)]);
   const f = (v: number, d = 0) => v.toFixed(d);
   const locked = Object.entries(rep.release).filter(([, r]: any) => r.locked).map(([n]) => n);
