@@ -8,5 +8,5 @@
     "strict": true,
     "skipLibCheck": true
   },
-  "include": ["api"]
+  "include": ["api", "middleware.ts"]
 }

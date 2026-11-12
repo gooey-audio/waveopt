@@ -4,4 +4,6 @@
 export const FLAGS = {
   /** The enclosure modeller (driver + box, cabinet BEM). */
   enclosure: "enclosure",
+  /** The /design page (generative styling); also hidden server-side by middleware.ts. */
+  design: "design",
 } as const;

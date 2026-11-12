@@ -34,6 +34,11 @@ pub struct EnclosureDesign {
     pub box_: BoxSpec,
     pub cabinet: Cabinet,
     pub sim: SimSpec,
+    /// Look of the speaker from the `/design` page (form, materials, feet,
+    /// waveguide …). Opaque here: kept through load, `sync` and save so a
+    /// styled design survives a trip through the studio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<serde_json::Value>,
 }
 
 /// Wire form of [`EnclosureDesign`]: `drivers` may be missing (a design
@@ -51,12 +56,13 @@ struct RawEnclosureDesign {
     box_: BoxSpec,
     cabinet: Cabinet,
     sim: SimSpec,
+    style: Option<serde_json::Value>,
 }
 
 impl Default for RawEnclosureDesign {
     fn default() -> Self {
         let d = EnclosureDesign::default();
-        Self { kind: d.kind, name: d.name, driver: d.driver, drivers: None, wiring: d.wiring, box_: d.box_, cabinet: d.cabinet, sim: d.sim }
+        Self { kind: d.kind, name: d.name, driver: d.driver, drivers: None, wiring: d.wiring, box_: d.box_, cabinet: d.cabinet, sim: d.sim, style: d.style }
     }
 }
 
@@ -66,7 +72,7 @@ impl From<RawEnclosureDesign> for EnclosureDesign {
             Some(v) if !v.is_empty() => v,
             _ => vec![DriverSlot { driver: r.driver.clone(), x: r.cabinet.driver_x, y: r.cabinet.driver_y, ..DriverSlot::default() }],
         };
-        let mut d = EnclosureDesign { kind: r.kind, name: r.name, driver: r.driver, drivers, wiring: r.wiring, box_: r.box_, cabinet: r.cabinet, sim: r.sim };
+        let mut d = EnclosureDesign { kind: r.kind, name: r.name, driver: r.driver, drivers, wiring: r.wiring, box_: r.box_, cabinet: r.cabinet, sim: r.sim, style: r.style };
         d.mirror_slot0();
         d
     }

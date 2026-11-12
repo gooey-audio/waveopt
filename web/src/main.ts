@@ -393,6 +393,7 @@ function ensureKindUi() {
   ($("overhang").parentElement as HTMLElement).hidden = k === "enclosure";
   if (k !== "enclosure") viewer.onPick(null);
   ($("box-results") as HTMLElement).hidden = k !== "enclosure";
+  ($("style-design") as HTMLElement).hidden = k !== "enclosure" || !hasFlag(FLAGS.design);
   updateServerUi();
 }
 
@@ -996,6 +997,11 @@ async function main() {
     ? normalized(fromHash)
     : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);
   lastCommitted = JSON.stringify(design);
+  const designNotes = sessionStorage.getItem("waveopt.design.notes");
+  if (designNotes) {
+    sessionStorage.removeItem("waveopt.design.notes");
+    setTimeout(() => toast(`From the Design page: ${JSON.parse(designNotes).join("; ")}`, 9000), 800);
+  }
   loadSavedList();
   viewer = new Viewer($("viewport"));
   // The status text is clipped in narrow viewports; keep it in the tooltip.
@@ -1171,6 +1177,10 @@ async function main() {
     } catch {
       toast("Copy failed; the URL in the address bar encodes the design");
     }
+  });
+  // The Design page takes the cabinet (and any `style` it already carries) and locks its acoustics.
+  $("style-design").addEventListener("click", () => {
+    location.href = `/design#from=${btoa(unescape(encodeURIComponent(JSON.stringify(design))))}`;
   });
   const meshImport = setupMeshImport({
     design: () => design,

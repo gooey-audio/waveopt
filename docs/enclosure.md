@@ -16,6 +16,10 @@ Thiele/Small model with Qa/Ql/Qp losses that updates as you drag. On top of that
 studio can model how the real cabinet radiates, in the style of Boundary Lab. The cabinet
 exterior is solved with BEM, and those results feed back into the lumped circuit.
 
+For the look of the speaker (form, materials, feet, waveguide pods), **Style ↗** in the top bar opens the
+cabinet on the [Design page](design.md) with its size, woofers and port locked. A design sent back from there
+carries its style in an optional `style` field, which the studio keeps as it is.
+
 Switch with **Waveguide | Enclosure** in the top bar. Undo, the link in the address bar,
 and save/load all work in both modes, because every enclosure design carries
 `"kind": "enclosure"`.

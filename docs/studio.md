@@ -16,6 +16,7 @@ python/waveopt_studio (FastAPI)                   jobs, metrics, STL export, clo
 ```
 
 The **Enclosure** mode (driver + box, with optional BEM of the cabinet) is described in [enclosure.md](enclosure.md).
+The **Design** page (`/design`, generative styling and contact sheets) is described in [design.md](design.md).
 
 The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates/horn-mesh/src/waveguide_mesh.rs`). It is compiled to WASM for the instant browser preview, and the server runs the same code through `horn-cli`. The mesh you see is the mesh that gets simulated and printed.
 
@@ -76,7 +77,7 @@ target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 
 ### Hosted build (Vercel)
 
-`vercel.json` deploys the modeller picker at `/`, the studio at `/studio` and the search
+`vercel.json` deploys the modeller picker at `/`, the studio at `/studio`, the design sheets at `/design` and the search
 findings explorer at `/findings` (static data in `web/public/findings`, see
 [waveguide-search.md](waveguide-search.md)). The build
 command, `scripts/vercel-build.sh`, does the following:
@@ -172,6 +173,7 @@ preview have every flag on.
 | Flag | Gates |
 | --- | --- |
 | `enclosure` | The enclosure modeller. Without it, the landing card and the studio's Waveguide/Enclosure switch are hidden; `?mode=enclosure`, enclosure design links and saved enclosure designs open the waveguide modeller instead; `PUT /api/designs` refuses `kind: "enclosure"` (403). The code still ships in the bundle: the flag hides the feature, it does not protect it. |
+| `design` | The Design page (`/design`, generative styling). On the hosted site `middleware.ts` answers 404 for `/design` and its own `design-*` script and style chunks unless the signed-in account has the flag, so the page does not exist for anyone else; the landing links and the studio's **Style ↗** button are hidden too. |
 
 **Environment variables** (Vercel project settings):
 

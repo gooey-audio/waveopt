@@ -43,6 +43,7 @@ import { GET as health } from "../../api/health";
 import { GET as me } from "../../api/me";
 import { GET as authGet, POST as authPost } from "../../api/auth/[action]";
 import { startSession } from "../../api/_lib/session";
+import middleware, { config as middlewareConfig } from "../../middleware";
 
 const TOKEN = "vercel_blob_rw_StoreID123_secret";
 const STORE = "https://storeid123.private.blob.vercel-storage.com/";
@@ -225,6 +226,34 @@ const GOOD = () => ({
 });
 
 /** Start sign-in; returns the Google redirect's state and the flow cookie. */
+describe("middleware: the design page is hidden without the design flag", () => {
+  beforeEach(resetAccounts);
+  afterEach(() => vi.unstubAllEnvs());
+  const paths = ["/design", "/design.html", "/assets/design-CM-CnZS5.js", "/assets/design-Bq1x.css"];
+
+  it("matches the page and its own chunks only", () => {
+    expect(middlewareConfig.matcher).toEqual(expect.arrayContaining(["/design", "/design.html", "/assets/design-:file"]));
+  });
+
+  it("answers 404 signed out, without the flag, and when sign-in is not configured", async () => {
+    for (const p of paths) expect((await middleware(req(p)))?.status, p).toBe(404);
+    const ann = await signIn("ann");
+    mem.flags.set(ann.id, new Set(["enclosure"]));
+    for (const p of paths) expect((await middleware(req(p, as(ann))))?.status, p).toBe(404);
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    mem.flags.set(brian.id, new Set(["design"]));
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    expect((await middleware(req("/design", as(brian))))?.status).toBe(404);
+  });
+
+  it("lets an account with the flag through", async () => {
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    mem.flags.set(brian.id, new Set(["design", "enclosure"]));
+    for (const p of paths) expect(await middleware(req(p, as(brian))), p).toBeUndefined();
+    expect(await (await me(req("/api/me", as(brian)))).json()).toMatchObject({ flags: ["design", "enclosure"] });
+  });
+});
+
 async function begin(next = "/studio?mode=waveguide#d=abc") {
   const r = await authGet(req(`/api/auth/google?next=${encodeURIComponent(next)}`));
   expect(r.status).toBe(303);

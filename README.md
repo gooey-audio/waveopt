@@ -42,6 +42,11 @@ the waveguide search: several drivers, scorers, distortion, bracing and publishe
 cabinet BEM, scoring and search pipeline that runs on any server. `horn-cli box bem` already meshes,
 solves and scores a cabinet headless: see [docs/enclosure-headless.md](docs/enclosure-headless.md).
 
+The **Design** page (`/design`) is for styling rather than acoustics. It generates contact sheets of distinct
+speakers (form, driver layout, baffle, waveguide, port, grille, feet and materials) that you breed and edit, then
+hands the cabinet to the Enclosure mode and back. `scripts/design/sheet.mjs` renders the same sheets headless. See
+[docs/design.md](docs/design.md).
+
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
 See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,
