@@ -1,0 +1,11 @@
+target
+runs
+**/node_modules
+python
+web
+db
+api
+docs
+.context
+.git
+outputs

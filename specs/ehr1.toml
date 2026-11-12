@@ -1,0 +1,132 @@
+# Enclosure search ehr1: two Dayton RS180-8 woofers in a floorstanding
+# cabinet of 18 mm MDF, three families (vented parallel, vented 2.5-way,
+# closed). A Rust-only port of M8's ebs1 (scripts/search/specs/ebs1.py on
+# ebs/m08-enclosure-search) without bracing or the nonlinear terms.
+#
+#   horn-cli box search specs/ehr1.toml --out runs/ehr1 [--dry-run] [--shard i/n]
+#
+# Reference: docs/enclosure-headless.md ("Search").
+
+id = "ehr1"
+title = "Two RS180-8 in a floorstander (vented, 2.5-way, closed)"
+question = "Which floorstanding cabinet for two Dayton RS180-8 woofers (vented, 2.5-way or closed) gives the flattest, most extended bass for its size?"
+seed = 20261108
+scorer = "flat"
+objectives = [["target_error_db", "min"], ["score", "max"]]
+# Score points worth one dB of target error (flat scorer: weight 30 over a 1 -> 6 dB ramp).
+trade = 6.0
+
+[build]
+base = "preset:2 × RS180 vented"
+assumptions = [
+  "Two Dayton Audio RS180-8 (datasheet Thiele/Small parameters), a vertical stack on the baffle centre line (x = 0, so the BEM keeps its mirror plane).",
+  "18 mm MDF throughout; the edge radius rounds the outer edges only. Leakage Ql 7, port loss Qp 100.",
+  "Response at 2.83 V / 1 m in half space, scored over 30-1500 Hz against a flat target with F3 38 Hz and 102 dB maximum SPL.",
+  "Round ports with one flanged end; the port length follows from the tuning and the net volume.",
+  "No bracing and no nonlinear (distortion) term: both are absent from the score and the weights renormalise.",
+]
+target = { kind = "flat", band_hz = [30.0, 1500.0], smoothing = "1/6", f3_hz = 38.0, max_spl_db = 102.0 }
+
+[build.set]
+"wiring" = "parallel"
+"cabinet.wall" = 18.0
+"box.qa" = 100.0
+"box.ql" = 7.0
+"box.qp" = 100.0
+"box.displacement" = 0.0
+"box.port.ends" = "one_flanged"
+"sim.voltage" = 2.83
+"sim.space" = "half"
+"sim.distance" = 1.0
+"sim.f_lo" = 10.0
+"sim.f_hi" = 2000.0
+"sim.n" = 200
+
+[budget]
+n_valid = 120        # valid sampled designs per family
+n_bem = 20           # BEM at the screen tier, per family
+local_budget = 30    # BEM solves per local-search run (two runs per family)
+n_select = 6
+max_per_family = 2
+
+[tiers]
+screen = "lf-screen"
+rescore = "lf-full"
+
+[rules]
+min_vb_l = 15.0
+min_aspect = 2.0
+inner_depth_margin = 30.0
+port_clear = 10.0
+
+[local]
+step = 0.12
+min_step = 0.02
+
+# Knobs of every family.
+[[knobs]]
+path = "cabinet.width"
+lo = 200.0
+hi = 320.0
+
+[[knobs]]
+path = "cabinet.height"
+lo = 650.0
+hi = 1000.0
+
+[[knobs]]
+path = "cabinet.depth"
+lo = 250.0
+hi = 420.0
+
+[[knobs]]
+path = "cabinet.edge_radius"
+lo = 6.0
+hi = 25.0
+
+[[knobs]]
+path = "@driver_top"   # cabinet top to the upper woofer's centre (mm)
+lo = 60.0
+hi = 200.0
+
+[[knobs]]
+path = "@driver_gap"   # centre to centre of the woofers (mm)
+lo = 170.0
+hi = 260.0
+
+[[knobs]]
+path = "box.fill"
+values = ["none", "light", "heavy"]
+
+[[families]]
+id = "V2P"
+name = "Vented, parallel"
+blurb = "Both woofers full range in parallel in a vented box."
+set = { "box.type" = "vented" }
+knobs = [
+  { path = "box.fb", lo = 28.0, hi = 48.0 },
+  { path = "@port_d", lo = 40.0, hi = 100.0 },
+  { path = "box.port.count", values = [1, 2] },
+  { path = "box.port.position", values = ["front", "rear"] },
+  { path = "@port_y_u", lo = 0.0, hi = 1.0 },
+]
+
+[[families]]
+id = "V25"
+name = "Vented 2.5-way"
+blurb = "Vented box; the lower woofer is rolled off by a 2nd-order low-pass at 150-600 Hz (log), the upper one runs full range."
+set = { "box.type" = "vented", "drivers.1.filter" = { kind = "lowpass", fc = 300.0, order = 2 } }
+knobs = [
+  { path = "box.fb", lo = 28.0, hi = 48.0 },
+  { path = "@port_d", lo = 40.0, hi = 100.0 },
+  { path = "box.port.count", values = [1, 2] },
+  { path = "box.port.position", values = ["front", "rear"] },
+  { path = "@port_y_u", lo = 0.0, hi = 1.0 },
+  { path = "drivers.1.filter.fc", lo = 150.0, hi = 600.0, log = true },
+]
+
+[[families]]
+id = "C2"
+name = "Closed, parallel"
+blurb = "Both woofers full range in parallel in a closed box."
+set = { "box.type" = "closed" }

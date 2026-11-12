@@ -1,9 +1,14 @@
-# Headless cabinet BEM and scoring (`horn-cli box bem`)
+# Headless cabinet BEM, scoring and search (`horn-cli box bem`, `box search`)
 
 One Rust binary meshes a parametric cabinet, solves its radiation with the BEM, couples the result to the
-lumped driver/box model and scores the response. It needs no Python, browser or studio server. This is
-the first slice of the [headless plan](enclosure-headless-plan.md): H1 (multi-RHS), H2 (Rust cabinet
-mesh), H3 (`box bem`, without `--shard`) and H4 (`horn-score`). The search (H5) is not built yet.
+lumped driver/box model, scores the response, and runs a whole enclosure search from a TOML spec. It needs
+no Python, browser or studio server. This is the [headless plan](enclosure-headless-plan.md): H1
+(multi-RHS), H2 (Rust cabinet mesh), H3 (`box bem` with `--shard` and `box bem-merge`), H4 (`horn-score`),
+H5 (`box search`) and H6 (packaging).
+
+Contents: [Quick start](#quick-start-macos-or-linux) · [What it does](#what-it-does) · [Output](#output) ·
+[Accuracy and cost](#accuracy-and-cost) · [Sharding one run](#sharding-one-run-box-bem---shard) ·
+[Search](#search-box-search) · [Running it elsewhere](#running-it-elsewhere)
 
 ## Quick start (macOS or Linux)
 
@@ -101,5 +106,128 @@ than 1 frequency using both threads (6.3 s against 12.7 s for 4 frequencies of `
 identical results. The start line shows the plan, e.g. `2 in flight × 1 LU thread(s)`.
 For a native-CPU build use `RUSTFLAGS="-C target-cpu=native" cargo build --release -p horn-cli`.
 
-Not built yet: `--shard`/merge, the search (`box search`), uploaded cabinets, distortion and panel score
-terms.
+Not built yet: uploaded cabinets, distortion and panel score terms, bracing in the search.
+
+<a id="sharding-one-run-box-bem---shard"></a>
+## Sharding one run (`box bem --shard`)
+
+Frequencies are independent, so one run can be spread over machines. `--shard i/n` solves every n-th
+frequency from i (`i, i+n, …`) and writes a part file (mesh stats, radiator groups and the per-group
+transfers of its frequencies). `box bem-merge` takes all n parts in any order, checks that they come from
+the same design, tier and precision and cover every frequency once, and finishes the run (radiation load,
+lumped model, polars, figures, score) as one unsharded `box bem` would:
+
+```bash
+horn-cli box bem examples/enclosures/ehr-03.json --tier lf-full --shard 0/3 -o p0.json   # machine A
+horn-cli box bem examples/enclosures/ehr-03.json --tier lf-full --shard 1/3 -o p1.json   # machine B
+horn-cli box bem examples/enclosures/ehr-03.json --tier lf-full --shard 2/3 -o p2.json   # machine C
+horn-cli box bem-merge p0.json p1.json p2.json -o run.json
+```
+
+The scorer and target given to the shards are kept in the parts. The merged result matches the unsharded
+one to rounding: the field sums run on rayon, so the last bit can change between any two runs, sharded or
+not. Each shard meshes the cabinet itself; the mesh is deterministic.
+
+<a id="search-box-search"></a>
+## Search (`box search`)
+
+```bash
+horn-cli box search specs/ehr1.toml --bench                    # timings and an estimate for this machine
+horn-cli box search specs/ehr1.toml --dry-run                  # the whole search, lumped only (seconds)
+horn-cli box search specs/ehr1.toml --out runs/ehr1            # the real search; run it again to resume
+horn-cli box search specs/ehr1.toml --out runs/ehr1-small \
+  --n-valid 24 --n-bem 4 --local-budget 6 --n-select 3 --rescore-tier lf-screen   # a reduced run
+```
+
+The stages run in order. Each one writes its results under `--out` (default `runs/search/<id>`, or
+`<id>-dry` with `--dry-run`) and skips the ones already there whose design, tier, precision, target and
+scorer match, so an interrupted run resumes where it stopped and a changed spec recomputes only what it
+changed. `--until <stage>` stops after that stage.
+
+| Stage | Writes | Work |
+|---|---|---|
+| `sample` | `sample.json` | Latin hypercube batches per family (SplitMix64, seeded by `seed` and the family id) until `n_valid` designs pass `sync`, `validate`, the fit checks and the spec's `rules`. Rejections are counted by reason. |
+| `screen` | `screen.json` | The lumped model and both scorers for every valid design, in parallel. Milliseconds each. |
+| `bem` | `bem/<id>.json` | The best `n_bem` per family (Pareto over the two objectives first, then utility) through `box bem` at the screen tier. |
+| `local` | `local/<family>-<min\|max>.json` | Two coordinate searches per family from the two ends of its BEM trade-off (least min-objective above the median max-objective, and the reverse), `local_budget` BEM solves each. Steps go to `bem/<family>-La…`/`-Lb…`. Invalid steps cost no solve. |
+| `rescore` | `rescore/<id>.json`, `<id>.full.json` | The start and best of every run at the rescore tier, with the full `box bem` result. |
+| `select` | `select.json` | Pareto plus utility (normalised max-objective − normalised min-objective), at most `max_per_family` per family and `n_select` in all. |
+| `export` | `export/<rank>-<id>/{design.json, cabinet.stl, summary.md, bem.json}`, `summary.md` | Per finalist: the design (loads in the studio), a preview STL, and a sheet with figures, cut list for a butt-jointed box, driver positions, low-pass L/C values, port and scores. The run summary has the finalists, per-stage counts, top rejections and the local runs. |
+
+Also written: `spec.toml` (a copy) and `provenance.json` (git SHA and dirty flag, version, arguments,
+tiers, budgets). `--dry-run` replaces every BEM run by the lumped model with a piston load (the tiers are
+recorded as `dry-run(<tier>)`), for tests and CI. `--bench` times one lumped solve and one BEM run per
+tier on the first family's mid-point design and estimates the whole search. `--progress` prints NDJSON
+events (`start`, `stage`, `sample`, `design`, `local`, `local_done`, `waiting`, `chosen`, `done`).
+
+Options: `--families V2P,C2`, `--n-valid`, `--n-bem`, `--local-budget`, `--n-select`, `--screen-tier`,
+`--rescore-tier`, `--precision`, `-j/--threads`, `--concurrency`, `--max-memory-gb` (as `box bem`),
+`--keep-full` (keep the full `box bem` result of every BEM-stage design, about 1 MB each), `-q`.
+
+### Spec
+
+`specs/ehr1.toml` is the reference: two RS180-8 in a floorstander, three families (vented parallel,
+vented 2.5-way with an LP2 on the lower woofer, closed), ported from M8's `ebs1` without bracing or the
+nonlinear terms.
+
+| Key | |
+|---|---|
+| `id`, `title`, `question`, `seed` | Names and the sampling seed. |
+| `scorer`, `objectives`, `trade` | Headline scorer (`flat`/`preference`); two objectives `[key, "min"]`, `[key, "max"]`, where a key is `score` or any field of the score's `figures` or `subscores`; score points worth one unit of the min-objective in the local search. |
+| `[build]` | `base` (a design JSON path relative to the spec, `preset:` or `blob:`), `set` (design paths set on every family), `target` (the studio's `Target`), `assumptions` (copied into the summary). |
+| `[budget]` | `n_valid`, `n_bem`, `local_budget`, `n_select`, `max_per_family`, `max_batches` (40). |
+| `[tiers]` | `screen` and `rescore` BEM tiers. |
+| `[rules]` | `min_vb_l`, `min_aspect`, `max_aspect` (height/width), `inner_depth_margin` (port length ≤ inner depth − margin), `port_clear` (mm from a front port to the lowest cone, for `@port_y_u`). |
+| `[local]` | `step` (0.12 of each range) and `min_step` (0.02). |
+| `[[knobs]]`, `[[families]]` | Knobs of every family, then each family's `id`, `name`, `blurb`, `set` and own `knobs`. |
+
+A knob is `{path, lo, hi, log?}` (linear, or geometric with `log`) or `{path, values = [...]}`
+(categorical). A path is a dotted design path with numeric array indices (`cabinet.width`,
+`drivers.1.filter.fc`, `box.port.position`). Four derived knobs are built in: `@driver_top` (cabinet top to
+the upper cone centre) and `@driver_gap` (centre to centre) stack every driver slot at x = 0;
+`@port_d` makes the port round with that diameter; `@port_y_u` puts the port row at that fraction of its
+free span (the rear panel, or the baffle below the lowest cone less `port_clear`). A vented family with a
+`box.fb` knob gets its port length from the tuning in `sync`; an Fb the box cannot reach is a rejection.
+
+### Sharding a search
+
+`--shard i/n` computes every n-th item of the BEM stages (designs in `bem` and `rescore`, runs in
+`local`). `sample` and `screen` are cheap and deterministic, so every shard computes them the same way.
+A shard stops at the end of a stage until the other shards' files are in its `--out`, and prints how many
+it has; run the same command again once they are there. On a shared disk (NFS, a mounted bucket) every
+shard can use the same `--out` and just repeat its command. On separate machines, copy the files
+between stages:
+
+```bash
+# on each machine k of 4 (same commit, same spec):
+horn-cli box search specs/ehr1.toml --out runs/ehr1 --shard k/4      # stops after bem
+# gather: rsync every machine's runs/ehr1/bem/ into every machine's runs/ehr1/bem/, then repeat (local),
+# gather local/ and bem/, repeat (rescore), gather rescore/, and finally on one machine:
+horn-cli box search specs/ehr1.toml --out runs/ehr1 --merge          # select + export, no BEM
+```
+
+`--merge` computes no BEM and fails if a result is missing. A shard and a single process give the same
+`select.json`.
+
+<a id="running-it-elsewhere"></a>
+## Running it elsewhere
+
+- **A fresh Linux box:** `scripts/headless.sh` installs rustup if needed, builds horn-cli for the host
+  CPU and prints the next commands.
+- **Docker:** `docker build -t horn-cli .` gives a slim image whose entrypoint is `horn-cli`, with `specs/`
+  and `examples/enclosures/` in `/work`: `docker run --rm -v "$PWD/runs:/work/runs" horn-cli box search
+  specs/ehr1.toml --out runs/ehr1`.
+- **Memory:** one dense f32 matrix is `8·N²` bytes for N unknowns (f64: `16·N²`), one per frequency in
+  flight. An ehr1 floorstander (X half model) has about 2.5k unknowns at lf-screen/lf-quick (28 mm) and
+  about 5.5k at lf-full (18 mm), so about 50 MB and 240 MB per matrix. `box bem` keeps 60 % of RAM for
+  matrices by default (`--max-memory-gb`).
+- **Threads:** by default every frequency gets its own thread and spare threads go to each LU; a search
+  runs one design at a time with every thread. On a large machine `-j` limits the threads, and several
+  `--shard` processes on one machine (each with `-j`) also work.
+- **Fan-out:** a shard is a plain command, so any runner works. Over SSH hosts, start
+  `horn-cli box search … --shard k/n` on host k and rsync the result directories between stages. A
+  serverless handler (RunPod Serverless, Modal) only needs to run `horn-cli box bem <design> --tier …
+  --shard k/n -o part.json` and return the part; the caller merges with `box bem-merge`. This is
+  documented, not built.
+- **Bench on this Mac (12 threads):** ehr1's mid-point V2P design takes 3.8 s at lf-screen and 65 s at
+  lf-full; the whole ehr1 spec (360 screens, 240 BEM at lf-screen, about 12 at lf-full) is about 28 min.
