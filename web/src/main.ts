@@ -2,6 +2,7 @@ import "./styles.css";
 
 import init, {
   bem_mesh,
+  driver_mesh,
   cabinet_preview,
   check_json,
   driver_presets_json,
@@ -499,6 +500,12 @@ function buildCreases() {
 
 /** Append closed solids to the preview mesh with one tag: the solids cut at export (the
  * channel between the legs) in dark, the cradle stand in wood, steel brackets in grey. */
+function chunk3<T extends number>(a: ArrayLike<T>): number[][] {
+  const out: number[][] = [];
+  for (let i = 0; i + 2 < a.length; i += 3) out.push([a[i], a[i + 1], a[i + 2]]);
+  return out;
+}
+
 function withExtras(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[], tag: number): MeshData {
   if (!legs.length) return mesh;
   const nv = legs.reduce((n, l) => n + l.vertices.length, 0);
@@ -794,6 +801,12 @@ function render(fine: boolean, redraw = false) {
       mesh = withExtras(mesh, info.lens ?? [], 31);
       // Stand screw holes are vertical solids: draw them like the other cuts.
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
+      if (($("driver") as HTMLInputElement).checked) {
+        // Grey stand-in for the compression driver body; view only, never exported.
+        const dm = driver_mesh(json);
+        mesh = withExtras(mesh, [{ vertices: chunk3(dm.positions), triangles: chunk3(dm.indices) }], 3);
+        dm.free();
+      }
       viewer.show(mesh, info.holes);
       results.renderPrint(info.report, info.brackets?.svg);
       $("mesh-info").textContent = `${(m.indices.length / 3).toLocaleString()} tris · ${(performance.now() - t0).toFixed(0)} ms`;
@@ -1334,6 +1347,7 @@ async function main() {
       viewer.refresh();
     });
   }
+  $("driver").addEventListener("change", () => update(true));
   setupFinish();
   window.addEventListener("pointerup", () => {
     if (dragging) {
