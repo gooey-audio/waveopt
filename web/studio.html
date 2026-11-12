@@ -27,10 +27,12 @@
         <button id="save" title="Save the design under its name">Save</button>
         <select id="load" title="Load a saved design"><option value="">Load…</option></select>
         <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
+        <button id="signin-designs" title="Saving and loading designs needs an account: sign in with Google" hidden>Log in to save</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
         <button id="style-design" title="Generate styled variations of this cabinet on the Design page (size, woofers and port stay locked)" hidden>Style ↗</button>
         <button id="import-mesh" title="Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it">Import…</button>
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
+        <div id="account" hidden></div>
       </header>
       <aside id="params" class="params"></aside>
       <main class="center">
@@ -111,6 +113,21 @@
         <div class="dialog-actions">
           <button type="submit" value="cancel">Cancel</button>
           <button type="submit" value="export" id="export-go" class="primary">Download</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="signin-dialog" class="dialog" aria-labelledby="signin-dialog-title">
+      <form method="dialog">
+        <h2 id="signin-dialog-title">Log in to save designs</h2>
+        <p class="dialog-text" id="signin-dialog-why">This design has not been saved.</p>
+        <p class="dialog-text">
+          Saved designs are stored in your WaveOpt account, so you can load them later from any browser. Sign in with
+          Google to save; you will come back to this design, unsaved changes included.
+        </p>
+        <p class="dialog-text muted">Without an account, <b>Copy link</b> gives you a link that encodes the whole design.</p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel">Not now</button>
+          <button type="submit" value="signin" id="signin-go" class="primary">Sign in with Google</button>
         </div>
       </form>
     </dialog>

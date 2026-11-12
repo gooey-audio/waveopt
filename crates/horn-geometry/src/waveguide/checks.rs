@@ -72,6 +72,13 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     if d.organic.enabled {
         push(Level::Info, "organic", "Organic shaping changes the acoustic wall in preview, STL and BEM. These sculptural settings are not acoustically optimized; compare against the same design with organic shaping off.".into());
     }
+    let (lens_warn, lens_info) = super::lens::findings(d);
+    for m in lens_warn {
+        push(Level::Warn, "lens", m);
+    }
+    for m in lens_info {
+        push(Level::Info, "lens", m);
+    }
     let solve_cost_factor = match symmetry {
         Symmetry::Xy => 1.0,
         Symmetry::X => 8.0,

@@ -6,6 +6,9 @@ stacked PRs, `ebs/m01-driver-slots` to `ebs/m10-docs`, on top of the PR that add
 Every milestone PR links back to its section here. Each section has a stable anchor (`#m00` … `#m10`) that
 does not change if a heading is reworded. Approving the M0 PR is the sign-off on scope.
 
+> **Status (2026-11-09):** M0–M4 are on `main`. M5–M10 are deferred and replaced by the narrower
+> [headless Rust enclosure pipeline](enclosure-headless-plan.md) (ehr). PRs #54–#59 are parked as drafts.
+
 Contents: [Context](#context) · [Conventions](#conventions) · [Milestones](#milestones)
 ([M0](#m00) · [M1](#m01) · [M2](#m02) · [M3](#m03) · [M4](#m04) · [M5](#m05) · [M6](#m06) · [M7](#m07) ·
 [M8](#m08) · [M9](#m09) · [M10](#m10)) · [Compute budget](#budget) · [Workflow usage](#workflow) ·
@@ -347,6 +350,52 @@ orbits. This also fixes the `python -m waveopt_studio solve` crash on `a['verdic
   - `server.py`: `scorer` and `target` on `/api/box/solve` and on job submit
   - `__main__.py`
   - `web/src/box_results.ts`: score, verdict and subscore bars
+
+**As built.** The formulas, thresholds and Target fields are documented in `docs/enclosure.md`
+("Scores"). Where the design above left a choice open:
+
+- `P` has the propagation delay `e^{−jωd/c}` removed, so group delay and the impulse start
+  at the cabinet.
+- Target defaults:
+  - `band_hz` 20–3000 Hz, `smoothing` 1/6 oct, `f3_hz` 40 Hz
+  - `f6_hz`/`f10_hz` follow the B4 ratios of `f3_hz` (0.872, 0.760)
+  - the error band starts at max(band low, 2·`f3_hz`)
+  - `highpass_hz` is a protective 2nd-order Butterworth applied to P, excursion, port
+    velocity and power
+  - unknown fields and non-numbers are rejected with a `ValueError` (HTTP 400/422)
+- Headroom: V_nl is `drive_v` (a keyword argument for M8's `NL_DRIVE_V`), else the voltage
+  that reaches `max_spl_db`, else the solve voltage. Each block (headroom, distortion)
+  renormalises over its own parts that are present.
+- `gd_excess` is the largest ratio of group delay to the threshold, from the measured F10 to
+  the band top.
+- The IRFFT lowpass is a zero-phase half-cosine from band_hi to 1.5·band_hi, and the step
+  is a trapezoidal running sum. Against the closed form of a 50 Hz 2nd-order highpass,
+  data from 10 Hz gives a 1.4 % error, which comes from the low taper.
+- `decay_cycles` band-passes with a zero-phase cos² in log2 f (FWHM 1 oct), and reads the
+  envelope from the analytic signal. Against the closed form Q·ln10/π of a 2nd-order
+  resonance it reads within 0.35 cycles for Q 5–20; the band-pass alone reads 1.32 cycles
+  (the floor, below the ramp's 2.5).
+- Only a `band_hz` the user set is rejected when it has less than half an octave of the
+  sweep. With the default band such a sweep (valid on m03, e.g. 10–25 Hz) is left unscored:
+  `score` null, verdict `Unknown`, a note, and the solve's other figures kept.
+- Preference ramps (conventions):
+  - `nbd` 0.15 → 0.6 dB
+  - `sm` 0.9 → 0.4, with SS_tot floored at (0.5 dB)² per point so a flat line is smooth
+  - `lfx` 30 → 120 Hz
+  - `tilt` |Δ| 0.25 → 1.5 dB/oct, judged against −0.5 with orbits and against the target's
+    on-axis tilt without them
+- With orbits, the PIR and SP are the dense on-axis curve plus the orbit offsets
+  (`spinorama` PIR/SP − on-axis), interpolated in log f.
+- **Deviation: a summation gate.** With several slots the score is multiplied by
+  `ramp(summation_db, −6, −20)`, where `summation_db` is the lumped |Σ p_k| against Σ|p_k|
+  over the error band. Without it, a lumped inverted pair (about −235 dB SPL) is scored on the
+  shape of rounding noise, and with BEM orbits its preference score was 31.
+- The `flat` weights add up to 110, so they are always renormalised (×100/110 when every
+  term is present).
+- `/api/box/solve` and `box-solve` return the lumped scores under `scoring`, so the lem
+  fields keep their meaning. `Job.summary()` gains `verdict`. `solve preset:` also finds
+  enclosure presets. `jobs.METRICS_VERSION` is 8. The studio's Score card shows both
+  scorers, with a selector.
 
 **Tests.**
 

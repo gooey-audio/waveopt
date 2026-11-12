@@ -562,6 +562,10 @@ On failure, stdout gets a single `{"error": "..."}` line and the exit code is
   results on the edgy horn-like body differ by about 1% in Z with 608
   unknowns. The difference shrinks with refinement. Galerkin P1 (BEAT) handles
   edges more gracefully.
+- **Thin plates as slabs:** thin rigid plates (acoustic lenses) work as
+  separate closed slabs. With faces 1.5–4.5 mm apart and elements up to 6×
+  the thickness, `thin_slab_beside_interior_source` reproduces an exact
+  field within 0.05 dB / 0.4°, in f32 as well as f64.
 - **Closed bodies only:** zero-thickness shells, open baffles and
   infinite-baffle half-space Green's functions are not supported.
   `allow_open_edges` only disables the check.

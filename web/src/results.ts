@@ -3,7 +3,8 @@
 import { api, followJob, type JobEvent } from "./api";
 import { isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
-import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS } from "./bem/pipeline";
+import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS, tiersFor } from "./bem/pipeline";
+import { bem_mesh } from "./pkg/horn_wasm";
 import { LocalExploration } from "./bem/explore";
 import { beamwidth, meshDelta, normalize, type FreqRow } from "./bem/convergence";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
@@ -11,6 +12,20 @@ import type { Design } from "./params";
 import { fmtArea, fmtDist, fmtLen, fmtSize, onUnitsChange } from "./units";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
+
+/** Auto-run stays a quick check: big lens meshes wait for an explicit Run. */
+const AUTO_MAX_UNKNOWNS = 6000;
+
+function autoRunTooBig(design: Design): boolean {
+  try {
+    const m = bem_mesh(JSON.stringify(design), "lens-quick", 1);
+    const n = m.indices.length / 3;
+    m.free();
+    return n > AUTO_MAX_UNKNOWNS;
+  } catch {
+    return false;
+  }
+}
 
 interface RunState {
   rows: FreqRow[];
@@ -124,12 +139,11 @@ export class ResultsPanel {
     const [runCard, runBody] = card("Sound check", "BEM simulation");
     this.meshNote = runCard.querySelector(".sub") as HTMLSpanElement;
     const row = h("div", "run-row");
-    for (const [v, l] of [["quick", "Quick · 16 freqs"], ["full", "Full · 32 freqs"]]) {
-      const o = h("option", "", l);
-      o.value = v;
-      this.tierSel.appendChild(o);
-    }
-    this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. These are requested ranges, not validated accuracy limits; check mesh resolution.";
+    this.syncTiers(this.getDesign());
+    this.tierSel.title =
+      "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. " +
+      "Lens tiers (lens designs only) stop at 5 or 8 kHz: thin plates add unknowns over their whole area. " +
+      "These are requested ranges, not validated accuracy limits; check mesh resolution.";
     this.tierSel.addEventListener("change", () => this.onTierChange?.());
     Object.assign(this.scaleIn, { type: "number", min: String(MIN_MESH_SCALE), max: "1", step: "0.05", value: "1", className: "mesh-scale" });
     this.scaleIn.title =
@@ -260,11 +274,37 @@ export class ResultsPanel {
     setTimeout(() => (t.hidden = true), 4000);
   }
 
+  /** Offer the lens tiers for lens designs, and switch to the cheap one when a lens appears or goes. */
+  private syncTiers(design: Design) {
+    const want = tiersFor(design);
+    const have = [...this.tierSel.options].map((o) => o.value);
+    if (want.join() === have.join()) return;
+    const labels: Record<string, string> = { quick: "Quick · 16 freqs", full: "Full · 32 freqs", "lens-quick": "Lens quick · to 5 kHz", "lens-full": "Lens full · to 8 kHz" };
+    this.tierSel.replaceChildren(
+      ...want.map((v) => {
+        const o = h("option", "", labels[v] ?? TIERS[v]?.label ?? v);
+        o.value = v;
+        return o;
+      }),
+    );
+    this.tierSel.value = want[0];
+    this.onTierChange?.();
+  }
+
   // ------------------------------------------------------------------ run
   designChanged() {
+    const design = this.getDesign();
+    this.syncTiers(design);
     if (!this.autoChk.checked) return;
     clearTimeout(this.autoTimer);
-    this.autoTimer = window.setTimeout(() => this.submit("quick"), 1500);
+    this.autoTimer = window.setTimeout(() => {
+      const tier = design.lens?.enabled ? "lens-quick" : "quick";
+      if (tier === "lens-quick" && autoRunTooBig(design)) {
+        this.toast(`Auto-run skipped: this lens needs more than ${AUTO_MAX_UNKNOWNS} unknowns. Press Run when ready.`);
+        return;
+      }
+      this.submit(tier);
+    }, 1500);
   }
 
   private isBrowser() {

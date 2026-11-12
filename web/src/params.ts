@@ -91,6 +91,20 @@ const isBox = (d: Design) => baseKind(d) === "box";
 const isBrackets = (d: Design) => baseKind(d) === "brackets";
 const holdsDriver = (d: Design) => isStand(d) || isBrackets(d);
 const isStandArm = (d: Design) => isStand(d) && d.print?.base?.stand?.arm !== false;
+const hasLens = (d: Design) => !!d.lens?.enabled;
+const isSlant = (d: Design) => hasLens(d) && (d.lens?.kind ?? "slant_plate") === "slant_plate";
+const isSerpentine = (d: Design) => hasLens(d) && d.lens?.kind === "serpentine";
+
+/** Lens geometry from Rust (horn-wasm `lens_json`, registered by main.ts so
+ * this module stays wasm-free): a sized default lens for a design, and the
+ * derived index, focus, depths and gaps. */
+export const lensWasm: { defaults: (d: Design) => any; info: (d: Design) => any } = { defaults: () => null, info: () => null };
+let lensMemo: { key: string; info: any } = { key: "", info: null };
+function lensInfo(d: Design): any {
+  const key = JSON.stringify(d);
+  if (key !== lensMemo.key) lensMemo = { key, info: hasLens(d) ? lensWasm.info(d) : null };
+  return lensMemo.info;
+}
 
 /** Common compression-driver bolt patterns (UI only: writes print.driver).
  * Each sets the insert hole and the printed thread for its bolts. */
@@ -282,6 +296,41 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "mount.box_depth", label: "Box depth", min: 100, max: 600, step: 1, unit: "mm", hint: "Enclosure depth (affects rear diffraction only).", when: isBaffle },
       { kind: "range", path: "mount.edge_radius", label: "Edge radius", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Roundover of the box edges: larger radii soften edge diffraction.", when: isBaffle },
       { kind: "range", path: "mount.axis_offset_y", label: "Axis above centre", min: -300, max: 300, step: 1, unit: "mm", hint: "Horn axis height above the baffle centre. Non-zero breaks the vertical mirror symmetry, so a half model is simulated (≈8× slower).", when: isBaffle },
+    ],
+  },
+  {
+    id: "lens",
+    title: "Acoustic lens",
+    hint: "path-length plates · BEM",
+    fields: [
+      {
+        kind: "toggle",
+        path: "lens.enabled",
+        label: "Enable lens",
+        hint: "Stack of thin plates in front of the mouth (JBL HL89 / HL91 / 537-500 style). The sound travels between the plates on a longer path, and a lens deeper at its ends than in the middle delays the edges and spreads the beam horizontally. Plates are simulated as thin closed slabs; the lens forces a half model and uses the lens tiers (to 5 or 8 kHz).",
+        set: (d, v) => {
+          if (v && !d.lens) d.lens = lensWasm.defaults(d) ?? { enabled: true };
+          else setPath(d, "lens.enabled", !!v);
+        },
+      },
+      { kind: "select", path: "lens.kind", label: "Plates", options: [["slant_plate", "Slant plates (Kock)"], ["serpentine", "Serpentine (HL89)"]], hint: "Slant: flat plates tilted from the axis. Serpentine: plates bent into a zigzag, the same path index in a shorter stack.", when: hasLens },
+      { kind: "range", path: "lens.width", label: "Width", min: 60, max: 1200, step: 1, unit: "mm", hint: "Plate length across the mouth. Wider than the mouth, or sound passes round the ends.", when: hasLens },
+      { kind: "range", path: "lens.height", label: "Stack height", min: 20, max: 800, step: 1, unit: "mm", hint: "Height of the plate stack at its rear edge (outer faces). At least the mouth height.", when: hasLens },
+      { kind: "range", path: "lens.plate_count", label: "Plates", min: 2, max: 40, step: 1, int: true, hint: "Number of plates. More plates means narrower channels (a higher cutoff) and more BEM unknowns.", when: hasLens },
+      { kind: "range", path: "lens.thickness", label: "Plate thickness", min: 0.8, max: 6, step: 0.1, unit: "mm", hint: "Plate thickness. Thin plates are accurate but need fine quadrature; 1.5–3 mm is a good range.", when: hasLens },
+      { kind: "range", path: "lens.center_depth", label: "Depth on axis", min: 0, max: 120, step: 0.5, unit: "mm", hint: "Lens depth in the middle (T0). The ends grow deeper along a hyperbola.", when: hasLens },
+      { kind: "range", path: "lens.spread_deg", label: "Target spread", min: 10, max: 160, step: 1, unit: "°", hint: "Full horizontal angle the lens aims for; sets the virtual focus F = (W/2)/tan(spread/2).", when: hasLens },
+      { kind: "range", path: "lens.wavefront_radius", label: "Wavefront radius", min: 0, max: 2000, step: 5, unit: "mm", hint: "Radius of the wavefront arriving from the horn (0 = plane). A horn's wavefront already diverges, so the lens adds less delay; roughly the distance back to the horn's apex.", when: hasLens },
+      { kind: "range", path: "lens.slant_deg", label: "Slant angle", min: 15, max: 60, step: 0.5, unit: "°", hint: "Plate tilt from the axis. Path index n = 1/cos(angle): steeper plates make a shallower lens but a taller stack rise.", when: isSlant },
+      { kind: "range", path: "lens.zigzag_deg", label: "Zigzag angle", min: 20, max: 60, step: 0.5, unit: "°", hint: "Angle of the zigzag segments from the axis (HL89: 45°). Path index ≈ 1/cos(angle).", when: isSerpentine },
+      { kind: "range", path: "lens.zigzag_period", label: "Zigzag period", min: 4, max: 200, step: 0.5, unit: "mm", hint: "Axial length of one zigzag wave.", when: isSerpentine },
+      { kind: "range", path: "lens.corner_radius", label: "Corner radius", min: 0, max: 50, step: 0.5, unit: "mm", hint: "Fillet radius of the zigzag corners (at least the plate thickness).", when: isSerpentine },
+      { kind: "range", path: "lens.standoff", label: "Standoff", min: 1, max: 60, step: 0.5, unit: "mm", hint: "Air gap between the mouth's front face and the plates (the plates never touch the horn in the simulation).", when: hasLens },
+      { kind: "readout", path: "lens.index", label: "Path index", digits: 3, hint: "Path length between the plates per unit of lens depth.", when: hasLens, get: (d) => lensInfo(d)?.index },
+      { kind: "readout", path: "lens.focus", label: "Focus behind lens", unit: "mm", digits: 0, hint: "Virtual source distance behind the lens for the target spread.", when: hasLens, get: (d) => lensInfo(d)?.focus },
+      { kind: "readout", path: "lens.edge_depth", label: "Depth at ends", unit: "mm", digits: 1, hint: "Lens depth at the plate ends.", when: hasLens, get: (d) => lensInfo(d)?.edge_depth },
+      { kind: "readout", path: "lens.gap", label: "Plate gap", unit: "mm", digits: 1, hint: "Perpendicular air gap between neighbouring plates.", when: hasLens, get: (d) => lensInfo(d)?.gap },
+      { kind: "readout", path: "lens.gap_cutoff_khz", label: "Channel cutoff", unit: "kHz", digits: 1, fixedUnit: true, hint: "Above c / 2·gap the channels carry cross modes and stop acting as a lens.", when: hasLens, get: (d) => (lensInfo(d)?.gap_cutoff_hz ?? NaN) / 1000 },
     ],
   },
   {

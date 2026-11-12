@@ -82,7 +82,7 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
     },
   });
   const solveS = (performance.now() - t0) / 1000;
-  const analysis = analyzeSweep(results, t.step, area, bem.summary.resolution);
+  const analysis = analyzeSweep(results, t.step, area, bem.summary.resolution, t.fTop);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, { events: record, analysis });
   emit("analysis", { analysis, solve_s: Math.round(solveS * 10) / 10 });
