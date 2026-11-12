@@ -1,0 +1,14 @@
+[package]
+name = "horn-score"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Enclosure scores (`flat` target curve and Olive `preference` proxy), a port of waveopt_studio.enclosure_score"
+
+[dependencies]
+horn-lem = { path = "../horn-lem" }
+horn-geometry = { path = "../horn-geometry" }
+num-complex = "0.4"
+rustfft = "6.4"
+serde.workspace = true
+serde_json.workspace = true

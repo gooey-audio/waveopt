@@ -15,11 +15,39 @@ def _load_design(arg: str) -> dict:
 
     if arg.startswith("preset:"):
         name = arg[len("preset:") :]
-        for p in geometry.presets():
-            if p["name"] == name or p["name"].startswith(name):
+        everything = geometry.presets() + geometry.enclosure_presets()
+        for p in everything:
+            if p["name"] == name:
+                return p
+        for p in everything:
+            if p["name"].startswith(name):
                 return p
         raise SystemExit(f"unknown preset {name}")
     return json.loads(Path(arg).read_text())
+
+
+def _load_target(arg: str | None) -> dict | None:
+    """`--target`: inline JSON or a JSON file path."""
+    if not arg:
+        return None
+    text = arg if arg.lstrip().startswith("{") else Path(arg).read_text()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"--target is not valid JSON: {exc}")
+
+
+def _fmt_score(s: dict | None) -> str:
+    if not s or s.get("score") is None:
+        return "-"
+    return f"{s['score']:.1f} ({s['verdict']})"
+
+
+def _print_scores(a: dict) -> None:
+    """Headline score, then both scorers when the result has them."""
+    print(f"score {_fmt_score(a)}" + (f" [{a['scorer']}]" if a.get("scorer") else ""))
+    for name, s in (a.get("scores") or {}).items():
+        print(f"  {name:<10} {_fmt_score(s)}" + (f"  {s['label']}" if s.get("label") else ""))
 
 
 def cmd_serve(args) -> None:
@@ -47,7 +75,10 @@ def cmd_solve(args) -> None:
         backends = {"beat-cpu": LocalBeat()}
     mgr = JobManager(backends)
     design = _load_design(args.design)
-    job = mgr.submit(design, args.tier, args.backend)
+    try:
+        job = mgr.submit(design, args.tier, args.backend, scorer=args.scorer, target=_load_target(args.target))
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     seen = 0
     while job.state not in ("done", "error", "cancelled"):
         time.sleep(0.2)
@@ -60,7 +91,7 @@ def cmd_solve(args) -> None:
     if job.state != "done":
         raise SystemExit(f"job {job.state}: {job.error}")
     a = job.analysis
-    print(f"score {a['score']} ({a['verdict']})")
+    _print_scores(a)
     for n in a["notes_good"]:
         print("  +", n)
     for n in a["notes_bad"]:
@@ -84,7 +115,13 @@ def cmd_box_solve(args) -> None:
             raise SystemExit(f"unknown enclosure preset {name}")
     else:
         design = json.loads(Path(arg).read_text())
+    from . import enclosure_score
+
     r = geometry.lem_solve(design)
+    try:
+        r["scoring"] = enclosure_score.score_lem(r, design=design, scorer=args.scorer, target=_load_target(args.target))
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     d = r["derived"]
 
     def fmt(v, unit="", digits=1):
@@ -97,6 +134,10 @@ def cmd_box_solve(args) -> None:
     print("  " + d["alignment_hint"])
     for w in r["warnings"] + r["notes"]:
         print("  -", w)
+    print("  lumped " + " · ".join(f"{k} {_fmt_score(v)}" for k, v in r["scoring"]["scores"].items()) + f"  (headline: {args.scorer})")
+    if r["scoring"]["score"] is None:
+        for n in r["scoring"]["notes_bad"]:
+            print("  -", n)
     if args.output:
         Path(args.output).write_text(json.dumps(r))
         print("wrote", args.output)
@@ -173,10 +214,14 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--tier", default="quick")
     s.add_argument("--backend", default="rust", choices=["rust", "beat-cpu", "beat-cloud"])
     s.add_argument("-o", "--output")
+    s.add_argument("--scorer", default="flat", choices=["flat", "preference"], help="enclosures: the headline score (both are computed)")
+    s.add_argument("--target", help="enclosures: target JSON (inline or a file path), see docs/enclosure.md")
     s.set_defaults(fn=cmd_solve)
     s = sub.add_parser("box-solve", help="lumped-element enclosure solve (driver + box)")
     s.add_argument("design", help="enclosure JSON path or preset:<name>")
     s.add_argument("-o", "--output", help="write the full response JSON")
+    s.add_argument("--scorer", default="flat", choices=["flat", "preference"], help="the headline lumped score (both are computed)")
+    s.add_argument("--target", help="target JSON (inline or a file path), see docs/enclosure.md")
     s.set_defaults(fn=cmd_box_solve)
     s = sub.add_parser("export", help="export a printable STL with holes")
     s.add_argument("design")

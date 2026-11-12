@@ -1,6 +1,7 @@
 // Cabinet sketch for enclosure mode: front view with draggable driver and
 // port, side view with the port tube drawn to length.
 
+import { slots } from "./box_params";
 import type { LemResponse } from "./lem";
 import type { Design } from "./params";
 import { fmtLen, fmtSize, fmtVol } from "./units";
@@ -28,6 +29,17 @@ interface Spot {
   w: number;
   h: number;
   round: boolean;
+}
+
+interface Cone {
+  x: number;
+  y: number;
+  r: number;
+}
+
+/** Cone of every driver slot, slot 0 first. */
+function cones(d: Design): Cone[] {
+  return slots(d).map((s) => ({ x: s.x ?? 0, y: s.y ?? 0, r: Math.sqrt((s.driver.sd * 100) / Math.PI) }));
 }
 
 function ports(d: Design): Spot[] {
@@ -91,10 +103,14 @@ export class BoxSketch {
     // Inside of the walls: the driver and ports must stay within it.
     const wall = c.wall ?? 18;
     el("rect", { x: X(-c.width / 2 + wall), y: Y(c.height / 2 - wall), width: Math.max(0, c.width - 2 * wall) * scale, height: Math.max(0, c.height - 2 * wall) * scale, fill: "none", stroke: "#33332f", "stroke-dasharray": "3 3" }, svg);
-    const rad = Math.sqrt((d.driver.sd * 100) / Math.PI);
-    const cone = el("circle", { cx: X(c.driver_x ?? 0), cy: Y(c.driver_y), r: rad * scale, fill: "rgba(57,135,229,0.25)", stroke: CONE, "stroke-width": 2, class: "handle" }, svg);
-    el("circle", { cx: X(c.driver_x ?? 0), cy: Y(c.driver_y), r: rad * 0.35 * scale, fill: "none", stroke: CONE, "stroke-width": 1, "pointer-events": "none" }, svg);
-    this.grab(cone, ["cabinet.driver_x", "cabinet.driver_y"], [c.driver_x ?? 0, c.driver_y], scale);
+    // Slot 0 is draggable; further slots are drawn read-only until the
+    // multi-driver editor exists.
+    cones(d).forEach((k, i) => {
+      const cone = el("circle", { cx: X(k.x), cy: Y(k.y), r: k.r * scale, fill: i ? "rgba(57,135,229,0.12)" : "rgba(57,135,229,0.25)", stroke: CONE, "stroke-width": 2, class: i ? "" : "handle" }, svg);
+      el("circle", { cx: X(k.x), cy: Y(k.y), r: k.r * 0.35 * scale, fill: "none", stroke: CONE, "stroke-width": 1, "pointer-events": "none" }, svg);
+      if (i === 0) this.grab(cone, ["drivers.0.x", "drivers.0.y"], [k.x, k.y], scale);
+      else cone.appendChild(el("title")).textContent = `Driver ${i + 1} (read-only here)`;
+    });
     const rear = d.box.port?.position === "rear";
     for (const p of ports(d)) {
       const attrs = { fill: rear ? "none" : "rgba(217,89,38,0.25)", stroke: PORT, "stroke-width": 2, "stroke-dasharray": rear ? "4 3" : "", class: "handle" };
@@ -115,11 +131,11 @@ export class BoxSketch {
     const Z = (z: number) => X(c.depth / 2 + z);
     el("rect", { x: Z(-c.depth), y: Y(c.height / 2), width: c.depth * scale, height: c.height * scale, rx: Math.min(c.edge_radius ?? 0, c.depth / 2) * scale, fill: "#1f1f1d", stroke: LINE, "stroke-width": 1.5 }, svg);
     el("rect", { x: Z(-c.depth + wall), y: Y(c.height / 2 - wall), width: Math.max(0, c.depth - 2 * wall) * scale, height: Math.max(0, c.height - 2 * wall) * scale, fill: "none", stroke: "#33332f", "stroke-dasharray": "3 3" }, svg);
-    const rad = Math.sqrt((d.driver.sd * 100) / Math.PI);
-    const depthDrv = Math.min(0.45 * c.depth, rad * 0.9);
-    // Driver: basket outline.
-    const yd = c.driver_y;
-    el("path", { d: `M${Z(0)},${Y(yd + rad)} L${Z(-depthDrv * 0.35)},${Y(yd + rad)} L${Z(-depthDrv)},${Y(yd + rad * 0.35)} L${Z(-depthDrv)},${Y(yd - rad * 0.35)} L${Z(-depthDrv * 0.35)},${Y(yd - rad)} L${Z(0)},${Y(yd - rad)}`, fill: "rgba(57,135,229,0.15)", stroke: CONE, "stroke-width": 1.5 }, svg);
+    // Drivers: basket outlines.
+    for (const { y: yd, r: rad } of cones(d)) {
+      const depthDrv = Math.min(0.45 * c.depth, rad * 0.9);
+      el("path", { d: `M${Z(0)},${Y(yd + rad)} L${Z(-depthDrv * 0.35)},${Y(yd + rad)} L${Z(-depthDrv)},${Y(yd + rad * 0.35)} L${Z(-depthDrv)},${Y(yd - rad * 0.35)} L${Z(-depthDrv * 0.35)},${Y(yd - rad)} L${Z(0)},${Y(yd - rad)}`, fill: "rgba(57,135,229,0.15)", stroke: CONE, "stroke-width": 1.5 }, svg);
+    }
     const ps = ports(d);
     const rear = d.box.port?.position === "rear";
     if (d.box.type === "vented" && ps.length) {

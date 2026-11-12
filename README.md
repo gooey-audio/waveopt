@@ -36,11 +36,23 @@ The **Enclosure** mode models a driver in a closed, vented or passive-radiator b
 A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
 instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds
 the baffle step and the low-frequency directivity. See [docs/enclosure.md](docs/enclosure.md).
+[docs/enclosure-search-plan.md](docs/enclosure-search-plan.md) plans an enclosure search in the style of
+the waveguide search: several drivers, scorers, distortion, bracing and published findings.
+[docs/enclosure-headless-plan.md](docs/enclosure-headless-plan.md) narrows it to a headless, Rust-only
+cabinet BEM, scoring and search pipeline that runs on any server. `horn-cli box bem` already meshes,
+solves and scores a cabinet headless: see [docs/enclosure-headless.md](docs/enclosure-headless.md).
+
+The **Design** page (`/design`) is for styling rather than acoustics. It generates contact sheets of distinct
+speakers (form, driver layout, baffle, waveguide, port, grille, feet and materials) that you breed and edit, then
+hands the cabinet to the Enclosure mode and back. `scripts/design/sheet.mjs` renders the same sheets headless. See
+[docs/design.md](docs/design.md).
 
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
 See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,
 refinement measurements and remaining numerical work.
+[docs/research/jbl-waveguides.md](docs/research/jbl-waveguides.md) catalogs JBL's horn and waveguide
+families, with links, as a menu of wall shapes to model next.
 BEAT Engine (GPL-3.0, the Boundary Lab solver) is installed at runtime and driven as a
 separate process. `crates/horn-bem` is the default local solver: native Rust, no Julia, cross-checked against BEAT.
 

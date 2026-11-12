@@ -99,6 +99,11 @@ pub fn detect(d: &WaveguideDesign) -> Symmetry {
     if d.rim.offset_y != 0.0 || manual && (d.profile.v_skew_deg != 0.0 || d.profile.h_taper_deg != 0.0) {
         mirror_y = false;
     }
+    // Slant plates tilt one way and a stack of parallel zigzags is never
+    // its own mirror image: a lens keeps only the left/right mirror.
+    if d.lens.enabled {
+        mirror_y = false;
+    }
     match (mirror_x, mirror_y) {
         (true, true) => Symmetry::Xy,
         (true, false) => Symmetry::X,
@@ -224,5 +229,20 @@ mod tests {
         assert_eq!(detect(&d), Symmetry::Xy);
         d.rim.offset_y = 10.0;
         assert_eq!(detect(&d), Symmetry::X);
+    }
+
+    #[test]
+    fn lens_keeps_only_the_left_right_mirror() {
+        let mut d = presets::tritonia_like();
+        d.lens = crate::waveguide::lens::Lens::sized_for(&d);
+        assert_eq!(detect(&d), Symmetry::X);
+        d.mount.axis_offset_y = 20.0;
+        assert_eq!(detect(&d), Symmetry::X);
+        let mut v = presets::vortex();
+        v.lens = crate::waveguide::lens::Lens::sized_for(&v);
+        assert_eq!(detect(&v), Symmetry::Off);
+        d.lens.enabled = false;
+        d.mount.axis_offset_y = 0.0;
+        assert_eq!(detect(&d), Symmetry::Xy);
     }
 }

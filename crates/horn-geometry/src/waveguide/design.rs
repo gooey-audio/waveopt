@@ -32,6 +32,10 @@ pub struct WaveguideDesign {
     pub faceplate: Faceplate,
     pub mount: Mount,
     pub print: Print,
+    /// Optional path-length lens in front of the mouth. Omitted from JSON
+    /// while untouched, so designs without one serialise as before.
+    #[serde(skip_serializing_if = "super::lens::Lens::is_unset")]
+    pub lens: super::lens::Lens,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -896,6 +900,7 @@ impl WaveguideDesign {
         }
         let f = &self.flutes;
         errs.extend(self.organic.validation_errors());
+        errs.extend(self.lens.validation_errors(self));
         if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
             errs.push("flutes window must satisfy 0 <= start < end <= 1".into());
         }

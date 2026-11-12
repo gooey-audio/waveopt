@@ -1,12 +1,49 @@
-// The Vercel side of the hosted studio: /api/designs on a (fake) private Blob
-// store, /api/health and the admin-password middleware.
+// The Vercel side of the hosted studio: per-account /api/designs on a (fake)
+// private Blob store, /api/health, /api/me and Google sign-in, with the
+// accounts database (api/_lib/db.ts) swapped for an in-memory one.
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { existsSync } from "node:fs";
+
+const mem = vi.hoisted(() => {
+  const users = new Map<string, { id: string; sub: string; email: string; name: string | null; picture: string | null }>();
+  const sessions = new Map<string, { userId: string; expires: number }>();
+  const flags = new Map<string, Set<string>>();
+  let n = 0;
+  return { users, sessions, flags, nextId: () => `00000000-0000-4000-8000-${String(++n).padStart(12, "0")}` };
+});
+
+vi.mock("../../api/_lib/db", () => ({
+  DbError: class DbError extends Error {},
+  configured: () => !!process.env.DATABASE_URL,
+  async upsertGoogleUser(sub: string, email: string, name: string | null, picture: string | null) {
+    const hit = [...mem.users.values()].find((u) => u.sub === sub);
+    const u = hit ?? { id: mem.nextId(), sub, email, name, picture };
+    Object.assign(u, { email, name, picture });
+    mem.users.set(u.id, u);
+    return u.id;
+  },
+  async createSession(hash: string, userId: string, expiresAt: Date) {
+    mem.sessions.set(hash, { userId, expires: expiresAt.getTime() });
+  },
+  async sessionUser(hash: string) {
+    const s = mem.sessions.get(hash);
+    if (!s || s.expires <= Date.now()) return null;
+    const u = mem.users.get(s.userId)!;
+    return { id: u.id, email: u.email, name: u.name, picture: u.picture, flags: [...(mem.flags.get(u.id) ?? [])].sort() };
+  },
+  async deleteSession(hash: string) {
+    mem.sessions.delete(hash);
+  },
+}));
+
 import { GET as list } from "../../api/designs/index";
 import { DELETE as del, PUT as put } from "../../api/designs/[name]";
 import { GET as health } from "../../api/health";
-import middleware from "../../middleware";
+import { GET as me } from "../../api/me";
+import { GET as authGet, POST as authPost } from "../../api/auth/[action]";
+import { startSession } from "../../api/_lib/session";
+import middleware, { config as middlewareConfig } from "../../middleware";
 
 const TOKEN = "vercel_blob_rw_StoreID123_secret";
 const STORE = "https://storeid123.private.blob.vercel-storage.com/";
@@ -41,48 +78,295 @@ function fakeBlob() {
 
 const req = (path: string, init: RequestInit = {}) => new Request(`https://studio.example${path}`, init);
 
-describe("/api/designs on Blob", () => {
+const ACCOUNTS = {
+  GOOGLE_CLIENT_ID: "client-123.apps.googleusercontent.com",
+  GOOGLE_CLIENT_SECRET: "shh",
+  WAVEOPT_SESSION_SECRET: "session-secret",
+  DATABASE_URL: "postgres://fake",
+};
+
+function resetAccounts() {
+  mem.users.clear();
+  mem.sessions.clear();
+  mem.flags.clear();
+  for (const [k, v] of Object.entries(ACCOUNTS)) vi.stubEnv(k, v);
+}
+
+/** A signed-in user: their id and a `cookie` header for requests. */
+async function signIn(sub: string, email = `${sub}@example.com`) {
+  const { upsertGoogleUser } = await import("../../api/_lib/db");
+  const id = await upsertGoogleUser(sub, email, sub, null);
+  const setCookie = await startSession(id);
+  return { id, cookie: setCookie.split(";")[0] };
+}
+
+const as = (who: { cookie: string }, init: RequestInit = {}) => ({ ...init, headers: { ...(init.headers as any), cookie: `other=1; ${who.cookie}` } });
+
+describe("/api/designs per account", () => {
   let blob: ReturnType<typeof fakeBlob>;
   beforeEach(() => {
     blob = fakeBlob();
     vi.stubGlobal("fetch", blob.fetch);
     vi.stubEnv("BLOB_READ_WRITE_TOKEN", TOKEN);
     vi.stubEnv("WAVEOPT_BLOB_TOKEN", "");
+    resetAccounts();
   });
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
   });
 
-  it("saves, lists, loads and deletes", async () => {
-    blob.data.set("waveopt/designs/broken.json", "{");
-    blob.data.set("waveopt/references/manifest.json", "{}");
-    const r = await put(req("/api/designs/My%20horn%20(v2)!", { method: "PUT", body: JSON.stringify({ name: "My horn", depth: 80 }) }));
+  it("saves, lists, loads and deletes in the user's own library", async () => {
+    const ann = await signIn("ann");
+    const prefix = `waveopt/users/${ann.id}/designs/`;
+    blob.data.set(`${prefix}broken.json`, "{");
+    blob.data.set("waveopt/designs/legacy.json", "{}");
+    const r = await put(req("/api/designs/My%20horn%20(v2)!", as(ann, { method: "PUT", body: JSON.stringify({ name: "My horn", depth: 80 }) })));
     expect(await r.json()).toEqual({ ok: true, name: "My horn v2" });
-    expect(JSON.parse(blob.data.get("waveopt/designs/My horn v2.json")!)).toEqual({ name: "My horn", depth: 80 });
-    expect(await (await list()).json()).toEqual([{ name: "My horn v2", design: { name: "My horn", depth: 80 } }]);
-    expect((await del(req("/api/designs/My%20horn%20v2", { method: "DELETE" }))).status).toBe(200);
-    expect(await (await list()).json()).toEqual([]);
+    expect(JSON.parse(blob.data.get(`${prefix}My horn v2.json`)!)).toEqual({ name: "My horn", depth: 80 });
+    expect(await (await list(req("/api/designs", as(ann)))).json()).toEqual([{ name: "My horn v2", design: { name: "My horn", depth: 80 } }]);
+    expect((await del(req("/api/designs/My%20horn%20v2", as(ann, { method: "DELETE" })))).status).toBe(200);
+    expect(await (await list(req("/api/designs", as(ann)))).json()).toEqual([]);
+    expect(blob.data.has("waveopt/designs/legacy.json")).toBe(true);
+  });
+
+  it("keeps accounts apart", async () => {
+    const ann = await signIn("ann");
+    const bob = await signIn("bob");
+    await put(req("/api/designs/horn", as(ann, { method: "PUT", body: JSON.stringify({ by: "ann" }) })));
+    await put(req("/api/designs/horn", as(bob, { method: "PUT", body: JSON.stringify({ by: "bob" }) })));
+    expect(await (await list(req("/api/designs", as(ann)))).json()).toEqual([{ name: "horn", design: { by: "ann" } }]);
+    expect(await (await list(req("/api/designs", as(bob)))).json()).toEqual([{ name: "horn", design: { by: "bob" } }]);
+    await del(req("/api/designs/horn", as(bob, { method: "DELETE" })));
+    expect(await (await list(req("/api/designs", as(ann)))).json()).toHaveLength(1);
+  });
+
+  it("needs a live session", async () => {
+    expect((await list(req("/api/designs"))).status).toBe(401);
+    expect((await put(req("/api/designs/a", { method: "PUT", body: "{}" }))).status).toBe(401);
+    expect((await del(req("/api/designs/a", { method: "DELETE" }))).status).toBe(401);
+    expect((await list(req("/api/designs", { headers: { cookie: "waveopt_session=forged" } }))).status).toBe(401);
+    const ann = await signIn("ann");
+    for (const s of mem.sessions.values()) s.expires = Date.now() - 1;
+    expect((await list(req("/api/designs", as(ann)))).status).toBe(401);
+    expect(blob.data.size).toBe(0);
+  });
+
+  it("refuses cross-origin writes", async () => {
+    const ann = await signIn("ann");
+    const evil = { origin: "https://evil.example" };
+    expect((await put(req("/api/designs/a", as(ann, { method: "PUT", body: "{}", headers: evil })))).status).toBe(403);
+    expect((await del(req("/api/designs/a", as(ann, { method: "DELETE", headers: evil })))).status).toBe(403);
+    const ok = await put(req("/api/designs/a", as(ann, { method: "PUT", body: "{}", headers: { origin: "https://studio.example" } })));
+    expect(ok.status).toBe(200);
+  });
+
+  it("saves enclosures only for accounts with the enclosure flag", async () => {
+    const ann = await signIn("ann");
+    const box = JSON.stringify({ kind: "enclosure", name: "box" });
+    const r = await put(req("/api/designs/box", as(ann, { method: "PUT", body: box })));
+    expect(r.status).toBe(403);
+    expect((await r.json()).detail).toMatch(/enclosure/);
+    expect(blob.data.size).toBe(0);
+    mem.flags.set(ann.id, new Set(["enclosure"]));
+    expect((await put(req("/api/designs/box", as(ann, { method: "PUT", body: box })))).status).toBe(200);
+    expect(await (await me(req("/api/me", as(ann)))).json()).toMatchObject({ flags: ["enclosure"] });
   });
 
   it("rejects bad names and bodies", async () => {
-    expect((await put(req("/api/designs/!!", { method: "PUT", body: "{}" }))).status).toBe(400);
-    expect((await put(req("/api/designs/a", { method: "PUT", body: "[1]" }))).status).toBe(400);
-    expect((await put(req("/api/designs/a", { method: "PUT", body: "nope" }))).status).toBe(400);
+    const ann = await signIn("ann");
+    expect((await put(req("/api/designs/!!", as(ann, { method: "PUT", body: "{}" })))).status).toBe(400);
+    expect((await put(req("/api/designs/a", as(ann, { method: "PUT", body: "[1]" })))).status).toBe(400);
+    expect((await put(req("/api/designs/a", as(ann, { method: "PUT", body: "nope" })))).status).toBe(400);
   });
 
   it("says why when no store is connected", async () => {
     vi.stubEnv("BLOB_READ_WRITE_TOKEN", "");
-    const r = await list();
+    const ann = await signIn("ann");
+    const r = await list(req("/api/designs", as(ann)));
     expect(r.status).toBe(503);
     expect((await r.json()).detail).toMatch(/BLOB_READ_WRITE_TOKEN/);
     const h = await health().json();
-    expect(h).toMatchObject({ ok: true, hosted: true, features: ["export"] });
+    expect(h).toMatchObject({ ok: true, hosted: true, features: ["export", "accounts"] });
     expect(h.notes.designs).toMatch(/Blob store/);
   });
 
-  it("health lists designs with a token", async () => {
-    expect(await health().json()).toMatchObject({ hosted: true, features: ["export", "designs"] });
+  it("health lists accounts and designs when both are configured", async () => {
+    expect(await health().json()).toMatchObject({ hosted: true, features: ["export", "accounts", "designs"] });
+    vi.stubEnv("GOOGLE_CLIENT_SECRET", "");
+    const h = await health().json();
+    expect(h.features).toEqual(["export"]);
+    expect(h.notes.designs).toMatch(/GOOGLE_CLIENT_ID/);
+  });
+});
+
+/** Stand-in for Google's token endpoint: answers with an ID token for `claims`. */
+function fakeGoogle(claims: Record<string, unknown>) {
+  const enc = (o: object) => Buffer.from(JSON.stringify(o)).toString("base64url");
+  return vi.fn(async (input: string | URL, init: RequestInit = {}) => {
+    expect(String(input)).toBe("https://oauth2.googleapis.com/token");
+    const form = new URLSearchParams(String(init.body));
+    expect(form.get("code")).toBe("the-code");
+    expect(form.get("client_secret")).toBe("shh");
+    expect(form.get("redirect_uri")).toBe("https://studio.example/api/auth/callback");
+    expect(form.get("code_verifier")).toBeTruthy();
+    return Response.json({ id_token: `${enc({ alg: "RS256" })}.${enc(claims)}.sig` });
+  });
+}
+
+const GOOD = () => ({
+  iss: "https://accounts.google.com",
+  aud: ACCOUNTS.GOOGLE_CLIENT_ID,
+  sub: "google-42",
+  exp: Math.floor(Date.now() / 1000) + 600,
+  email: "ann@example.com",
+  email_verified: true,
+  name: "Ann",
+  picture: "https://lh3.googleusercontent.com/a/ann",
+});
+
+/** Start sign-in; returns the Google redirect's state and the flow cookie. */
+describe("middleware: the design page is hidden without the design flag", () => {
+  beforeEach(resetAccounts);
+  afterEach(() => vi.unstubAllEnvs());
+  const paths = ["/design", "/design.html", "/assets/design-CM-CnZS5.js", "/assets/design-Bq1x.css"];
+
+  it("matches the page and its own chunks only", () => {
+    expect(middlewareConfig.matcher).toEqual(expect.arrayContaining(["/design", "/design.html", "/assets/design-:file"]));
+  });
+
+  it("answers 404 signed out, without the flag, and when sign-in is not configured", async () => {
+    for (const p of paths) expect((await middleware(req(p)))?.status, p).toBe(404);
+    const ann = await signIn("ann");
+    mem.flags.set(ann.id, new Set(["enclosure"]));
+    for (const p of paths) expect((await middleware(req(p, as(ann))))?.status, p).toBe(404);
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    mem.flags.set(brian.id, new Set(["design"]));
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    expect((await middleware(req("/design", as(brian))))?.status).toBe(404);
+  });
+
+  it("lets an account with the flag through", async () => {
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    mem.flags.set(brian.id, new Set(["design", "enclosure"]));
+    for (const p of paths) expect(await middleware(req(p, as(brian))), p).toBeUndefined();
+    expect(await (await me(req("/api/me", as(brian)))).json()).toMatchObject({ flags: ["design", "enclosure"] });
+  });
+});
+
+async function begin(next = "/studio?mode=waveguide#d=abc") {
+  const r = await authGet(req(`/api/auth/google?next=${encodeURIComponent(next)}`));
+  expect(r.status).toBe(303);
+  const loc = new URL(r.headers.get("location")!);
+  const flow = r.headers.get("set-cookie")!;
+  expect(flow).toMatch(/^waveopt_oauth=.+; Path=\/api\/auth; Max-Age=600; HttpOnly; Secure; SameSite=Lax$/);
+  return { loc, state: loc.searchParams.get("state")!, cookie: flow.split(";")[0] };
+}
+
+describe("Google sign-in", () => {
+  beforeEach(resetAccounts);
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  });
+
+  it("redirects to Google with PKCE and a signed state", async () => {
+    const { loc } = await begin();
+    expect(loc.origin + loc.pathname).toBe("https://accounts.google.com/o/oauth2/v2/auth");
+    expect(Object.fromEntries(loc.searchParams)).toMatchObject({
+      client_id: ACCOUNTS.GOOGLE_CLIENT_ID,
+      redirect_uri: "https://studio.example/api/auth/callback",
+      response_type: "code",
+      scope: "openid email profile",
+      code_challenge_method: "S256",
+    });
+    expect(loc.searchParams.get("code_challenge")).toMatch(/^[A-Za-z0-9_-]{43}$/);
+  });
+
+  it("hops to the sign-in origin first when it is pinned", async () => {
+    vi.stubEnv("WAVEOPT_AUTH_ORIGIN", "https://waveopt.example/");
+    const r = await authGet(req("/api/auth/google?next=/studio"));
+    expect(r.headers.get("location")).toBe("https://waveopt.example/api/auth/google?next=%2Fstudio");
+    expect(r.headers.get("set-cookie")).toBeNull();
+  });
+
+  it("signs in, creates the account and returns to the design", async () => {
+    vi.stubGlobal("fetch", fakeGoogle(GOOD()));
+    const { state, cookie } = await begin();
+    const r = await authGet(req(`/api/auth/callback?state=${state}&code=the-code`, { headers: { cookie } }));
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("/studio?mode=waveguide#d=abc");
+    const session = r.headers.getSetCookie().find((c) => c.startsWith("waveopt_session="))!;
+    expect(session).toMatch(/Max-Age=2592000; HttpOnly; Secure; SameSite=Lax/);
+    expect(r.headers.getSetCookie().some((c) => c.startsWith("waveopt_oauth=;"))).toBe(true);
+    expect(mem.users.size).toBe(1);
+    // Only the hash of the token is stored.
+    expect([...mem.sessions.keys()][0]).toMatch(/^[0-9a-f]{64}$/);
+    expect(session).not.toContain([...mem.sessions.keys()][0]);
+
+    const who = await (await me(req("/api/me", { headers: { cookie: session.split(";")[0] } }))).json();
+    expect(who).toEqual({ user: { email: "ann@example.com", name: "Ann", picture: "https://lh3.googleusercontent.com/a/ann" }, flags: [] });
+    expect(await (await me(req("/api/me"))).json()).toEqual({ user: null, flags: [] });
+
+    // Signing in again reuses the account.
+    const again = await begin("/");
+    await authGet(req(`/api/auth/callback?state=${again.state}&code=the-code`, { headers: { cookie: again.cookie } }));
+    expect(mem.users.size).toBe(1);
+    expect(mem.sessions.size).toBe(2);
+  });
+
+  it("rejects a forged or mismatched state", async () => {
+    vi.stubGlobal("fetch", fakeGoogle(GOOD()));
+    const { state, cookie } = await begin();
+    expect((await authGet(req(`/api/auth/callback?state=${state}&code=the-code`))).status).toBe(400);
+    expect((await authGet(req(`/api/auth/callback?state=other&code=the-code`, { headers: { cookie } }))).status).toBe(400);
+    const [body] = cookie.slice("waveopt_oauth=".length).split(".");
+    const forged = `waveopt_oauth=${body}.AAAA`;
+    expect((await authGet(req(`/api/auth/callback?state=${state}&code=the-code`, { headers: { cookie: forged } }))).status).toBe(400);
+    expect(mem.users.size).toBe(0);
+  });
+
+  it("rejects ID tokens for another client, unverified emails and expired tokens", async () => {
+    for (const bad of [{ aud: "someone-else" }, { email_verified: false }, { exp: 1 }, { iss: "https://evil.example" }]) {
+      vi.stubGlobal("fetch", fakeGoogle({ ...GOOD(), ...bad }));
+      const { state, cookie } = await begin();
+      const r = await authGet(req(`/api/auth/callback?state=${state}&code=the-code`, { headers: { cookie } }));
+      expect(r.status).toBe(400);
+    }
+    expect(mem.users.size).toBe(0);
+  });
+
+  it("goes back quietly when the user cancels at Google", async () => {
+    const { state, cookie } = await begin("/studio");
+    const r = await authGet(req(`/api/auth/callback?state=${state}&error=access_denied`, { headers: { cookie } }));
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("/studio");
+  });
+
+  it("only returns to same-site paths", async () => {
+    vi.stubGlobal("fetch", fakeGoogle(GOOD()));
+    const { state, cookie } = await begin("//evil.example/x");
+    const r = await authGet(req(`/api/auth/callback?state=${state}&code=the-code`, { headers: { cookie } }));
+    expect(r.headers.get("location")).toBe("/");
+  });
+
+  it("signs out by deleting the session", async () => {
+    const ann = await signIn("ann");
+    const r = await authPost(req("/api/auth/logout", as(ann, { method: "POST", body: new URLSearchParams({ next: "/studio" }) })));
+    expect(r.status).toBe(303);
+    expect(r.headers.get("location")).toBe("/studio");
+    expect(r.headers.get("set-cookie")).toMatch(/^waveopt_session=; Path=\/; Max-Age=0/);
+    expect(mem.sessions.size).toBe(0);
+    expect(await (await me(req("/api/me", as(ann)))).json()).toEqual({ user: null, flags: [] });
+    expect((await authPost(req("/api/auth/logout", as(ann, { method: "POST", headers: { origin: "https://evil.example" } })))).status).toBe(403);
+  });
+
+  it("says what is missing when sign-in is not configured", async () => {
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    const r = await authGet(req("/api/auth/google"));
+    expect(r.status).toBe(503);
+    expect((await r.json()).detail).toMatch(/GOOGLE_CLIENT_ID/);
+    expect(await (await me(req("/api/me"))).json()).toEqual({ user: null, flags: [] });
   });
 });
 
@@ -613,50 +897,6 @@ duringExport("TPU casting mould", () => {
     expect(text).toMatch(/widest point/);
     expect(text).toMatch(/Cradle stand mould/);
   }, 120_000);
-});
-
-describe("admin password middleware", () => {
-  afterEach(() => vi.unstubAllEnvs());
-  const html = { headers: { accept: "text/html" } };
-
-  it("fails closed without a configured password", async () => {
-    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "");
-    const r = await middleware(req("/studio", html));
-    expect(r?.status).toBe(503);
-  });
-
-  it("gates pages and the API until signed in", async () => {
-    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "hunter2");
-    const page = await middleware(req("/studio?x=1", html));
-    expect(page?.status).toBe(401);
-    expect(await page!.text()).toContain('value="/studio?x=1"');
-    expect((await middleware(req("/api/designs")))?.status).toBe(401);
-    expect((await middleware(req("/assets/app.js")))?.status).toBe(401);
-
-    const login = (password: string, next = "/studio") =>
-      middleware(req("/api/login", { method: "POST", body: new URLSearchParams({ password, next }) }));
-    const bad = await login("wrong");
-    expect(bad?.status).toBe(401);
-    expect(await bad!.text()).toContain("Wrong password");
-
-    const ok = await login("hunter2", "//evil.example");
-    expect(ok?.status).toBe(303);
-    expect(ok!.headers.get("location")).toBe("/");
-    const cookie = ok!.headers.get("set-cookie")!;
-    expect(cookie).toMatch(/HttpOnly; Secure; SameSite=Lax/);
-    const signedIn = { headers: { cookie: `other=1; ${cookie.split(";")[0]}` } };
-    expect(await middleware(req("/api/designs", signedIn))).toBeUndefined();
-    expect(await middleware(req("/studio", signedIn))).toBeUndefined();
-
-    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "changed");
-    expect((await middleware(req("/api/designs", signedIn)))?.status).toBe(401);
-  });
-
-  it("logs out", async () => {
-    vi.stubEnv("WAVEOPT_ADMIN_PASSWORD", "hunter2");
-    const r = await middleware(req("/api/logout", { method: "POST" }));
-    expect(r?.headers.get("set-cookie")).toMatch(/Max-Age=0/);
-  });
 });
 
 // A box base takes the open-top mould whatever the split: four wall quadrants

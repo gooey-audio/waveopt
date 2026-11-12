@@ -1,0 +1,109 @@
+{
+  "box": {
+    "displacement": 0.0,
+    "fb": null,
+    "fill": "none",
+    "port": {
+      "count": 1,
+      "ends": "one_flanged",
+      "length": 170.82757630925587,
+      "position": "front",
+      "shape": {
+        "diameter": 50.0,
+        "kind": "round"
+      }
+    },
+    "pr": {
+      "cmp": 0.35,
+      "count": 1,
+      "fp": null,
+      "mmp": 150.0,
+      "qmp": 6.0,
+      "rmp": null,
+      "sp": 330.0,
+      "vap": null,
+      "xmax": 15.0
+    },
+    "qa": 100.0,
+    "ql": 7.0,
+    "qp": 100.0,
+    "type": "vented",
+    "vb": 15.999364838272681
+  },
+  "cabinet": {
+    "depth": 310.0,
+    "driver_x": 0.0,
+    "driver_y": 60.0,
+    "edge_radius": 15.0,
+    "height": 360.0,
+    "inner_volume": null,
+    "port_x": 0.0,
+    "port_y": -120.0,
+    "radiators": [],
+    "source": "parametric",
+    "upload": null,
+    "wall": 18.0,
+    "width": 220.0
+  },
+  "driver": {
+    "bl": null,
+    "cms": null,
+    "fs": 35.7,
+    "le": 0.73,
+    "mmd": null,
+    "mms": null,
+    "pe": 60.0,
+    "preset": "Dayton Audio RS180-8",
+    "qes": 0.42,
+    "qms": 1.22,
+    "re": 6.4,
+    "rms": null,
+    "sd": 124.7,
+    "semi_inductance": null,
+    "use_lumped": false,
+    "vas": 24.4,
+    "xmax": 6.0
+  },
+  "drivers": [
+    {
+      "displacement_l": null,
+      "driver": {
+        "bl": null,
+        "cms": null,
+        "fs": 35.7,
+        "le": 0.73,
+        "mmd": null,
+        "mms": null,
+        "pe": 60.0,
+        "preset": "Dayton Audio RS180-8",
+        "qes": 0.42,
+        "qms": 1.22,
+        "re": 6.4,
+        "rms": null,
+        "sd": 124.7,
+        "semi_inductance": null,
+        "use_lumped": false,
+        "vas": 24.4,
+        "xmax": 6.0
+      },
+      "filter": {
+        "kind": "none"
+      },
+      "polarity": "normal",
+      "x": 0.0,
+      "y": 60.0
+    }
+  ],
+  "kind": "enclosure",
+  "name": "ehr-01 7in bookshelf vented 16L",
+  "sim": {
+    "distance": 1.0,
+    "f_hi": 2000.0,
+    "f_lo": 10.0,
+    "n": 200,
+    "rg": 0.0,
+    "space": "half",
+    "voltage": 2.83
+  },
+  "wiring": "parallel"
+}

@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, blob, designs, export, geometry, imports, references, uploads
+from . import __version__, blob, designs, enclosure_score, export, geometry, imports, references, uploads
 from .config import WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -99,9 +99,16 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         design = payload.get("design", payload)
         if not geometry.is_enclosure(design):
             raise HTTPException(400, "not an enclosure design (kind must be \"enclosure\")")
+        scorer = payload.get("scorer", "flat")
         try:
-            return geometry.lem_solve(design, payload.get("load"))
-        except geometry.GeometryError as exc:
+            if scorer not in enclosure_score.SCORERS:
+                raise ValueError(f"scorer must be one of {', '.join(enclosure_score.SCORERS)}")
+            target = enclosure_score.Target.from_dict(payload.get("target"))
+            r = geometry.lem_solve(design, payload.get("load"))
+            # Lumped (or lumped × BEM load) scores; no orbits here.
+            r["scoring"] = enclosure_score.score_lem(r, design=design, scorer=scorer, target=target)
+            return r
+        except (geometry.GeometryError, ValueError) as exc:
             raise HTTPException(422, str(exc))
 
     @app.get("/api/tiers")
@@ -329,7 +336,15 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     @app.post("/api/jobs")
     def submit(payload: dict = Body(...)):
         try:
-            job = manager.submit(payload["design"], payload.get("tier", "quick"), payload.get("backend", "beat-cpu"), payload.get("supersede", True), payload.get("mesh_scale", 1.0))
+            job = manager.submit(
+                payload["design"],
+                payload.get("tier", "quick"),
+                payload.get("backend", "beat-cpu"),
+                payload.get("supersede", True),
+                payload.get("mesh_scale", 1.0),
+                scorer=payload.get("scorer", "flat"),
+                target=payload.get("target"),
+            )
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc))
         return job.summary()
@@ -431,7 +446,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             f = WEB_DIST / path
             if path and f.is_file():
                 return FileResponse(f)
-            page = "studio.html" if path.rstrip("/") == "studio" else "index.html"
+            page = {"studio": "studio.html", "design": "design.html", "findings": "findings.html"}.get(path.rstrip("/"), "index.html")
             return FileResponse(WEB_DIST / page)
     else:
 

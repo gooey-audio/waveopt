@@ -30,6 +30,8 @@ pub const TAG_OUTER: u32 = 5;
 /// Enclosure preview tags (cabinet BEM meshes use 10+i / 20+j instead).
 pub const TAG_CONE: u32 = 6;
 pub const TAG_PORT: u32 = 7;
+/// Acoustic lens plates (rigid). 10–29 are cabinet radiators, 30 brackets.
+pub const TAG_LENS: u32 = 31;
 
 /// Target element sizes (mm) along the body.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -38,34 +40,54 @@ pub struct MeshSizing {
     pub mouth: f64,
     pub baffle: f64,
     pub rear: f64,
+    /// Lens plates (only meshed with `lens.enabled`).
+    #[serde(default = "default_lens_size")]
+    pub lens: f64,
+}
+
+fn default_lens_size() -> f64 {
+    8.0
 }
 
 impl MeshSizing {
     /// Fast screening: graded like Ath/Boundary Lab defaults, coarser.
     pub fn quick() -> Self {
-        Self { throat: 5.0, mouth: 11.0, baffle: 24.0, rear: 45.0 }
+        Self { throat: 5.0, mouth: 11.0, baffle: 24.0, rear: 45.0, lens: 8.0 }
     }
 
     /// Finer screening mesh; frequency accuracy requires a mesh-convergence study.
     pub fn full() -> Self {
-        Self { throat: 3.0, mouth: 6.5, baffle: 15.0, rear: 32.0 }
+        Self { throat: 3.0, mouth: 6.5, baffle: 15.0, rear: 32.0, lens: 5.5 }
+    }
+
+    /// Lens designs up to 5 kHz: thin plates cost unknowns over their whole
+    /// area, so lens tiers stop well below the waveguide tiers.
+    pub fn lens_quick() -> Self {
+        Self { throat: 5.0, mouth: 9.0, baffle: 22.0, rear: 45.0, lens: 11.0 }
+    }
+
+    /// Lens designs up to 8 kHz.
+    pub fn lens_full() -> Self {
+        Self { throat: 3.0, mouth: 6.5, baffle: 15.0, rear: 32.0, lens: 7.0 }
     }
 
     /// Smooth shading for the 3D preview.
     pub fn preview() -> Self {
-        Self { throat: 2.5, mouth: 3.0, baffle: 6.0, rear: 10.0 }
+        Self { throat: 2.5, mouth: 3.0, baffle: 6.0, rear: 10.0, lens: 3.0 }
     }
 
     /// Print/mould masters: facets stay under ~0.01 mm (p99) from the true
     /// surface, so casts and silicone moulds do not copy visible faceting.
     pub fn print() -> Self {
-        Self { throat: 0.6, mouth: 0.6, baffle: 1.2, rear: 2.0 }
+        Self { throat: 0.6, mouth: 0.6, baffle: 1.2, rear: 2.0, lens: 1.0 }
     }
 
     pub fn by_name(name: &str) -> Option<Self> {
         match name {
             "quick" => Some(Self::quick()),
             "full" => Some(Self::full()),
+            "lens-quick" => Some(Self::lens_quick()),
+            "lens-full" => Some(Self::lens_full()),
             "preview" => Some(Self::preview()),
             "print" => Some(Self::print()),
             _ => None,
@@ -74,7 +96,7 @@ impl MeshSizing {
 
     /// Scale all sizes (for coarse drag previews).
     pub fn scaled(self, k: f64) -> Self {
-        Self { throat: self.throat * k, mouth: self.mouth * k, baffle: self.baffle * k, rear: self.rear * k }
+        Self { throat: self.throat * k, mouth: self.mouth * k, baffle: self.baffle * k, rear: self.rear * k, lens: self.lens * k }
     }
 
     /// Finer BEM mesh: all sizes times `scale` in [`MIN_BEM_SCALE`, 1].
@@ -702,6 +724,8 @@ pub fn bem_body(d: &WaveguideDesign, sizing: &MeshSizing) -> TaggedMesh {
         }
     }
     m.orient_outward();
+    // Lens plates are separate shells, each oriented on its own.
+    crate::lens_mesh::append_lens(&mut m, d, sizing.lens, !symmetry.is_closed_loop(), TAG_LENS);
     (m, symmetry).into()
 }
 
@@ -1037,6 +1061,9 @@ pub struct PrintBody {
     /// Steel bracket flat patterns and preview solids.
     #[serde(default)]
     pub brackets: Option<crate::bracket::Brackets>,
+    /// Acoustic lens plates (preview only; not part of the print).
+    #[serde(default)]
+    pub lens: Vec<SolidMesh>,
     pub report: PrintReport,
 }
 
@@ -1063,6 +1090,34 @@ pub struct PrintReport {
 }
 
 /// Watertight printable solid (full model, no symmetry reduction).
+/// Dummy of the compression driver for the 3D view only: a closed cylinder
+/// (`print.driver.body_diameter` x `body_length`) behind the rear plate on
+/// the horn axis. Never printed or simulated.
+pub fn driver_dummy(d: &WaveguideDesign) -> TaggedMesh {
+    const N: u32 = 64;
+    let drv = &d.print.driver;
+    let r = 0.5 * drv.body_diameter.max(1.0);
+    let z0 = -d.rear_thickness();
+    let z1 = z0 - drv.body_length.max(1.0);
+    let mut vertices = vec![[0.0, 0.0, z0], [0.0, 0.0, z1]];
+    for i in 0..N {
+        let t = 2.0 * PI * i as f64 / N as f64;
+        vertices.push([r * t.cos(), r * t.sin(), z0]);
+        vertices.push([r * t.cos(), r * t.sin(), z1]);
+    }
+    let mut triangles = Vec::new();
+    for i in 0..N {
+        let j = (i + 1) % N;
+        let (a0, a1, b0, b1) = (2 + 2 * i, 3 + 2 * i, 2 + 2 * j, 3 + 2 * j);
+        triangles.push([0, b0, a0]);
+        triangles.push([1, a1, b1]);
+        triangles.push([a0, b0, b1]);
+        triangles.push([a0, b1, a1]);
+    }
+    let tags = vec![TAG_ENCLOSURE; triangles.len()];
+    TaggedMesh { vertices, triangles, tags, symmetry: Symmetry::Off }
+}
+
 pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let s = HornSurface::new(d);
     let range = ThetaRange::full();
@@ -1173,7 +1228,8 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     if let Some(b) = &brackets {
         report.notes.extend(b.report.notes.iter().cloned());
     }
-    PrintBody { mesh, holes, cuts, parts, brackets, report }
+    let lens = crate::lens_mesh::lens_solids(d, sizing.lens.max(3.0));
+    PrintBody { mesh, holes, cuts, parts, brackets, lens, report }
 }
 
 /// Lowest y of a lower-half section curve at abscissa `x` (None outside it).
@@ -1848,6 +1904,112 @@ mod tests {
                 sc.spawn(move || chunk.iter().for_each(check));
             }
         });
+    }
+
+    /// Lens designs pass the solver's mesh checks at every tier in both
+    /// mounts: separate plate shells, open only on the x = 0 cut.
+    #[test]
+    fn lens_bodies_pass_bem_validation() {
+        let lens = [presets::jbl_hl91_slant(), presets::jbl_hl89_serpentine(), presets::lens_demo()];
+        for d0 in &lens {
+            for mode in [MountMode::Baffle, MountMode::Free] {
+                let mut d = d0.clone();
+                d.mount.mode = mode;
+                for tier in ["quick", "full", "lens-quick", "lens-full"] {
+                    let sizing = MeshSizing::by_name(tier).unwrap();
+                    bem_check(&d, &sizing).unwrap_or_else(|e| panic!("{} {mode:?} {tier}: {e}", d.name));
+                    let m = bem_body(&d, &sizing);
+                    assert_eq!(m.symmetry, Symmetry::X);
+                    let summary = bem_summary(&m);
+                    let lens_tris = m.tags.iter().filter(|&&t| t == TAG_LENS).count();
+                    assert!(lens_tris > 0);
+                    assert!(summary.max_edge_mm_by_tag[&TAG_LENS] < 2.0 * sizing.lens, "{} {tier}", d.name);
+                    eprintln!("{} {mode:?} {tier}: {} triangles ({lens_tris} lens)", d.name, summary.triangles);
+                }
+            }
+        }
+        // Switching the lens off restores the plain quarter model.
+        let mut d = presets::lens_demo();
+        d.lens.enabled = false;
+        let m = bem_body(&d, &MeshSizing::quick());
+        assert_eq!(m.symmetry, Symmetry::Xy);
+        assert!(!m.tags.contains(&TAG_LENS));
+    }
+
+    /// −6 dB beamwidth (deg) on the horizontal arc of `bem_body(d)`.
+    fn horizontal_beamwidth(d: &WaveguideDesign, sizing: &MeshSizing, freqs: &[f64]) -> Vec<f64> {
+        horizontal_beamwidth_at(d, sizing, freqs, horn_bem::Precision::F64)
+    }
+
+    fn horizontal_beamwidth_at(d: &WaveguideDesign, sizing: &MeshSizing, freqs: &[f64], precision: horn_bem::Precision) -> Vec<f64> {
+        let m = bem_body(d, sizing);
+        let mesh = horn_bem::BemMesh {
+            vertices: m.vertices.iter().map(|v| [v[0] * 1e-3, v[1] * 1e-3, (v[2] - d.depth) * 1e-3]).collect(),
+            triangles: m.triangles,
+            tags: m.tags,
+        };
+        let symmetry = match m.symmetry {
+            Symmetry::Off => horn_bem::Symmetry::Off,
+            Symmetry::X => horn_bem::Symmetry::X,
+            Symmetry::Xy => horn_bem::Symmetry::XY,
+        };
+        let angles: Vec<f64> = (0..=36).map(|i| i as f64 * 2.5).collect();
+        let pts = angles.iter().map(|a| { let t = a.to_radians(); [2.0 * t.sin(), 0.0, 2.0 * t.cos()] }).collect();
+        let prep = horn_bem::PreparedProblem::new(
+            horn_bem::Problem {
+                mesh,
+                velocities: std::collections::HashMap::from([(TAG_SOURCE, horn_bem::Complex64::new(1.0, 0.0))]),
+                element_velocities: None,
+                observation_points: pts,
+            },
+            horn_bem::SolveOptions { symmetry, precision, ..Default::default() },
+        )
+        .unwrap();
+        freqs
+            .iter()
+            .map(|&f| {
+                let r = horn_bem::solve_frequency(&prep, f).unwrap();
+                let db: Vec<f64> = r.pressure_at_points.iter().map(|p| 20.0 * p.norm().log10()).collect();
+                let i = db.iter().position(|&v| v < db[0] - 6.0).unwrap_or(db.len() - 1);
+                // Interpolate the −6 dB crossing; full angle.
+                let (a0, a1, v0, v1) = (angles[i - 1], angles[i], db[i - 1], db[i]);
+                2.0 * (a0 + (a1 - a0) * (db[0] - 6.0 - v0) / (v1 - v0))
+            })
+            .collect()
+    }
+
+    /// The lens spreads the horizontal beam of its narrow horn. Slow (two
+    /// BEM solves per frequency): `cargo test --release -p horn-mesh -- --ignored lens`.
+    #[test]
+    #[ignore]
+    fn lens_widens_the_horizontal_beam() {
+        let with = presets::lens_demo();
+        let mut without = with.clone();
+        without.lens.enabled = false;
+        let sz = MeshSizing::lens_quick();
+        let freqs = [2000.0, 4000.0];
+        let bw_lens = horizontal_beamwidth(&with, &sz, &freqs);
+        let bw_bare = horizontal_beamwidth(&without, &sz, &freqs);
+        eprintln!("H −6 dB beamwidth at {freqs:?} Hz: bare {bw_bare:.0?}°, with lens {bw_lens:.0?}°");
+        assert!(bw_lens[1] > bw_bare[1] + 15.0, "lens {bw_lens:?} vs bare {bw_bare:?}");
+        // Thin-plate results converge: halving or growing the plate
+        // thickness barely moves the beam.
+        for t in [1.0, 3.0] {
+            let mut d = with.clone();
+            d.lens.thickness = t;
+            let bw = horizontal_beamwidth(&d, &sz, &freqs);
+            eprintln!("  plates {t} mm: {bw:.0?}°");
+            for (a, b) in bw.iter().zip(&bw_lens) {
+                assert!((a - b).abs() < 6.0, "thickness {t}: {bw:?} vs {bw_lens:?}");
+            }
+        }
+        // The studio solves in f32: nearly coincident plate faces must not
+        // spoil the conditioning.
+        let bw32 = horizontal_beamwidth_at(&with, &sz, &freqs, horn_bem::Precision::F32);
+        eprintln!("  f32: {bw32:.1?}° vs f64 {bw_lens:.1?}°");
+        for (a, b) in bw32.iter().zip(&bw_lens) {
+            assert!((a - b).abs() < 1.0, "f32 {bw32:?} vs f64 {bw_lens:?}");
+        }
     }
 
     #[test]

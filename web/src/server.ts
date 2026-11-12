@@ -1,7 +1,8 @@
 // What the backend behind /api can do. The local studio server (Python) does
 // everything; the hosted (Vercel) build has a few functions (saved designs)
 // and runs the BEM solver in the browser; a plain static preview has nothing.
-// Probe once at boot and let each panel ask for the feature it needs.
+// Probe once at boot and let each panel ask for the feature it needs. On the
+// hosted build the probe also asks who is signed in (/api/me).
 
 interface Health {
   ok: boolean;
@@ -10,7 +11,14 @@ interface Health {
   notes?: Record<string, string>;
 }
 
+export interface User {
+  email: string;
+  name: string | null;
+  picture: string | null;
+}
+
 let health: Health | null = null;
+let me: { user: User | null; flags: string[] } = { user: null, flags: [] };
 
 /** The full local studio server (solver backends, export, uploads, references). */
 export function isServerAvailable(): boolean {
@@ -35,12 +43,46 @@ export function featureNote(f: string): string {
   return "needs the local studio server (scripts/studio.sh)";
 }
 
+/** The signed-in user on the hosted build; null when signed out or not hosted. */
+export function currentUser(): User | null {
+  return me.user;
+}
+
+/** Features still in progress, switched on per account (user_flags). */
+export const FLAGS = { enclosure: "enclosure", design: "design" } as const;
+
+/**
+ * A feature flag. On the hosted build it comes from the signed-in account
+ * (/api/me); the local studio and a plain preview have every flag on.
+ */
+export function hasFlag(f: string): boolean {
+  return !isHosted() || me.flags.includes(f);
+}
+
+/** Hosted saved designs need a signed-in user; the local studio has no accounts. */
+export function needsSignIn(): boolean {
+  return isHosted() && hasFeature("accounts") && !me.user;
+}
+
+async function getJson<T>(path: string): Promise<T | null> {
+  const r = await fetch(path, { headers: { Accept: "application/json" } });
+  return r.ok && (r.headers.get("content-type") ?? "").includes("json") ? r.json() : null;
+}
+
 export async function probeServer(): Promise<boolean> {
   try {
-    const r = await fetch("/api/health", { headers: { Accept: "application/json" } });
-    health = r.ok && (r.headers.get("content-type") ?? "").includes("json") ? await r.json() : null;
+    health = await getJson<Health>("/api/health");
   } catch {
     health = null;
+  }
+  me = { user: null, flags: [] };
+  if (health?.hosted && hasFeature("accounts")) {
+    try {
+      const m = await getJson<{ user: User | null; flags: string[] }>("/api/me");
+      if (m) me = { user: m.user ?? null, flags: m.flags ?? [] };
+    } catch {
+      /* signed out */
+    }
   }
   return !!health?.ok;
 }

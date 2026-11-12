@@ -1,6 +1,7 @@
 //! Built-in starting designs: proven acoustic shapes plus sculptural ones.
 
 use super::design::*;
+use super::lens::{Lens, LensKind};
 
 /// All presets, in UI order.
 pub fn all() -> Vec<WaveguideDesign> {
@@ -31,6 +32,9 @@ pub fn all() -> Vec<WaveguideDesign> {
         cross_ribs_c4(),
         cross_ribs_mini(),
         de250_validation(),
+        jbl_hl91_slant(),
+        jbl_hl89_serpentine(),
+        lens_demo(),
     ]
 }
 
@@ -84,6 +88,7 @@ pub fn tritonia_like() -> WaveguideDesign {
         faceplate: Faceplate::default(),
         mount: Mount::default(),
         print: Print::default(),
+        lens: Default::default(),
     })
 }
 
@@ -303,6 +308,7 @@ pub fn es800_approx() -> WaveguideDesign {
             bed: [320.0, 320.0, 320.0],
             ..Print::default()
         },
+        lens: Default::default(),
     }
 }
 
@@ -570,6 +576,89 @@ pub fn shell() -> WaveguideDesign {
     d
 }
 
+/// Narrow horn feeding a lens: the lens, not the horn, sets the horizontal
+/// spread. Baffle sized to the lens with `side` / `top_bottom` margins.
+fn lens_horn(name: &str, throat: f64, rim: (f64, f64), depth: f64, lens: Lens, side: f64, top_bottom: f64) -> WaveguideDesign {
+    let mut d = WaveguideDesign {
+        name: name.into(),
+        throat: Throat { diameter: throat, angle_deg: 0.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: rim.0, height: rim.1, corner_radius: (0.12 * rim.0.min(rim.1)).round(), exponent: 4.0, offset_y: 0.0 },
+        depth,
+        // Coverage solved to the rim: a long, narrow horn like the
+        // exponential horns these lenses sat on.
+        profile: Profile { coverage_mode: CoverageMode::Auto, guide_fraction: 0.8, os_k: 1.0, term_s: 0.2, term_s_hv: 0.0, term_n: 4.0, ..Profile::default() },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 1.0 },
+        lens,
+        ..base()
+    };
+    d.mount.baffle_width = (d.lens.width + 2.0 * side).round();
+    d.mount.baffle_height = (d.lens.height + 2.0 * top_bottom).round();
+    d.mount.box_depth = (d.depth + 2.0 * d.mount.edge_radius + 120.0).round();
+    d
+}
+
+/// JBL HL91-style: a 1" horn behind a slant-plate lens of ten plates at
+/// 45°, 250 × 150 × ~60 mm, for 90° horizontal.
+pub fn jbl_hl91_slant() -> WaveguideDesign {
+    let lens = Lens {
+        enabled: true,
+        kind: LensKind::SlantPlate,
+        width: 250.0,
+        height: 150.0,
+        plate_count: 10,
+        thickness: 2.0,
+        center_depth: 6.0,
+        spread_deg: 90.0,
+        wavefront_radius: 260.0,
+        slant_deg: 45.0,
+        standoff: 3.0,
+        ..Lens::default()
+    };
+    lens_horn("JBL HL91-style · slant-plate lens", 25.4, (150.0, 150.0), 216.0, lens, 45.0, 135.0)
+}
+
+/// JBL HL89-style "Gold Wing": a 2" horn behind serpentine plates bent
+/// into a 45° waveform, 505 × 178 × ~118 mm, for 100° horizontal.
+pub fn jbl_hl89_serpentine() -> WaveguideDesign {
+    let lens = Lens {
+        enabled: true,
+        kind: LensKind::Serpentine,
+        width: 505.0,
+        height: 178.0,
+        plate_count: 10,
+        thickness: 2.0,
+        center_depth: 4.0,
+        spread_deg: 100.0,
+        wavefront_radius: 375.0,
+        zigzag_deg: 45.0,
+        zigzag_period: 40.0,
+        corner_radius: 3.0,
+        standoff: 3.0,
+        ..Lens::default()
+    };
+    lens_horn("JBL HL89-style · serpentine lens", 50.8, (178.0, 178.0), 305.0, lens, 45.0, 120.0)
+}
+
+/// Small slant-plate lens on a short horn: quick to solve.
+pub fn lens_demo() -> WaveguideDesign {
+    let lens = Lens {
+        enabled: true,
+        kind: LensKind::SlantPlate,
+        width: 180.0,
+        height: 96.0,
+        plate_count: 6,
+        thickness: 2.0,
+        center_depth: 5.0,
+        spread_deg: 100.0,
+        wavefront_radius: 150.0,
+        slant_deg: 45.0,
+        standoff: 3.0,
+        ..Lens::default()
+    };
+    lens_horn("Lens demo · compact slant", 25.4, (140.0, 90.0), 90.0, lens, 30.0, 70.0)
+}
+
 fn base() -> WaveguideDesign {
     let mut d = tritonia_like();
     d.creases.clear();
@@ -587,6 +676,16 @@ mod tests {
             let json = serde_json::to_string(&d).unwrap();
             let back: WaveguideDesign = serde_json::from_str(&json).unwrap();
             assert_eq!(back, d);
+        }
+    }
+
+    #[test]
+    fn lens_presets_match_the_published_depths() {
+        use crate::waveguide::lens::LensGeom;
+        for (d, depth) in [(jbl_hl91_slant(), 60.0), (jbl_hl89_serpentine(), 118.0)] {
+            let g = LensGeom::new(&d);
+            assert!((g.edge_depth - depth).abs() < 5.0, "{}: {:.1} mm deep at the ends", d.name, g.edge_depth);
+            assert!(g.gap_cutoff_hz > 14_000.0, "{}", d.name);
         }
     }
 

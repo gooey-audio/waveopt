@@ -67,6 +67,15 @@ def lem_solve(design: dict, load: dict | None = None) -> dict:
     return _run(["solve", "-", "--radiation-load", "-"], {"design": design, "load": load}, family="box")  # type: ignore[return-value]
 
 
+def enclosure_sync(design: dict) -> dict:
+    """Derived values brought in line with the cabinet (`horn-cli box sync`):
+    net volume, port length from a target Fb, drivers and ports kept on
+    their panels, slot 0 mirrored into the legacy `driver` and
+    `cabinet.driver_x/y`. Keys outside the enclosure schema (e.g.
+    `structure`) are kept, as the studio's `enclosure_sync_json` does."""
+    return {**design, **_run(["sync", "-"], design, family="box")}  # type: ignore[dict-item]
+
+
 def enclosure_check(design: dict) -> list[str]:
     return _run(["check", "-"], design, family="box")  # type: ignore[return-value]
 

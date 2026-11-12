@@ -6,18 +6,155 @@
 
 use serde::{Deserialize, Serialize};
 
-/// Complete description of a driver in a box.
+/// Most drivers one design may hold.
+pub const MAX_DRIVERS: usize = 4;
+
+/// Complete description of one or more drivers in a box.
+///
+/// `drivers` is the source of truth. The legacy `driver`,
+/// `cabinet.driver_x` and `cabinet.driver_y` fields mirror slot 0 so that
+/// single-driver readers and old clients keep working: deserialising
+/// re-mirrors them from slot 0 (or, for a design saved before driver
+/// slots, builds slot 0 from them), [`EnclosureDesign::sync`] re-mirrors
+/// after clamping, and serialisation writes both.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(from = "RawEnclosureDesign")]
 pub struct EnclosureDesign {
     /// Always "enclosure"; distinguishes the family in saved designs.
     pub kind: String,
     pub name: String,
+    /// Mirror of `drivers[0].driver` (read-only for new code).
     pub driver: Driver,
+    /// Driver slots, 1..=[`MAX_DRIVERS`]. The lumped model (`horn-lem`)
+    /// solves every slot; the vibration analysis takes one.
+    pub drivers: Vec<DriverSlot>,
+    /// How the slots are wired to the amplifier.
+    pub wiring: Wiring,
     #[serde(rename = "box")]
     pub box_: BoxSpec,
     pub cabinet: Cabinet,
     pub sim: SimSpec,
+    /// Look of the speaker from the `/design` page (form, materials, feet,
+    /// waveguide …). Opaque here: kept through load, `sync` and save so a
+    /// styled design survives a trip through the studio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<serde_json::Value>,
+}
+
+/// Wire form of [`EnclosureDesign`]: `drivers` may be missing (a design
+/// saved before driver slots), in which case slot 0 is built from the
+/// legacy `driver` and `cabinet.driver_x/y`.
+#[derive(Deserialize)]
+#[serde(default)]
+struct RawEnclosureDesign {
+    kind: String,
+    name: String,
+    driver: Driver,
+    drivers: Option<Vec<DriverSlot>>,
+    wiring: Wiring,
+    #[serde(rename = "box")]
+    box_: BoxSpec,
+    cabinet: Cabinet,
+    sim: SimSpec,
+    style: Option<serde_json::Value>,
+}
+
+impl Default for RawEnclosureDesign {
+    fn default() -> Self {
+        let d = EnclosureDesign::default();
+        Self { kind: d.kind, name: d.name, driver: d.driver, drivers: None, wiring: d.wiring, box_: d.box_, cabinet: d.cabinet, sim: d.sim, style: d.style }
+    }
+}
+
+impl From<RawEnclosureDesign> for EnclosureDesign {
+    fn from(r: RawEnclosureDesign) -> Self {
+        let drivers = match r.drivers {
+            Some(v) if !v.is_empty() => v,
+            _ => vec![DriverSlot { driver: r.driver.clone(), x: r.cabinet.driver_x, y: r.cabinet.driver_y, ..DriverSlot::default() }],
+        };
+        let mut d = EnclosureDesign { kind: r.kind, name: r.name, driver: r.driver, drivers, wiring: r.wiring, box_: r.box_, cabinet: r.cabinet, sim: r.sim, style: r.style };
+        d.mirror_slot0();
+        d
+    }
+}
+
+/// Electrical polarity of a driver slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Polarity {
+    #[default]
+    Normal,
+    Inverted,
+}
+
+/// Passive filter in series with one driver slot (parallel wiring only).
+///
+/// JSON is internally tagged by `kind`. It is read through the flat
+/// [`FilterRepr`] rather than serde's tagged-enum buffering, which costs
+/// about 15 kB of wasm for the same format.
+#[derive(Debug, Clone, Copy, PartialEq, Default, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", try_from = "FilterRepr")]
+pub enum DriverFilter {
+    #[default]
+    None,
+    /// Butterworth low-pass voltage transfer, cut-off `fc` (Hz), order 1..=4.
+    Lowpass { fc: f64, order: u32 },
+    /// Series inductor (mH) with its DC resistance (Ω).
+    SeriesInductor { l_mh: f64, r_ohm: f64 },
+}
+
+/// Wire form of [`DriverFilter`]: the tag plus every variant's fields.
+#[derive(Deserialize)]
+struct FilterRepr {
+    kind: String,
+    fc: Option<f64>,
+    order: Option<u32>,
+    l_mh: Option<f64>,
+    r_ohm: Option<f64>,
+}
+
+impl TryFrom<FilterRepr> for DriverFilter {
+    type Error = String;
+
+    fn try_from(r: FilterRepr) -> Result<Self, String> {
+        let need = |v: Option<f64>, what: &str| v.ok_or_else(|| format!("{} filter needs `{what}`", r.kind));
+        match r.kind.as_str() {
+            "none" => Ok(DriverFilter::None),
+            "lowpass" => Ok(DriverFilter::Lowpass { fc: need(r.fc, "fc")?, order: r.order.ok_or("lowpass filter needs `order`")? }),
+            "series_inductor" => Ok(DriverFilter::SeriesInductor { l_mh: need(r.l_mh, "l_mh")?, r_ohm: r.r_ohm.unwrap_or(0.0) }),
+            k => Err(format!("unknown filter kind `{k}`; expected none, lowpass or series_inductor")),
+        }
+    }
+}
+
+/// How the driver slots are connected to the amplifier.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Wiring {
+    #[default]
+    Parallel,
+    Series,
+}
+
+/// One driver on the baffle: its parameters, centre (mm from the baffle
+/// centre), polarity, filter and the volume it displaces in the box.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DriverSlot {
+    pub driver: Driver,
+    pub x: f64,
+    pub y: f64,
+    pub polarity: Polarity,
+    pub filter: DriverFilter,
+    /// Volume the driver displaces inside the box (L); informational for
+    /// now (`box.displacement` is what the net volume uses).
+    pub displacement_l: Option<f64>,
+}
+
+impl Default for DriverSlot {
+    fn default() -> Self {
+        Self { driver: Driver::default(), x: 0.0, y: 0.0, polarity: Polarity::Normal, filter: DriverFilter::None, displacement_l: None }
+    }
 }
 
 /// Semi-inductance (Leach): Z = K (jω)^n, with K in Ω·s^n.
@@ -368,38 +505,122 @@ impl Driver {
     }
 }
 
+/// Push a problem when `v` is not a positive finite number.
+fn pos(name: &str, v: f64, errs: &mut Vec<String>) {
+    if !(v.is_finite() && v > 0.0) {
+        errs.push(format!("{name} must be positive"));
+    }
+}
+
+/// Range checks of one driver; messages start with `prefix`
+/// (`driver` for a single-driver design, `drivers.<i>.driver` otherwise).
+pub fn validate_driver(prefix: &str, d: &Driver, errs: &mut Vec<String>) {
+    // Format the field name only for a problem: validate runs on every edit.
+    let pos = |n: &str, v: f64, errs: &mut Vec<String>| {
+        if !(v.is_finite() && v > 0.0) {
+            errs.push(format!("{prefix}.{n} must be positive"));
+        }
+    };
+    pos("re", d.re, errs);
+    pos("sd", d.sd, errs);
+    if !(d.le.is_finite() && d.le >= 0.0) {
+        errs.push(format!("{prefix}.le must be >= 0"));
+    }
+    if !d.has_set_a() && !d.has_set_b() {
+        errs.push(format!("{prefix} needs Fs, Qms, Qes, Vas or Bl, Mms (or Mmd), Cms, Rms"));
+    }
+    for (n, v) in [("fs", d.fs), ("qms", d.qms), ("qes", d.qes), ("vas", d.vas), ("bl", d.bl), ("mms", d.mms), ("mmd", d.mmd), ("cms", d.cms)] {
+        if let Some(v) = v {
+            pos(n, v, errs);
+        }
+    }
+    if let Some(r) = d.rms {
+        if !(r.is_finite() && r >= 0.0) {
+            errs.push(format!("{prefix}.rms must be >= 0"));
+        }
+    }
+    if let Some(s) = d.semi_inductance {
+        if !(0.0..=1.0).contains(&s.n) || s.k < 0.0 {
+            errs.push(format!("{prefix}.semi_inductance needs k >= 0 and 0 <= n <= 1"));
+        }
+    }
+}
+
+/// Range checks of the filter of slot `i`.
+fn validate_filter(i: usize, f: &DriverFilter, errs: &mut Vec<String>) {
+    let prefix = format_args!("drivers.{i}.filter");
+    match *f {
+        DriverFilter::None => {}
+        DriverFilter::Lowpass { fc, order } => {
+            if !(fc.is_finite() && (20.0..=5000.0).contains(&fc)) {
+                errs.push(format!("{prefix}.fc must be within 20..5000 Hz"));
+            }
+            if !(1..=4).contains(&order) {
+                errs.push(format!("{prefix}.order must be within 1..4"));
+            }
+        }
+        DriverFilter::SeriesInductor { l_mh, r_ohm } => {
+            if !(l_mh.is_finite() && (0.05..=50.0).contains(&l_mh)) {
+                errs.push(format!("{prefix}.l_mh must be within 0.05..50 mH"));
+            }
+            if !(r_ohm.is_finite() && r_ohm >= 0.0) {
+                errs.push(format!("{prefix}.r_ohm must be >= 0"));
+            }
+        }
+    }
+}
+
 impl EnclosureDesign {
+    /// Copy slot 0 into the legacy mirror (`driver`, `cabinet.driver_x/y`).
+    pub fn mirror_slot0(&mut self) {
+        if let Some(s) = self.drivers.first() {
+            self.driver = s.driver.clone();
+            self.cabinet.driver_x = s.x;
+            self.cabinet.driver_y = s.y;
+        }
+    }
+
+    /// Slot 0, which the single-driver solvers use.
+    pub fn slot0(&self) -> Result<&DriverSlot, String> {
+        self.drivers.first().ok_or_else(|| "the design has no driver".to_string())
+    }
+
+    /// Error unless the design has exactly one driver slot (solvers that
+    /// do not handle N drivers yet).
+    pub fn single_driver(&self, what: &str) -> Result<&DriverSlot, String> {
+        if self.drivers.len() > 1 {
+            return Err(format!("{what} supports one driver; this design has {}", self.drivers.len()));
+        }
+        self.slot0()
+    }
+
     /// Validate parameter ranges; returns human-readable problems.
     pub fn validate(&self) -> Result<(), Vec<String>> {
         let mut errs = Vec::new();
-        let d = &self.driver;
-        let pos = |name: &str, v: f64, errs: &mut Vec<String>| {
-            if !(v.is_finite() && v > 0.0) {
-                errs.push(format!("{name} must be positive"));
+        let n = self.drivers.len();
+        if !(1..=MAX_DRIVERS).contains(&n) {
+            errs.push(format!("a design needs 1 to {MAX_DRIVERS} drivers (has {n})"));
+        }
+        for (i, s) in self.drivers.iter().enumerate() {
+            if n == 1 {
+                validate_driver("driver", &s.driver, &mut errs);
+            } else {
+                validate_driver(&format!("drivers.{i}.driver"), &s.driver, &mut errs);
             }
-        };
-        pos("driver.re", d.re, &mut errs);
-        pos("driver.sd", d.sd, &mut errs);
-        if !(d.le.is_finite() && d.le >= 0.0) {
-            errs.push("driver.le must be >= 0".into());
-        }
-        if !d.has_set_a() && !d.has_set_b() {
-            errs.push("driver needs Fs, Qms, Qes, Vas or Bl, Mms (or Mmd), Cms, Rms".into());
-        }
-        for (n, v) in [("driver.fs", d.fs), ("driver.qms", d.qms), ("driver.qes", d.qes), ("driver.vas", d.vas), ("driver.bl", d.bl), ("driver.mms", d.mms), ("driver.mmd", d.mmd), ("driver.cms", d.cms)] {
-            if let Some(v) = v {
-                pos(n, v, &mut errs);
+            for (k, v) in [("x", s.x), ("y", s.y)] {
+                if !v.is_finite() {
+                    errs.push(format!("drivers.{i}.{k} must be finite"));
+                }
             }
-        }
-        if let Some(r) = d.rms {
-            if !(r.is_finite() && r >= 0.0) {
-                errs.push("driver.rms must be >= 0".into());
+            validate_filter(i, &s.filter, &mut errs);
+            if let Some(v) = s.displacement_l {
+                if !(v.is_finite() && v >= 0.0) {
+                    errs.push(format!("drivers.{i}.displacement_l must be >= 0"));
+                }
             }
         }
-        if let Some(s) = d.semi_inductance {
-            if !(0.0..=1.0).contains(&s.n) || s.k < 0.0 {
-                errs.push("driver.semi_inductance needs k >= 0 and 0 <= n <= 1".into());
-            }
+        if self.wiring == Wiring::Series && self.drivers.iter().any(|s| s.filter != DriverFilter::None) {
+            errs.push("series wiring does not take per-driver filters; use parallel wiring or remove the filters".into());
         }
         let b = &self.box_;
         if b.box_type != BoxType::InfiniteBaffle {

@@ -119,3 +119,17 @@ fn full_run_outputs_are_consistent() {
     assert!(out["variants"]["braced"]["brace_mass_kg"].as_f64().unwrap() > 0.0);
     assert_eq!(out["variants"]["braced"]["thickness_mm"]["rear"], 12.0);
 }
+
+#[test]
+fn n_driver_designs_are_rejected_until_the_n_driver_lift() {
+    let mut d = serde_json::to_value(presets::vented_20l()).unwrap();
+    d["structure"] = json!({"divisions": 6, "modes": 12, "n_freqs": 8});
+    assert!(horn_fem::check(&d).0.is_empty(), "{:?}", horn_fem::check(&d).0);
+    let mut second = d["drivers"][0].clone();
+    second["y"] = json!(-60.0);
+    d["drivers"].as_array_mut().unwrap().push(second);
+    let (errs, _) = horn_fem::check(&d);
+    assert!(errs.iter().any(|e| e.contains("supports one driver")), "{errs:?}");
+    let e = horn_fem::run(&d, |_| Ok(())).unwrap_err();
+    assert!(e.contains("supports one driver"), "{e}");
+}

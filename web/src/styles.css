@@ -406,6 +406,10 @@ input:focus-visible {
   overflow: hidden;
 }
 
+.seg[hidden] {
+  display: none;
+}
+
 .seg button {
   border: 0;
   border-radius: 0;
@@ -1048,6 +1052,16 @@ input:focus-visible {
   border: 1px solid #b4442f;
   color: #f0a08f;
   font-size: 12px;
+}
+
+.dialog-text {
+  margin: 0 0 10px;
+  color: var(--text-secondary);
+  line-height: 1.45;
+}
+
+.dialog-text.muted {
+  color: var(--text-muted);
 }
 
 .dialog-actions {
