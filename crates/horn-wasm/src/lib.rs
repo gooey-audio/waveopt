@@ -5,7 +5,7 @@
 //! the server, so what you see is what gets simulated.
 
 use horn_geometry::enclosure::{drivers, presets as box_presets, EnclosureDesign};
-use horn_geometry::waveguide::{checks, presets, shapes, HornSurface, WaveguideDesign};
+use horn_geometry::waveguide::{checks, lens, lip::Lip, presets, shapes, HornSurface, WaveguideDesign};
 use horn_mesh::waveguide_mesh::{bem_body, print_body, MeshSizing, TaggedMesh};
 use serde_json::json;
 use wasm_bindgen::prelude::*;
@@ -34,7 +34,7 @@ impl MeshBuffers {
         self.indices.clone()
     }
     /// Per-triangle physical tag (1 horn, 2 source, 3 enclosure, 4 front,
-    /// 5 outer, 6 cone, 7 port).
+    /// 5 outer, 6 cone, 7 port, 31 lens).
     #[wasm_bindgen(getter)]
     pub fn tags(&self) -> Vec<u8> {
         self.tags.clone()
@@ -62,37 +62,56 @@ pub fn presets_json() -> String {
 }
 
 /// Printable part for the 3D view. `detail` scales element size (1 = fine, 2 = drag preview).
+/// `tier` = "print" gives the fine print/mould-master mesh (ignores `detail`).
 #[wasm_bindgen]
-pub fn print_mesh(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue> {
+pub fn print_mesh(design_json: &str, detail: f64, tier: Option<String>) -> Result<MeshBuffers, JsValue> {
     let d = parse(design_json)?;
     if let Err(e) = d.validate() {
         return Err(JsValue::from_str(&e.join("; ")));
     }
-    let p = print_body(&d, &MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)));
-    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts })))
+    let sizing = match tier.as_deref() {
+        None | Some("preview") => MeshSizing::preview().scaled(detail.clamp(0.5, 6.0)),
+        Some("print") => MeshSizing::print(),
+        Some(t) => return Err(JsValue::from_str(&format!("unknown tier {t}"))),
+    };
+    let p = print_body(&d, &sizing);
+    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets, "lens": p.lens })))
 }
 
-/// The BEM body that the solver sees (reduced by symmetry).
+/// The BEM body that the solver sees (reduced by symmetry), with the
+/// `bem_problem` fields (depth, throat/source radii, sizing) except the mesh.
 #[wasm_bindgen]
-pub fn bem_mesh(design_json: &str, tier: &str) -> Result<MeshBuffers, JsValue> {
+pub fn bem_mesh(design_json: &str, tier: &str, scale: f64) -> Result<MeshBuffers, JsValue> {
     let d = parse(design_json)?;
     if let Err(e) = d.validate() {
         return Err(JsValue::from_str(&e.join("; ")));
     }
-    let sizing = MeshSizing::by_name(tier).unwrap_or_else(MeshSizing::quick);
+    let sizing = MeshSizing::by_name(tier).unwrap_or_else(MeshSizing::quick).refined(scale).map_err(|e| JsValue::from_str(&e))?;
     let m = bem_body(&d, &sizing);
-    Ok(buffers(&m, json!({ "summary": horn_mesh::waveguide_mesh::bem_summary(&m) })))
+    Ok(buffers(
+        &m,
+        json!({
+            "summary": horn_mesh::waveguide_mesh::bem_summary(&m),
+            "depth": d.depth,
+            "throat_radius": d.throat_radius(),
+            "source_radius": d.source_radius(),
+            "sizing": sizing,
+        }),
+    ))
 }
 
 /// The BEM body with depth, throat/source radii and sizing (JSON, mm, f64
 /// vertices): the same payload as `horn-cli wg bem`, for the browser solver.
 #[wasm_bindgen]
-pub fn bem_problem(design_json: &str, tier: &str) -> Result<String, JsValue> {
+pub fn bem_problem(design_json: &str, tier: &str, scale: f64) -> Result<String, JsValue> {
     let d = parse(design_json)?;
     if let Err(e) = d.validate() {
         return Err(JsValue::from_str(&format!("invalid design: {}", e.join("; "))));
     }
-    let sizing = MeshSizing::by_name(tier).ok_or_else(|| JsValue::from_str(&format!("unknown tier {tier}")))?;
+    let sizing = MeshSizing::by_name(tier)
+        .ok_or_else(|| JsValue::from_str(&format!("unknown tier {tier}")))?
+        .refined(scale)
+        .map_err(|e| JsValue::from_str(&e))?;
     let m = bem_body(&d, &sizing);
     Ok(horn_mesh::waveguide_mesh::bem_payload(&d, &sizing, &m).to_string())
 }
@@ -124,7 +143,7 @@ pub fn validate_json(design_json: &str) -> String {
 }
 
 /// 2D curves for the profile editor: horizontal/vertical/diagonal
-/// meridians (z, r), the rim and faceplate outlines, and cross-sections.
+/// meridians (z, r) above and below the axis, the rim and faceplate outlines, and cross-sections.
 #[wasm_bindgen]
 pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
     let d = parse(design_json)?;
@@ -158,18 +177,56 @@ pub fn profile_json(design_json: &str, n: usize) -> Result<String, JsValue> {
         })
         .collect();
     let sections: Vec<Vec<[f64; 2]>> = [0.25, 0.5, 0.75, 0.9].iter().map(|&f| section(f)).collect();
+    // A rolled lip replaces the plate: its outer edge, and side sections
+    // (z, r) of the arc for the meridian views.
+    let lip = Lip::new(&d);
+    let plate: Vec<[f64; 2]> = match &lip {
+        Some(lip) => (0..=180)
+            .map(|i| {
+                let t = i as f64 * 2.0 * pi / 180.0;
+                let r = lip.outer_radius(t);
+                [r * t.cos(), r * t.sin()]
+            })
+            .collect(),
+        None => outline(&shapes::plate_outline(&d)),
+    };
+    let lip_section = |theta: f64| -> Vec<[f64; 2]> { lip.as_ref().map_or_else(Vec::new, |lip| lip.section(theta, 24)) };
     Ok(json!({
         "h": meridian(0.0),
         "v": meridian(0.5 * pi),
         "d": meridian(0.25 * pi),
         "rim": outline(&shapes::rim_outline(&d)),
-        "plate": outline(&shapes::plate_outline(&d)),
+        "plate": plate,
+        "lip_h": lip_section(0.0),
+        "lip_v": lip_section(0.5 * pi),
+        // Lower meridians: differ from the upper ones on a defined-coverage
+        // (skewed, tapered or offset-mouth) horn.
+        "v_down": meridian(-0.5 * pi),
+        "d_down": meridian(-0.25 * pi),
+        "lip_v_down": lip_section(-0.5 * pi),
+        "rim_offset_y": d.rim.offset_y,
         "sections": sections,
         "coverage": alpha,
         "depth": d.depth,
         "throat_radius": d.throat_radius(),
+        "lens": lens::profile(&d, n),
     })
     .to_string())
+}
+
+/// An enabled lens sized to cover this design's mouth (JSON `Lens`).
+#[wasm_bindgen]
+pub fn lens_defaults_json(design_json: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    serde_json::to_string(&lens::Lens::sized_for(&d)).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Derived lens geometry (index, focus, depths, gaps, plan and plate
+/// sections), or `null` without a valid enabled lens.
+#[wasm_bindgen]
+pub fn lens_json(design_json: &str) -> Result<String, JsValue> {
+    let d = parse(design_json)?;
+    serde_json::to_string(&lens::profile(&d, 96)).map_err(|e| JsValue::from_str(&e.to_string()))
 }
 
 // ----------------------------------------------------------- enclosures

@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, blob, designs, export, geometry, references, uploads
+from . import __version__, blob, designs, enclosure_score, export, geometry, imports, references, uploads
 from .config import WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -22,7 +22,7 @@ from .solvers import LocalBeat
 log = logging.getLogger(__name__)
 
 # What /api/health advertises; the hosted build lists only what it supports.
-FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "cabinet-bem"]
+FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics"]
 
 
 def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
@@ -99,9 +99,16 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         design = payload.get("design", payload)
         if not geometry.is_enclosure(design):
             raise HTTPException(400, "not an enclosure design (kind must be \"enclosure\")")
+        scorer = payload.get("scorer", "flat")
         try:
-            return geometry.lem_solve(design, payload.get("load"))
-        except geometry.GeometryError as exc:
+            if scorer not in enclosure_score.SCORERS:
+                raise ValueError(f"scorer must be one of {', '.join(enclosure_score.SCORERS)}")
+            target = enclosure_score.Target.from_dict(payload.get("target"))
+            r = geometry.lem_solve(design, payload.get("load"))
+            # Lumped (or lumped × BEM load) scores; no orbits here.
+            r["scoring"] = enclosure_score.score_lem(r, design=design, scorer=scorer, target=target)
+            return r
+        except (geometry.GeometryError, ValueError) as exc:
             raise HTTPException(422, str(exc))
 
     @app.get("/api/tiers")
@@ -110,6 +117,12 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             k: {"label": v["label"], "kind": v.get("kind", "waveguide"), "n_freqs": len(v["freqs"]), "f_min": v["freqs"][0], "f_max": v["freqs"][-1]}
             for k, v in TIERS.items()
         }
+
+    @app.get("/api/materials")
+    def materials():
+        from . import vibroacoustics
+
+        return vibroacoustics.materials()
 
     @app.post("/api/box/vibration")
     def box_vibration(payload: dict = Body(...)):
@@ -135,7 +148,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         design = payload["design"]
         tier = payload.get("tier", "lf-quick" if geometry.is_enclosure(design) else "quick")
         try:
-            return geometry.bem_mesh(design, tier)
+            return geometry.bem_mesh(design, tier, scale=payload.get("mesh_scale", 1.0))
         except (geometry.GeometryError, ValueError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
         except FileNotFoundError as exc:
@@ -179,6 +192,54 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             raise HTTPException(404, "unknown upload")
         return {"ok": True}
 
+    # ------------------------------------------------------------- imports
+    @app.post("/api/imports")
+    async def import_mesh(
+        file: UploadFile = File(...),
+        name: str = Form(""),
+        units: str = Form("auto"),
+        mouth: str = Form("+z"),
+        rotate: bool = Form(False),
+        mount: str = Form("baffle"),
+        baffle_width: float | None = Form(None),
+        baffle_height: float | None = Form(None),
+        box_depth: float | None = Form(None),
+        throat_z: float | None = Form(None),
+        throat_d: float | None = Form(None),
+        plug_r: float | None = Form(None),
+        plug_len: float | None = Form(None),
+    ):
+        data = await file.read(imports.MAX_BYTES + 1)
+        box = (baffle_width, baffle_height, box_depth) if None not in (baffle_width, baffle_height, box_depth) else None
+        try:
+            return await asyncio.to_thread(
+                imports.save,
+                data,
+                file.filename or "model.stl",
+                name=name.strip(),
+                units=units,
+                mouth=mouth,
+                rotate=rotate,
+                mount=mount,
+                baffle=box,
+                throat_z=throat_z,
+                throat_d=throat_d,
+                plug_r=plug_r,
+                plug_len=plug_len,
+            )
+        except imports.MeshImportError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.get("/api/imports")
+    def list_imports():
+        return list(imports.entries().values())
+
+    @app.delete("/api/imports/{ref_id}")
+    def delete_import(ref_id: str):
+        if not imports.delete(ref_id):
+            raise HTTPException(404, "unknown import")
+        return {"ok": True}
+
     # ---------------------------------------------------------- references
     @app.get("/api/references")
     def list_refs():
@@ -197,29 +258,34 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     @app.post("/api/export/stl")
     def export_stl(
         design: dict = Body(...),
-        split: str = Query("1", description="1 = whole body; 2 = halves, 4 = quarters, mould = TPU casting mould (zip)"),
+        split: str = Query("1", description="1 = whole body; 2 = halves, 4 = quarters, mould / mould4 = TPU casting mould in halves / quadrants (zip)"),
+        tier: str = Query("preview", description="preview = the 3D-view mesh; print = fine facets (~0.01 mm) for printing and mould masters"),
     ):
         _no_enclosure(design, "STL export")
-        if split not in ("1", "2", "4", "mould"):
-            raise HTTPException(422, "split must be 1, 2, 4 or mould")
+        if split not in ("1", "2", "4", "mould", "mould4"):
+            raise HTTPException(422, "split must be 1, 2, 4, mould or mould4")
+        if tier not in ("preview", "print"):
+            raise HTTPException(422, "tier must be preview or print")
         name = re.sub(r"[^A-Za-z0-9_-]+", "-", design.get("name", "waveguide")).strip("-") or "waveguide"
         try:
             if split == "1":
-                data, report = export.export_stl(design, "preview")
-            elif split == "mould":
+                data, report = export.export_stl(design, tier, stem=name)
+            elif split in ("mould", "mould4"):
                 from . import mould
 
-                data, report = mould.export_mould(design, "preview", stem=name)
+                data, report = mould.export_mould(design, tier, stem=name, split=4 if split == "mould4" else 2)
             else:
                 from . import split as splitter
 
-                data, report = splitter.export_parts(design, int(split), "preview", stem=name)
+                data, report = splitter.export_parts(design, int(split), tier, stem=name)
         except (geometry.GeometryError, RuntimeError) as exc:
             raise HTTPException(422, str(exc))
-        if split == "1":
+        if split == "1" and "extras" in report:
+            media, filename = "application/zip", f"{name}-kit.zip"
+        elif split == "1":
             media, filename = "model/stl", f"{name}.stl"
         else:
-            kit = {"2": "halves", "4": "quarters", "mould": "tpu-mould"}[split]
+            kit = {"2": "halves", "4": "quarters", "mould": "tpu-mould", "mould4": "tpu-mould-quadrants"}[split]
             media, filename = "application/zip", f"{name}-{kit}.zip"
         return Response(
             data,
@@ -270,7 +336,15 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     @app.post("/api/jobs")
     def submit(payload: dict = Body(...)):
         try:
-            job = manager.submit(payload["design"], payload.get("tier", "quick"), payload.get("backend", "beat-cpu"), payload.get("supersede", True))
+            job = manager.submit(
+                payload["design"],
+                payload.get("tier", "quick"),
+                payload.get("backend", "beat-cpu"),
+                payload.get("supersede", True),
+                payload.get("mesh_scale", 1.0),
+                scorer=payload.get("scorer", "flat"),
+                target=payload.get("target"),
+            )
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc))
         return job.summary()

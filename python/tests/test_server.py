@@ -82,7 +82,7 @@ def test_mesh_resolution_calculations():
 
 def test_resolution_survives_disk_cache_and_report(tmp_path, monkeypatch):
     # The pipeline test needs no external mesher or solver binary.
-    monkeypatch.setattr(geometry, "bem_mesh", lambda *args: {
+    monkeypatch.setattr(geometry, "bem_mesh", lambda *args, **kw: {
         "summary": {"triangles": 3, "symmetry": "xy", "max_edge_mm_by_tag": {"1": 10.0, "2": 2.0, "3": 50.0}},
         "mesh": {"symmetry": "xy"}, "sizing": {}, "throat_radius": 12.7,
     })
@@ -98,7 +98,7 @@ def test_resolution_survives_disk_cache_and_report(tmp_path, monkeypatch):
     assert resolution["warning"] in job.analysis["notes_bad"]
     assert sorted(r["freq"] for r in job.results) == TIERS["quick"]["freqs"]
     # A new manager must replay the warning from disk, without meshing again.
-    monkeypatch.setattr(geometry, "bem_mesh", lambda *args: pytest.fail("cached job remeshed"))
+    monkeypatch.setattr(geometry, "bem_mesh", lambda *args, **kw: pytest.fail("cached job remeshed"))
     again = JobManager({"fake": fb}, cache_dir=tmp_path).submit({}, "quick", "fake")
     assert again.cached and fb.calls == 1
     assert again.analysis["mesh_resolution"] == resolution
@@ -122,6 +122,38 @@ def test_job_runs_and_caches(tmp_path):
     wait(again)
     assert again.cached and fb.calls == 1
     assert again.analysis["score"] == job.analysis["score"]
+
+
+def test_mesh_scale_refines_and_keys_cache(tmp_path):
+    fb = FakeBackend()
+    mgr = JobManager({"fake": fb}, cache_dir=tmp_path)
+    base = mgr.submit(preset(), "quick", "fake")
+    wait(base)
+    fine = mgr.submit(preset(), "quick", "fake", mesh_scale=0.7)
+    wait(fine)
+    assert fine.state == "done" and not fine.cached and fb.calls == 2
+    assert fine.key != base.key and fine.summary()["mesh_scale"] == 0.7
+    mesh = {e["type"]: e for e in base.events}["mesh"], {e["type"]: e for e in fine.events}["mesh"]
+    assert mesh[1]["sizing"]["mouth"] == pytest.approx(0.7 * mesh[0]["sizing"]["mouth"])
+    assert mesh[1]["summary"]["triangles"] > 1.5 * mesh[0]["summary"]["triangles"]
+    for bad in (0.05, 1.5):
+        with pytest.raises(ValueError):
+            mgr.submit(preset(), "quick", "fake", mesh_scale=bad)
+    with pytest.raises(ValueError, match="parametric waveguides"):
+        geometry.check_mesh_scale({"reference": "x"}, 0.8)
+
+
+def test_mesh_scale_rejects_matrices_over_the_memory_limit(tmp_path, monkeypatch):
+    fb = FakeBackend()
+    mgr = JobManager({"fake": fb}, cache_dir=tmp_path)
+    monkeypatch.setenv("WAVEOPT_MAX_MATRIX_GB", "1e-6")  # 1 kB: any real mesh is over
+    job = mgr.submit(preset(), "quick", "fake", mesh_scale=0.5)
+    wait(job)
+    assert job.state == "error" and fb.calls == 0
+    assert "triangles needs a" in job.error and "WAVEOPT_MAX_MATRIX_GB" in job.error
+    monkeypatch.delenv("WAVEOPT_MAX_MATRIX_GB")
+    assert geometry.max_matrix_bytes() > 1e9
+    assert geometry.matrix_too_large(1000) is None
 
 
 def test_server_endpoints(tmp_path, monkeypatch):
@@ -155,6 +187,30 @@ def test_server_endpoints(tmp_path, monkeypatch):
         with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
             assert sorted(zf.namelist()) == sorted([f"{stem}-mould-{p}.stl" for p in ("core", "half-R", "half-L")] + [f"{stem}-mould-README.txt"])
         assert set(json.loads(r.headers["x-print-report"])["parts"]) == {"core", "half-R", "half-L"}
+        quads = [f"core-{i}" for i in range(1, 5)] + [f"quad-{i}" for i in range(1, 5)]
+        r = c.post("/api/export/stl?split=mould4", json=d)
+        assert r.status_code == 200 and r.headers["content-disposition"] == f'attachment; filename="{stem}-tpu-mould-quadrants.zip"'
+        with zipfile.ZipFile(io.BytesIO(r.content)) as zf:
+            assert sorted(zf.namelist()) == sorted([f"{stem}-mould-{p}.stl" for p in quads] + [f"{stem}-mould-README.txt"])
+        rep = json.loads(r.headers["x-print-report"])
+        assert rep["split"] == 4 and set(rep["parts"]) == set(quads)
+        assert c.post("/api/export/stl?split=mould8", json=d).status_code == 422
+        # The fine print tier: same files, far more triangles, tier in the report.
+        preview = json.loads(c.post("/api/export/stl", json=d).headers["x-print-report"])
+        assert preview["tier"] == "preview"
+        r = c.post("/api/export/stl?tier=print", json=d)
+        assert r.status_code == 200 and r.headers["content-type"] == "model/stl"
+        rep = json.loads(r.headers["x-print-report"])
+        assert rep["tier"] == "print" and rep["triangles"] > 5 * preview["triangles"]
+        assert len(r.content) == 84 + 50 * rep["triangles"]
+        r = c.post("/api/export/stl?split=2&tier=print", json=d)
+        assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+        rep = json.loads(r.headers["x-print-report"])
+        assert rep["tier"] == "print" and all(p["triangles"] > 2 * preview["triangles"] for p in rep["parts"].values())
+        r = c.post("/api/export/stl?split=mould&tier=print", json=d)
+        assert r.status_code == 200 and r.headers["content-type"] == "application/zip"
+        assert json.loads(r.headers["x-print-report"])["tier"] == "print"
+        assert c.post("/api/export/stl?tier=bogus", json=d).status_code == 422
         job = c.post("/api/jobs", json={"design": d, "tier": "quick", "backend": "fake"}).json()
         events = []
         with c.stream("GET", f"/api/jobs/{job['id']}/events") as s:
@@ -195,7 +251,7 @@ def _local_references(tmp_path, monkeypatch):
     import manifold3d as m3d
     import trimesh
 
-    from waveopt_studio import references
+    from waveopt_studio import imports, references
 
     body = m3d.Manifold.cylinder(60.0, 60.0, 60.0, 64) - m3d.Manifold.cylinder(60.2, 12.7, 50.0, 64).translate((0.0, 0.0, -0.1))
     m = body.to_mesh()
@@ -208,6 +264,7 @@ def _local_references(tmp_path, monkeypatch):
     monkeypatch.setattr(references, "REF_DIR", ref_dir)
     monkeypatch.setattr(references, "CACHE_DIR", tmp_path / "cache")
     monkeypatch.setattr(references, "_catalog", None)  # restored on teardown
+    monkeypatch.setattr(imports, "IMPORT_DIR", tmp_path / "imports")
     return references
 
 

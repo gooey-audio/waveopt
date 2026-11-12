@@ -5,8 +5,9 @@ use std::f64::consts::PI;
 
 use serde::{Deserialize, Serialize};
 
-use super::design::{BaseKind, WaveguideDesign};
-use super::shapes::{base_floor, plate_size, rim_outline};
+use super::design::{CoverageMode, FaceplateStyle, MountMode, WaveguideDesign};
+use super::lip::Lip;
+use super::shapes::{base_floor, front_top_z, mount_axis_height, plate_size, rim_outline};
 use super::surface::HornSurface;
 use super::symmetry::{detect, Symmetry};
 
@@ -30,8 +31,15 @@ pub struct InstantReport {
     pub symmetry: Symmetry,
     /// Relative solve cost versus a quarter model (1, ~8 or ~64 for LU).
     pub solve_cost_factor: f64,
-    /// Nominal full coverage angles at the mouth (deg): horizontal, vertical, diagonal.
+    /// Nominal full coverage angles at the mouth (deg): horizontal, vertical
+    /// (up + down half-angles), diagonal.
     pub coverage_deg: [f64; 3],
+    /// Vertical half-angles from the axis (deg): up, down. Equal unless the
+    /// design is a defined-coverage (skewed or offset) horn.
+    pub coverage_v_up_down_deg: [f64; 2],
+    /// Full horizontal coverage (deg) at the bottom and top of the vertical
+    /// pattern: differs from `coverage_deg[0]` with a Keele taper.
+    pub coverage_h_bottom_top_deg: [f64; 2],
     /// Keele pattern-control frequency estimate (Hz) per plane: H, V.
     pub pattern_control_hz: [f64; 2],
     pub throat_wall_angle_deg: f64,
@@ -41,7 +49,9 @@ pub struct InstantReport {
     pub min_flare_slope: f64,
     /// Smallest cross-section radius of curvature at 80% depth (mm).
     pub min_crease_radius_mm: f64,
+    /// Front width × height: the faceplate, or the rolled lip's outer edge.
     pub plate_size_mm: [f64; 2],
+    pub front_style: FaceplateStyle,
     pub overall_depth_mm: f64,
     pub fits_bed: bool,
     pub findings: Vec<Finding>,
@@ -61,6 +71,13 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     let symmetry = detect(d);
     if d.organic.enabled {
         push(Level::Info, "organic", "Organic shaping changes the acoustic wall in preview, STL and BEM. These sculptural settings are not acoustically optimized; compare against the same design with organic shaping off.".into());
+    }
+    let (lens_warn, lens_info) = super::lens::findings(d);
+    for m in lens_warn {
+        push(Level::Warn, "lens", m);
+    }
+    for m in lens_info {
+        push(Level::Info, "lens", m);
     }
     let solve_cost_factor = match symmetry {
         Symmetry::Xy => 1.0,
@@ -82,11 +99,31 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
 
     // Nominal coverage: twice the OS-SE asymptotic half-angle, including
     // crease layers. Rule-of-thumb only; BEM gives the real beamwidth.
-    let cov = |theta: f64| 2.0 * s.alpha(theta, 1.0).to_degrees();
-    let coverage_deg = [cov(0.0), cov(0.5 * PI), cov(0.25 * PI)];
+    let half = |theta: f64| s.alpha(theta, 1.0).to_degrees();
+    let (v_up, v_down) = (half(0.5 * PI), half(-0.5 * PI));
+    let coverage_deg = [2.0 * half(0.0), v_up + v_down, 2.0 * half(0.25 * PI)];
+    let taper = if d.profile.coverage_mode == CoverageMode::Manual { d.profile.h_taper_deg } else { 0.0 };
+    let coverage_h_bottom_top_deg = [coverage_deg[0] + 0.5 * taper, coverage_deg[0] - 0.5 * taper];
     let rim = rim_outline(d);
     let w_h = 2.0 * rim.radius(0.0) / 1000.0;
-    let w_v = 2.0 * rim.radius(0.5 * PI) / 1000.0;
+    let w_v = (rim.radius(0.5 * PI) + rim.radius(-0.5 * PI)) / 1000.0;
+    if (v_down - v_up).abs() > 0.5 || taper.abs() > 0.5 || d.rim.offset_y != 0.0 {
+        let aim = 0.5 * (v_down - v_up);
+        let dir = if aim >= 0.0 { "down" } else { "up" };
+        let mut msg = format!(
+            "Defined-coverage horn: the vertical pattern runs {:.0}° up and {:.0}° down, so the beam aims about {:.0}° {dir}",
+            v_up,
+            v_down,
+            aim.abs()
+        );
+        if taper.abs() > 0.5 {
+            msg += &format!("; H coverage {:.0}° at the bottom → {:.0}° at the top", coverage_h_bottom_top_deg[0], coverage_h_bottom_top_deg[1]);
+        }
+        if d.rim.offset_y != 0.0 {
+            msg += &format!("; the mouth sits {:.0} mm {} the throat axis", d.rim.offset_y.abs(), if d.rim.offset_y > 0.0 { "above" } else { "below" });
+        }
+        push(Level::Info, "asymmetric", msg + ". Keele, AES preprint 2052 (1983).");
+    }
     let keele = |theta_deg: f64, w: f64| 25_300.0 / (theta_deg.max(1.0) * w.max(1e-6));
     let pattern_control_hz = [keele(coverage_deg[0], w_h), keele(coverage_deg[1], w_v)];
 
@@ -97,7 +134,29 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         .iter()
         .map(|&th| s.wall_angle(d.depth * 0.9995, th).to_degrees())
         .fold(f64::INFINITY, f64::min);
-    if min_mouth_wall_angle_deg < 60.0 {
+    let lip = Lip::new(d);
+    if let Some(lip) = &lip {
+        // The lip carries the wall on smoothly, so a steep mouth only makes
+        // it stand proud of the rim plane.
+        if lip.protrusion() > 0.5 {
+            push(
+                Level::Info,
+                "lip_proud",
+                format!(
+                    "The wall leaves the rim at {:.0}° from the axis, so the rolled lip stands {:.1} mm in front of the rim plane.",
+                    min_mouth_wall_angle_deg,
+                    lip.protrusion()
+                ),
+            );
+        }
+        if d.mount.mode == MountMode::Baffle {
+            push(
+                Level::Warn,
+                "roundover_baffle",
+                "The rolled lip is meant for a free-standing part, but the simulation still sets it flush in a baffle box. Set Simulation boundary to Part alone.".into(),
+            );
+        }
+    } else if min_mouth_wall_angle_deg < 60.0 {
         push(
             Level::Warn,
             "mouth_angle",
@@ -175,7 +234,7 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     }
 
     let (pw, ph) = plate_size(d);
-    let overall_depth_mm = d.depth + d.rear_thickness();
+    let overall_depth_mm = d.depth + d.rear_thickness() + lip.as_ref().map_or(0.0, Lip::protrusion);
     let bed = d.print.bed;
     let fits_bed = (pw <= bed[0] && ph <= bed[1] || pw <= bed[1] && ph <= bed[0]) && overall_depth_mm <= bed[2];
     if !fits_bed {
@@ -190,8 +249,20 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
     }
 
     let base = &d.print.base;
-    if base.kind != BaseKind::None {
-        let zl = d.depth - d.faceplate.thickness;
+    if base.kind.separate() && mount_axis_height(d) > base_floor(d) + 0.05 {
+        push(
+            Level::Info,
+            "base",
+            format!(
+                "The driver body (Ø{:.0} mm) is larger than the horn's lower edge, so the stand holds the axis {:.0} mm above the cabinet ({:.1} mm higher than the faceplate needs).",
+                d.print.driver.body_diameter,
+                mount_axis_height(d),
+                mount_axis_height(d) - base_floor(d)
+            ),
+        );
+    }
+    if base.kind.fills_body() {
+        let zl = front_top_z(d);
         let below = s.depth_below(0.0, zl) + d.print.wall;
         let floor = base_floor(d);
         if below > floor + 0.05 {
@@ -207,12 +278,15 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         symmetry,
         solve_cost_factor,
         coverage_deg,
+        coverage_v_up_down_deg: [v_up, v_down],
+        coverage_h_bottom_top_deg,
         pattern_control_hz,
         throat_wall_angle_deg,
         min_mouth_wall_angle_deg,
         min_flare_slope,
         min_crease_radius_mm,
         plate_size_mm: [pw, ph],
+        front_style: d.faceplate.style,
         overall_depth_mm,
         fits_bed,
         findings,
@@ -232,5 +306,29 @@ mod tests {
             assert!(r.pattern_control_hz.iter().all(|v| v.is_finite() && *v > 100.0), "{}", d.name);
             assert!(!r.findings.iter().any(|f| f.level == Level::Error), "{}: {:?}", d.name, r.findings);
         }
+    }
+
+    #[test]
+    fn roundover_in_a_baffle_warns() {
+        let mut d = presets::round_os();
+        d.faceplate.style = crate::waveguide::design::FaceplateStyle::Roundover;
+        let codes = |d: &WaveguideDesign| instant_report(d).findings.into_iter().map(|f| f.code).collect::<Vec<_>>();
+        assert!(codes(&d).contains(&"roundover_baffle".to_string()));
+        d.mount.mode = MountMode::Free;
+        assert!(!codes(&d).contains(&"roundover_baffle".to_string()));
+    }
+
+    #[test]
+    fn defined_coverage_reports_up_and_down() {
+        let d = presets::keele_defined_coverage();
+        let r = instant_report(&d);
+        let [up, down] = r.coverage_v_up_down_deg;
+        assert!(down > up + 20.0, "up {up}, down {down}");
+        assert!((r.coverage_deg[1] - (up + down)).abs() < 1e-9);
+        assert!(r.coverage_h_bottom_top_deg[0] > r.coverage_h_bottom_top_deg[1] + 60.0);
+        assert!(r.findings.iter().any(|f| f.code == "asymmetric"));
+        let r = instant_report(&presets::rect_90x60());
+        assert!((r.coverage_v_up_down_deg[0] - r.coverage_v_up_down_deg[1]).abs() < 1e-9);
+        assert!(!r.findings.iter().any(|f| f.code == "asymmetric"));
     }
 }

@@ -29,6 +29,9 @@ KNOBS: list[tuple[str, float, float, float]] = [
 # angle, so it is only varied when the user opts in.
 THROAT_KNOB = ("throat.angle_deg", 4.0, 0.0, 20.0)
 MANUAL_KNOBS = [("profile.coverage_h_deg", 6.0, 30.0, 160.0), ("profile.coverage_v_deg", 6.0, 30.0, 160.0)]
+# Defined-coverage (Keele) knobs break the top/bottom mirror, so every
+# candidate would need the 8× half model: only varied when already in use.
+ASYM_KNOBS = [("profile.v_skew_deg", 4.0, -60.0, 60.0), ("profile.h_taper_deg", 6.0, -80.0, 80.0)]
 
 
 def get(d: dict, path: str):
@@ -52,6 +55,7 @@ def knobs_for(design: dict, vary_throat: bool = False) -> list[tuple[str, float,
     ks = list(KNOBS) + ([THROAT_KNOB] if vary_throat else [])
     if design.get("profile", {}).get("coverage_mode") == "manual":
         ks = [k for k in ks if k[0] != "profile.guide_fraction"] + MANUAL_KNOBS
+        ks += [k for k in ASYM_KNOBS if design["profile"].get(k[0].split(".")[1], 0.0)]
     for i, c in enumerate(design.get("creases", [])):
         amp = abs(c.get("amplitude_deg", 0.0))
         ks.append((f"creases.{i}.amplitude_deg", max(1.0, 0.3 * amp), -30.0, 30.0))

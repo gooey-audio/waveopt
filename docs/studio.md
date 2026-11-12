@@ -21,6 +21,8 @@ The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates
 
 The finish menu in the viewer toolbar shows the print part as matte or silk PLA, translucent PETG/resin, cast concrete or cast epoxy, with a colour picker. It is view-only: the choice is kept in the browser (localStorage), not in the design. The sim mesh always keeps its per-surface colours.
 
+The **in | mm** switch in the top bar sets the display units. Inches are the default; the imperial view also shows volumes in ft³, areas in in² and the listening distance in ft. Driver and passive-radiator datasheet values (Xmax, Cms, Sd, Vas, Sp, Vap) and the excursion chart stay metric. Like the finish, the choice is view-only and kept in localStorage: designs, share links, STL exports and the API stay in mm.
+
 ## Organic flow
 
 Choose **Petal · botanical swell**, **Current · mirrored flow**, or **Shell · spiral growth**
@@ -67,13 +69,16 @@ Headless use:
 python/.venv/bin/python -m waveopt_studio solve "preset:Tritonia" --tier quick [--backend rust|beat-cpu|beat-cloud]
 python/.venv/bin/python -m waveopt_studio export my_design.json -o horn.stl
 python/.venv/bin/python -m waveopt_studio cloud start|status|stop|teardown
+python/.venv/bin/python -m waveopt_studio compare --sim run.json --meas rew_exports/ -o compare.png  # docs/validation.md
 target/release/horn-cli wg check "preset:Six-petal flower"
 target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 ```
 
 ### Hosted build (Vercel)
 
-`vercel.json` deploys the modeller picker at `/` and the studio at `/studio`. The build
+`vercel.json` deploys the modeller picker at `/`, the studio at `/studio` and the search
+findings explorer at `/findings` (static data in `web/public/findings`, see
+[waveguide-search.md](waveguide-search.md)). The build
 command, `scripts/vercel-build.sh`, does the following:
 
 - installs Rust when the build image has none and adds the `wasm32-unknown-unknown` target
@@ -83,25 +88,32 @@ command, `scripts/vercel-build.sh`, does the following:
 
 Two other pieces deploy alongside the static site:
 
-- `api/`: Vercel Functions for saved designs and whole-body STL export, plus `/api/health`,
-  which tells the UI what the deployment can do.
-- `middleware.ts`: an admin password gate in front of every path.
+- `api/`: Vercel Functions for Google sign-in (`api/auth/[action].ts`), per-account saved
+  designs and STL export, plus `/api/health`, which tells the UI what the deployment can do, and
+  `/api/me`, which says who is signed in and which feature flags they have.
+- `db/migrations/`: the accounts database schema (Neon Postgres), applied with `scripts/db.mjs`.
 
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
 | Geometry, 3D view, instant checks, profile editor, design links | Cabinet BEM, uploaded cabinets |
-| **Export STL**: whole body, halves and quarters (holes and seam keys) | Reference horns |
+| **Export STL**: whole body, halves and quarters (holes and seam keys) | Reference horns, mesh imports |
 | **Simulate** (waveguides, Quick and Full) in the browser | BEAT CPU and the RunPod GPU |
 | **Suggest tweaks** in the browser | |
 | Enclosure lumped model | |
-| Saved designs (Blob store) | |
+| Saved designs (Blob store, per Google account) | |
+| Search findings explorer (`/findings`) | |
 
 **Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
 from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime), the
 mounting holes cut with `manifold3d`, and for `split=2|4` the seam cuts and seam keys of
 `split.py`, zipped. Pin counts, part sizes and part volumes match a local export. `split=mould`
 zips a TPU concrete-casting mould (a core and two bolted halves; see [tpu-mould.md](tpu-mould.md)),
-built by `api/_lib/mould.ts` here and `mould.py` locally.
+and `split=mould4` the same mould in quadrants (four core quarters and four bolted quadrants) for
+smaller beds, built by `api/_lib/mould.ts` here and `mould.py` locally. `tier=print|preview` picks
+the surface mesh as on the local server (the dialog sends `print` by default). The function's
+`maxDuration` is 60 s in `vercel.json`, so a ~600k-triangle print-tier mould has room for its
+booleans (about 16 s on an M-series laptop), and the response is streamed, because Vercel caps
+buffered function responses at 4.5 MB and print-tier files are 10–30 MB.
 
 **Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
@@ -127,26 +139,68 @@ count on other machines.
 
 The tab must stay open while a run is going. Results are cached in memory for the session.
 
+**Accounts.** The hosted site is public: the studio, the browser solver, STL export and
+`/findings` work signed out. **Sign in** (Google) is needed to save, load and delete designs.
+Sign-in is the OpenID Connect code flow with PKCE (`api/auth/[action].ts`):
+
+- `GET /api/auth/google?next=…` sends the browser to Google. The state and PKCE verifier ride in a
+  10-minute signed cookie.
+- `GET /api/auth/callback` exchanges the code, checks the ID token's issuer, audience, expiry and
+  verified email, upserts the user (keyed by Google's `sub`), and sets a 30-day `HttpOnly`
+  `waveopt_session` cookie.
+- `POST /api/auth/logout` deletes the session.
+
+The database keeps only the SHA-256 of each session token, so deleting rows from `sessions` signs
+people out. Design writes also check the `Origin` header.
+
+**Database** (Neon Postgres via the Vercel Marketplace): `users`, `sessions`, `user_flags`
+(`db/migrations/`). `scripts/db.mjs` reads `.env.local` (`vercel env pull .env.local`):
+
+```bash
+node scripts/db.mjs migrate                       # apply db/migrations/*.sql (idempotent)
+node scripts/db.mjs users                         # accounts and their flags
+node scripts/db.mjs grant <email> <flag>          # the account must have signed in once
+node scripts/db.mjs revoke <email> <flag>
+node scripts/db.mjs copy-legacy-designs <email>   # copy waveopt/designs/* into that account
+```
+
+**Feature flags.** Unfinished features are switched on per account, as rows in `user_flags`
+(`scripts/db.mjs grant <email> <flag>`), listed in `api/_lib/flags.ts` and `FLAGS` in
+`web/src/server.ts`. `/api/me` returns the signed-in user's flags. The local studio and a plain
+preview have every flag on.
+
+| Flag | Gates |
+| --- | --- |
+| `enclosure` | The enclosure modeller. Without it, the landing card and the studio's Waveguide/Enclosure switch are hidden; `?mode=enclosure`, enclosure design links and saved enclosure designs open the waveguide modeller instead; `PUT /api/designs` refuses `kind: "enclosure"` (403). The code still ships in the bundle: the flag hides the feature, it does not protect it. |
+
 **Environment variables** (Vercel project settings):
 
 | Variable | Purpose |
 | --- | --- |
-| `WAVEOPT_ADMIN_PASSWORD` | Required. The site answers 503 until it is set. Signing in sets a 30-day `HttpOnly` cookie, an HMAC of the password, so changing the password signs everyone out. `POST /api/logout` clears it. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | A Google Cloud OAuth client of type *Web application*. Its authorised redirect URIs must include `<origin>/api/auth/callback` for every origin that signs in (production, and `http://localhost:3000` for `vercel dev`). |
+| `WAVEOPT_SESSION_SECRET` | Signs the short-lived sign-in cookie (`openssl rand -hex 32`). |
+| `DATABASE_URL` | Set by the Neon integration. |
+| `WAVEOPT_AUTH_ORIGIN` | Optional, e.g. `https://waveopt.example`. Pins sign-in to one origin, so preview deployments do not each need a registered redirect URI: signing in from a preview finishes on this origin. |
 | `BLOB_READ_WRITE_TOKEN` | Set by Vercel when a Blob store is connected to the project; `WAVEOPT_BLOB_TOKEN` also works. The store must be **private**, the same store the reference horns use. Without it, Save and Load say why instead of doing nothing. |
-| `WAVEOPT_DESIGNS_PREFIX` | Optional. Defaults to `waveopt/designs/`. |
+| `WAVEOPT_USERS_PREFIX` | Optional. Defaults to `waveopt/users/`. |
 
-**Saved designs** live in the store as `waveopt/designs/<name>.json`, one file per design.
-Names keep only `A–Z a–z 0–9 space _ . -`.
+Without the Google variables or the database, `/api/health` drops `accounts` and `designs` and
+says what is missing; the rest of the site still works.
 
-The local studio uses the same store whenever a Blob token is set (`designs.py`), so local and
-hosted designs form one library. Without a token, the local studio writes to `designs/`
-(`WAVEOPT_DESIGNS`).
+**Saved designs** live in the store as `waveopt/users/<user id>/designs/<name>.json`, one
+library per account. Names keep only `A–Z a–z 0–9 space _ . -`.
+
+The local studio has no accounts. With a Blob token it uses the older shared library,
+`waveopt/designs/<name>.json` (`designs.py`, `WAVEOPT_DESIGNS_PREFIX`), and without one it
+writes to `designs/` (`WAVEOPT_DESIGNS`). `scripts/db.mjs copy-legacy-designs` copies that
+library into an account and leaves the originals in place. To have the local studio share your
+hosted library, set `WAVEOPT_DESIGNS_PREFIX=waveopt/users/<your user id>/designs/`.
 
 The header's **Delete** button removes the saved design whose name matches the current one.
 
 ```bash
 npx vercel --prod        # from the repo root; the Cargo workspace must stay in the deployment root
-npm run typecheck        # api/ and middleware.ts (root package.json)
+npm run typecheck        # api/ (root package.json)
 ```
 
 ## The waveguide family
@@ -159,7 +213,8 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
    where `s(θ) = s + Δs·cos²θ`.
 3. **Coverage α(θ).** Either *auto* or *manual*:
    - *Auto*: solved in closed form so the OS-SE wall reaches `guide_fraction` × rim radius at the mouth.
-   - *Manual*: set from H/V angles.
+   - *Manual*: set from H/V angles, `α(θ) = h(θ)·cos²θ + v(θ)·sin²θ` with `h(θ) = H/2 − (taper/4)·sin θ` and `v(θ) = V/2 − (skew/2)·sin θ`. With `profile.v_skew_deg` and `profile.h_taper_deg` at 0 this is the plain H/V blend.
+   - *Defined coverage* (D. B. Keele, "A Loudspeaker Horn That Covers a Flat Rectangular Area from an Oblique Angle", AES preprint 2052, 1983; US 4,580,655; JBL 4660). For a speaker mounted high and aimed down at a floor area. **V aim** (`v_skew_deg`, manual mode) tilts the vertical pattern: V/2 + skew/2 down and V/2 − skew/2 up, so positive aims the beam down. **H taper** (`h_taper_deg`, manual mode) makes the horizontal coverage wider by taper/2 at the bottom of the pattern (near rows) and narrower by taper/2 at the top (far rows). The patent's rule for the taper is β(α) = 2·atan(W / (2√(X² + H²))), the angle the audience rectangle subtends at each elevation. **Mouth offset Y** (`rim.offset_y`, auto and manual) moves the mouth centre above or below the throat axis, which steers the beam towards the longer wall; in auto mode it is what makes α(θ) asymmetric. The throat stays round. Every coverage angle (H ± taper/2, V ± skew) must stay within 4..170°, and the throat must stay inside the offset rim. The instant checks report the up and down half-angles and the bottom/top H coverage, and the BEM summary shows where the vertical −6 dB edges centre. Stand pads, mould boxes and base sizes use the larger of the top and bottom extents. To check an asymmetric part against measurements (`compare --meas`), measure the vertical plane over the full ±180°: a one-sided measurement is mirrored, which assumes a symmetric horn.
 4. **Crease layers.** These add to α(θ) and are what shape the creases and ridges inside the fixed rim:
    - `Signed`: `A·sign(c)|c|^p`, with `c = cos(m(θ − φ))`.
    - `Peaks`: `A·|c|^p`, giving 2m sharp creases.
@@ -168,7 +223,7 @@ Coordinate frame: the throat is at z = 0 and the rim lies in the baffle plane z 
 5. **Morph onto the rim.** `r = r_osse(z) + w(t)·(R_rim(θ) − r_osse(L))`, with `w = ((t − fixed)/(1 − fixed))^rate`.
 6. **Flutes.** Fine radial ripples with a smooth axial window, so the rim stays exact.
 7. **ES-800-like (parametric).** An editable stand-in for Joseph Crowe's ES-800 bi-radial horn. It uses the published 300×152 mm outline and the 1" throat on 4 × M6 / 76 mm, and is the closest fit of this family to the real horn's simulated beamwidth. For exact comparison use the real-geometry reference (see Reference horns; needs blob access).
-8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes.
+8. **Faceplate.** A flat flange around the rim, flush with the baffle, with countersunk screw holes. For a part that stands free, **Faceplate → Front** (`faceplate.style`) can be *Rolled lip* (`roundover`) instead: there is no plate, and the wall rolls over the rim into a rounded edge of radius `faceplate.lip_radius`. The lip starts tangent to the wall at the rim, so there is no crease. It rolls past the outermost point to a 45° underside, then a 45° taper runs into the body. Each azimuth is worked in its own meridian plane, so on rectangle corners the lip is narrower in plan than its radius (exact on circles). Where the wall meets the rim at β from the axis, the lip stands ρ(1 − sin β) in front of the rim plane; it is flush when the wall is tangent to the baffle. The lip radius must be at least `print.wall` and at most half the depth. A lip can't be combined with the *Box* base, which has its own flat front. Choosing the lip in the UI also sets the simulation to *Part alone*; in a baffle box the instant checks warn, because the BEM would still set the part flush in the box.
 
 ### More starting points
 
@@ -177,19 +232,28 @@ These presets reuse the same model. They are starting points, not tuned designs;
 | Preset | What it is |
 |---|---|
 | Biradial · flat bottom | The ES-800 stand-in with a 6 mm flange, 4 × M6 on 76.2 mm at 45° and **Printing → Base** set to *Flat bottom*, so it sits on top of a cabinet. |
+| Biradial · box | The same horn carved into a solid block 10 mm above the faceplate's bottom edge, to print split or to cast in concrete. |
+| Round deep · cradle stand | The deep round horn on a printed cradle stand: a saddle under the driver, screw feet and a pad under the horn behind the flange. |
 | Round deep · JMLC-like | A 220 mm round, 110 mm deep horn with a rolled-back mouth (80° manual coverage, k = 1.2, s = 0.8, n = 4). |
+| Free-standing round · rolled lip | Round OS with a 15 mm rolled lip instead of the faceplate, simulated as the part alone, and a 45° body, so the whole part prints mouth-up without supports. |
 | Elliptical shallow · SEOS-like | A 300 × 230 superellipse (exponent 2.4), 70 mm deep, 100° × 80°. |
 | Narrow PA 60°×40° | A 200 × 130 rectangle, 120 mm deep, for narrow PA-style coverage. |
 | C4 · Square Twister, C4 · Cross Ribs | The C4 example designs from `examples/designs/` as presets: four identical quarters, so one print or mould file serves every quadrant. |
+| Defined coverage · Keele-like 110°→38° | A 260 × 160 rectangle, 100 mm deep, in the spirit of the JBL 4660: H 74° with a 72° taper (110° at the bottom, 38° at the top), V 70° with a 30° skew (20° up, 50° down) and the mouth 20 mm below the throat axis. Half model. |
+| DE250 validation · Round 130 | A free-standing Ø130 × 46 mm axisymmetric 90° OS guide that prints support-free on one plate with its DE250 adapter ring, for checking the BEM on a workbench (`docs/validation.md`). |
 
 ### Symmetry and cost
 
-Mirror symmetry is detected numerically by comparing r(θ) with r(−θ) and r(π − θ). The BEM then solves a quarter model (`xy`) or a half model (`x`). Asymmetric shapes need the full model, which means 4× the unknowns and up to 64× the LU cost. Shapes that need the full model:
+Mirror symmetry is detected numerically by comparing r(θ) with r(−θ) and r(π − θ). The BEM then solves a quarter model (`xy`) or a half model (`x`). Breaking only the top/bottom mirror gives the half model (2× the unknowns, about 8× the LU cost):
+
+- vertical skew, H taper or mouth offset (defined coverage)
+- an off-centre axis in the baffle
+
+Asymmetric shapes need the full model, which means 4× the unknowns and up to 64× the LU cost. Shapes that need the full model:
 
 - spiral twist
 - odd `Signed` harmonics
 - odd flute counts
-- an off-centre axis in the baffle
 
 The UI shows a cost badge.
 
@@ -227,9 +291,59 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 | Quick | quick | 16 log-spaced, 400 Hz–16 kHz |
 | Full | full | 32 log-spaced, 250 Hz–20 kHz |
 
-These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
+These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores.
+
+**Mesh scale.** The "mesh ×" field next to the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 3 GB (about 19k triangles), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
+
+A finer mesh is not proof of convergence. Run the same design twice at different scales (same tier) and the **Mesh convergence** card shows how far the results moved: beamwidth change per frequency, polar RMS change (normalized SPL, dB) and throat-impedance change, plus the score change. Small changes mean the coarser mesh was already adequate there. For complex-pressure comparisons over several levels, use `scripts/dev/bem_convergence.py --scales 1 0.7 0.5 0.35`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
 Measured times are in `docs/benchmarks.md`.
+
+## Acoustic lens
+
+A waveguide can carry a path-length lens in front of its mouth (**Acoustic lens** group, `lens` in the design JSON). The lens follows the classic JBL designs: HL89 "Gold Wing" (serpentine), and HL91 and 537-500 (slant plate). The geometry lives in `crates/horn-geometry/src/waveguide/lens.rs` and the plate mesher in `crates/horn-mesh/src/lens_mesh.rs`.
+
+**How it works.** A stack of plates forces the sound between them along a longer path than the lens depth. The path index n is the path length per unit of depth:
+
+- **Slant plates (Kock):** flat plates tilted by α, so n = 1/cos α.
+- **Serpentine:** plates bent into a filleted ±β zigzag, so n ≈ 1/cos β, in a shorter stack.
+
+A lens that is deeper at its ends delays the edges and spreads the beam horizontally. The plan outline is a hyperbola, T(x) = T0 + Δ(x)/(n − 1), where:
+
+- Δ(x) = (√(F²+x²) − F) − (√(R²+x²) − R)
+- the focus is F = (W/2)/tan(spread/2)
+- R is the radius of the wavefront arriving from the horn (0 = plane).
+
+The presets reproduce the published lens depths: HL91-style is 62 mm against the datasheet's 60, and HL89-style is 120 mm against 118.
+
+**Presets:**
+
+| Preset | Lens | Mesh size |
+|---|---|---|
+| JBL HL91-style · slant-plate lens | 10 plates at 45°, 250 × 150 mm | ≈5.4k triangles on Lens quick |
+| JBL HL89-style · serpentine lens | 10 plates in a 45° waveform, 505 × 178 mm | ≈15k triangles on Lens quick (a 1.8 GB matrix): GPU, or a long CPU run |
+| Lens demo · compact slant | 6 plates, 180 × 96 mm | ≈2.1k triangles, about 10 s in the browser |
+
+Ticking **Enable lens** on any design adds a slant-plate lens sized to its mouth.
+
+**In the BEM:**
+
+- **Plates.** The solver needs closed surfaces, so every plate is its own closed thin slab (tag 31). It has top and bottom faces at ±t/2 along the centreline normal, joined by bands along the rear edge, the front edge and the ends.
+- **No contact.** Plates touch nothing: there are no side cheeks, and a standoff separates them from the mouth. Expect a small leak round the plate ends compared with a real lens.
+- **Symmetry.** Neither family is top/bottom symmetric, so a lens forces a half model (`x`).
+- **Accuracy checks.** `thin_slab_beside_interior_source` (horn-bem validation) checks plates 1.5–4.5 mm thick with elements up to 6t wide against an exact solution: within 0.05 dB and 0.4°. `lens_widens_the_horizontal_beam` checks the physics end to end (run with `cargo test --release -p horn-mesh -- --ignored lens`): on the demo, the horizontal beamwidth at 4 kHz goes from 64° bare to 128° with the lens. Plate thickness moves it by less than 3°, and f32 agrees with f64 to 0.1°.
+
+**Tiers.** Plates add unknowns over their whole area, so lens designs get their own tiers:
+
+| Tier | Frequencies | Lens element size |
+|---|---|---|
+| **Lens quick** | 16 frequencies, 300 Hz–5 kHz | 11 mm |
+| **Lens full** | 24 frequencies, 250 Hz–8 kHz | 7 mm |
+
+- The score is judged over the tier's band, for example "1–5 kHz".
+- Problem size: the usual dense-matrix memory limits apply (half the RAM on the server, 3 GB in the browser). Full-size HL89 runs are best on the GPU backend.
+- Auto-run uses Lens quick and is skipped above 6k triangles.
+- **Plate gap.** A gap g between plates carries cross modes above c/2g, so the checks warn when that falls below 12 kHz.
 
 ## "Will it sound decent?" — the score
 
@@ -276,6 +390,20 @@ Each manifest entry also sets the mount:
 `references.py` remeshes the closed body (pymeshlab, 6 mm for Quick, 3.5 mm for Full). Exterior surfaces away from the horn are coarsened to 20 mm / 12 mm and tagged separately: the baffle box and driver plug as enclosure (tag 3), the part's back and outer walls as outer (tag 5). The resolution diagnostics then report the horn surface on its own. Finally the body is cut to the quarter or half model given by the manifest's `symmetry`.
 
 To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py`. The script reorients the file (`--frame`), centres it on the throat bore, unions parts or mirrors half models (`--mirror`), measures the throat and symmetry, writes `references/<id>/body.stl`, and with `--upload` stores the files and updates the manifest. Run it with `--help` for the options.
+
+## Importing a mesh
+
+**Import…** in the header (local server only) loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file, and simulates it like a reference horn. It goes through the same normalizer as `normalize_reference.py` (`python/waveopt_studio/normalize.py`):
+
+- The file is reoriented so the chosen *mouth* axis becomes +Z, scaled to mm, and centred on the throat bore.
+- The source plane is put at the narrowest bore nearest the rear by default, which is where the driver bolts on. You can also give it in mm above the rear.
+- Symmetry is detected so the solve can use a quarter or half model.
+
+*Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm by default (`plug_r`, `plug_len` on `POST /api/imports`; a B&C DE250 is 60 / 62).
+
+Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in the presets menu. Simulate, view and **Pin as reference** work as they do for reference horns. **Delete import** in the banner removes one. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
+
+A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 
 ## Reference matrix (solver regression check)
 
@@ -328,24 +456,49 @@ The printable solid prints with the rear plate on the bed and the mouth up:
 - The horn cavity is a bowl, so it is support-free when the wall flares monotonically (the instant checks flag pinches).
 - The outer body is a shell at least `print.wall` thick around the cavity. The wall is measured along the meridian (a ball offset), so it holds where the flare turns towards the faceplate.
 - **Printing → Max overhang** (`print.max_overhang_deg`, 45–90°, default 90) sets how steeply the body may step outward per layer. At 90° the shell follows the horn and the rear footprint is just the driver boss (about Ø92 mm for a 1" driver, instead of up to 175 mm for a wide part). A whole-body print then needs supports on the outer, non-acoustic surface, and the print report says so; print halves or quarters on a cut face to avoid them. At 45° the body grows out to the faceplate and prints support-free, as before.
-- A driver boss carries blind holes for heat-set inserts and tapers into the body at 45°. The default is the standard 1" pattern, 4 × M6 on a 76.2 mm circle at 45°: the bolts stay off the quarter seams, and a two-bolt driver such as the DE250 uses two of the four holes. **Printing → Driver pattern** fills in other common flanges (2-bolt 76.2 mm, 3-bolt 57 mm, 4-bolt 101.6 mm for 1.4"/2" drivers).
+- A driver boss carries the blind driver bolt holes and tapers into the body at 45°. The default is the standard 1" pattern, 4 × M6 on a 76.2 mm circle at 45°: the bolts stay off the quarter seams, and a two-bolt driver such as the DE250 uses two of the four holes. **Driver & throat → Driver pattern** fills in other common flanges (2-bolt 76.2 mm, 3-bolt 57 mm, 4-bolt 101.6 mm for 1.4"/2" drivers).
+- **Driver & throat → Bolt holes** picks how the bolts hold. *Heat-set inserts* are plain holes (`print.driver.hole_diameter`, 8 mm for M6). *Printed thread* (`hole_style: "thread"`) models a right-hand ISO metric thread into each hole: `thread_diameter` (M3–M8, ISO coarse pitch unless `thread_pitch` is set) plus `thread_clearance` (0.3 mm by default), with a short lead-in chamfer at the rear face. The bolts then screw straight into the part, which suits a horn with nothing behind the rear plate for a nut. Because the hole is in the model, the slicer wraps it in solid perimeters rather than sparse infill; use at least 4 perimeters and run a bolt in once before fitting the driver.
+- *Through-bolt + nut* (`hole_style: "through"`) is for studs or bolts fixed in the driver, where the horn can't be turned onto them. The boss becomes a flat flange `hole_depth` thick ("Flange thickness"), with no 45° cone on top. Clearance holes of 1.1 × `thread_diameter` + `thread_clearance` (6.9 mm for M6) go right through it, and each bolt takes a washer and nut on the horn side. The flange reaches `bolt_circle`/2 + seat/2 + wall, where the seat is 2 × size + 5 mm (Ø17 for M6). The body above must be slim enough to reach the nuts from the side (the flare overhangs them from the front): use a steep **Max overhang**, and on a rolled lip a steep **Lip taper**. The print report warns when the wall leaves less than 15 mm over the seats. It also gives the stud length needed: flange + 1.1 × size + 1.5 mm proud of the driver face. Under a flat base, plinth or legs, or where the body already covers the flange, the boss keeps its cone and gets a flat-bottomed, seat-sized pocket cut down to the flange at each bolt instead.
 - The flat ledge under the faceplate needs supports, on a non-acoustic surface only. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.
+- A rolled lip (**Faceplate → Front**) needs no supports: its underside stops at 45° and a 45° taper joins the body. Below the taper, **Max overhang** applies as usual. The taper runs all the way to the rear face if the shell is slimmer than it, which fills the body out to a cone. **Faceplate → Lip taper** (`faceplate.lip_taper_deg`, 45–90°, default 45) steepens it. At 90° the body below the lip follows **Max overhang**, which slims the body around the throat (for through-bolt nuts, say) but needs supports under the lip and shell. A lip has no faceplate holes. The TPU mould parts at the lip's widest point (see [tpu-mould.md](tpu-mould.md#rolled-lip)).
 
 The holes are cut with `manifold3d` booleans at export. The print report includes `rear_footprint_mm`, the size of the rear face on the bed.
 
-### Sitting on a cabinet: flat bottom, plinth, legs
+**Export → Surface** picks the mesh the STLs are cut from (remembered per browser, like the export type):
 
-A waveguide that sits on top of a cabinet rather than in a baffle needs something under its rear. **Printing → Base** (`print.base`) adds it. The floor is the faceplate's bottom edge, lowered by `offset`.
+- *Smoothest* (default, `tier=print`): the `print` mesh tier, 0.6 mm edges on the horn, 1.2 mm on the faceplate and outer body, 2 mm at the rear. The horn surface is ~0.01 mm (p99) off the true surface, so a print or a cast shows no faceting. The outer body's radius table is sampled at least as finely as its facets for this tier, which keeps its creases to a few hundredths of a millimetre.
+- *Standard* (`tier=preview`): the 3D-view mesh, 2.5–10 mm edges, ~0.07 mm off at p95 and 0.18 mm at p99, with 7° creases between facets. Small files, fine for checking fit.
+
+Measured on **C4 · Cross Ribs** with through bolts (local exporter):
+
+| Surface | Whole body | Halves zip | TPU mould zip |
+|---|---|---|---|
+| Standard | 0.1 s, 1 MB, 29k triangles | 0.2 s | 0.4 s |
+| Smoothest | 0.8 s, 30 MB, 604k triangles | 1.3 s, 10 MB | 3.9 s, 10 MB |
+
+The report's `tier` field says which mesh was used, and the toast shows it with the whole body's triangle count. `waveopt-studio export` takes `--tier print|preview` and defaults to `print`; `POST /api/export/stl` takes `?tier=` and defaults to `preview`. Hole and thread cutters keep fixed segment counts (32 around a Ø7 mm hole is ~0.03 mm of sagitta), which is invisible after printing.
+
+### Sitting on a cabinet: flat bottom, plinth, legs, stand, box, brackets
+
+A waveguide that sits on top of a cabinet rather than in a baffle needs something under its rear. **Printing → Base** (`print.base`) adds it. The floor is the faceplate's bottom edge (or the rolled lip's lowest point), lowered by `offset`.
 
 - *Flat bottom* fills the lower half of the outer body down to the floor, between the body's sides, so the underside is flat and in line with the faceplate. The fill reaches 0.2 mm below the faceplate edge, so the body carries the weight.
 - *Plinth* is the same fill, limited to a central band `width` wide (default 60% of the faceplate) and optionally `length` long from the bed face.
 - *Legs* are the plinth with a channel cut out between two legs `width` wide (default 20 mm) and `leg_spacing` apart (default: under the edges of the rear face). The channel's ceiling stays 0.8 mm under the body, so it never touches the shell. The preview shows the channel in black; it is cut at export.
 
-All three start on the bed face, so a mouth-up print needs no extra supports, and they are part of the solid that the splitter cuts. The instant checks warn when the horn wall dips below the floor (raise the offset or the faceplate margin). With a base, the faceplate holes stop just behind the plate instead of running through the base. A separate outrigger base plate (as used under the ES-800) is not included.
+All three start on the bed face, so a mouth-up print needs no extra supports, and they are part of the solid that the splitter cuts. The instant checks warn when the horn wall dips below the floor (raise the offset or the faceplate margin). With a base, the faceplate holes stop just behind the plate instead of running through the base.
+
+Three more options leave the fill out:
+
+- *Cradle stand* is a separate printed part, drawn in wood colour in the preview. A saddle sits under the middle of the driver body (**Driver body Ø** and **length**, `print.driver.body_diameter` / `body_length`; measure your driver). It wraps `wrap_deg` up the body with `fit` clearance. Screw feet sit either side, with 0, 2 or 4 countersunk holes. An optional arm runs forward to a pad that follows the horn's underside (`fit` below it), by default just behind the faceplate (`pad_reach`, `pad_length`). The stand puts the horn axis at the same floor height as the other bases. When the driver body is too large for that height, it raises the axis to leave 3 mm under the saddle and says so. Export adds `<name>-stand.stl`, already floor-down for the bed.
+- *Box* carves the horn into a solid rectangular block (`width` × `height`, 0 = faceplate width / up to the faceplate's top edge, with `corner_radius`). Its bottom is on the floor, the mouth is flush with its front face, and the driver bolts to the flat rear. There are no faceplate holes. The block prints with slicer infill and splits into halves or quarters like any body, or it can be cast with the TPU mould. In *Free-standing* simulation, the block is the finite baffle the BEM sees.
+- *Steel brackets* are two bent L-brackets sandwiched between the driver flange and the horn's rear face by the driver bolts. Their feet bend back under the driver and screw to the cabinet. Each bracket takes the bolts on its side; a bolt on the vertical centre line is left to the driver alone. Export adds `<name>-brackets.svg` (1:1, for print-and-check) and `<name>-brackets.dxf` (CUT, BEND and NOTES layers, for a laser or waterjet shop). Flat lengths use K = 0.44 with the inside `bend_radius` (default: the sheet thickness). The driver moves back by the sheet thickness, so use bolts that much longer. The preview shows the bent brackets in grey.
+
+With a stand or brackets, *Whole* export returns a `<name>-kit.zip` (the body STL plus the extras). Halves and quarters zips include the same extras. The TPU mould zips add a one-piece cup for casting the stand in concrete (see [tpu-mould.md](tpu-mould.md#cradle-stand)).
 
 ### Dome tweeter mount
 
-Set **Printing → Driver** to *Dome tweeter* to mount an ordinary dome tweeter instead of a compression driver. This is the interface most tweeter waveguides use (SB Acoustics, Soma Sonus and similar). There is no bolt flange. Instead:
+Set **Driver & throat → Driver** to *Dome tweeter* to mount an ordinary dome tweeter instead of a compression driver. This is the interface most tweeter waveguides use (SB Acoustics, Soma Sonus and similar). There is no bolt flange. Instead:
 
 - The tweeter's round faceplate nests in a pocket in the back of the guide, which centres it. Set `print.tweeter.faceplate_diameter` and `pocket_depth` (the faceplate thickness); `clearance` is added to the pocket radius.
 - Blind holes on `screw_circle` match the tweeter's own faceplate holes. 2.5 mm suits the tweeter's self-tapping screws; use about 4 mm for M3 heat-set inserts or studs (SB's own guides swap the faceplate screws for studs).
@@ -371,7 +524,7 @@ In the simulation the source becomes a spherical-cap dome (`dome_diameter` inclu
 
 `per_side` keys go on each side of the axis per seam (fewer where the seam is thin). Each seam gets its own positions, so the parts differ. The export report has `pins: {key, count, diameter, depth_each_side, fit}` and `rails`.
 
-In the Studio, the selector next to **Export STL** chooses *Whole*, *Halves* or *Quarters* (it is remembered per browser). Halves and quarters download as a zip of STLs, and the toast reports the largest part, the keys and whether every part fits **Printing → Bed**. Quarters of a C4 design (below) get their keys by quarter turns automatically, so all four parts are identical (pegs on one cut face of every quarter, sockets on the other). Keep driver bolts and faceplate holes off the seams (the default 45° bolt pattern does), or the cut runs through them.
+In the Studio, the **Export** dialog chooses *Whole body*, *Halves* or *Quarters* (it is remembered per browser), at the selected **Surface**. Halves and quarters download as a zip of STLs, and the toast reports the largest part, the keys and whether every part fits **Printing → Bed**. Quarters of a C4 design (below) get their keys by quarter turns automatically, so all four parts are identical (pegs on one cut face of every quarter, sockets on the other). Keep driver bolts and faceplate holes off the seams (the default 45° bolt pattern does), or the cut runs through them.
 
 A design that is unchanged by a 90° turn about the axis (C4) has four identical quadrants: print one master, make one mold, cast it four times (for example, in concrete). A design is C4 when it has:
 
@@ -383,15 +536,23 @@ A design that is unchanged by a 90° turn about the axis (C4) has four identical
 
 `export --split kit --c4` places the keys on one half-seam and copies them by quarter turns. The report adds two checks: `quadrant_mismatch` (quarters 2–4 turned back onto quarter 1) and `seam_mismatch` (the two cut faces of a quarter). Both are relative and about 0.005 for a C4 body; the remainder is mesh faceting. `scripts/dev/c4_search.py` searches C4 design families, and `scripts/dev/c4_gallery.py` and `c4_shots.mjs` build a gallery and screenshots from the results.
 
+### Validation pair: C4 · Cross Ribs and Cross Ribs Mini
+
+**C4 · Cross Ribs** (`examples/designs/c4-cross-ribs.json`) was the first design printed and measured. Its faceplate is 267 mm across, so it prints as four quarters on a 256 mm bed. **C4 · Cross Ribs Mini** (`c4-cross-ribs-mini.json`) is the same preset scaled 0.75× around the same 1" throat, driver plate, faceplate and baffle box: a 173 mm rim, 68.5 mm deep, and a 209 × 209 × 89 mm one-piece print. Both are presets.
+
+Measuring both in the same box tests whether the BEM tracks size. In the Full solve (327 × 387 mm box), pattern control moves from about 0.7–0.9 kHz to about 2.1–2.4 kHz, and the Mini widens to about 145° around 1.5 kHz before settling near 90–95°.
+
+For a bench check without a baffle box, `docs/validation.md` describes a smaller free-standing part (DE250 · Round 130, one plate on an A1) and the `compare` command that overlays REW exports on a run.
+
 ### TPU concrete-casting mould
 
-Export → **TPU mould (concrete)** prints the negative directly in TPU instead of pouring silicone: a core and two bolted halves that cast the whole body in concrete, mouth down. [tpu-mould.md](tpu-mould.md) covers the parts, printing, the pour and the release check.
+Export → **TPU mould – halves** prints the negative directly in TPU instead of pouring silicone: a core and two bolted halves that cast the whole body in concrete, mouth down. **TPU mould – quadrants** cuts the same mould on both seams into four core quarters and four bolted quadrants, about a quarter of the footprint each, that print without supports. `waveopt-studio export design --split mould|mould4` writes the same zips. [tpu-mould.md](tpu-mould.md) covers the parts, printing, the pour and the release check.
 
 ### Simple silicone mould for a C4 quadrant
 
 `scripts/dev/simple_mould.py design.json -o out/` builds a quadrant mould from three printed files: `master-quadrant.stl`, `frame.stl` and `fin.stl` (print the fin twice). One silicone pour makes two pieces. The fins sit on the two cut planes, from the part's outer edge out to the frame wall. The core fills the bowl and moulds both cut faces, and slides off diagonally towards the axis. The jacket moulds the outside and slides off diagonally away from the axis. Both pours use a flat sheet as the floor. The silicone is poured rear-down (the frame goes on the sheet before the master, and the bowl and the gap round the faceplate are filled separately) and the epoxy front-down, through the open rear face. The master is 1 mm thicker at the rear so the cast can be sanded flat. `mould.json` reports silicone and epoxy grams, the release check (overlap when each piece slides off), ceiling area by slope, the thickest epoxy section, and the uplift in each pour (weight the frame for the epoxy pour). [mould.md](mould.md) walks through the steps with diagrams from `scripts/dev/mould_diagrams.py`.
 
-The master uses the `print` mesh tier (0.6–2 mm edges, ~150k triangles per quadrant). Silicone copies every facet: the `preview` tier is ~0.07 mm off the true surface at p95 and 0.18 mm at p99, with 7° creases between facets. `scripts/dev/mould_kit.py` (the three-piece kit) also defaults to `print`. Pass `--tier preview` for quick iterations.
+The master uses the `print` mesh tier (0.6–2 mm edges, ~150k triangles per quadrant), the same mesh as **Export → Surface → Smoothest** (see [Printing](#printing)). Silicone copies every facet: the `preview` tier is ~0.07 mm off the true surface at p95 and 0.18 mm at p99, with 7° creases between facets. `scripts/dev/mould_kit.py` (the three-piece kit) also defaults to `print`. Pass `--tier preview` for quick iterations.
 
 ## RunPod GPU
 
@@ -426,6 +587,6 @@ waveopt is MIT. BEAT Engine and Boundary Lab are GPL-3.0. BEAT is installed at r
 cargo test --workspace --release                     # geometry, meshing, watertightness, symmetry
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
-(cd web && npm test)                                 # browser solver parity, hosted api/ and middleware
+(cd web && npm test)                                 # browser solver parity, hosted api/ and sign-in
 (cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```

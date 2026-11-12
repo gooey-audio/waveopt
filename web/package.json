@@ -4,10 +4,11 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "wasm": "cd .. && cargo build -p horn-wasm -p horn-bem-wasm --release --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir web/src/pkg target/wasm32-unknown-unknown/release/horn_wasm.wasm && wasm-bindgen --target web --out-dir web/src/pkg-bem target/wasm32-unknown-unknown/release/horn_bem_wasm.wasm",
+    "wasm": "cd .. && cargo build -p horn-wasm -p horn-bem-wasm -p horn-fem-wasm --release --target wasm32-unknown-unknown && wasm-bindgen --target web --out-dir web/src/pkg target/wasm32-unknown-unknown/release/horn_wasm.wasm && wasm-bindgen --target web --out-dir web/src/pkg-bem target/wasm32-unknown-unknown/release/horn_bem_wasm.wasm && wasm-bindgen --target web --out-dir web/src/pkg-fem target/wasm32-unknown-unknown/release/horn_fem_wasm.wasm",
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
     "test": "vitest run"
   },
   "dependencies": {

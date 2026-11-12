@@ -4,8 +4,10 @@
 import { api, followJob, type JobEvent } from "./api";
 import { featureNote, isServerAvailable } from "./server";
 import { fmtHz, lineChart, polarChart, type Series } from "./charts";
+import { slot0Driver, slotKey } from "./box_params";
 import type { LemResponse } from "./lem";
 import type { Design } from "./params";
+import { fmtArea, fmtDist, fmtLen, fmtVol } from "./units";
 import { VibrationPanel } from "./vibration";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
@@ -33,8 +35,25 @@ const fmt = (v: number | null | undefined, unit = "", digits = 1) => (v == null 
 /** Parts of the design the BEM radiation load depends on. */
 export function radiationKey(d: Design): string {
   const b = d.box;
-  return JSON.stringify([d.cabinet, d.driver?.sd, b.type, b.type === "vented" ? [b.port.count, b.port.shape, b.port.position] : null, b.type === "passive_radiator" ? [b.pr.count, b.pr.sp, b.port.position] : null, d.sim.distance]);
+  return JSON.stringify([d.cabinet, slotKey(d), b.type, b.type === "vented" ? [b.port.count, b.port.shape, b.port.position] : null, b.type === "passive_radiator" ? [b.pr.count, b.pr.sp, b.port.position] : null, d.sim.distance]);
 }
+
+/** Subscore labels of the enclosure scorers (python/waveopt_studio/enclosure_score.py). */
+const SCORE_LABELS: Record<string, string> = {
+  target_error: "Target error",
+  extension: "Bass extension",
+  ripple: "Ripple",
+  time_domain: "Time domain",
+  headroom: "Headroom",
+  distortion: "Distortion",
+  structure: "Panels",
+  nbd_on: "NBD on axis",
+  nbd_pir: "NBD in room",
+  sm: "Smoothness (PIR)",
+  lfx: "LF extension",
+  tilt: "PIR tilt",
+};
+const SCORER_NAMES: Record<string, string> = { flat: "Flat target", preference: "Preference proxy" };
 
 interface BemRun {
   key: string;
@@ -70,6 +89,8 @@ export class BoxResultsPanel {
   private pBody!: HTMLDivElement;
   private stepBody!: HTMLDivElement;
   private polarBody!: HTMLDivElement;
+  private scoreBody!: HTMLDivElement;
+  private scoreView = "";
   private bemCards: HTMLDivElement[] = [];
   private vibration: VibrationPanel;
 
@@ -124,8 +145,10 @@ export class BoxResultsPanel {
     this.stepBody = stb;
     const [polarCard, plb] = card("LF directivity", "BEM, normalized");
     this.polarBody = plb;
-    this.bemCards = [stepCard, polarCard];
-    this.el.append(sumCard, warnCard, splCard, this.vibration.element, runCard, stepCard, zCard, xCard, vCard, maxCard, gdCard, polarCard, pCard);
+    const [scoreCard, scb] = card("Score", "BEM run, both scorers");
+    this.scoreBody = scb;
+    this.bemCards = [scoreCard, stepCard, polarCard];
+    this.el.append(sumCard, warnCard, splCard, this.vibration.element, runCard, scoreCard, stepCard, zCard, xCard, vCard, maxCard, gdCard, polarCard, pCard);
   }
 
   // ------------------------------------------------------------- backends
@@ -261,7 +284,7 @@ export class BoxResultsPanel {
     if (x.fc != null) stat("Fc · Qtc", `${fmt(x.fc, "", 0)} · ${fmt(x.qtc, "", 2)}`, "Closed-box resonance and total Q");
     stat("F3", fmt(x.f3, " Hz"), "−3 dB point relative to the passband (lumped, half space)");
     stat("Sensitivity", fmt(x.sensitivity_2v83_db, " dB"), "2.83 V / 1 m, half space, from η0");
-    stat("Max SPL", fmt(x.max_spl_passband_db, " dB", 0), `Passband average at the Xmax/thermal limit, ${d.sim.distance} m`);
+    stat("Max SPL", fmt(x.max_spl_passband_db, " dB", 0), `Passband average at the Xmax/thermal limit, ${fmtDist(d.sim.distance)}`);
     b.appendChild(hero);
     const kv = h("div", "kv");
     const add = (k: string, v: string, title?: string) => {
@@ -272,8 +295,8 @@ export class BoxResultsPanel {
     add("Fs · Qts · Vas", `${fmt(x.fs, " Hz")} · ${fmt(x.qts, "", 3)} · ${fmt(x.vas, " L")}`);
     add("Qes · Qms · EBP", `${fmt(x.qes, "", 3)} · ${fmt(x.qms, "", 2)} · ${fmt(x.ebp, "", 0)}`, "EBP = Fs/Qes: > 100 suits vented boxes, < 50 closed");
     add("Bl · Mms · Cms", `${fmt(x.bl, " T·m", 2)} · ${fmt(x.mms, " g")} · ${fmt(x.cms, " mm/N", 3)}`);
-    if (type !== "infinite_baffle") add("Vb effective · α", `${fmt(x.vb_eff, " L")} · ${fmt(x.alpha, "", 2)}`, "α = Vas / Vb");
-    if (x.port_length != null) add("Port length · area", `${fmt(x.port_length, " mm", 0)} · ${fmt(x.sp, " cm²", 0)}`);
+    if (type !== "infinite_baffle") add("Vb effective · α", `${fmtVol(x.vb_eff)} · ${fmt(x.alpha, "", 2)}`, "α = Vas / Vb");
+    if (x.port_length != null) add("Port length · area", `${fmtLen(x.port_length)} · ${fmtArea(x.sp)}`);
     if (x.fp != null) add("Radiator Fp", fmt(x.fp, " Hz"), "Free-air resonance of the passive radiator: the response notch");
     if (x.port_velocity_peak_ms != null) add("Peak port velocity", fmt(x.port_velocity_peak_ms, " m/s"));
     add("Peak excursion", fmt(x.excursion_peak_mm, " mm", 2), `at ${d.sim.voltage} V`);
@@ -315,7 +338,7 @@ export class BoxResultsPanel {
     }
     if (r.spl_bem) spl.push({ name: "Cabinet (BEM, 4π)", color: C.s4, points: pts(f, r.spl_bem) });
     const top = Math.max(...r.spl.filter(Number.isFinite), ...(r.spl_bem ?? []).filter((v): v is number => v != null));
-    lineChart(this.splBody, spl, { yLabel: `dB SPL @ ${d.sim.voltage} V, ${d.sim.distance} m`, yDomain: [top - 45, top + 5], yUnit: " dB", xDomain: xd, height: 200 });
+    lineChart(this.splBody, spl, { yLabel: `dB SPL @ ${d.sim.voltage} V, ${fmtDist(d.sim.distance)}`, yDomain: [top - 45, top + 5], yUnit: " dB", xDomain: xd, height: 200 });
     lineChart(this.maxBody, [
       { name: "Max SPL", color: C.s1, points: pts(f, r.max_spl) },
       { name: "SPL at drive level", color: C.ref, points: pts(f, r.spl), emphasis: "ref" },
@@ -331,7 +354,7 @@ export class BoxResultsPanel {
     });
     const xs: Series[] = [{ name: "Cone", color: C.s1, points: pts(f, r.excursion_mm) }];
     if (r.pr_excursion_mm) xs.push({ name: "Radiator", color: C.s2, points: pts(f, r.pr_excursion_mm) });
-    const hl = [{ y: d.driver.xmax, label: "Xmax" }];
+    const hl = [{ y: slot0Driver(d)?.xmax ?? 0, label: "Xmax" }];
     if (r.pr_excursion_mm && d.box.pr?.xmax) hl.push({ y: d.box.pr.xmax, label: "PR Xmax" });
     lineChart(this.xBody, xs, { yLabel: `mm @ ${d.sim.voltage} V`, yUnit: " mm", yDigits: 2, xDomain: xd, hlines: hl, yDomain: [0, Math.max(...xs.flatMap((s) => s.points.map((p) => p[1])), ...hl.map((g) => g.y)) * 1.1] });
     this.vCard.hidden = !r.port_velocity_ms;
@@ -363,6 +386,61 @@ export class BoxResultsPanel {
       });
       this.renderPolar(a);
     }
+    if (a) this.renderScore(a);
+  }
+
+  /** Headline score, verdict and subscore bars of the BEM analysis; the
+   * selector switches between the two stored scorers. */
+  private renderScore(a: any) {
+    const b = this.scoreBody;
+    b.replaceChildren();
+    const scores: Record<string, any> | undefined = a.scores;
+    if (!scores) {
+      b.appendChild(h("div", "muted", "This run has no score: Simulate again."));
+      return;
+    }
+    if (!scores[this.scoreView]) this.scoreView = a.scorer ?? "flat";
+    const sel = h("select");
+    for (const k of Object.keys(scores)) {
+      const o = h("option", "", SCORER_NAMES[k] ?? k);
+      o.value = k;
+      sel.appendChild(o);
+    }
+    sel.value = this.scoreView;
+    sel.addEventListener("change", () => {
+      this.scoreView = sel.value;
+      this.renderScore(a);
+    });
+    const s = scores[this.scoreView];
+    const box = h("div", "score");
+    const hero = h("div", "hero", s.score == null ? "–" : s.score.toFixed(0));
+    hero.title = this.scoreView === "preference" ? "0–100 from Olive 2004 terms over 20 Hz–3 kHz (a preference proxy, not a rating)" : "0–100 against the target curve (heuristic weights)";
+    const verdict = h("div", "verdict");
+    const sc = s.score ?? 0;
+    const icon = h("span", sc >= 65 ? "icon-good" : sc >= 50 ? "icon-warn" : "icon-bad", sc >= 65 ? "✓" : sc >= 50 ? "!" : "✕");
+    verdict.append(icon, document.createTextNode(s.verdict ?? ""));
+    const other = Object.keys(scores).filter((k) => k !== this.scoreView);
+    const fg = a.figures ?? {};
+    const parts = [
+      ...other.map((k) => `${SCORER_NAMES[k] ?? k} ${fmt(scores[k].score, "", 0)}`),
+      `target error ${fmt(fg.target_error_db, " dB")}`,
+      `F3 ${fmt(fg.f3_hz, " Hz", 0)}`,
+      fg.pref_proxy != null ? `Olive proxy ${fmt(fg.pref_proxy)}` : "",
+    ].filter(Boolean);
+    box.append(sel, hero, verdict, h("div", "muted", parts.join(" · ")));
+    b.appendChild(box);
+    const meters = h("div", "meters");
+    for (const [k, w] of Object.entries<number>(s.weights ?? {})) {
+      const v = s.subscores?.[k] ?? 0;
+      const m = h("div", "meter");
+      const f = h("div");
+      f.style.width = `${Math.round(v * 100)}%`;
+      m.appendChild(f);
+      const lab = h("span", "", SCORE_LABELS[k] ?? k);
+      lab.title = `weight ${w.toFixed(1)} of 100 points (renormalised over the terms this run has)`;
+      meters.append(lab, m, h("span", "val", `${Math.round(v * w)}`));
+    }
+    b.appendChild(meters);
   }
 
   private renderPolar(a: any) {

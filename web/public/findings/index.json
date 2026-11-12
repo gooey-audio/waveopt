@@ -1,0 +1,229 @@
+{
+ "runs": [
+  {
+   "id": "wgs2",
+   "title": "Waveguide search 2.0 \u00b7 rev 2 (002 DE250 + 006 SB26ADC)",
+   "generated": "2026-10-31",
+   "builds": [
+    "002",
+    "006"
+   ],
+   "waveopt_commit": "76a19e8d2ddf525937d868fbfdd102765647bd44",
+   "backend": "beat-cloud",
+   "spec": "wgs2",
+   "question": "Rectangular waveguides cast in concrete as two identical halves, for the 002 (free-standing DE250) and 006 (SB26ADC flush in the cabinet baffle) builds.",
+   "dates": [
+    "2026-10-27",
+    "2026-10-28"
+   ],
+   "tags": {
+    "mounts": [
+     "free",
+     "baffle"
+    ],
+    "shapes": [
+     "rectangle",
+     "superellipse"
+    ],
+    "fronts": [
+     "flange"
+    ],
+    "drivers": [
+     "B&C DE250",
+     "SB26ADC"
+    ]
+   },
+   "n_designs": 1601,
+   "builds_detail": {
+    "002": {
+     "title": "002 \u00b7 B&C DE250 compression driver, freestanding horn",
+     "n_points": 798,
+     "best": "002-TR-007"
+    },
+    "006": {
+     "title": "006 \u00b7 SB26ADC dome (faceplate removed), flush in the 006 cabinet",
+     "n_points": 803,
+     "best": "006-SEF-La020"
+    }
+   },
+   "notes": [
+    "Solved with WaveOpt 76a19e8 (2026-10-28). Since then the printed outer body changed (slim shell, max_overhang_deg, ball-offset wall) and a degenerate free-mount mesh bug was fixed, so the 3D views and 'Open in waveguide modeller' use today's geometry. 006 is flush in a baffle: its BEM mesh is unchanged. 002 is free-standing: re-solving its six candidates on today's geometry (horn-bem, Full tier) moved scores by -0.3 to +0.8 points and coverage error by at most 0.005 oct.",
+    "Run from the speakers repo (gooey-audio/speakers PR #31, research/waveguide-search-2); the search tooling now lives in scripts/search/waveguide_search.py. Method, results and learnings for the next run: docs/waveguide-search.md."
+   ],
+   "constraints": [
+    [
+     "Mouth shapes",
+     "rounded rectangle, rectangular superellipse (n 3-10)"
+    ],
+    [
+     "Front",
+     "flat faceplate flange only (the rolled lip did not exist yet)"
+    ],
+    [
+     "Mount / BEM boundary",
+     "002: free-standing part alone (`mount.mode: free`); 006: flush, centred in the 006 cabinet baffle (`baffle`). Fixed per build, not searched."
+    ],
+    [
+     "Casting size",
+     "W 210-230 x H 145-175 mm incl. flange, W/H 1.3-1.6"
+    ],
+    [
+     "Depth cap",
+     "002 <= 120 mm, 006 <= 90 mm incl. rear mount"
+    ],
+    [
+     "Manufacture",
+     "two identical halves split through the throat (180 deg symmetry)"
+    ],
+    [
+     "Target",
+     "100 deg H x 70 deg V (-6 dB) over 1.6-16.5 kHz"
+    ],
+    [
+     "Drivers",
+     "002: B&C DE250 (25.4 mm exit, 0 deg); 006: SB26ADC dome, faceplate removed (assumed geometry)"
+    ]
+   ],
+   "limitations": [
+    "Mount mode was fixed per build, never a search parameter: 002 was only ever simulated free-standing and 006 only in its cabinet baffle.",
+    "Solved on WaveOpt 76a19e8, before the free-mount BEM mesh fix (#26, 94e67ed). 43 BEAT solves needed the duplicate-vertex repair; re-solving 002's six candidates on main moved scores by -0.3 to +0.8 points and coverage error by <= 0.005 oct. 006's baffle meshes are unchanged.",
+    "The slim printed outer body and max-overhang default arrived after the run, so 002's radiating body differs on current main.",
+    "Local search had 20 Quick solves per run and most runs were still improving.",
+    "006's dome geometry is assumed, not measured; its mesh refinement fails at 16-20 kHz."
+   ],
+   "targets": {
+    "h_deg": 100.0,
+    "v_deg": 70.0,
+    "band_hz": [
+     1600.0,
+     16500.0
+    ]
+   },
+   "budget": {
+    "samples_per_family": 48,
+    "local_solves_per_run": 20,
+    "screen_tier": "quick",
+    "rescore_tier": "full",
+    "candidates": 6,
+    "max_per_family": 1,
+    "tiers": {
+     "quick": {
+      "freqs": 16,
+      "to_hz": 16000
+     },
+     "full": {
+      "freqs": 32,
+      "to_hz": 20000
+     }
+    }
+   }
+  },
+  {
+   "id": "wgs3",
+   "title": "Waveguide search 3 \u00b7 free-standing ellipse (DE250, A1 quadrant mould)",
+   "generated": "2026-10-31",
+   "builds": [
+    "fs"
+   ],
+   "waveopt_commit": "2289a4ef8a5ec75883a94abaf14eff4e1df483e4",
+   "backend": "rust",
+   "spec": "wgs3",
+   "question": "Free-standing elliptical horns for the B&C DE250 that sit on top of a cabinet (no baffle), cast in concrete from a TPU mould printed in quadrants on a Bambu Lab A1.",
+   "dates": [
+    "2026-10-31"
+   ],
+   "tags": {
+    "mounts": [
+     "free"
+    ],
+    "shapes": [
+     "oval"
+    ],
+    "fronts": [
+     "flange",
+     "roundover"
+    ],
+    "drivers": [
+     "B&C DE250"
+    ]
+   },
+   "n_designs": 904,
+   "builds_detail": {
+    "fs": {
+     "title": "Free-standing ellipse \u00b7 B&C DE250, no baffle",
+     "n_points": 904,
+     "best": "fs-EUR-La041"
+    }
+   },
+   "notes": [],
+   "constraints": [
+    [
+     "Mouth shape",
+     "ellipse only (WaveOpt rim 'oval'), W/H 1.0-2.0, mouth width 150-410 mm"
+    ],
+    [
+     "Front",
+     "searched: flat 12 mm faceplate flange (8-30 mm margin) or rolled lip (10-40 mm radius, <= depth/2)"
+    ],
+    [
+     "Mount / BEM boundary",
+     "free-standing part alone (`mount.mode: free`): no baffle, no cabinet"
+    ],
+    [
+     "Size limit",
+     "TPU mould in quadrants must fit a Bambu Lab A1, 256 x 256 x 256 mm (2 mm spare); no other size or weight limit"
+    ],
+    [
+     "Depth",
+     "horn 50-220 mm + 18 mm rear plate, within the mould's bed height"
+    ],
+    [
+     "Manufacture",
+     "concrete cast from a quadrant TPU mould; both mirror planes kept (no twist)"
+    ],
+    [
+     "Target",
+     "100 deg H x 70 deg V (-6 dB) over 1.6-16.5 kHz (same as wgs2)"
+    ],
+    [
+     "Driver",
+     "B&C DE250, 25.4 mm exit, 0 deg wall angle"
+    ]
+   ],
+   "limitations": [
+    "The cabinet top under the horn, the driver body and any stand are not in the BEM model: the casting radiates alone in free space.",
+    "WaveOpt's TPU mould export refuses rolled-lip fronts, so lip designs are checked against the mould envelope only; flange designs are also checked with the real quadrant mould parts. A test with that guard removed (2026-10-31) showed the current quadrant shell would lock on a lip (about 4.4 cm3 of undercut per mm of pull), so a lip needs its own parting (e.g. at the lip's widest ring) before it can be cast.",
+    "A rolled lip's 45 deg taper fills the outer body: lip castings here weigh 9-19 kg of concrete against 2-3.5 kg for flange castings of similar size.",
+    "No twisted or spiral shapes (both mirror planes kept).",
+    "Solved with the local horn-bem (collocation Burton-Miller, f32) on 4 CPUs, not BEAT; finalists are re-solved at a finer mesh, not with a second solver."
+   ],
+   "targets": {
+    "h_deg": 100.0,
+    "v_deg": 70.0,
+    "band_hz": [
+     1600.0,
+     16500.0
+    ]
+   },
+   "budget": {
+    "samples_per_family": 48,
+    "local_solves_per_run": 40,
+    "candidates": 8,
+    "max_per_family": 2,
+    "screen_tier": "quick",
+    "rescore_tier": "full",
+    "tiers": {
+     "quick": {
+      "freqs": 16,
+      "to_hz": 16000
+     },
+     "full": {
+      "freqs": 32,
+      "to_hz": 20000
+     }
+    },
+    "fine_mesh_scale": 0.75
+   }
+  }
+ ]
+}

@@ -18,7 +18,7 @@ def test_presets_and_check():
     assert rep["symmetry"] in ("xy", "x", "off")
 
 
-@pytest.mark.parametrize("name", ["Tritonia", "Round", "Six-petal", "Vortex", "Dome tweeter"])
+@pytest.mark.parametrize("name", ["Tritonia", "Round", "Six-petal", "Vortex", "Dome tweeter", "Free-standing round"])
 def test_stl_export_is_watertight_with_holes(name):
     d = preset(name)
     data, rep = export.export_stl(d, tier="quick")
@@ -27,9 +27,49 @@ def test_stl_export_is_watertight_with_holes(name):
     assert rep["watertight"]
     # Driver + faceplate holes add one handle each to the throat-bore torus
     # (blind holes don't change genus).
-    n_through = sum(1 for _ in range(d["faceplate"]["hole_count"]))
+    # A rolled lip has no faceplate, so no faceplate holes.
+    n_through = 0 if d["faceplate"].get("style") == "roundover" else d["faceplate"]["hole_count"]
     assert rep["genus"] == 1 + n_through
     assert rep["final_volume_cm3"] < rep["volume_cm3"]
+
+
+@pytest.mark.parametrize("name", ["Round OS", "C4 · Cross Ribs"])
+def test_print_tier_stl_export_is_watertight(name):
+    d = preset(name)
+    _, coarse = export.export_stl(d, tier="preview")
+    data, rep = export.export_stl(d, tier="print")
+    assert len(data) == 84 + 50 * struct.unpack("<I", data[80:84])[0]
+    assert rep["tier"] == "print" and rep["watertight"]
+    assert rep["genus"] == coarse["genus"]
+    assert rep["triangles"] > 5 * coarse["triangles"]
+    assert rep["final_volume_cm3"] == pytest.approx(coarse["final_volume_cm3"], rel=0.01)
+
+
+def test_printed_thread_driver_holes():
+    d = copy.deepcopy(preset("Tritonia"))
+    _, insert = export.export_stl(d, tier="quick")
+    d["print"]["driver"]["hole_style"] = "thread"
+    data, rep = export.export_stl(d, tier="quick")
+    assert rep["watertight"]
+    # The threads are blind like the insert holes, so the genus holds.
+    assert rep["genus"] == insert["genus"]
+    h = next(h for h in geometry.print_body(d, "quick")["holes"] if h["kind"] == "driver")
+    major, pitch = h["thread"]
+    assert (major, pitch) == pytest.approx((6.3, 1.0))
+    height = h["z1"] - h["z0"]
+    vol = export._hole_solid(h).volume()
+    assert np.pi / 4 * h["diameter"] ** 2 * height < vol < np.pi / 4 * major**2 * height + 20
+    # Same right-hand twist as the TypeScript cutter: a quarter pitch up turns
+    # the deepest groove +90°.
+    thread = export.thread_solid(h["diameter"], major, pitch, 4 * pitch)
+
+    def peak(z):
+        pts = np.concatenate([np.asarray(p) for p in thread.slice(z).to_polygons()])
+        x, y = pts[np.argmax(np.hypot(pts[:, 0], pts[:, 1]))]
+        return np.arctan2(y, x)
+
+    turn = (peak(1.25 * pitch) - peak(pitch) + 3 * np.pi) % (2 * np.pi) - np.pi
+    assert turn == pytest.approx(np.pi / 2, abs=0.1)
 
 
 def test_bem_mesh_payload():
@@ -55,7 +95,7 @@ def test_dome_tweeter_mount_payloads():
 
 
 @pytest.mark.parametrize("kind", ["flat", "plinth", "legs"])
-@pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Vortex", "Dome tweeter"])
+@pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Vortex", "Dome tweeter", "Free-standing round"])
 def test_base_keeps_the_body_one_void_free_piece(name, kind):
     # Without faceplate holes the print body is a torus (the bore; the
     # driver holes are blind): genus 1. A base that trapped air, tunnelled
@@ -68,10 +108,60 @@ def test_base_keeps_the_body_one_void_free_piece(name, kind):
     assert (kind == "legs") == bool(pb["cuts"])
     assert solid.genus() == 1
     assert len(solid.decompose()) == 1
-    # The underside reaches the floor: the faceplate's bottom edge.
+    # The underside reaches the floor: the faceplate's bottom edge, or the
+    # rolled lip's lowest point.
     lo = solid.bounding_box()[1]
-    plate_bottom = min(v[1] for v in pb["mesh"]["vertices"] if abs(v[2] - d["depth"]) < 1e-6)
-    assert lo <= plate_bottom + 1e-3
+    if d["faceplate"].get("style") == "roundover":
+        # The lip's mesh sits a chord's sag inside its analytic extent.
+        plate_bottom, tol = -geometry.check(d)["plate_size_mm"][1] / 2, 0.05
+    else:
+        plate_bottom, tol = min(v[1] for v in pb["mesh"]["vertices"] if abs(v[2] - d["depth"]) < 1e-6), 1e-3
+    assert lo <= plate_bottom + tol
+
+
+@pytest.mark.parametrize("name", ["Tritonia-like", "Round OS", "Biradial · box"])
+def test_box_is_one_solid_block(name):
+    d = copy.deepcopy(preset(name))
+    d["print"]["base"] = {**d["print"].get("base", {}), "kind": "box"}
+    solid, pb = export.build_solid(d)
+    assert pb["report"]["watertight"]
+    assert not any(h["kind"] == "faceplate" for h in pb["holes"])
+    assert len(solid.decompose()) == 1
+    assert solid.genus() == 1  # the bore; driver holes are blind
+    lo, hi = np.asarray(solid.bounding_box()[:3]), np.asarray(solid.bounding_box()[3:])
+    assert lo[1] == pytest.approx(-pb["report"]["axis_height_mm"], abs=1e-3)
+    assert hi[2] == pytest.approx(d["depth"], abs=1e-3)
+
+
+def test_stand_kit_zip_has_a_drilled_stand_on_the_bed():
+    import io
+    import zipfile
+
+    d = copy.deepcopy(preset("Round deep · cradle stand"))
+    data, rep = export.export_stl(d, tier="quick", stem="s")
+    files = zipfile.ZipFile(io.BytesIO(data)).namelist()
+    assert sorted(files) == ["s-stand.stl", "s.stl"]
+    st = rep["extras"]["stand"]
+    screws = d["print"]["base"].get("stand", {}).get("screw_count", 2)
+    assert st["pieces"] == 1 and st["genus"] == screws
+    pb = geometry.print_body(d, "quick")
+    solid = export.build_part(pb["parts"][0])
+    assert solid.bounding_box()[2] == pytest.approx(0.0, abs=1e-3)
+    # Standing on the bed it is as tall as the saddle needs (axis height minus the driver radius plus the lip).
+    assert st["size_mm"][2] < rep["axis_height_mm"]
+
+
+def test_brackets_kit_has_drawings():
+    import io
+    import zipfile
+
+    d = copy.deepcopy(preset("Tritonia-like"))
+    d["print"]["base"] = {"kind": "brackets"}
+    data, rep = export.export_stl(d, tier="quick", stem="b")
+    z = zipfile.ZipFile(io.BytesIO(data))
+    assert sorted(z.namelist()) == ["b-brackets.dxf", "b-brackets.svg", "b.stl"]
+    assert z.read("b-brackets.svg").startswith(b"<svg")
+    assert len(rep["extras"]["brackets"]["patterns"]) == 2
 
 
 def test_slim_shell_body_rear_is_the_driver_boss():

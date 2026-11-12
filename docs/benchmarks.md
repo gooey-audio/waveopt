@@ -67,12 +67,15 @@ These scores used metric version 4; the shipped presets contain the tuned values
 | ES-800-like (parametric) ¹ | not yet scored | not yet scored | 48 | not yet scored |
 | Biradial · flat bottom ¹ | not yet scored | not yet scored | 49 | not yet scored |
 | Round deep · JMLC-like | not yet scored | not yet scored | 55 | not yet scored |
+| Free-standing round · rolled lip ¹ ² | not yet scored | not yet scored | 85 | not yet scored |
 | Elliptical shallow · SEOS-like | not yet scored | not yet scored | 61 | not yet scored |
 | Narrow PA 60°×40° | not yet scored | not yet scored | 55 | not yet scored |
 | C4 · Square Twister | not yet scored | not yet scored | 88 | not yet scored |
 | C4 · Cross Ribs | not yet scored | not yet scored | 94 | not yet scored |
 
 ¹ Free-standing (`mount.mode = free`), so the score includes the printed outer body, which is now the slim 90° shell. Rust quick scores for the new rows were measured 2026-10-29 with `waveopt-studio solve --tier quick`; the existing rows were re-checked on Tritonia-like · tuned (76.3).
+
+² Measured 2026-10-30. Round OS standing free with a flat flange (same 45° body) scores 84.8 on the same tier; the rolled lip scores 84.6.
 
 The two solvers agree within ±2 points and the two tiers within ±3.
 

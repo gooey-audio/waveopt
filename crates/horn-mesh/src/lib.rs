@@ -3,11 +3,15 @@
 //! Handles STL and OBJ export of horn meshes, plus mesh quality analysis
 //! and format conversion utilities.
 
+pub mod bracket;
+pub mod cabinet_bem;
 pub mod cabinet_mesh;
 pub mod export;
+pub mod lens_mesh;
 pub mod loft;
 pub mod ocarina_mesh;
 pub mod quality;
+pub mod stand;
 pub mod waveguide_mesh;
 
 use horn_geometry::types::HornMesh;

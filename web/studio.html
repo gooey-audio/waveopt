@@ -15,6 +15,10 @@
           <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
           <button data-kind="ocarina" title="Vessel flutes: tune holes and cavity, verify with BEM, print">Ocarina</button>
         </div>
+        <div class="seg" id="units" title="Display units (designs and exports stay in mm)">
+          <button data-units="in" title="Inches, ft³, in², ft">in</button>
+          <button data-units="mm" title="Millimetres, litres, cm², m">mm</button>
+        </div>
         <select id="preset" title="Start from a preset"></select>
         <input id="design-name" class="name" spellcheck="false" title="Design name" />
         <div class="spacer"></div>
@@ -24,8 +28,11 @@
         <button id="save" title="Save the design under its name">Save</button>
         <select id="load" title="Load a saved design"><option value="">Load…</option></select>
         <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
+        <button id="signin-designs" title="Saving and loading designs needs an account: sign in with Google" hidden>Log in to save</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
+        <button id="import-mesh" title="Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it">Import…</button>
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
+        <div id="account" hidden></div>
       </header>
       <aside id="params" class="params"></aside>
       <main class="center">
@@ -40,6 +47,7 @@
             <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
             <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
             <label class="chk" title="Show a ~180 mm banana next to the part for scale"><input type="checkbox" id="banana" /> Banana</label>
+            <label class="chk bem-only off" title="Show where the solver listens: the horizontal and vertical observation arcs at true scale, centred on the mouth plane"><input type="checkbox" id="mics" /> Mics</label>
             <span class="finish" title="How the printed or cast part would look (view only)">
               <select id="finish"></select>
               <input type="color" id="finish-color" list="finish-swatches" title="Colour" />
@@ -47,6 +55,10 @@
             </span>
             <span id="mesh-info" class="muted"></span>
           </div>
+          <details id="bem-setup" class="bem-setup" hidden>
+            <summary>BEM setup</summary>
+            <div id="bem-setup-body"></div>
+          </details>
           <div id="view-error" class="view-error" hidden></div>
         </div>
         <div id="profile" class="profile"></div>
@@ -59,7 +71,8 @@
     <dialog id="export-dialog" class="dialog" aria-labelledby="export-dialog-title">
       <form method="dialog">
         <h2 id="export-dialog-title">Export</h2>
-        <div class="export-options" role="radiogroup">
+        <h3 class="export-group" id="export-kind-title">What</h3>
+        <div class="export-options" role="radiogroup" aria-labelledby="export-kind-title">
           <label class="export-option">
             <input type="radio" name="export-kind" value="1" />
             <span><b>Whole body</b><small>One STL with the mounting holes cut. Prints mouth-up; the slim body needs supports outside the horn (or set Max overhang to 45°).</small></span>
@@ -75,14 +88,104 @@
           <label class="export-option">
             <input type="radio" name="export-kind" value="mould" />
             <span
-              ><b>TPU mould (concrete)</b
+              ><b>TPU mould – halves</b
               ><small>A core and two bolted halves to print in TPU and cast the whole body in concrete, mouth down. Zip of 3 STLs and a README with bolts, concrete and pour notes.</small></span
             >
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="mould4" />
+            <span
+              ><b>TPU mould – quadrants</b
+              ><small>The same mould cut on x = 0 and y = 0 for smaller beds: four keyed core quarters and four bolted quadrants that print without supports. Zip of 8 STLs and a README.</small></span
+            >
+          </label>
+        </div>
+        <h3 class="export-group" id="export-tier-title">Surface</h3>
+        <div class="export-options export-tiers" role="radiogroup" aria-labelledby="export-tier-title">
+          <label class="export-option">
+            <input type="radio" name="export-tier" value="print" checked />
+            <span><b>Smoothest</b><small>0.6–2 mm facets, ~0.01 mm off the true surface. Larger files (whole body ~30 MB). For printing and mould masters.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-tier" value="preview" />
+            <span><b>Standard</b><small>The 3D-view mesh (2.5–10 mm facets, up to ~0.2 mm off). Small files; fine for checking fit.</small></span>
           </label>
         </div>
         <div class="dialog-actions">
           <button type="submit" value="cancel">Cancel</button>
           <button type="submit" value="export" id="export-go" class="primary">Download</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="signin-dialog" class="dialog" aria-labelledby="signin-dialog-title">
+      <form method="dialog">
+        <h2 id="signin-dialog-title">Log in to save designs</h2>
+        <p class="dialog-text" id="signin-dialog-why">This design has not been saved.</p>
+        <p class="dialog-text">
+          Saved designs are stored in your WaveOpt account, so you can load them later from any browser. Sign in with
+          Google to save; you will come back to this design, unsaved changes included.
+        </p>
+        <p class="dialog-text muted">Without an account, <b>Copy link</b> gives you a link that encodes the whole design.</p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel">Not now</button>
+          <button type="submit" value="signin" id="signin-go" class="primary">Sign in with Google</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="import-dialog" class="dialog" aria-labelledby="import-dialog-title">
+      <form method="dialog">
+        <h2 id="import-dialog-title">Import waveguide mesh</h2>
+        <label class="dropzone" id="import-drop">
+          <input type="file" id="import-file" accept=".stl,.3mf,.obj,.ply" hidden />
+          <span id="import-file-label">Drop an STL, 3MF, OBJ or PLY, or click to choose</span>
+        </label>
+        <div class="import-grid">
+          <label for="import-name">Name</label>
+          <input id="import-name" spellcheck="false" placeholder="file name" />
+          <label for="import-units">Units</label>
+          <select id="import-units">
+            <option value="auto">Auto (mm; metres if tiny)</option>
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="in">inches</option>
+          </select>
+          <label for="import-mouth" title="Which axis of the file points out of the mouth">Mouth faces</label>
+          <span class="import-row">
+            <select id="import-mouth">
+              <option value="+z">+Z (WaveOpt exports)</option>
+              <option value="-z">−Z</option>
+              <option value="+y">+Y</option>
+              <option value="-y">−Y</option>
+              <option value="+x">+X</option>
+              <option value="-x">−X</option>
+            </select>
+            <label class="chk" title="Turn the part 90° about its axis so its long side is horizontal"><input type="checkbox" id="import-rotate" /> Rotate 90°</label>
+          </span>
+          <label for="import-mount">Mount</label>
+          <select id="import-mount">
+            <option value="baffle">Flush in a baffle box</option>
+            <option value="free">Free-standing (driver plug behind)</option>
+          </select>
+          <label for="import-bw" class="import-box" title="Simulated box; match your test fixture. Prefilled from the current design.">Box W × H × D</label>
+          <span class="import-row import-box">
+            <input id="import-bw" type="number" min="50" step="1" />
+            <input id="import-bh" type="number" min="50" step="1" />
+            <input id="import-bd" type="number" min="50" step="1" />
+            <span class="muted" data-len-unit>mm</span>
+          </span>
+          <label for="import-throat-z" title="Height of the driver exit (source) above the rearmost point of the part">Source plane</label>
+          <span class="import-row"><input id="import-throat-z" type="number" min="0" step="0.1" placeholder="auto" /><span class="muted" data-len-unit=" above the rear">mm above the rear</span></span>
+          <label for="import-throat-d">Throat Ø</label>
+          <span class="import-row"><input id="import-throat-d" type="number" min="1" step="0.1" placeholder="auto" /><span class="muted" data-len-unit>mm</span></span>
+        </div>
+        <p class="muted import-note">
+          Auto source plane: the narrowest bore nearest the rear, where the driver bolts on. A WaveOpt print STL then includes the straight bore through the
+          rear plate, which the parametric model leaves out. Imports stay on this server.
+        </p>
+        <div id="import-error" class="import-error" hidden></div>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" formnovalidate>Cancel</button>
+          <button type="button" id="import-go" class="primary" disabled>Import</button>
         </div>
       </form>
     </dialog>

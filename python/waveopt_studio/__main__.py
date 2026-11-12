@@ -15,11 +15,39 @@ def _load_design(arg: str) -> dict:
 
     if arg.startswith("preset:"):
         name = arg[len("preset:") :]
-        for p in geometry.presets():
-            if p["name"] == name or p["name"].startswith(name):
+        everything = geometry.presets() + geometry.enclosure_presets()
+        for p in everything:
+            if p["name"] == name:
+                return p
+        for p in everything:
+            if p["name"].startswith(name):
                 return p
         raise SystemExit(f"unknown preset {name}")
     return json.loads(Path(arg).read_text())
+
+
+def _load_target(arg: str | None) -> dict | None:
+    """`--target`: inline JSON or a JSON file path."""
+    if not arg:
+        return None
+    text = arg if arg.lstrip().startswith("{") else Path(arg).read_text()
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError as exc:
+        raise SystemExit(f"--target is not valid JSON: {exc}")
+
+
+def _fmt_score(s: dict | None) -> str:
+    if not s or s.get("score") is None:
+        return "-"
+    return f"{s['score']:.1f} ({s['verdict']})"
+
+
+def _print_scores(a: dict) -> None:
+    """Headline score, then both scorers when the result has them."""
+    print(f"score {_fmt_score(a)}" + (f" [{a['scorer']}]" if a.get("scorer") else ""))
+    for name, s in (a.get("scores") or {}).items():
+        print(f"  {name:<10} {_fmt_score(s)}" + (f"  {s['label']}" if s.get("label") else ""))
 
 
 def cmd_serve(args) -> None:
@@ -47,7 +75,10 @@ def cmd_solve(args) -> None:
         backends = {"beat-cpu": LocalBeat()}
     mgr = JobManager(backends)
     design = _load_design(args.design)
-    job = mgr.submit(design, args.tier, args.backend)
+    try:
+        job = mgr.submit(design, args.tier, args.backend, scorer=args.scorer, target=_load_target(args.target))
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     seen = 0
     while job.state not in ("done", "error", "cancelled"):
         time.sleep(0.2)
@@ -60,7 +91,7 @@ def cmd_solve(args) -> None:
     if job.state != "done":
         raise SystemExit(f"job {job.state}: {job.error}")
     a = job.analysis
-    print(f"score {a['score']} ({a['verdict']})")
+    _print_scores(a)
     for n in a["notes_good"]:
         print("  +", n)
     for n in a["notes_bad"]:
@@ -84,7 +115,13 @@ def cmd_box_solve(args) -> None:
             raise SystemExit(f"unknown enclosure preset {name}")
     else:
         design = json.loads(Path(arg).read_text())
+    from . import enclosure_score
+
     r = geometry.lem_solve(design)
+    try:
+        r["scoring"] = enclosure_score.score_lem(r, design=design, scorer=args.scorer, target=_load_target(args.target))
+    except ValueError as exc:
+        raise SystemExit(str(exc))
     d = r["derived"]
 
     def fmt(v, unit="", digits=1):
@@ -97,6 +134,10 @@ def cmd_box_solve(args) -> None:
     print("  " + d["alignment_hint"])
     for w in r["warnings"] + r["notes"]:
         print("  -", w)
+    print("  lumped " + " · ".join(f"{k} {_fmt_score(v)}" for k, v in r["scoring"]["scores"].items()) + f"  (headline: {args.scorer})")
+    if r["scoring"]["score"] is None:
+        for n in r["scoring"]["notes_bad"]:
+            print("  -", n)
     if args.output:
         Path(args.output).write_text(json.dumps(r))
         print("wrote", args.output)
@@ -106,13 +147,27 @@ def cmd_export(args) -> None:
     from . import export
 
     if args.split == "1":
-        data, report = export.export_stl(_load_design(args.design))
-        Path(args.output).write_bytes(data)
+        out = Path(args.output)
+        data, report = export.export_stl(_load_design(args.design), args.tier, stem=out.stem)
+        if "extras" in report:
+            # A stand or brackets come as a kit: the body STL plus the extras, zipped.
+            out = out.with_suffix(".zip")
+            print("wrote kit", out)
+        out.write_bytes(data)
         print(json.dumps(report, indent=2))
+        return
+    if args.split in ("mould", "mould4"):
+        from . import mould
+
+        out = Path(args.output).with_suffix(".zip")
+        data, report = mould.export_mould(_load_design(args.design), args.tier, stem=out.stem, split=4 if args.split == "mould4" else 2)
+        out.write_bytes(data)
+        print("wrote", out)
+        print(json.dumps(report, indent=2, default=float))
         return
     from . import split
 
-    parts, report = split.print_kit(_load_design(args.design), c4=args.c4)
+    parts, report = split.print_kit(_load_design(args.design), args.tier, c4=args.c4)
     keep = {"2": ("half",), "4": ("quarter",), "kit": ("full", "half", "quarter")}[args.split]
     out = Path(args.output)
     stem = out.with_suffix("") if out.suffix.lower() == ".stl" else out
@@ -122,6 +177,20 @@ def cmd_export(args) -> None:
             path.write_bytes(export.stl_bytes(solid))
             print("wrote", path)
     print(json.dumps({k: report[k] for k in ("pins", "parts", "quadrant_mismatch", "seam_mismatch") if k in report}, indent=2, default=float))
+
+
+def cmd_compare(args) -> None:
+    from . import measured
+
+    out = Path(args.output)
+    s = measured.run(Path(args.sim), Path(args.meas), out, smooth=args.smooth, band=(args.f_lo, args.f_hi))
+    for plane, r in s["planes"].items():
+        lo, hi = r["band_hz"]
+        rms = "  ".join(f"{a}° {v:.1f}" for a, v in r["rms_db"].items())
+        pc = r["pattern_control_hz"]
+        print(f"{plane.upper()} {lo:.0f}–{hi:.0f} Hz  RMS dB: {rms}")
+        print(f"   beamwidth error {r['beamwidth_error_pct_rms']:.0f}% RMS, pattern control from {pc['measured']:.0f} Hz measured / {pc['sim']:.0f} Hz BEM")
+    print("wrote", out, "and", out.with_suffix(".json"))
 
 
 def cmd_cloud(args) -> None:
@@ -145,10 +214,14 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument("--tier", default="quick")
     s.add_argument("--backend", default="rust", choices=["rust", "beat-cpu", "beat-cloud"])
     s.add_argument("-o", "--output")
+    s.add_argument("--scorer", default="flat", choices=["flat", "preference"], help="enclosures: the headline score (both are computed)")
+    s.add_argument("--target", help="enclosures: target JSON (inline or a file path), see docs/enclosure.md")
     s.set_defaults(fn=cmd_solve)
     s = sub.add_parser("box-solve", help="lumped-element enclosure solve (driver + box)")
     s.add_argument("design", help="enclosure JSON path or preset:<name>")
     s.add_argument("-o", "--output", help="write the full response JSON")
+    s.add_argument("--scorer", default="flat", choices=["flat", "preference"], help="the headline lumped score (both are computed)")
+    s.add_argument("--target", help="target JSON (inline or a file path), see docs/enclosure.md")
     s.set_defaults(fn=cmd_box_solve)
     s = sub.add_parser("export", help="export a printable STL with holes")
     s.add_argument("design")
@@ -156,16 +229,32 @@ def main(argv: list[str] | None = None) -> None:
     s.add_argument(
         "--split",
         default="1",
-        choices=["1", "2", "4", "kit"],
-        help="cut into halves/quarters with dowel holes for small beds; kit writes full, halves and quarters",
+        choices=["1", "2", "4", "kit", "mould", "mould4"],
+        help="cut into halves/quarters with dowel holes for small beds; kit writes full, halves and quarters; "
+        "mould/mould4 write the TPU casting mould in halves/quadrants as a zip",
     )
     s.add_argument("--c4", action="store_true", help="rotationally symmetric design: dowels by quarter turns, identical quarters")
+    s.add_argument(
+        "--tier",
+        default="print",
+        choices=["preview", "print"],
+        help="surface mesh: print = fine facets (~0.01 mm off the true surface, larger files); preview = the 3D-view mesh",
+    )
     s.set_defaults(fn=cmd_export)
     from .matrix import add_parser as add_matrix
     from .report import cli_add as add_report
 
     add_matrix(sub)
     add_report(sub)
+    s = sub.add_parser("compare", help="overlay measured polars (REW text exports) on a solve -o run")
+    s.add_argument("--sim", required=True, help="analysis JSON from `solve -o`")
+    s.add_argument("--meas", required=True, help="directory of REW exports named h_+30.txt, v_-20.txt, ...")
+    s.add_argument("-o", "--output", default="compare.png", help="plot (PNG); the summary goes next to it as .json")
+    s.add_argument("--smooth", type=float, default=6.0, help="1/N octave smoothing of the measurement (0 = none)")
+    s.add_argument("--f-lo", type=float, default=1500.0)
+    s.add_argument("--f-hi", type=float, default=16000.0)
+    s.set_defaults(fn=cmd_compare)
+
     s = sub.add_parser("cloud", help="RunPod GPU solver (setup/start/stop/status/teardown)")
     s.add_argument("cloud_args", nargs=argparse.REMAINDER)
     s.set_defaults(fn=cmd_cloud)

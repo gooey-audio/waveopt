@@ -7,6 +7,7 @@ import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment
 import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 import { finishById, finishColor, loadFinish, valueNoise, type FinishState } from "./finish";
+import { fmtDist } from "./units";
 
 export interface MeshData {
   positions: Float32Array;
@@ -20,6 +21,8 @@ export interface Hole {
   z0: number;
   z1: number;
   diameter: number;
+  /** Printed thread (major diameter, pitch); `diameter` is then the minor. */
+  thread?: [number, number];
 }
 
 const TAG_COLORS: Record<number, number> = {
@@ -31,10 +34,14 @@ const TAG_COLORS: Record<number, number> = {
   6: 0x2f6fbf, // cone (enclosure preview)
   7: 0xd95926, // port / passive radiator (enclosure preview)
   8: 0x141414, // solid cut at export (channel between the legs)
+  9: 0xc89a64, // cradle stand (separate part)
+  30: 0x6f7780, // steel bracket (preview only)
+  31: 0xb08d57, // acoustic lens plates
 };
 
 /** Colour for a tag; cabinet BEM meshes use 10+i for cones, 20+j for ports. */
-function tagColor(tag: number): number {
+export function tagColor(tag: number): number {
+  if (tag in TAG_COLORS && (tag < 10 || tag >= 30)) return TAG_COLORS[tag];
   if (tag >= 10 && tag < 20) return TAG_COLORS[6];
   if (tag >= 20 && tag < 30) return TAG_COLORS[7];
   return TAG_COLORS[tag] ?? 0xcccccc;
@@ -54,6 +61,109 @@ export interface Overlay {
 }
 
 export type ViewMode = "print" | "bem";
+
+/** Where a waveguide BEM solve listens (mm, viewer coordinates: throat at z = 0). */
+export interface BemScene {
+  /** Mouth-plane z: the arcs' centre and the 0° reference. */
+  depth: number;
+  /** Arc radius (mm). */
+  distance: number;
+}
+
+const ARC_H = 0x3987e5; // horizontal arc (XZ), the polar chart's "Horizontal"
+const ARC_V = 0xd95926; // vertical arc (YZ)
+
+/** A camera-facing text label about `px` mm tall. */
+function textSprite(text: string, color: string, px: number): THREE.Sprite {
+  const c = document.createElement("canvas");
+  const ctx = c.getContext("2d")!;
+  const font = "600 48px system-ui, sans-serif";
+  ctx.font = font;
+  c.width = Math.ceil(ctx.measureText(text).width) + 16;
+  c.height = 64;
+  ctx.font = font;
+  ctx.fillStyle = color;
+  ctx.textBaseline = "middle";
+  ctx.fillText(text, 8, 34);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex, depthTest: false, transparent: true }));
+  sp.scale.set((px * c.width) / c.height, px, 1);
+  sp.renderOrder = 10;
+  return sp;
+}
+
+/**
+ * The solve's observation arcs at true scale (horizontal XZ, vertical YZ,
+ * centred on the mouth plane), the horn axis to 0° and the mirror planes of
+ * a reduced model.
+ */
+function bemSceneGroup(scene: BemScene, box: THREE.Box3, mirror: string, mics: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const o = new THREE.Vector3(0, 0, scene.depth);
+  const size = box.getSize(new THREE.Vector3());
+  const ext = 0.5 * Math.max(size.x, size.y, size.z);
+  const line = (pts: THREE.Vector3[], color: number, opacity = 0.9, dashed = false) => {
+    const geo = new THREE.BufferGeometry().setFromPoints(pts);
+    const mat = dashed
+      ? new THREE.LineDashedMaterial({ color, transparent: true, opacity, dashSize: ext / 12, gapSize: ext / 18 })
+      : new THREE.LineBasicMaterial({ color, transparent: true, opacity });
+    const l = new THREE.Line(geo, mat);
+    if (dashed) l.computeLineDistances();
+    return l;
+  };
+  // Horn axis from the throat, through the mouth reference, to 0°.
+  const reach = mics ? scene.distance : 1.6 * ext;
+  g.add(line([new THREE.Vector3(0, 0, 0), new THREE.Vector3(0, 0, scene.depth + reach)], 0xffffff, 0.45, true));
+  const ref = new THREE.Mesh(new THREE.SphereGeometry(Math.max(1.5, ext / 60), 16, 12), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  ref.position.copy(o);
+  g.add(ref);
+  // Mirror planes of the reduced model (x = 0, and y = 0 for a quarter).
+  const planeMat = new THREE.MeshBasicMaterial({ color: 0x9fc4f0, transparent: true, opacity: 0.07, side: THREE.DoubleSide, depthWrite: false });
+  const pz = box.getCenter(new THREE.Vector3()).z;
+  const span = 2.3 * ext;
+  if (mirror !== "off") {
+    const yz = new THREE.Mesh(new THREE.PlaneGeometry(span, span), planeMat);
+    yz.rotation.y = Math.PI / 2;
+    yz.position.set(0, 0, pz);
+    g.add(yz);
+  }
+  if (mirror === "xy") {
+    const xz = new THREE.Mesh(new THREE.PlaneGeometry(span, span), planeMat);
+    xz.rotation.x = Math.PI / 2;
+    xz.position.set(0, 0, pz);
+    g.add(xz);
+  }
+  if (!mics) return g;
+  const R = scene.distance;
+  const dot = new THREE.SphereGeometry(R / 160, 10, 8);
+  const label = R / 22;
+  for (const [color, css, at] of [
+    [ARC_H, "#6aa8ee", (a: number) => new THREE.Vector3(R * Math.sin(a), 0, R * Math.cos(a))],
+    [ARC_V, "#ec835a", (a: number) => new THREE.Vector3(0, R * Math.sin(a), R * Math.cos(a))],
+  ] as const) {
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 180; i++) pts.push(at((2 * Math.PI * i) / 180).add(o));
+    g.add(line(pts, color, 0.8));
+    const mat = new THREE.MeshBasicMaterial({ color });
+    for (let deg = -165; deg <= 180; deg += 15) {
+      const p = at((deg * Math.PI) / 180).add(o);
+      const m = new THREE.Mesh(dot, mat);
+      m.position.copy(p);
+      if (deg % 30 !== 0) m.scale.setScalar(0.6);
+      g.add(m);
+      if (deg % 30 === 0 && (Math.abs(deg) <= 90 || deg === 180)) {
+        const t = textSprite(deg === 180 ? "180°" : `${deg > 0 ? "+" : ""}${deg}°`, css, label);
+        t.position.copy(p).addScaledVector(p.clone().sub(o).normalize(), 1.6 * label);
+        g.add(t);
+      }
+    }
+  }
+  const t = textSprite(fmtDist(R / 1000), "#c3c2b7", label);
+  t.position.set(0, 0, scene.depth + 0.5 * R).add(new THREE.Vector3(label, label, 0));
+  g.add(t);
+  return g;
+}
 
 /** A ~180 mm banana (mm), lying along x with its belly at y = 0. */
 function bananaMesh(): THREE.Group {
@@ -131,8 +241,10 @@ export class Viewer {
   private framedSize = 0;
   private framedBanana = false;
   private framedStand = false;
+  private framedMics = false;
+  private bemScene: BemScene | null = null;
   private needsRender = true;
-  opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, finish: loadFinish() };
+  opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; mics: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, mics: false, finish: loadFinish() };
   mode: ViewMode = "print";
   /** Show the mesh's +z (print up) as screen up, front (−y) towards the camera. */
   standUp = false;
@@ -209,6 +321,11 @@ export class Viewer {
     this.renderer.domElement.style.cursor = cb ? "crosshair" : "";
   }
 
+  /** Observation arcs, axis and mirror planes for the Sim mesh view (null: none). Applied on the next show(). */
+  setBemScene(s: BemScene | null) {
+    this.bemScene = s;
+  }
+
   /** Translucent disks marking placed radiators. */
   setOverlays(o: Overlay[]) {
     this.overlays = o;
@@ -235,6 +352,7 @@ export class Viewer {
       this.group.remove(c);
       c.traverse((o: any) => {
         o.geometry?.dispose?.();
+        o.material?.map?.dispose?.();
         o.material?.dispose?.();
       });
     }
@@ -322,10 +440,11 @@ export class Viewer {
     if (this.mode === "print") {
       const holeMat = new THREE.MeshBasicMaterial({ color: 0x050505, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] });
       for (const h of holes) {
-        const blind = h.kind === "driver" || h.kind === "tweeter";
+        const blind = h.kind === "driver" || h.kind === "driver_nut" || h.kind === "tweeter";
         const len = blind ? h.z1 - h.z0 : 1.2;
         const z = blind ? 0.5 * (h.z0 + h.z1) : h.z1 - 1 + 0.4;
-        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(h.diameter / 2, h.diameter / 2, len, 24), holeMat);
+        const r = (h.thread?.[0] ?? h.diameter) / 2;
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(r, r, len, 24), holeMat);
         cyl.rotation.x = Math.PI / 2;
         cyl.position.set(h.center[0], h.center[1], z);
         this.group.add(cyl);
@@ -339,15 +458,25 @@ export class Viewer {
       this.group.add(banana);
       sphere.union(new THREE.Box3().setFromObject(banana).getBoundingSphere(new THREE.Sphere()));
     }
+    const mics = this.mode === "bem" && !!this.bemScene && this.opts.mics;
+    if (this.mode === "bem" && this.bemScene) {
+      geo.computeBoundingBox();
+      const box = geo.boundingBox!.clone();
+      if (mirror !== "off") box.min.x = -Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
+      if (mirror === "xy") box.min.y = -Math.max(Math.abs(box.min.y), Math.abs(box.max.y));
+      this.group.add(bemSceneGroup(this.bemScene, box, mirror, mics));
+      if (mics) sphere.union(new THREE.Sphere(new THREE.Vector3(0, 0, this.bemScene.depth), 1.08 * this.bemScene.distance));
+    }
     this.group.rotation.set(this.standUp ? -Math.PI / 2 : 0, 0, 0);
     this.group.updateMatrixWorld();
     const r = sphere.radius;
     const center = this.group.localToWorld(sphere.center.clone());
-    // Toggling the banana also re-frames, so it lands in view.
-    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || this.framedStand !== this.standUp) {
+    // Toggling the banana or the mics also re-frames, so they land in view.
+    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || mics !== this.framedMics || this.framedStand !== this.standUp) {
       this.framedStand = this.standUp;
       this.framedSize = r;
       this.framedBanana = this.opts.banana;
+      this.framedMics = mics;
       this.controls.target.copy(center);
       const dir = new THREE.Vector3(0.45, 0.32, 1).normalize();
       this.camera.position.copy(center).addScaledVector(dir, r * 3.2);

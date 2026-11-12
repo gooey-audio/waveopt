@@ -9,7 +9,11 @@ horn-geometry = { path = "../horn-geometry" }
 horn-mesh = { path = "../horn-mesh" }
 horn-lem = { path = "../horn-lem" }
 horn-ocarina = { path = "../horn-ocarina" }
+horn-fem = { path = "../horn-fem", features = ["radiation"] }
 horn-optimize = { path = "../horn-optimize" }
+horn-bem = { path = "../horn-bem" }
+horn-score = { path = "../horn-score" }
+rayon.workspace = true
 clap.workspace = true
 serde.workspace = true
 serde_json.workspace = true

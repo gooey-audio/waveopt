@@ -172,6 +172,16 @@ def _wrap(fig, x, y, text, width=60, size=9, color=INK2, line=0.024):
     return y
 
 
+def _driver_holes(drv: dict) -> str:
+    """What the driver bolts go into: printed threads, heat-set inserts or
+    through holes with nuts."""
+    if drv.get("hole_style") == "thread":
+        return f"M{drv.get('thread_diameter', 6):g} printed threads"
+    if drv.get("hole_style") == "through":
+        return f"M{drv.get('thread_diameter', 6):g} through-bolts with nuts"
+    return "M6 heat-set inserts"
+
+
 def _table(fig, x, y, rows, col2=0.2, size=9, line=0.026, key_color=INK2, val_color=INK):
     for k, v in rows:
         fig.text(x, y, k, fontsize=size, color=key_color, va="top")
@@ -207,6 +217,8 @@ def build(
     grams = pr.get("est_grams", 0.0)
     rim, prof, drv, fp = design["rim"], design["profile"], design["print"]["driver"], design["faceplate"]
     mount = design.get("mount", {})
+    lip = fp.get("style") == "roundover"
+    free = lip or mount.get("mode") == "free"
     mr = a.get("mesh_resolution", {})
     horn_tag = next((t for t in mr.get("tags", []) if t["name"] == "horn"), None)
     page = 0
@@ -214,7 +226,8 @@ def build(
     with PdfPages(out) as pdf:
         # ---------------------------------------------------------------- 1. summary
         page += 1
-        fig = _page(plt, name, "Baffle-mounted waveguide for a 1\" compression driver · BEM characteristics and print kit")
+        kind = "Free-standing" if free else "Baffle-mounted"
+        fig = _page(plt, name, f"{kind} waveguide for a 1\" compression driver · BEM characteristics and print kit")
         fig.text(0.05, 0.86, f"{a['score']:.1f}", fontsize=40, fontweight="bold", color=INK, va="top")
         fig.text(0.05, 0.775, f"Studio score / 100 · {a['verdict']}", fontsize=10, color=INK2, va="top")
         y = 0.73
@@ -256,8 +269,8 @@ def build(
             ("Creases", ", ".join(f"{c['kind']} ×{c['harmonic']} {c['amplitude_deg']:g}°" for c in design.get("creases", [])) + f", twist {design.get('crease_twist_deg', 0):g}°"),
             ("Flutes", f"{design['flutes']['count']} × {design['flutes']['depth']:g} mm" if design.get("flutes", {}).get("count") else "none"),
             ("Overall part", f"{size[0]:.0f} × {size[1]:.0f} × {size[2]:.0f} mm, ~{grams:.0f} g PLA"),
-            ("Faceplate", f"{fp['thickness']:g} mm, {fp['hole_count']} × Ø{fp['hole_diameter']:g} mm countersunk"),
-            ("Simulated on", f"{mount.get('baffle_width', 0):.0f} × {mount.get('baffle_height', 0):.0f} mm baffle, {mount.get('box_depth', 0):.0f} mm box"),
+            ("Faceplate", f"Rolled lip R{fp.get('lip_radius', 12):g} mm (no faceplate)" if lip else f"{fp['thickness']:g} mm, {fp['hole_count']} × Ø{fp['hole_diameter']:g} mm countersunk"),
+            ("Simulated on", "the part alone (free-standing)" if mount.get("mode") == "free" else f"{mount.get('baffle_width', 0):.0f} × {mount.get('baffle_height', 0):.0f} mm baffle, {mount.get('box_depth', 0):.0f} mm box"),
         ]
         y2 = _table(fig, x2, 0.825, geo, col2=0.14, size=8.5, line=0.025)
         y2 -= 0.02
@@ -265,7 +278,7 @@ def build(
         y2 -= 0.035
         drv_rows = [
             ("Driver", driver or "1\" exit compression driver"),
-            ("Mount", f"{drv['bolt_count']} × M6 heat-set inserts on Ø{drv['bolt_circle']:g} mm, at {drv['angle_deg']:g}°"),
+            ("Mount", f"{drv['bolt_count']} × {_driver_holes(drv)} on Ø{drv['bolt_circle']:g} mm, at {drv['angle_deg']:g}°"),
         ]
         y2 = _table(fig, x2, y2, drv_rows, col2=0.14, size=8.5, line=0.025)
         y2 = _wrap(fig, x2, y2 - 0.005, xo_why, width=66, size=8.5, line=0.022)
@@ -316,7 +329,7 @@ def build(
         _render(ax, quarters, [SERIES[0], SERIES[2], SERIES[1], SERIES[3]], elev=40, azim=-62, offsets=offs)
         fig.text(0.47, 0.86, "Quarters 1–4, exploded", fontsize=10, fontweight="bold", color=INK, va="top")
         _wrap(fig, 0.47, 0.13, "Q1 blue (+X +Y), Q2 aqua (−X +Y), Q3 orange (−X −Y), Q4 yellow (+X −Y), viewed from the mouth. "
-              "Driver inserts land on the 45° diagonals, one per quarter with the 4-bolt pattern. Each quarter carries two faceplate holes; the pegs, rails and sockets on the cut faces register the seams.",
+              f"Driver inserts land on the 45° diagonals, one per quarter with the 4-bolt pattern. {'The' if lip else 'Each quarter carries two faceplate holes; the'} pegs, rails and sockets on the cut faces register the seams.",
               width=85, size=8.5, line=0.022)
         _footer(fig, name, page)
         pdf.savefig(fig)
@@ -580,8 +593,14 @@ def build(
             keys = f"No pins needed: printed tongue-and-groove rails ({len(kit.get('rails', []))} in all, {seam_kit.get('rail_width', 6):g} mm wide) lock each seam in every direction{f', plus {len(pins)} pegs where a seam was too short for a rail' if pins else ''}."
         hw = [
             keys,
-            f"{drv['bolt_count']} × M6 heat-set inserts (Ø{drv['hole_diameter']:g} mm holes, {drv['hole_depth']:g} mm deep) and M6 bolts for the driver. Install them after gluing.",
-            f"{fp['hole_count']} × M4 or #8 countersunk screws through the faceplate into the baffle.",
+            (
+                f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} bolts for the driver, straight into the printed threads ({drv['hole_depth']:g} mm deep). Run a bolt in to clean each thread after gluing."
+                if drv.get("hole_style") == "thread"
+                else f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} studs or bolts in the driver, through the {drv['hole_depth']:g} mm flange, each with a washer and nut on the horn side."
+                if drv.get("hole_style") == "through"
+                else f"{drv['bolt_count']} × M6 heat-set inserts (Ø{drv['hole_diameter']:g} mm holes, {drv['hole_depth']:g} mm deep) and M6 bolts for the driver. Install them after gluing."
+            ),
+            *([] if lip or not fp.get("hole_count") else [f"{fp['hole_count']} × M4 or #8 countersunk screws through the faceplate into the baffle."]),
             "Glue: 5-minute or 30-minute epoxy (PLA or PETG), or medium CA for PLA.",
         ]
         for s in hw:
@@ -592,7 +611,9 @@ def build(
         ps = [
             "PLA or PETG, 0.2 mm layers (0.12–0.16 mm for a smoother horn), 4 walls, 5 top/bottom layers, 20% gyroid infill.",
             "Orientation: as exported (mouth up, rear plate on the bed). The horn is self-supporting.",
-            "Supports: tree supports only on the outside (the faceplate ledge, and the slim outer body when Printing > Max overhang is above 45°). Block supports inside the horn. Quarters can also lie on a cut face.",
+            "Supports: tree supports only on the outside (the slim outer body when Printing > Max overhang is above 45°; the rolled lip prints without them). Block supports inside the horn. Quarters can also lie on a cut face."
+            if lip
+            else "Supports: tree supports only on the outside (the faceplate ledge, and the slim outer body when Printing > Max overhang is above 45°). Block supports inside the horn. Quarters can also lie on a cut face.",
             "Two quarters per plate. Four at once does not fit with clearance.",
         ]
         for s in ps:
@@ -602,7 +623,7 @@ def build(
         y2 -= 0.033
         steps = [
             "Remove supports and dry-fit all four quarters on their pegs, rails or pins. Lightly sand cut faces flat.",
-            "Glue Q1 + Q4 (right half) and Q2 + Q3 (left half), then the two halves. Clamp face-down on a flat surface so the faceplate front stays coplanar.",
+            f"Glue Q1 + Q4 (right half) and Q2 + Q3 (left half), then the two halves. Clamp face-down on a flat surface so the {'lip' if lip else 'faceplate front'} stays coplanar.",
             "Before the glue sets, check the throat bore is round with a 25 mm dowel or the driver itself.",
             "Fill and sand the seams inside the horn flush, especially near the throat where they matter most acoustically.",
             "Sand the rear driver face flat across the seams, then fit the M6 inserts and bolt on the driver with its gasket.",

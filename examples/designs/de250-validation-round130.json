@@ -1,0 +1,146 @@
+{
+  "crease_twist_deg": 0.0,
+  "creases": [],
+  "depth": 46.0,
+  "faceplate": {
+    "corner_radius": 10.0,
+    "countersink": true,
+    "hole_count": 0,
+    "hole_diameter": 4.5,
+    "hole_inset": 7.0,
+    "margin": 15.0,
+    "thickness": 8.0
+  },
+  "flutes": {
+    "count": 0,
+    "depth": 0.0,
+    "end": 0.95,
+    "phase_deg": 0.0,
+    "sharpness": 2.0,
+    "start": 0.25
+  },
+  "morph": {
+    "fixed_part": 0.0,
+    "rate": 4.0
+  },
+  "mount": {
+    "axis_offset_y": 0.0,
+    "baffle_height": 318.0,
+    "baffle_width": 258.0,
+    "box_depth": 240.0,
+    "edge_radius": 12.0,
+    "mode": "free"
+  },
+  "name": "DE250 validation \u00b7 Round 130",
+  "organic": {
+    "curve": "sweep",
+    "enabled": false,
+    "flow": 0.0,
+    "petal_count": 6,
+    "petal_depth": 0.0,
+    "petal_roundness": 1.0,
+    "progression": 1.0,
+    "swell_position": 0.55,
+    "swell_width": 1.0,
+    "symmetry": "mirrored",
+    "width_taper": 0.0
+  },
+  "print": {
+    "base": {
+      "bracket": {
+        "bend_radius": 0.0,
+        "bolt_clearance": 6.5,
+        "edge_margin": 0.0,
+        "foot_hole_diameter": 4.5,
+        "foot_holes": 2,
+        "foot_length": 40.0,
+        "thickness": 2.0
+      },
+      "corner_radius": 3.0,
+      "height": 0.0,
+      "kind": "none",
+      "leg_spacing": 0.0,
+      "length": 0.0,
+      "offset": 0.0,
+      "stand": {
+        "arm": true,
+        "arm_thickness": 10.0,
+        "arm_width": 20.0,
+        "cradle_length": 0.0,
+        "fit": 0.5,
+        "foot_thickness": 8.0,
+        "foot_width": 25.0,
+        "pad_length": 20.0,
+        "pad_reach": 0.0,
+        "screw_count": 2,
+        "screw_diameter": 4.5,
+        "wrap_deg": 50.0
+      },
+      "width": 0.0
+    },
+    "bed": [
+      256.0,
+      256.0,
+      256.0
+    ],
+    "driver": {
+      "angle_deg": 45.0,
+      "body_diameter": 120.0,
+      "body_length": 62.0,
+      "bolt_circle": 140.0,
+      "bolt_count": 4,
+      "hole_depth": 9.0,
+      "hole_diameter": 5.6,
+      "kind": "compression"
+    },
+    "ledge": "chamfer",
+    "max_overhang_deg": 45.0,
+    "rear_thickness": 8.0,
+    "seam": {
+      "fit": 0.25,
+      "key": "pegs",
+      "per_side": 3,
+      "pin_depth": 8.0,
+      "pin_diameter": 4.0,
+      "rail_depth": 4.0,
+      "rail_width": 6.0
+    },
+    "tweeter": {
+      "clearance": 0.3,
+      "dome_diameter": 30.0,
+      "dome_height": 6.0,
+      "dome_recess": 1.5,
+      "faceplate_diameter": 104.0,
+      "land": 2.0,
+      "pocket_depth": 4.0,
+      "screw_angle_deg": 90.0,
+      "screw_circle": 92.0,
+      "screw_count": 3,
+      "screw_depth": 8.0,
+      "screw_diameter": 2.5
+    },
+    "wall": 4.0
+  },
+  "profile": {
+    "coverage_h_deg": 90.0,
+    "coverage_mode": "manual",
+    "coverage_v_deg": 90.0,
+    "guide_fraction": 0.82,
+    "os_k": 0.6,
+    "term_n": 5.0,
+    "term_q": 0.996,
+    "term_s": 0.2,
+    "term_s_hv": 0.0
+  },
+  "rim": {
+    "corner_radius": 0.0,
+    "exponent": 2.0,
+    "height": 130.0,
+    "shape": "oval",
+    "width": 130.0
+  },
+  "throat": {
+    "angle_deg": 0.0,
+    "diameter": 25.4
+  }
+}

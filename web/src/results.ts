@@ -3,17 +3,28 @@
 import { api, followJob, type JobEvent } from "./api";
 import { isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
+import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS, tiersFor } from "./bem/pipeline";
+import { bem_mesh } from "./pkg/horn_wasm";
 import { LocalExploration } from "./bem/explore";
+import { beamwidth, meshDelta, normalize, type FreqRow } from "./bem/convergence";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
+import { fmtArea, fmtDist, fmtLen, fmtSize, onUnitsChange } from "./units";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
 
-interface FreqRow {
-  freq: number;
-  spl_h: number[];
-  spl_v: number[];
-  z_norm: [number, number] | null;
+/** Auto-run stays a quick check: big lens meshes wait for an explicit Run. */
+const AUTO_MAX_UNKNOWNS = 6000;
+
+function autoRunTooBig(design: Design): boolean {
+  try {
+    const m = bem_mesh(JSON.stringify(design), "lens-quick", 1);
+    const n = m.indices.length / 3;
+    m.free();
+    return n > AUTO_MAX_UNKNOWNS;
+  } catch {
+    return false;
+  }
 }
 
 interface RunState {
@@ -22,6 +33,16 @@ interface RunState {
   angles: number[];
   design: Design | null;
   meshSummary: any | null;
+  tier: string;
+  meshScale: number;
+}
+
+const emptyRun = (design: Design | null = null, tier = "quick", meshScale = 1): RunState => ({ rows: [], analysis: null, angles: [], design, meshSummary: null, tier, meshScale });
+
+/** "full × 0.5 (5,210 tris)" */
+function meshLabel(r: RunState): string {
+  const tris = r.meshSummary ? ` (${r.meshSummary.triangles.toLocaleString()} tris)` : "";
+  return `${r.tier} × ${r.meshScale}${tris}`;
 }
 
 function h<K extends keyof HTMLElementTagNameMap>(tag: K, cls?: string, txt?: string): HTMLElementTagNameMap[K] {
@@ -42,33 +63,14 @@ function card(title: string, sub?: string): [HTMLDivElement, HTMLDivElement] {
   return [c, body];
 }
 
-function beamwidth(row: number[], angles: number[], level = -6): number {
-  const i0 = angles.indexOf(0) >= 0 ? angles.indexOf(0) : Math.floor(angles.length / 2);
-  const edge = (dir: number) => {
-    let i = i0;
-    while (i + dir >= 0 && i + dir < angles.length) {
-      const j = i + dir;
-      if (row[j] <= level) {
-        const t = row[j] === row[i] ? 0 : (level - row[i]) / (row[j] - row[i]);
-        return Math.abs(angles[i] + t * (angles[j] - angles[i]));
-      }
-      i = j;
-    }
-    return 180;
-  };
-  return edge(1) + edge(-1);
-}
-
-function normalize(row: number[], angles: number[]): number[] {
-  const i0 = angles.indexOf(0);
-  return row.map((v) => v - row[i0]);
-}
-
 export class ResultsPanel {
   private el: HTMLElement;
   private getDesign: () => Design;
-  private run: RunState = { rows: [], analysis: null, angles: [], design: null, meshSummary: null };
-  private ref: { rows: FreqRow[]; analysis: any; name: string } | null = null;
+  private run: RunState = emptyRun();
+  private ref: { rows: FreqRow[]; analysis: any; name: string; mesh: string } | null = null;
+  /** The latest finished run and the one before it, for the mesh-convergence card. */
+  private lastDone: RunState | null = null;
+  private prevRun: RunState | null = null;
   private stop: (() => void) | null = null;
   private jobId: string | null = null;
   private autoTimer = 0;
@@ -77,6 +79,7 @@ export class ResultsPanel {
   private dirTab: "h" | "v" = "h";
   // DOM
   private tierSel = h("select");
+  private scaleIn = h("input");
   private backendSel = h("select");
   private runBtn = h("button", "primary", "Simulate");
   private cancelBtn = h("button", "", "Cancel");
@@ -91,47 +94,80 @@ export class ResultsPanel {
   private spinBody!: HTMLDivElement;
   private diBody!: HTMLDivElement;
   private zBody!: HTMLDivElement;
+  private convCard!: HTMLDivElement;
+  private convBody!: HTMLDivElement;
   private polarBody!: HTMLDivElement;
   private printBody!: HTMLDivElement;
   private exploreBody!: HTMLDivElement;
   private meshNote!: HTMLSpanElement;
   private meshResolution = h("div", "mesh-resolution");
+  private listenNote = h("p", "muted listen-note");
+  private polarSub!: HTMLSpanElement;
   private exploreId: string | null = null;
   private localExplore: LocalExploration | null = null;
   private varyThroat = h("input");
   private exploreTimer = 0;
   private applyDesign: (d: Design) => void;
+  /** Called when the solve tier or mesh scale changes (the Sim mesh view follows it). */
+  onTierChange: (() => void) | null = null;
 
   constructor(el: HTMLElement, getDesign: () => Design, applyDesign: (d: Design) => void) {
     this.el = el;
     this.getDesign = getDesign;
     this.applyDesign = applyDesign;
     this.build();
+    onUnitsChange(() => {
+      this.renderMeshResolution();
+      this.renderListenNotes();
+    });
     this.refreshBackends();
     setInterval(() => this.refreshBackends(), 3000);
+  }
+
+  /** The selected solve tier ("quick" | "full"). */
+  get tier(): string {
+    return this.tierSel.value || "quick";
+  }
+
+  /** Element sizes × this for manual runs (1 = the tier's mesh, smaller is finer). */
+  get meshScale(): number {
+    const v = this.scaleIn.valueAsNumber;
+    return Number.isFinite(v) ? Math.min(1, Math.max(MIN_MESH_SCALE, v)) : 1;
   }
 
   private build() {
     const [runCard, runBody] = card("Sound check", "BEM simulation");
     this.meshNote = runCard.querySelector(".sub") as HTMLSpanElement;
     const row = h("div", "run-row");
-    for (const [v, l] of [["quick", "Quick · 16 freqs"], ["full", "Full · 32 freqs"]]) {
-      const o = h("option", "", l);
-      o.value = v;
-      this.tierSel.appendChild(o);
-    }
-    this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. These are requested ranges, not validated accuracy limits; check mesh resolution.";
+    this.syncTiers(this.getDesign());
+    this.tierSel.title =
+      "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. " +
+      "Lens tiers (lens designs only) stop at 5 or 8 kHz: thin plates add unknowns over their whole area. " +
+      "These are requested ranges, not validated accuracy limits; check mesh resolution.";
+    this.tierSel.addEventListener("change", () => this.onTierChange?.());
+    Object.assign(this.scaleIn, { type: "number", min: String(MIN_MESH_SCALE), max: "1", step: "0.05", value: "1", className: "mesh-scale" });
+    this.scaleIn.title =
+      "Mesh scale: element sizes × this. Smaller is finer and more accurate at high frequencies but slower: " +
+      "scale s gives ~1/s² the unknowns, ~1/s⁴ the memory and ~1/s⁶ the solve time (0.7 ≈ 2× unknowns, 8× time; 0.5 ≈ 4×, 64×; 0.25 ≈ 16×, 4096×). " +
+      "Meshes too big for memory are refused; the Sim mesh view shows the size first. " +
+      "Auto-run and Suggest tweaks always use 1.";
+    this.scaleIn.addEventListener("change", () => {
+      this.scaleIn.value = String(this.meshScale);
+      this.onTierChange?.();
+    });
+    const scale = h("label", "mesh-scale-label");
+    scale.append(document.createTextNode("mesh ×"), this.scaleIn);
     this.backendSel.title = "Where the BEM solve runs";
     this.runBtn.addEventListener("click", () => this.submit());
     this.cancelBtn.addEventListener("click", () => this.cancel());
     this.cancelBtn.disabled = true;
-    row.append(this.tierSel, this.backendSel, this.runBtn, this.cancelBtn);
+    row.append(this.tierSel, scale, this.backendSel, this.runBtn, this.cancelBtn);
     const auto = h("label", "chk");
     this.autoChk.type = "checkbox";
     auto.title = "Re-run a Quick simulation 1.5 s after you stop editing (cancels the previous run)";
     auto.append(this.autoChk, document.createTextNode(" Auto-run quick check after edits"));
     this.bar.appendChild(h("div"));
-    runBody.append(row, this.status, auto, this.bar, this.msg, this.meshResolution);
+    runBody.append(row, this.status, auto, this.bar, this.msg, this.listenNote, this.meshResolution);
     this.backendSel.addEventListener("change", () => this.renderStatus());
 
     const [scoreCard, sb] = card("Verdict", "heuristic score");
@@ -142,21 +178,34 @@ export class ResultsPanel {
     this.dirBody = db;
     const [bwCard, bb] = card("Beamwidth", "−6 dB");
     this.bwBody = bb;
+    const [convCard, cvb] = card("Mesh convergence", "vs the previous run at another mesh");
+    this.convCard = convCard;
+    this.convBody = cvb;
+    convCard.hidden = true;
     const [spinCard, spb] = card("Response curves", "CTA-2034 style, from H/V orbits");
     this.spinBody = spb;
     const [diCard, dib] = card("Directivity index");
     this.diBody = dib;
     const [zCard, zb] = card("Throat impedance", "normalized to ρc/S");
     this.zBody = zb;
-    const [polarCard, pb] = card("Polar", "normalized");
+    const [polarCard, pb] = card("Polar");
+    this.polarSub = polarCard.querySelector(".sub") as HTMLSpanElement;
     this.polarBody = pb;
     const [printCard, prb] = card("Print report", "mouth-up, rear plate on the bed");
     this.printBody = prb;
     const [exCard, exb] = card("Suggest tweaks", "keeps rim & creases, nudges the profile");
     this.exploreBody = exb;
     this.renderExplore(null);
-    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, spinCard, diCard, zCard, polarCard, printCard);
+    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, printCard);
+    this.renderListenNotes();
     this.renderAll();
+  }
+
+  /** Where the solve listens, in the display units. */
+  private renderListenNotes() {
+    const d = fmtDist(ARC_DISTANCE_M);
+    this.listenNote.textContent = `Listens on horizontal and vertical arcs ${d} from the mouth-plane centre, every ${TIERS.quick.step}°. Sim mesh → Mics and BEM setup show the full configuration.`;
+    this.polarSub.textContent = `normalized · H/V arcs at ${d}`;
   }
 
   // ------------------------------------------------------------- backends
@@ -225,11 +274,37 @@ export class ResultsPanel {
     setTimeout(() => (t.hidden = true), 4000);
   }
 
+  /** Offer the lens tiers for lens designs, and switch to the cheap one when a lens appears or goes. */
+  private syncTiers(design: Design) {
+    const want = tiersFor(design);
+    const have = [...this.tierSel.options].map((o) => o.value);
+    if (want.join() === have.join()) return;
+    const labels: Record<string, string> = { quick: "Quick · 16 freqs", full: "Full · 32 freqs", "lens-quick": "Lens quick · to 5 kHz", "lens-full": "Lens full · to 8 kHz" };
+    this.tierSel.replaceChildren(
+      ...want.map((v) => {
+        const o = h("option", "", labels[v] ?? TIERS[v]?.label ?? v);
+        o.value = v;
+        return o;
+      }),
+    );
+    this.tierSel.value = want[0];
+    this.onTierChange?.();
+  }
+
   // ------------------------------------------------------------------ run
   designChanged() {
+    const design = this.getDesign();
+    this.syncTiers(design);
     if (!this.autoChk.checked) return;
     clearTimeout(this.autoTimer);
-    this.autoTimer = window.setTimeout(() => this.submit("quick"), 1500);
+    this.autoTimer = window.setTimeout(() => {
+      const tier = design.lens?.enabled ? "lens-quick" : "quick";
+      if (tier === "lens-quick" && autoRunTooBig(design)) {
+        this.toast(`Auto-run skipped: this lens needs more than ${AUTO_MAX_UNKNOWNS} unknowns. Press Run when ready.`);
+        return;
+      }
+      this.submit(tier);
+    }, 1500);
   }
 
   private isBrowser() {
@@ -238,21 +313,23 @@ export class ResultsPanel {
 
   async submit(tier?: string) {
     const design = structuredClone(this.getDesign());
+    // Explicit tiers come from auto-run, which stays a quick screening check.
+    const scale = tier ? 1 : this.meshScale;
     this.stop?.();
     this.stop = null;
-    this.run = { rows: [], analysis: null, angles: [], design, meshSummary: null };
+    this.run = emptyRun(design, tier ?? this.tierSel.value, scale);
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
     this.cancelBtn.disabled = false;
     if (this.isBrowser()) {
       this.jobId = null;
-      this.stop = runLocalJob(design, tier ?? this.tierSel.value, (e) => this.onEvent(e));
+      this.stop = runLocalJob(design, tier ?? this.tierSel.value, (e) => this.onEvent(e), scale);
       this.renderAll();
       return;
     }
     try {
-      const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value } });
+      const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value, mesh_scale: scale } });
       this.jobId = job.id;
       this.stop = followJob(job.id, (e) => this.onEvent(e));
     } catch (e: any) {
@@ -305,6 +382,11 @@ export class ResultsPanel {
         break;
       case "done":
         this.cancelBtn.disabled = true;
+        if (this.run.analysis && this.run !== this.lastDone) {
+          this.prevRun = this.lastDone;
+          this.lastDone = this.run;
+          this.renderConvergence();
+        }
         break;
     }
   }
@@ -330,7 +412,7 @@ export class ResultsPanel {
     const details = h("details");
     details.appendChild(h("summary", "muted", `Mesh resolution at ${fmtHz(r.max_frequency_hz)} Hz`));
     for (const t of r.tags) {
-      details.appendChild(h("p", "muted", `${t.name}: longest edge ${t.max_edge_mm.toFixed(2)} mm; ${t.elements_per_wavelength.toFixed(2)} elements/wavelength; kh ${t.kh.toFixed(2)}; 6 elements/wavelength guideline at ${fmtHz(t.guideline_frequency_hz)} Hz.`));
+      details.appendChild(h("p", "muted", `${t.name}: longest edge ${fmtLen(t.max_edge_mm, 2)}; ${t.elements_per_wavelength.toFixed(2)} elements/wavelength; kh ${t.kh.toFixed(2)}; 6 elements/wavelength guideline at ${fmtHz(t.guideline_frequency_hz)} Hz.`));
     }
     details.appendChild(h("p", "muted", "Conservative guideline only, not a validated accuracy ceiling. Meeting it does not establish mesh convergence. Quadrature accuracy is not discretization accuracy."));
     b.appendChild(details);
@@ -352,11 +434,16 @@ export class ResultsPanel {
       kv.append(ks, h("b", "", v));
     };
     add("Nominal coverage H × V", `${rep.coverage_deg[0].toFixed(0)}° × ${rep.coverage_deg[1].toFixed(0)}°`, "Twice the OS-SE asymptotic angle including creases. The BEM result is the real answer.");
+    const [vu, vd] = rep.coverage_v_up_down_deg ?? [0, 0];
+    const [hb, ht] = rep.coverage_h_bottom_top_deg ?? [0, 0];
+    if (Math.abs(vu - vd) > 0.5 || Math.abs(hb - ht) > 0.5) {
+      add("Defined coverage", `V ${vu.toFixed(0)}° up / ${vd.toFixed(0)}° down · H ${hb.toFixed(0)}° bottom → ${ht.toFixed(0)}° top`, "Keele-style asymmetric horn: vertical half-angles from the axis, and horizontal coverage at the bottom and top of the pattern. Compare with the BEM vertical polar.");
+    }
     add("Pattern control from (Keele)", `${fmtHz(rep.pattern_control_hz[0])} / ${fmtHz(rep.pattern_control_hz[1])} Hz`, "Rule of thumb from mouth size and coverage: horizontal / vertical");
     add("Wall angle at rim", `${rep.min_mouth_wall_angle_deg.toFixed(0)}°`, "90° = tangent to the baffle (smooth). Below ~60° expect mouth diffraction.");
-    add("Sharpest crease radius", `${rep.min_crease_radius_mm.toFixed(1)} mm`, "Cross-section curvature at 80% depth");
+    add("Sharpest crease radius", fmtLen(rep.min_crease_radius_mm, 1), "Cross-section curvature at 80% depth");
     add("Symmetry", `${rep.symmetry === "xy" ? "quarter" : rep.symmetry === "x" ? "half" : "none"} · ${rep.solve_cost_factor}× cost`, "Mirror symmetry lets the solver simulate a quarter or half model");
-    add("Plate size", `${rep.plate_size_mm[0].toFixed(0)} × ${rep.plate_size_mm[1].toFixed(0)} × ${rep.overall_depth_mm.toFixed(0)} mm`);
+    add(rep.front_style === "roundover" ? "Outer size" : "Plate size", fmtSize([rep.plate_size_mm[0], rep.plate_size_mm[1], rep.overall_depth_mm]));
     b.appendChild(kv);
     const ul = h("ul", "notes findings");
     for (const f of rep.findings) {
@@ -369,19 +456,27 @@ export class ResultsPanel {
     if (ul.children.length) b.appendChild(ul);
   }
 
-  renderPrint(rep: any | null) {
+  renderPrint(rep: any | null, bracketSvg?: string) {
     const b = this.printBody;
     b.replaceChildren();
     if (!rep) return;
     const kv = h("div", "kv");
     const add = (k: string, v: string) => kv.append(h("span", "", k), h("b", "", v));
-    add("Size", `${rep.size_mm.map((v: number) => v.toFixed(0)).join(" × ")} mm`);
+    add("Size", fmtSize(rep.size_mm));
     add("Fits build volume", rep.fits_bed ? "yes" : "no");
     add("Filament (20% infill est.)", `${rep.est_grams.toFixed(0)} g`);
-    add("Overhang >45°, horn surface", `${rep.horn_overhang_area_cm2.toFixed(1)} cm²`);
-    add("Overhang >45°, other", `${(rep.overhang_area_cm2 - rep.horn_overhang_area_cm2).toFixed(1)} cm²`);
+    add("Overhang >45°, horn surface", fmtArea(rep.horn_overhang_area_cm2, 1));
+    add("Overhang >45°, other", fmtArea(rep.overhang_area_cm2 - rep.horn_overhang_area_cm2, 1));
     add("Watertight", rep.watertight ? "yes" : "no");
+    if (rep.axis_height_mm != null) add("Horn axis above cabinet", fmtLen(rep.axis_height_mm, 1));
     b.appendChild(kv);
+    if (bracketSvg) {
+      const img = h("img", "bracket-drawing");
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(bracketSvg)}`;
+      img.alt = "Steel bracket flat patterns";
+      img.style.cssText = "width: 100%; background: #fff; border-radius: 4px; margin-top: 8px";
+      b.appendChild(img);
+    }
     if (rep.notes?.length) {
       const ul = h("ul", "notes");
       for (const n of rep.notes) {
@@ -490,6 +585,53 @@ export class ResultsPanel {
   private renderAll() {
     this.renderScore();
     this.renderResults();
+    this.renderConvergence();
+  }
+
+  /** How far the results moved from the previous finished run of the same design at another mesh. */
+  private renderConvergence() {
+    const prev = this.prevRun;
+    const cur = this.run;
+    const show = !!prev && cur === this.lastDone && JSON.stringify(prev.design) === JSON.stringify(cur.design) && (prev.tier !== cur.tier || prev.meshScale !== cur.meshScale);
+    this.convCard.hidden = !show;
+    if (!show || !prev) return;
+    const b = this.convBody;
+    b.replaceChildren();
+    const ds = cur.analysis.score - prev.analysis.score;
+    b.appendChild(h("div", "", `${meshLabel(prev)} → ${meshLabel(cur)} · score ${prev.analysis.score.toFixed(1)} → ${cur.analysis.score.toFixed(1)} (${ds >= 0 ? "+" : ""}${ds.toFixed(1)})`));
+    const d = prev.angles.length === cur.angles.length ? meshDelta(prev.rows, cur.rows, cur.angles) : null;
+    if (!d) {
+      b.appendChild(h("div", "empty", "No shared frequencies or angles: compare two runs of the same tier."));
+    } else {
+      const bw = Number.isNaN(d.median_bw) ? "Beamwidth undefined (never −6 dB)" : `Beamwidth change: median ${d.median_bw.toFixed(1)}°, max ${d.max_bw.toFixed(1)}°`;
+      b.appendChild(h("div", "muted", `${bw} · polar RMS change up to ${d.max_rms.toFixed(2)} dB at ${fmtHz(d.max_rms_freq)} Hz. Small changes suggest the coarser mesh was already adequate.`));
+      const chart = h("div");
+      b.appendChild(chart);
+      const pts = (k: "bw_h" | "bw_v" | "rms_h" | "rms_v"): [number, number][] => d.rows.map((r) => [r.freq, r[k]]);
+      lineChart(chart, [
+        { name: "Δ beamwidth H", color: C.s1, points: pts("bw_h") },
+        { name: "Δ beamwidth V", color: C.s2, points: pts("bw_v") },
+      ], {
+        yLabel: "Δ degrees",
+        yUnit: "°",
+        yDigits: 1,
+        xDomain: [d.rows[0].freq, d.rows[d.rows.length - 1].freq],
+        y2: { label: "polar RMS Δ, dB", unit: " dB", digits: 2, series: [
+          { name: "Polar RMS H", color: C.s1, points: pts("rms_h"), dash: "4 3" },
+          { name: "Polar RMS V", color: C.s2, points: pts("rms_v"), dash: "4 3" },
+        ] },
+      });
+      const z = d.rows.filter((r) => r.z_rel !== null).map((r) => r.z_rel!);
+      if (z.length) b.appendChild(h("div", "muted", `Throat impedance |ΔZ|/|Z|: up to ${(100 * Math.max(...z)).toFixed(1)}%.`));
+    }
+    const row = h("div", "compare-row");
+    const clr = h("button", "small-btn", "Clear");
+    clr.addEventListener("click", () => {
+      this.prevRun = null;
+      this.renderConvergence();
+    });
+    row.appendChild(clr);
+    b.appendChild(row);
   }
 
   private renderScore() {
@@ -507,7 +649,10 @@ export class ResultsPanel {
     const good = a.score >= 65;
     const icon = h("span", good ? "icon-good" : a.score >= 50 ? "icon-warn" : "icon-bad", good ? "✓" : a.score >= 50 ? "!" : "✕");
     verdict.append(icon, document.createTextNode(`${a.verdict}${good ? ": likely to sound good" : a.score >= 50 ? ": usable, with caveats" : ": expect audible problems"}`));
-    const sub = h("div", "muted", `Coverage ≈ ${a.median_beamwidth[0].toFixed(0)}° H × ${a.median_beamwidth[1].toFixed(0)}° V · control from ${fmtHz(Math.min(...a.pattern_control_hz))} Hz`);
+    const [vDown, vUp] = a.median_beam_edges_v ?? [0, 0];
+    const aim = 0.5 * (vDown + vUp);
+    const aimText = Math.abs(aim) >= 2 ? ` · V aims ${Math.abs(aim).toFixed(0)}° ${aim < 0 ? "down" : "up"} (${vUp.toFixed(0)}° up, ${(-vDown).toFixed(0)}° down)` : "";
+    const sub = h("div", "muted", `Coverage ≈ ${a.median_beamwidth[0].toFixed(0)}° H × ${a.median_beamwidth[1].toFixed(0)}° V${aimText} · control from ${fmtHz(Math.min(...a.pattern_control_hz))} Hz`);
     s.append(hero, verdict, sub);
     b.appendChild(s);
     const meters = h("div", "meters");
@@ -539,13 +684,13 @@ export class ResultsPanel {
     const pin = h("button", "small-btn", "Pin as reference");
     pin.title = "Keep this result to compare the next designs against (grey curves)";
     pin.addEventListener("click", () => {
-      this.ref = { rows: structuredClone(this.run.rows), analysis: a, name: this.run.design?.name ?? "reference" };
+      this.ref = { rows: structuredClone(this.run.rows), analysis: a, name: this.run.design?.name ?? "reference", mesh: meshLabel(this.run) };
       this.renderResults();
       this.renderScore();
     });
     cmp.appendChild(pin);
     if (this.ref) {
-      cmp.appendChild(h("span", "", `Reference: ${this.ref.name}, score ${this.ref.analysis.score.toFixed(0)} (${a.score - this.ref.analysis.score >= 0 ? "+" : ""}${(a.score - this.ref.analysis.score).toFixed(0)})`));
+      cmp.appendChild(h("span", "", `Reference: ${this.ref.name} · ${this.ref.mesh}, score ${this.ref.analysis.score.toFixed(0)} (${a.score - this.ref.analysis.score >= 0 ? "+" : ""}${(a.score - this.ref.analysis.score).toFixed(0)})`));
       const clr = h("button", "small-btn", "Clear");
       clr.addEventListener("click", () => {
         this.ref = null;

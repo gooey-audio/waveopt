@@ -12,6 +12,8 @@ const browser = await chromium.launch({
 });
 try {
   const page = await browser.newPage({ viewport: { width: 1560, height: 1050 } });
+  // The checks below type and read metric values; the studio defaults to inches.
+  await page.addInitScript(() => localStorage.setItem("waveopt.units", "mm"));
   const errors = [];
   page.on("pageerror", e => errors.push(String(e)));
   await page.route("**/api/**", route => route.fulfill({
@@ -52,7 +54,7 @@ try {
       const wasm = await import("/src/pkg/horn_wasm.js");
       await wasm.default();
       const d = JSON.stringify(window.__studio.design);
-      const bem = JSON.parse(wasm.bem_problem(d, "quick"));
+      const bem = JSON.parse(wasm.bem_problem(d, "quick", 1));
       const normalized = JSON.parse(wasm.normalize_json(d));
       return { symmetry: bem.mesh.symmetry, finite: bem.mesh.vertices.flat().every(Number.isFinite), organic: normalized.organic, original: window.__studio.design.organic };
     });

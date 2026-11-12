@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import initGeom, { bem_problem } from "../src/pkg/horn_wasm";
 import initBem, { Solver } from "../src/pkg-bem/horn_bem_wasm";
 import { TIERS, analyzeSweep, arcAngles, bemProblem, meshResolution, parseResult, throatArea, type SolvedFreq } from "../src/bem/pipeline";
+import { beamEdges, beamwidth } from "../src/bem/metrics";
 
 const fx = JSON.parse(readFileSync(new URL("./fixtures/parity_quick.json", import.meta.url), "utf8"));
 const tier = TIERS[fx.tier];
@@ -33,10 +34,28 @@ describe("browser solver parity", () => {
     expectClose(a, fx.analysis, 1e-5);
   });
 
+  it("vertical beam edges agree with metrics.py beamwidths", () => {
+    // metrics.py beam_edges mirrors beamEdges; their spread is the beamwidth.
+    const a = fx.analysis;
+    a.norm_v.forEach((row: number[], i: number) => {
+      const [down, up] = beamEdges(row, a.angles);
+      expect(down).toBeLessThanOrEqual(0);
+      expect(up).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(Math.abs(down) + Math.abs(up) - a.beamwidth_v[i])).toBeLessThan(1e-6);
+    });
+    // A beam aimed 15° down: normalised to 0°, the parabolic (dB) lobe's
+    // −6 dB edges stay centred on the aim.
+    const ang = arcAngles(5);
+    const row = ang.map((x) => -0.004 * ((x + 15) ** 2 - 225));
+    const [down, up] = beamEdges(row, ang);
+    expect(Math.abs(0.5 * (down + up) + 15)).toBeLessThan(0.5);
+    expect(up - down).toBeCloseTo(beamwidth(row, ang), 9);
+  });
+
   it("horn-bem-wasm matches native horn-bem", async () => {
     await initGeom({ module_or_path: readFileSync(new URL("../src/pkg/horn_wasm_bg.wasm", import.meta.url)) });
     await initBem({ module_or_path: readFileSync(new URL("../src/pkg-bem/horn_bem_wasm_bg.wasm", import.meta.url)) });
-    const bem = JSON.parse(bem_problem(JSON.stringify(fx.design), tier.mesh));
+    const bem = JSON.parse(bem_problem(JSON.stringify(fx.design), tier.mesh, 1));
     expect(bem.summary.triangles).toBe(fx.mesh.triangles);
     const solver = new Solver(bemProblem(bem, tier.step));
     // Native structural sweeps must not silently become rigid-wall browser solves.

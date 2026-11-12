@@ -598,6 +598,7 @@ def print_kit(
     for n in (2, 4):
         parts.update(dict(split(solid, n, pins, rails, s["key"])))
     report = {
+        "tier": tier,
         "print": pb["report"],
         "holes": pb["holes"],
         "seam": _seam_report(s, pins, rails, ("x", "y"), notes),
@@ -626,7 +627,7 @@ def export_parts(
     Quarters of a C4 body (`seam_mismatch` < 0.02) get their keys by quarter
     turns, so all four parts are identical and one print file serves for each.
     """
-    from .export import build_solid, stl_bytes
+    from .export import build_solid, extra_files, stl_bytes
 
     if parts not in (2, 4):
         raise ValueError("parts must be 2 or 4")
@@ -637,12 +638,16 @@ def export_parts(
     pins, rails, notes = place_keys(solid, seams, s, c4)
     pieces = split(solid, parts, pins, rails, s["key"])
     bed = _bed(design, pb)
+    files, extras = extra_files(pb, stem)
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
         for name, m in pieces:
             zf.writestr(f"{stem}-{name}.stl", stl_bytes(m))
+        for name, data in files.items():
+            zf.writestr(name, data)
     report = dict(pb["report"])
     report.update({
+        "tier": tier,
         "holes": len(pb["holes"]),
         "split": parts,
         "c4": c4,
@@ -650,4 +655,6 @@ def export_parts(
         "rails": sum(len(rails.get(x, [])) for x in seams),
         "parts": {name: part_report(m, bed) for name, m in pieces},
     })
+    if extras:
+        report["extras"] = extras
     return buf.getvalue(), report

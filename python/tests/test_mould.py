@@ -3,6 +3,8 @@
 import io
 import zipfile
 
+import pytest
+
 from waveopt_studio import geometry, mould
 
 
@@ -56,3 +58,186 @@ def test_export_mould_zip():
         assert "M5" in zf.read("xs-mould-README.txt").decode()
     for n in ("core", "half-L", "half-R"):
         assert rep["parts"][n]["valid"] and rep["parts"][n]["fits_bed"], n
+    assert rep["split"] == 2
+
+
+QUADS = [f"core-{i}" for i in range(1, 5)] + [f"quad-{i}" for i in range(1, 5)]
+SIGNS = [(1, 1), (-1, 1), (-1, -1), (1, -1)]
+
+
+def test_quadrant_mould_fills_the_envelope_and_releases():
+    # The same ES-800-like body cut on both seams: four core quarters and four
+    # shell quadrants, each one piece, each held down by two of its own bolts.
+    built = mould.build_mould(_preset("ES-800"), split=4)
+    parts, cast, envelope, rep = built["parts"], built["cast"], built["envelope"], built["report"]
+    assert [n for n, _ in parts] == QUADS
+    assert built["seam"] == "xy" and rep["split"] == 4
+    for name, m in parts:
+        assert "NoError" in str(m.status()), name
+        assert rep["pieces"][name] == 1, name
+        assert not rep["release"][name]["locked"], name
+
+    solids = [m for _, m in parts] + [cast]
+    for i, a in enumerate(solids):
+        for b in solids[i + 1 :]:
+            assert (a ^ b).volume() < 1
+    filled = solids[0]
+    for m in solids[1:]:
+        filled = filled + m
+    voids = envelope.volume() - filled.volume()
+    assert 0 < voids < 0.01 * envelope.volume()
+
+    assert rep["bolts"]["seam"]["count"] >= 8
+    assert rep["bolts"]["base"]["count"] == 8
+    for sx, sy in SIGNS:
+        assert sum(1 for x, y in rep["bolts"]["base"]["sites"] if x * sx > 0 and y * sy > 0) == 2
+    for i, (sx, sy) in enumerate(SIGNS):
+        r = rep["release"][f"quad-{i + 1}"]
+        assert r["pull"][0] * sx + r["pull"][1] * sy > 0  # outward
+        assert r["overlap_5mm_cm3"] <= min(r["pulls_tried"].values()) + 1e-3
+        assert rep["release"][f"core-{i + 1}"]["pull"] == [0.0, 0.0, 1.0]
+    assert len(rep["holes_drill"]) == 4
+
+
+def test_quadrants_fit_smaller_beds():
+    # SEOS-like at the default 256 mm bed: the halves are too big, the quadrants fit.
+    design = _preset("Elliptical shallow")
+    design = {**design, "print": {**design["print"], "bed": [256, 256, 256]}}
+    _, halves = mould.export_mould(design, stem="s")
+    _, quads = mould.export_mould(design, stem="s", split=4)
+    assert not all(p["fits_bed"] for p in halves["parts"].values())
+    assert all(p["fits_bed"] and p["valid"] for p in quads["parts"].values())
+    side = lambda rep: max(max(p["size_mm"][:2]) for p in rep["parts"].values())  # noqa: E731
+    assert side(quads) < 0.75 * side(halves)
+
+
+def test_quadrant_print_poses_need_no_supports():
+    # Quadrants print rear face down: the cavity opens upward, the ears and seams
+    # are vertical walls and the lip sits on a 45° collar. The only flat ceilings
+    # left are the two nut wells under the lip (and the slab pockets on the core).
+    import numpy as np
+
+    built = mould.build_mould(_preset("Compact XS"), split=4)
+    for name, m in built["parts"]:
+        mesh = mould._print_pose(name, m, built["seam"]).to_mesh()
+        v = np.asarray(mesh.vert_properties)[:, :3]
+        t = np.asarray(mesh.tri_verts)
+        a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+        cross = np.cross(b - a, c - a)
+        length = np.linalg.norm(cross, axis=1)
+        nz = np.divide(cross[:, 2], length, out=np.zeros(len(t)), where=length > 1e-12)
+        above = (a[:, 2] + b[:, 2] + c[:, 2]) / 3 > 0.5
+        assert 0.5 * length[above & (nz < -0.999)].sum() < 500, name  # mm²
+
+
+def test_export_quadrant_mould_zip():
+    data, rep = mould.export_mould(_preset("Compact XS"), stem="xs", split=4)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        assert sorted(zf.namelist()) == sorted([f"xs-mould-{n}.stl" for n in QUADS] + ["xs-mould-README.txt"])
+        text = zf.read("xs-mould-README.txt").decode()
+    assert "(quadrants)" in text and "M5" in text and "quad-1 diagonal (+x +y)" in text
+    for n in QUADS:
+        assert rep["parts"][n]["valid"] and rep["parts"][n]["fits_bed"], n
+
+
+@pytest.mark.parametrize("split", [2, 4])
+def test_rolled_lip_parts_at_its_widest_point(split):
+    # No flat front to part on: the shell meets the core at the lip's widest
+    # point and the core's slab moulds the lip's front.
+    built = mould.build_mould(_preset("Free-standing round"), split=split)
+    parts, cast, envelope, rep = built["parts"], built["cast"], built["envelope"], built["report"]
+    assert len(parts) == (3 if split == 2 else 8)
+    for name, m in parts:
+        assert rep["pieces"][name] == 1, name
+        assert not rep["release"][name]["locked"], name
+    z_front = mould._bbox(cast)[1][2]
+    lip = rep["parting"]
+    assert lip["rolled_lip"] and 1 < lip["below_front_mm"] < 45
+    for name, m in parts:
+        if not name.startswith("core"):
+            assert mould._bbox(m)[1][2] <= lip["z_mm"] + 1e-3, name
+    assert abs(lip["z_mm"] + lip["below_front_mm"] - z_front) < 1e-6
+
+    solids = [m for _, m in parts] + [cast]
+    for i, a in enumerate(solids):
+        for b in solids[i + 1 :]:
+            assert (a ^ b).volume() < 1
+    filled = solids[0]
+    for m in solids[1:]:
+        filled = filled + m
+    # Bolt holes, nut pockets and the counterbores, deeper through the thick
+    # slab, on a small mould.
+    assert 0 < envelope.volume() - filled.volume() < 0.02 * envelope.volume()
+    assert "widest point" in mould.readme("s", rep)
+
+
+def test_cradle_stand_gets_a_one_piece_cup():
+    # The stand casts upside down in one TPU cup: cup and cast fill the cup's
+    # outline to the brim, the cast lifts straight out and the screw holes are
+    # cast in. Halves and quadrants both carry it.
+    import numpy as np
+
+    from waveopt_studio import export
+
+    design = _preset("Round deep · cradle stand")
+    built = mould.build_mould(design)
+    assert [n for n, _, _ in built["extras"]] == ["stand"]
+    _, cup, cast = built["extras"][0]
+    r = built["report"]["extras"]["stand"]
+    assert "NoError" in str(cup.status())
+    assert r["pieces"] == 1 and not r["release"]["locked"]
+    assert r["release"]["overlap_5mm_cm3"] < 1e-3
+    assert (cup ^ cast).volume() < 1
+
+    # Nothing but cup and cast inside the cup's outline, up to the brim.
+    lo, hi = np.asarray(cup.bounding_box()[:3]), np.asarray(cup.bounding_box()[3:])
+    assert lo[2] == pytest.approx(0.0, abs=1e-6)
+    assert np.asarray(cast.bounding_box())[5] == pytest.approx(hi[2], abs=1e-6)
+    assert np.asarray(cast.bounding_box())[2] == pytest.approx(mould.CUP["floor"], abs=1e-6)
+    outer = mould._outline(cast).offset(mould.CUP["wall"], mould._m3d().JoinType.Round).extrude(hi[2])
+    assert abs(outer.volume() - (cup + cast).volume()) < 1
+
+    upright = export.build_part(geometry.print_body(design, "preview")["parts"][0])
+    assert cast.volume() == pytest.approx(upright.volume(), rel=1e-6)
+    screws = design["print"]["base"].get("stand", {}).get("screw_count", 2)
+    assert r["holes_cast"] == screws
+    assert r["concrete"]["kg"] == pytest.approx(cast.volume() / 1000 * mould.CONCRETE_G_CM3 / 1000)
+    assert r["thinnest_mm"] <= r["fill_height_mm"]
+
+    for split, n in ((2, 3), (4, 8)):
+        data, rep = mould.export_mould(design, stem="s", split=split)
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            assert "s-mould-stand.stl" in zf.namelist()
+            assert len(zf.namelist()) == n + 2
+            text = zf.read("s-mould-README.txt").decode()
+        assert "Cradle stand mould" in text and "s-mould-stand.stl" in text
+        assert rep["parts"]["stand"]["valid"] and rep["parts"]["stand"]["fits_bed"]
+        assert rep["parts"]["stand"]["genus"] == 0  # pins, no through holes
+
+
+def test_thin_stand_is_flagged_and_bodies_without_a_stand_have_no_cup():
+    import copy
+
+    design = copy.deepcopy(_preset("Round deep · cradle stand"))
+    design["print"]["base"].setdefault("stand", {})["foot_thickness"] = 6.0
+    r = mould.build_mould(design)["report"]["extras"]["stand"]
+    assert r["thin"] and r["thinnest_mm"] == pytest.approx(6.0, abs=0.01)
+    assert "Thin concrete" in mould.readme("s", mould.build_mould(design)["report"])
+
+    built = mould.build_mould(_preset("Compact XS"))
+    assert built["extras"] == [] and "extras" not in built["report"]
+
+
+def test_rolled_lip_with_a_stand_exports_the_body_mould_and_the_stand_cup():
+    import copy
+
+    design = copy.deepcopy(_preset("Round deep · cradle stand"))
+    design["faceplate"]["style"] = "roundover"
+    data, rep = mould.export_mould(design, stem="s", split=2)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = sorted(zf.namelist())
+        text = zf.read("s-mould-README.txt").decode()
+    assert names == sorted(f"s-mould-{n}" for n in ("core.stl", "half-R.stl", "half-L.stl", "stand.stl", "README.txt"))
+    assert "widest point" in text and "Cradle stand mould" in text
+    assert all(p["valid"] for p in rep["parts"].values())
+    assert not any(r["locked"] for r in rep["release"].values())

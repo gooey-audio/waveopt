@@ -5,7 +5,7 @@
 
 import { bem_problem } from "../pkg/horn_wasm";
 import type { JobEvent } from "../api";
-import { Cancelled, solveFrequencies } from "./pool";
+import { Cancelled, WORKER_MATRIX_LIMIT, solveFrequencies } from "./pool";
 import {
   TIERS,
   analyzeSweep,
@@ -31,16 +31,16 @@ export const BROWSER_BACKEND = {
 
 type Emit = (type: string, payload?: Record<string, unknown>) => void;
 
-/** Finished runs by design + tier: replayed instantly (the server caches on disk). */
+/** Finished runs by design + tier + mesh scale: replayed instantly (the server caches on disk). */
 const cache = new Map<string, { events: Omit<JobEvent, "seq">[]; analysis: any }>();
 const CACHE_MAX = 64;
 
-async function simulate(design: any, tier: string, emit: Emit, signal: AbortSignal): Promise<any> {
+async function simulate(design: any, tier: string, emit: Emit, signal: AbortSignal, scale = 1): Promise<any> {
   if (typeof design.reference === "string") throw new Error("reference horns need the local studio server");
   if (design.kind === "enclosure") throw new Error("cabinet BEM needs the local studio server");
   const t = TIERS[tier];
   if (!t) throw new Error(`unknown tier ${tier}`);
-  const key = `${tier}\n${JSON.stringify(design)}`;
+  const key = `${tier}\n${scale}\n${JSON.stringify(design)}`;
   const hit = cache.get(key);
   if (hit) {
     for (const e of hit.events) emit(e.type, e);
@@ -55,7 +55,7 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
 
   keep("status", { stage: "meshing", message: "Meshing BEM body…" });
   await new Promise((r) => setTimeout(r)); // let the status paint before meshing blocks
-  const bem: BemBody = JSON.parse(bem_problem(JSON.stringify(design), t.mesh));
+  const bem: BemBody = JSON.parse(bem_problem(JSON.stringify(design), t.mesh, scale));
   bem.summary.resolution = meshResolution(bem.summary, Math.max(...t.freqs));
   keep("mesh", { summary: bem.summary, sizing: bem.sizing });
 
@@ -63,6 +63,10 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
   const nArc = arcAngles(t.step).length;
   const ordered = progressiveOrder(t.freqs.length).map((i) => t.freqs[i]);
   const unknowns = bem.mesh.triangles.length;
+  if (8 * unknowns * unknowns > WORKER_MATRIX_LIMIT) {
+    const gb = ((8 * unknowns * unknowns) / 1e9).toFixed(1);
+    throw new Error(`mesh × ${scale}: ${unknowns.toLocaleString()} triangles needs a ${gb} GB matrix, too large for the browser solver; use a local server backend or a coarser mesh`);
+  }
   keep("status", { stage: "solving", message: `Solving ${t.freqs.length} frequencies in this browser (${unknowns} unknowns)…` });
   const results: SolvedFreq[] = [];
   const t0 = performance.now();
@@ -78,7 +82,7 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
     },
   });
   const solveS = (performance.now() - t0) / 1000;
-  const analysis = analyzeSweep(results, t.step, area, bem.summary.resolution);
+  const analysis = analyzeSweep(results, t.step, area, bem.summary.resolution, t.fTop);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
   cache.set(key, { events: record, analysis });
   emit("analysis", { analysis, solve_s: Math.round(solveS * 10) / 10 });
@@ -86,14 +90,14 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
 }
 
 /** Run a job, streaming events; returns a stop function (no events follow it). */
-export function runLocalJob(design: any, tier: string, onEvent: (e: JobEvent) => void): () => void {
+export function runLocalJob(design: any, tier: string, onEvent: (e: JobEvent) => void, scale = 1): () => void {
   const ctl = new AbortController();
   let seq = 0;
   const emit: Emit = (type, payload = {}) => {
     if (!ctl.signal.aborted) onEvent({ ...payload, type, seq: seq++ } as JobEvent);
   };
   emit("status", { stage: "queued", message: "Waiting for the solver…" });
-  simulate(structuredClone(design), tier, emit, ctl.signal).then(
+  simulate(structuredClone(design), tier, emit, ctl.signal, scale).then(
     () => emit("done"),
     (e) => emit("error", { message: String(e?.message ?? e) }),
   );

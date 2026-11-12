@@ -12,13 +12,14 @@
 //! p_ref = 20 µPa. Designs are in catalogue units and converted to SI here.
 
 pub mod circuit;
+pub mod linalg;
 pub mod load;
 pub mod radiation;
 pub mod sweep;
 pub mod ts;
 
 pub use load::{Load, RadiationTable};
-pub use sweep::{solve, LemResponse};
+pub use sweep::{solve, DriverResponse, LemResponse};
 pub use ts::DriverSi;
 
 /// Air density (kg/m³).

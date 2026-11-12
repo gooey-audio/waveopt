@@ -10,6 +10,8 @@ import init, {
   lem_solve,
   lem_solve_with_load,
   lem_validate_json,
+  lens_defaults_json,
+  lens_json,
   normalize_json,
   ocarina_normalize_json,
   ocarina_presets_json,
@@ -22,17 +24,23 @@ import init, {
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
-import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
+import { FLAGS, featureNote, hasFeature, hasFlag, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
+import { mountAccount, signIn } from "./account";
+import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
+import { setupMeshImport } from "./mesh_import";
 import type { LemResponse } from "./lem";
-import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type Field, type Group } from "./params";
+import { CREASE_FIELDS, GROUPS, getField, lensWasm, setField, setPath, type Design, type Field, type Group } from "./params";
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
-import { Viewer, type MeshData, type ViewMode } from "./viewer";
+import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
+import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
+import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
+import { bemSetup, type BemMeshInfo } from "./bem/setup";
+import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
 import { OcarinaMode } from "./ocarina/mode";
 import { ocarinaGroups } from "./ocarina/params";
 
@@ -53,11 +61,15 @@ const kindOf = (d: Design | undefined): Kind => (d?.kind === "enclosure" ? "encl
 const KIND_TITLE: Record<Kind, string> = { waveguide: "Waveguide", enclosure: "Enclosure", ocarina: "Ocarina" };
 const presetsFor = (k: Kind) => (k === "enclosure" ? boxPresets : k === "ocarina" ? ocPresets : presets);
 const kind = () => kindOf(design);
+/** Enclosure modelling is unfinished: behind a per-account flag on the hosted build. */
+const enclosureOn = () => hasFlag(FLAGS.enclosure);
+const ENCLOSURE_OFF = "Enclosure modelling isn't available yet; opened the waveguide modeller instead.";
 const undoStack: string[] = [];
 const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
 const SPLIT_KEY = "waveopt.exportSplit";
+const TIER_KEY = "waveopt.exportTier";
 const EXPORT_LABEL = "Export…";
 const EXPORT_TITLE = "Download printable STLs: whole body, halves, quarters or a TPU casting mould";
 let fineTimer = 0;
@@ -66,15 +78,22 @@ let dragging = false;
 
 function kindFromUrl(): Kind | null {
   const m = new URLSearchParams(location.search).get("mode");
-  return m === "enclosure" || m === "waveguide" || m === "ocarina" ? m : null;
+  if (m === "enclosure") return enclosureOn() ? m : null;
+  return m === "waveguide" || m === "ocarina" ? m : null;
 }
 
-function toast(msg: string, ms = 3500) {
+/**
+ * A message at the bottom of the window. `busy` stays up with a spinner until
+ * the next toast replaces it; `error` stays up until clicked away.
+ */
+function toast(msg: string, ms = 3500, kind: "info" | "busy" | "error" = "info") {
   const t = $("toast");
   t.textContent = msg;
+  t.className = `toast ${kind}`;
+  t.title = kind === "error" ? "Click to dismiss" : "";
   t.hidden = false;
   clearTimeout((t as any)._timer);
-  (t as any)._timer = setTimeout(() => (t.hidden = true), ms);
+  if (kind === "info") (t as any)._timer = setTimeout(() => (t.hidden = true), ms);
 }
 
 // ------------------------------------------------------------ design state
@@ -107,12 +126,15 @@ function updateUndoButtons() {
 }
 
 let hashTimer = 0;
+/** This page with the current design in the hash. */
+function designPath(): string {
+  const enc = btoa(unescape(encodeURIComponent(JSON.stringify(design))));
+  return `${location.pathname}?mode=${kind()}#d=${enc}`;
+}
+
 function scheduleHash() {
   clearTimeout(hashTimer);
-  hashTimer = window.setTimeout(() => {
-    const enc = btoa(unescape(encodeURIComponent(JSON.stringify(design))));
-    history.replaceState(null, "", `${location.pathname}?mode=${kind()}#d=${enc}`);
-  }, 400);
+  hashTimer = window.setTimeout(() => history.replaceState(null, "", designPath()), 400);
 }
 
 function designFromHash(): Design | null {
@@ -184,43 +206,57 @@ interface Bound {
 }
 const bound: Bound[] = [];
 
+/** The unit a field converts through (none for datasheet values kept metric). */
+const convUnit = (f: { unit?: string; fixedUnit?: boolean }) => (f.fixedUnit ? "" : (f.unit ?? ""));
+const shownUnit = (f: { unit?: string; fixedUnit?: boolean }) => (f.unit ? (f.fixedUnit ? f.unit : unitLabel(f.unit)) : "");
+
 function fieldRow(field: Field, path: string, onSet: (v: any, final: boolean) => void): Bound {
   const row = document.createElement("div");
   row.className = `param ${field.kind}`;
   const lab = document.createElement("label");
   lab.textContent = field.label;
   lab.title = field.hint;
+  const unit = field.kind === "range" ? shownUnit(field) : "";
+  if (unit) {
+    const us = document.createElement("span");
+    us.className = "unit";
+    us.textContent = unit;
+    lab.appendChild(us);
+  }
   row.appendChild(lab);
   const b: Bound = { field, path, row, inputs: [] };
   if (field.kind === "range") {
-    const log = !!field.log && field.min > 0;
+    // Bounds and steps in the display units; values are stored metric.
+    const cu = convUnit(field);
+    const r = dispRange({ ...field, unit: cu });
+    const log = !!field.log && r.min > 0;
     const num = document.createElement("input");
     num.type = "number";
-    num.min = String(field.min);
-    num.max = String(field.max);
-    num.step = String(field.step);
-    num.title = field.hint + (field.unit ? ` (${field.unit})` : "");
+    num.min = String(r.min);
+    num.max = String(r.max);
+    num.step = String(r.step);
+    num.title = field.hint + (unit ? ` (${unit})` : "");
     const rng = document.createElement("input");
     rng.type = "range";
-    rng.min = log ? "0" : String(field.min);
-    rng.max = log ? String(LOG_STEPS) : String(field.max);
-    rng.step = log ? "1" : String(field.step);
+    rng.min = log ? "0" : String(r.min);
+    rng.max = log ? String(LOG_STEPS) : String(r.max);
+    rng.step = log ? "1" : String(r.step);
     rng.title = field.hint;
     const parse = (s: string) => (field.int ? Math.round(+s) : +s);
-    const fromSlider = (s: string) => {
+    const toSlider = (s: string) => {
       if (!log) return parse(s);
-      const v = field.min * (field.max / field.min) ** (+s / LOG_STEPS);
-      return +(Math.round(v / field.step) * field.step).toFixed(6);
+      const v = r.min * (r.max / r.min) ** (+s / LOG_STEPS);
+      return +(Math.round(v / r.step) * r.step).toFixed(6);
     };
+    const fromSlider = (s: string) => fromDisp(toSlider(s), cu);
     rng.addEventListener("input", () => {
-      const v = fromSlider(rng.value);
-      num.value = String(v);
-      onSet(v, false);
+      num.value = String(toSlider(rng.value));
+      onSet(fromSlider(rng.value), false);
     });
     rng.addEventListener("change", () => onSet(fromSlider(rng.value), true));
     num.addEventListener("change", () => {
       const v = parse(num.value);
-      if (Number.isFinite(v)) onSet(v, true);
+      if (Number.isFinite(v)) onSet(fromDisp(v, cu), true);
     });
     row.append(num, rng);
     b.inputs = [num, rng];
@@ -258,11 +294,11 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
   setField(design, field, v, path);
   if (kind() === "enclosure") {
     // Editing a datasheet value turns the driver into a custom one.
-    if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
+    if (path.startsWith("drivers.0.driver.") && path !== "drivers.0.driver.preset" && path !== "drivers.0.driver.use_lumped") design.drivers[0].driver.preset = null;
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path.startsWith("lens.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   // The ocarina hole rows follow the hole count.
   if (kind() === "ocarina" && (design.holes?.length ?? 0) !== builtHoles) buildParams();
   else if (kind() === "ocarina" && (path === "body.outline" || path === "holes.thumbs")) syncInputs();
@@ -274,6 +310,9 @@ let builtHoles = -1;
 
 let creaseHost: HTMLElement | null = null;
 let cabinetHost: HTMLElement | null = null;
+/** "Fit baffle to plate" (baffle mounting only) and the note shown instead when free. */
+let fitRow: HTMLElement | null = null;
+let freeNote: HTMLElement | null = null;
 const groupEls: { group: Group; el: HTMLElement }[] = [];
 
 function schema(): Group[] {
@@ -288,6 +327,7 @@ function buildParams() {
   groupEls.length = 0;
   creaseHost = null;
   cabinetHost = null;
+  fitRow = freeNote = null;
   builtKind = kind();
   builtHoles = kind() === "ocarina" ? design.holes?.length ?? 0 : -1;
   for (const g of schema()) {
@@ -337,7 +377,11 @@ function buildParams() {
         commit();
       });
       btns.appendChild(fit);
-      body.appendChild(btns);
+      freeNote = document.createElement("p");
+      freeNote.className = "muted mount-note";
+      freeNote.textContent = "Free: the BEM sees the printed part alone in open space, so there is no baffle to size. Sim mesh → BEM setup shows the full configuration.";
+      fitRow = btns;
+      body.append(btns, freeNote);
     }
     host.appendChild(det);
   }
@@ -388,10 +432,17 @@ function updateServerUi() {
   note.textContent = isHosted() ? "Hosted" : "Preview only";
   note.title = [
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
-    hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
+    !hasFeature("designs")
+      ? `Saved designs: ${featureNote("designs")}.`
+      : isHosted()
+        ? "Saved designs are stored in your account (sign in with Google)."
+        : "Saved designs are stored in the shared Blob store.",
     canExportStl() ? "STL export (whole body, halves, quarters and the TPU casting mould) runs on this deployment." : `STL export: ${featureNote("export")}.`,
-    "Cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
+    "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
+  const imp = $("import-mesh") as HTMLButtonElement;
+  imp.hidden = kind() !== "waveguide";
+  imp.title = hasFeature("imports") ? "Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" : `Importing meshes ${featureNote("imports")}`;
   const btn = $("export") as HTMLButtonElement;
   btn.disabled = !canExportStl();
   if (!canExportStl()) {
@@ -402,7 +453,7 @@ function updateServerUi() {
 }
 
 function switchKind(k: Kind) {
-  if (k === kind()) return;
+  if (k === kind() || (k === "enclosure" && !enclosureOn())) return;
   lastByKind[kind()] = design;
   design = lastByKind[k] ?? structuredClone(presetsFor(k)[0]);
   ensureKindUi();
@@ -469,8 +520,9 @@ function buildCreases() {
   syncInputs();
 }
 
-/** Draw the solids cut at export (the channel between the legs) in dark, like the holes. */
-function withCuts(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[]): MeshData {
+/** Append closed solids to the preview mesh with one tag: the solids cut at export (the
+ * channel between the legs) in dark, the cradle stand in wood, steel brackets in grey. */
+function withExtras(mesh: MeshData, legs: { vertices: number[][]; triangles: number[][] }[], tag: number): MeshData {
   if (!legs.length) return mesh;
   const nv = legs.reduce((n, l) => n + l.vertices.length, 0);
   const nt = legs.reduce((n, l) => n + l.triangles.length, 0);
@@ -486,7 +538,7 @@ function withCuts(mesh: MeshData, legs: { vertices: number[][]; triangles: numbe
     for (const tri of l.triangles) {
       indices.set([tri[0] + v, tri[1] + v, tri[2] + v], at);
       at += 3;
-      tags[t++] = 8; // cut
+      tags[t++] = tag;
     }
     v += l.vertices.length;
   }
@@ -500,10 +552,13 @@ function syncInputs() {
     const v = getField(design, f, b.path);
     b.row.hidden = f.when ? !f.when(design) : false;
     if (f.kind === "range") {
-      const s = v == null ? "" : String(+(+v).toFixed(f.digits ?? 4));
-      const log = !!f.log && f.min > 0;
+      const cu = convUnit(f);
+      const r = dispRange({ ...f, unit: cu });
+      const dv = v == null ? null : toDisp(+v, cu);
+      const s = dv == null ? "" : String(+dv.toFixed(dispDigits(cu, f.digits ?? 4)));
+      const log = !!f.log && r.min > 0;
       for (const inp of b.inputs) {
-        if (inp.type === "range" && log) inp.value = v == null ? "0" : String(Math.round((LOG_STEPS * Math.log(Math.max(f.min, Math.min(f.max, +v)) / f.min)) / Math.log(f.max / f.min)));
+        if (inp.type === "range" && log) inp.value = dv == null ? "0" : String(Math.round((LOG_STEPS * Math.log(Math.max(r.min, Math.min(r.max, dv)) / r.min)) / Math.log(r.max / r.min)));
         else if (document.activeElement !== inp || inp.type === "range") inp.value = s;
       }
     } else if (f.kind === "select" && b.select) {
@@ -511,10 +566,14 @@ function syncInputs() {
     } else if (f.kind === "toggle") {
       b.inputs[0].checked = !!v;
     } else if (f.kind === "readout" && b.output) {
-      b.output.textContent = v == null || !Number.isFinite(+v) ? "–" : `${(+v).toFixed(f.digits ?? 1)}${f.unit ? ` ${f.unit}` : ""}`;
+      const cu = convUnit(f);
+      b.output.textContent = v == null || !Number.isFinite(+v) ? "–" : `${toDisp(+v, cu).toFixed(dispDigits(cu, f.digits ?? 1))}${f.unit ? ` ${shownUnit(f)}` : ""}`;
     }
   }
   ($("design-name") as HTMLInputElement).value = design.name ?? "";
+  const baffle = design.mount?.mode === "baffle";
+  if (fitRow) fitRow.hidden = !baffle;
+  if (freeNote) freeNote.hidden = baffle;
 }
 
 // ------------------------------------------------------------------ update
@@ -562,7 +621,21 @@ function setLocked(locked: boolean, note = "") {
 /** Reference horns (real geometry from STL) come from the server. */
 async function renderReference() {
   const id = design.reference as string;
-  setLocked(true, `${design.name ?? id}: fixed reference geometry from STL. Simulate it, then "Pin as reference" and switch to your own design to compare.`);
+  const imported = id.startsWith("import-");
+  setLocked(
+    true,
+    imported
+      ? `${design.name ?? id}: imported mesh, fixed geometry. Simulate it, then "Pin as reference" and switch to a parametric design to compare.`
+      : `${design.name ?? id}: fixed reference geometry from STL. Simulate it, then "Pin as reference" and switch to your own design to compare.`,
+  );
+  if (imported) {
+    const del = document.createElement("button");
+    del.className = "small-btn";
+    del.textContent = "Delete import";
+    del.title = "Remove this imported mesh from the server";
+    del.addEventListener("click", () => void deleteImport(id));
+    $("ref-banner").append(" ", del);
+  }
   const errBox = $("view-error");
   try {
     const key = `${id}:${viewMode}`;
@@ -594,7 +667,7 @@ let boxMeshSeq = 0;
 async function renderBoxBem(json: string) {
   const seq = ++boxMeshSeq;
   const errBox = $("view-error");
-  const key = JSON.stringify([design.cabinet, design.driver.sd, design.box.type, design.box.port, design.box.pr]);
+  const key = JSON.stringify([design.cabinet, slotKey(design), design.box.type, design.box.port, design.box.pr]);
   if (!hasFeature("cabinet-bem")) {
     errBox.hidden = false;
     errBox.textContent = `Cabinet BEM mesh: ${featureNote("cabinet-bem")}. The Cabinet view and the lumped model work here.`;
@@ -665,7 +738,51 @@ function renderBox(fine: boolean) {
   else sketch.render(host, design, lem);
 }
 
-function render(fine: boolean) {
+/** The Sim mesh view's "BEM setup" panel: boundary, mesh, source, mics, solver, tag legend. */
+function renderBemSetup(info: BemMeshInfo, tier: string, scale = 1) {
+  const body = $("bem-setup-body");
+  body.replaceChildren();
+  for (const sec of bemSetup(design, info, tier, scale)) {
+    const h = document.createElement("h4");
+    h.textContent = sec.title;
+    const dl = document.createElement("dl");
+    for (const [k, v, hint] of sec.rows) {
+      const dt = document.createElement("dt");
+      dt.textContent = k;
+      if (hint) dt.title = hint;
+      const dd = document.createElement("dd");
+      dd.textContent = v;
+      dl.append(dt, dd);
+    }
+    body.append(h, dl);
+  }
+  const h = document.createElement("h4");
+  h.textContent = "Surfaces";
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  for (const tag of Object.keys(info.summary.max_edge_mm_by_tag).map(Number)) {
+    const item = document.createElement("span");
+    const sw = document.createElement("span");
+    sw.className = "swatch";
+    sw.style.background = `#${tagColor(tag).toString(16).padStart(6, "0")}`;
+    item.append(sw, document.createTextNode(tag === 2 ? "source (driven)" : tagName(tag)));
+    legend.appendChild(item);
+  }
+  body.append(h, legend);
+}
+
+/** Mics toggle and BEM setup belong to the waveguide Sim mesh view. */
+function updateBemUi() {
+  const on = viewMode === "bem" && kind() === "waveguide" && !isReference();
+  document.querySelectorAll(".bem-only").forEach((x) => x.classList.toggle("off", !on));
+  if (!on) {
+    ($("bem-setup") as HTMLElement).hidden = true;
+    viewer?.setBemScene(null);
+  }
+}
+
+function render(fine: boolean, redraw = false) {
+  updateBemUi();
   if (kind() === "ocarina") {
     setLocked(false);
     ocarina.render(fine);
@@ -693,24 +810,45 @@ function render(fine: boolean) {
     return;
   }
   errBox.hidden = true;
+  ($("bem-setup") as HTMLElement).hidden = viewMode !== "bem";
   const t0 = performance.now();
   try {
     if (viewMode === "print") {
       const detail = fine && !dragging ? 1 : 2.4;
       const m = print_mesh(json, detail);
       const info = JSON.parse(m.info);
-      viewer.show(withCuts({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? []), info.holes);
-      results.renderPrint(info.report);
+      let mesh: MeshData = withExtras({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? [], 8);
+      for (const part of info.parts ?? []) mesh = withExtras(mesh, part.solids, 9);
+      if (info.brackets) mesh = withExtras(mesh, info.brackets.preview, 30);
+      mesh = withExtras(mesh, info.lens ?? [], 31);
+      // Stand screw holes are vertical solids: draw them like the other cuts.
+      for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
+      viewer.show(mesh, info.holes);
+      results.renderPrint(info.report, info.brackets?.svg);
       $("mesh-info").textContent = `${(m.indices.length / 3).toLocaleString()} tris · ${(performance.now() - t0).toFixed(0)} ms`;
       m.free();
       clearTimeout(fineTimer);
       if (detail > 1) fineTimer = window.setTimeout(() => update(true), 220);
     } else {
-      const m = bem_mesh(json, "quick");
-      const info = JSON.parse(m.info);
+      // The mesh that Simulate will solve (quick, unscaled while dragging).
+      const tier = dragging ? "quick" : results.tier;
+      const scale = dragging ? 1 : results.meshScale;
+      const m = bem_mesh(json, tier, scale);
+      const info: BemMeshInfo = JSON.parse(m.info);
+      viewer.setBemScene({ depth: info.depth, distance: 1000 * ARC_DISTANCE_M });
       viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, [], info.summary.symmetry);
-      $("mesh-info").textContent = `quick BEM: ${info.summary.triangles} tris (${info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full"} model) · source in orange`;
+      const n = info.summary.triangles;
+      const model = info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full";
+      // Dense f32 complex matrix per frequency; unknowns ~1/scale², time ~1/scale⁶.
+      const bytes = 8 * n * n;
+      const size = bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+      const fit = bytes > WORKER_MATRIX_LIMIT
+        ? " ✕ too large for the browser solver (server backends only)"
+        : bytes * 1.25 > MATRIX_BUDGET ? " ⚠ over the browser memory budget (one worker)" : "";
+      const cost = scale < 1 ? ` · ~${Math.round(scale ** -2)}× tris · ~${Math.round(scale ** -6).toLocaleString()}× solve time · ${size} matrix${fit}` : "";
+      $("mesh-info").textContent = `${tier} BEM${scale < 1 ? ` × ${scale}` : ""}: ${n.toLocaleString()} tris (${model} model) · source in orange${cost}`;
       m.free();
+      renderBemSetup(info, tier, scale);
     }
   } catch (e: any) {
     errBox.hidden = false;
@@ -726,11 +864,53 @@ function render(fine: boolean) {
   } catch (e: any) {
     results.renderChecks(null, String(e));
   }
-  if (fine) results.designChanged();
+  if (fine && !redraw) results.designChanged();
 }
 
 // -------------------------------------------------------------------- boot
-let references: { id: string; name: string; available: boolean; description: string; author?: string; license?: string }[] = [];
+type RefInfo = { id: string; name: string; available: boolean; description: string; author?: string; license?: string; imported?: boolean };
+let references: RefInfo[] = [];
+
+async function loadReferences() {
+  if (!isServerAvailable()) return;
+  try {
+    references = (await api<RefInfo[]>("/api/references")).filter((r) => r.available);
+  } catch {
+    /* server optional */
+  }
+}
+
+/** Show a reference horn or an imported mesh (fixed geometry). */
+function openReference(id: string, name: string) {
+  design = { reference: id, name };
+  ensureKindUi();
+  buildCreases();
+  syncInputs();
+  viewer.resetFrame();
+  update(true);
+  commit();
+}
+
+async function deleteImport(id: string) {
+  if (!confirm(`Delete the imported mesh "${design.name ?? id}" from this server?`)) return;
+  try {
+    await api(`/api/imports/${id}`, { method: "DELETE" });
+  } catch (e: any) {
+    toast(`Delete failed: ${e.message}`);
+    return;
+  }
+  for (const k of Array.from(refMeshCache.keys())) if (k.startsWith(`${id}:`)) refMeshCache.delete(k);
+  await loadReferences();
+  fillPresets();
+  design = structuredClone(presets[0]);
+  ensureKindUi();
+  buildCreases();
+  syncInputs();
+  viewer.resetFrame();
+  update(true);
+  commit();
+  toast("Import deleted");
+}
 
 /** Preset dropdown for the current design family. */
 function fillPresets() {
@@ -747,10 +927,15 @@ function fillPresets() {
     o.textContent = p.name;
     presetSel.appendChild(o);
   });
-  if (kind() === "waveguide" && references.length) {
+  if (kind() !== "waveguide") return;
+  for (const [label, refs] of [
+    ["References (compare)", references.filter((r) => !r.imported)],
+    ["Imported meshes", references.filter((r) => r.imported)],
+  ] as const) {
+    if (!refs.length) continue;
     const g = document.createElement("optgroup");
-    g.label = "References (compare)";
-    for (const r of references) {
+    g.label = label;
+    for (const r of refs) {
       const o = document.createElement("option");
       o.value = `ref:${r.id}`;
       o.textContent = r.name;
@@ -770,7 +955,12 @@ async function loadSavedList() {
     o0.textContent = text;
     return o0;
   };
-  if (!hasFeature("designs")) {
+  // Signed out on the hosted build: one "Log in to save" button stands in for Load and Delete.
+  const out = needsSignIn();
+  sel.hidden = out;
+  $("delete-design").hidden = out;
+  $("signin-designs").hidden = !out;
+  if (!hasFeature("designs") || out) {
     sel.replaceChildren(head("Load…"));
     sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
     savedNames = new Set();
@@ -782,6 +972,7 @@ async function loadSavedList() {
     sel.replaceChildren(head(list.length ? "Load…" : "No saved designs"));
     sel.title = "Load a saved design";
     for (const it of list) {
+      if (kindOf(it.design) === "enclosure" && !enclosureOn()) continue;
       const o = document.createElement("option");
       o.value = it.name;
       o.textContent = it.name;
@@ -797,25 +988,41 @@ async function loadSavedList() {
   updateDeleteBtn();
 }
 
+/** Explain that saving needs an account and offer Google sign-in. */
+function askToSignIn(why: string) {
+  $("signin-dialog-why").textContent = why;
+  ($("signin-dialog") as HTMLDialogElement).showModal();
+}
+
 /** Saved-design name for the current design (the server's naming rule). */
 const savedName = () => (design.name || "untitled").replace(/[^A-Za-z0-9 _.-]+/g, "").trim();
 
 function updateDeleteBtn() {
   const btn = $("delete-design") as HTMLButtonElement;
   const name = savedName();
-  btn.disabled = !hasFeature("designs") || !savedNames.has(name);
+  btn.disabled = !hasFeature("designs") || needsSignIn() || !savedNames.has(name);
   btn.title = btn.disabled ? "Delete the saved design with this name (none saved)" : `Delete the saved design “${name}”`;
 }
 
 async function main() {
   await init();
+  lensWasm.defaults = (d) => JSON.parse(lens_defaults_json(JSON.stringify(d)));
+  lensWasm.info = (d) => JSON.parse(lens_json(JSON.stringify(d)));
   presets = JSON.parse(presets_json());
   boxPresets = JSON.parse(enclosure_presets_json());
   ocPresets = JSON.parse(ocarina_presets_json());
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));
   await probeServer();
-  const fromHash = designFromHash();
+  mountAccount($("account"));
+  let fromHash = designFromHash();
   const wantKind = kindFromUrl();
+  if (kindOf(fromHash ?? undefined) === "enclosure" && !enclosureOn()) {
+    fromHash = null;
+    toast(ENCLOSURE_OFF, 6000);
+  } else if (new URLSearchParams(location.search).get("mode") === "enclosure" && !enclosureOn()) {
+    toast(ENCLOSURE_OFF, 6000);
+  }
+  ($("kind-mode") as HTMLElement).hidden = !enclosureOn();
   design = fromHash
     ? normalized(fromHash)
     : structuredClone(presetsFor(wantKind ?? "waveguide")[0]);
@@ -851,7 +1058,7 @@ async function main() {
     },
     viewer: () => viewer,
     toast,
-    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((design.driver.sd * 100) / Math.PI)),
+    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((slot0Driver(design)!.sd * 100) / Math.PI)),
   });
   profile = new ProfileEditor($("profile"), (path, v, fin) => {
     setPath(design, path, v);
@@ -881,27 +1088,37 @@ async function main() {
     update(true);
     commit();
   });
+  results.onTierChange = () => {
+    if (viewMode === "bem") update(true);
+  };
   ensureKindUi();
 
   const presetSel = $("preset") as HTMLSelectElement;
-  if (isServerAvailable()) {
-    try {
-      const refs = await api<{ id: string; name: string; available: boolean; description: string; author?: string; license?: string }[]>("/api/references");
-      references = refs.filter((r) => r.available);
-    } catch {
-      /* server optional */
-    }
-  }
+  await loadReferences();
   fillPresets();
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#kind-mode button"))) {
     b.addEventListener("click", () => switchKind(b.dataset.kind as Kind));
   }
+  const unitButtons = Array.from(document.querySelectorAll<HTMLButtonElement>("#units button"));
+  const syncUnitButtons = () => unitButtons.forEach((b) => b.classList.toggle("on", b.dataset.units === getUnits()));
+  syncUnitButtons();
+  for (const b of unitButtons) b.addEventListener("click", () => setUnits(b.dataset.units as Units));
+  onUnitsChange(() => {
+    syncUnitButtons();
+    buildParams();
+    // Redraw only: a unit change is not a design change, so no auto-simulate.
+    render(true, true);
+  });
   presetSel.addEventListener("change", () => {
     if (presetSel.value === "") return;
     if (presetSel.value.startsWith("ref:")) {
       const id = presetSel.value.slice(4);
-      design = { reference: id, name: presetSel.selectedOptions[0].textContent };
-    } else design = structuredClone(presetsFor(kind())[+presetSel.value]);
+      const name = presetSel.selectedOptions[0].textContent ?? id;
+      presetSel.value = "";
+      openReference(id, name);
+      return;
+    }
+    design = structuredClone(presetsFor(kind())[+presetSel.value]);
     presetSel.value = "";
     ensureKindUi();
     buildCreases();
@@ -934,7 +1151,19 @@ async function main() {
       $(e.shiftKey ? "redo" : "undo").click();
     }
   });
+  const signinDialog = $("signin-dialog") as HTMLDialogElement;
+  signinDialog.addEventListener("close", () => {
+    if (signinDialog.returnValue === "signin") signIn(designPath());
+  });
+  $("signin-designs").addEventListener("click", () =>
+    askToSignIn("Saving designs, and loading the ones you saved, needs a WaveOpt account."),
+  );
+  if (needsSignIn()) ($("save") as HTMLButtonElement).title = "Saving needs an account: sign in with Google";
   $("save").addEventListener("click", async () => {
+    if (needsSignIn()) {
+      askToSignIn(`“${design.name || "untitled"}” has not been saved: saving needs a WaveOpt account.`);
+      return;
+    }
     if (!hasFeature("designs")) {
       toast(`Saving designs is unavailable: ${featureNote("designs")}. Use Copy link instead.`, 6000);
       return;
@@ -944,7 +1173,8 @@ async function main() {
       toast(`Saved “${r.name}”`);
       loadSavedList();
     } catch (e: any) {
-      toast(`Save failed: ${e.message}`, 6000);
+      if (/sign in/i.test(e.message)) askToSignIn(`“${design.name || "untitled"}” has not been saved: your session has ended.`);
+      else toast(`Save failed: ${e.message}`, 6000, "error");
     }
   });
   $("delete-design").addEventListener("click", async () => {
@@ -988,9 +1218,28 @@ async function main() {
       toast("Copy failed; the URL in the address bar encodes the design");
     }
   });
+  const meshImport = setupMeshImport({
+    design: () => design,
+    imported: async (entry) => {
+      await loadReferences();
+      fillPresets();
+      openReference(entry.id, entry.name);
+      const sym = { xy: "quarter model", x: "half model", off: "full model" }[entry.symmetry];
+      const notes = entry.notes.length ? ` · ${entry.notes.join("; ")}` : "";
+      toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · throat Ø${fmtLen(2 * entry.throat_radius, 1)} · ${sym}${notes}`, 7000);
+    },
+  });
+  $("import-mesh").addEventListener("click", () => {
+    if (!hasFeature("imports")) {
+      toast(`Importing meshes ${featureNote("imports")}`, 7000);
+      return;
+    }
+    meshImport.open();
+  });
   // Export opens a dialog to pick the type; the last choice is remembered.
   const exportDialog = $("export-dialog") as HTMLDialogElement;
   const kinds = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-kind"]'));
+  const tiers = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-tier"]'));
   $("export").addEventListener("click", () => {
     if (kind() === "ocarina") {
       void ocarina.exportStl();
@@ -1001,56 +1250,94 @@ async function main() {
       return;
     }
     let last = "1";
+    let tier = "print";
     try {
       last = localStorage.getItem(SPLIT_KEY) ?? "1";
+      tier = localStorage.getItem(TIER_KEY) ?? "print";
     } catch {
       /* storage disabled */
     }
     const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
     pick.checked = true;
+    (tiers().find((r) => r.value === tier) ?? tiers()[0]).checked = true;
     exportDialog.showModal();
     pick.focus();
+  });
+  $("toast").addEventListener("click", () => {
+    if ($("toast").classList.contains("error")) $("toast").hidden = true;
   });
   exportDialog.addEventListener("close", () => {
     if (exportDialog.returnValue !== "export") return;
     const split = kinds().find((r) => r.checked)?.value ?? "1";
+    const tier = tiers().find((r) => r.checked)?.value ?? "print";
     try {
       localStorage.setItem(SPLIT_KEY, split);
+      localStorage.setItem(TIER_KEY, tier);
     } catch {
       /* storage disabled */
     }
-    void exportStl(split);
+    void exportStl(split, tier);
   });
-  // Double-clicking an option downloads it straight away.
+  // Double-clicking an option downloads it straight away (at the selected surface).
   for (const r of kinds()) r.closest("label")!.addEventListener("dblclick", () => exportDialog.close("export"));
-  async function exportStl(split: string) {
+  const EXPORT_NAMES: Record<string, string> = { "1": "whole body", "2": "halves", "4": "quarters", mould: "TPU mould – halves", mould4: "TPU mould – quadrants" };
+  async function exportStl(split: string, tier: string) {
     const btn = $("export") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "Exporting…";
+    const surface = tier === "print" ? "smoothest" : "standard";
+    const what = `${EXPORT_NAMES[split] ?? "STL"} (${surface})`;
+    const started = performance.now();
+    const busy = () => toast(`Exporting ${what}… ${Math.round((performance.now() - started) / 1000)} s`, 0, "busy");
+    busy();
+    const ticker = setInterval(busy, 1000);
     try {
-      const r = await fetch(`/api/export/stl?split=${split}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
-      if (!r.ok) throw new Error((await r.json()).detail ?? r.statusText);
+      const r = await fetch(`/api/export/stl?split=${split}&tier=${tier}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
+      if (!r.ok) {
+        const body = await r.text();
+        let detail = "";
+        try {
+          detail = JSON.parse(body).detail ?? "";
+        } catch {
+          detail = body.slice(0, 200);
+        }
+        throw new Error(detail || `${r.status} ${r.statusText}`.trim());
+      }
       const rep = JSON.parse(r.headers.get("X-Print-Report") ?? "{}");
       const blob = await r.blob();
       const stem = (design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-");
       const a = document.createElement("a");
       a.href = URL.createObjectURL(blob);
-      a.download = split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould" }[split]}.zip`;
+      // A stand or brackets turn a single STL into a kit zip: trust the server's file name.
+      const named = /filename="([^"]+)"/.exec(r.headers.get("Content-Disposition") ?? "")?.[1];
+      a.download = named ?? (split === "1" ? `${stem}.stl` : `${stem}-${{ "2": "halves", "4": "quarters", mould: "tpu-mould", mould4: "tpu-mould-quadrants" }[split]}.zip`);
       a.click();
       URL.revokeObjectURL(a.href);
-      const mm = (s?: number[]) => s?.map((v) => v.toFixed(0)).join("×");
+      const size = (s?: number[]) => fmtSize(s, 0, "×");
+      const extras = [
+        rep.extras?.stand ? ` · + stand ${size(rep.extras.stand.size_mm)}` : "",
+        rep.extras?.brackets ? ` · + ${rep.extras.brackets.patterns.length} steel bracket drawings (SVG, DXF)` : "",
+      ].join("");
+      clearInterval(ticker);
       if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
-        toast(`STL ready: ${mm(rep.size_mm)} mm · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}`, 6000);
-      } else if (split === "mould") {
+        const tris = rep.triangles ? `, ${Math.round(rep.triangles / 1000)}k triangles` : "";
+        toast(`${extras ? "Kit (zip)" : "STL"} ready (${surface}${tris}): ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
+      } else if (split === "mould" || split === "mould4") {
+        const quads = split === "mould4";
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
         const stuck = Object.entries(rep.release ?? {})
           .filter(([, r]: [string, any]) => r.locked)
-          .map(([n, r]: [string, any]) => `${n} ${r.undercut_cm3_per_mm.toFixed(1)} cm³/mm`);
-        const fit = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false) ? "" : " · some parts are too big for the bed";
+          .map(([n, r]: [string, any]) => `${n} ${fmtQty(r.undercut_cm3_per_mm, "cm³/mm", 1)}`);
+        const fits = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false);
+        const fit = fits ? "" : ` · some parts are too big for the bed${quads ? "" : ": try TPU mould – quadrants"}`;
         const warn = stuck.length ? ` · undercut (must flex): ${stuck.join(", ")}` : " · all parts slide straight off";
+        const cup = rep.extras?.stand;
+        const stand = cup
+          ? ` · + stand cup (~${cup.concrete.kg.toFixed(2)} kg concrete)${cup.thin ? `: thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : ""}`
+          : "";
         toast(
-          `TPU mould ready (zip): core + 2 halves · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${fit}`,
+          `TPU mould ready (zip, ${surface}): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
           9000,
         );
       } else {
@@ -1060,11 +1347,13 @@ async function main() {
         const same = rep.c4 ? " · identical quarters" : "";
         const n = rep.pins?.count ?? 0;
         const keys = rep.pins?.key === "rail" ? `${rep.rails ?? 0} rails${n ? ` + ${n} pegs` : ""}` : `${n} ${rep.pins?.key === "dowels" ? "dowel sockets" : "pegs"}`;
-        toast(`${parts.length} parts ready (zip): largest ${mm(largest.size_mm)} mm · ${keys} · ${fit}${same}`, 7000);
+        toast(`${parts.length} parts ready (zip, ${surface}): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
       }
     } catch (e: any) {
-      toast(`Export failed: ${e.message}`);
+      clearInterval(ticker);
+      toast(`Export (${what}) failed: ${e.message}`, 0, "error");
     } finally {
+      clearInterval(ticker);
       btn.disabled = false;
       btn.textContent = EXPORT_LABEL;
     }
@@ -1079,7 +1368,7 @@ async function main() {
       update(true);
     });
   }
-  for (const id of ["clip", "overhang", "wire", "banana"] as const) {
+  for (const id of ["clip", "overhang", "wire", "banana", "mics"] as const) {
     $(id).addEventListener("change", (e) => {
       (viewer.opts as any)[id] = (e.target as HTMLInputElement).checked;
       viewer.refresh();

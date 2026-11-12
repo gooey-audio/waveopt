@@ -27,6 +27,9 @@ pub enum WgCommand {
         /// Override sizes: throat,mouth,baffle,rear (mm)
         #[arg(long)]
         sizes: Option<String>,
+        /// Multiply all sizes by this (0.1..=1; smaller is finer and slower)
+        #[arg(long, default_value_t = 1.0)]
+        scale: f64,
         /// Write the mesh as STL instead of JSON
         #[arg(long)]
         stl: Option<String>,
@@ -62,8 +65,8 @@ fn read_design(path: &str) -> Result<WaveguideDesign> {
 fn sizing(tier: &str, sizes: Option<&str>) -> Result<MeshSizing> {
     if let Some(s) = sizes {
         let v: Vec<f64> = s.split(',').map(|x| x.trim().parse()).collect::<Result<_, _>>()?;
-        anyhow::ensure!(v.len() == 4, "--sizes needs throat,mouth,baffle,rear");
-        return Ok(MeshSizing { throat: v[0], mouth: v[1], baffle: v[2], rear: v[3] });
+        anyhow::ensure!(v.len() == 4 || v.len() == 5, "--sizes needs throat,mouth,baffle,rear[,lens]");
+        return Ok(MeshSizing { throat: v[0], mouth: v[1], baffle: v[2], rear: v[3], lens: v.get(4).copied().unwrap_or(v[1]) });
     }
     MeshSizing::by_name(tier).with_context(|| format!("unknown tier {tier}"))
 }
@@ -83,12 +86,12 @@ pub fn run(cmd: WgCommand) -> Result<()> {
             let d = read_design(&design)?;
             emit(serde_json::to_value(checks::instant_report(&d))?)
         }
-        WgCommand::Bem { design, tier, sizes, stl } => {
+        WgCommand::Bem { design, tier, sizes, scale, stl } => {
             let d = read_design(&design)?;
             if let Err(e) = d.validate() {
                 anyhow::bail!("invalid design: {}", e.join("; "));
             }
-            let sz = sizing(&tier, sizes.as_deref())?;
+            let sz = sizing(&tier, sizes.as_deref())?.refined(scale).map_err(anyhow::Error::msg)?;
             let m = bem_body(&d, &sz);
             if let Some(path) = stl {
                 horn_mesh::write_stl_file(&m.to_horn_mesh(), &path).map_err(|e| anyhow::anyhow!("{e}"))?;
@@ -105,7 +108,7 @@ pub fn run(cmd: WgCommand) -> Result<()> {
                 horn_mesh::write_stl_file(&p.mesh.to_horn_mesh(), &path).map_err(|e| anyhow::anyhow!("{e}"))?;
             }
             if no_mesh {
-                emit(json!({"units": "mm", "holes": p.holes, "cuts": p.cuts, "report": p.report}))
+                emit(json!({"units": "mm", "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets, "report": p.report}))
             } else {
                 emit(serde_json::to_value(&p)?)
             }

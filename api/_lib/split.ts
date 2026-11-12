@@ -11,7 +11,7 @@
 
 import { zipSync } from "fflate";
 import type { CrossSection, Manifold, Mat4 } from "manifold-3d";
-import { type M3D, buildSolid, stlBytes } from "./print.js";
+import { type M3D, type Tier, buildSolid, extraFiles, stlBytes } from "./print.js";
 
 type Seam = "x" | "y";
 type Vec3 = [number, number, number];
@@ -778,9 +778,9 @@ export interface PartsResult {
 }
 
 /** Halves (2) or quarters (4) with the design's seam keys, as a zip of STLs. */
-export function exportParts(M: M3D, design: any, parts: number, stem: string): PartsResult {
+export function exportParts(M: M3D, design: any, parts: number, stem: string, tier: Tier = "preview"): PartsResult {
   const s = seamSettings(design);
-  const { solid, info } = buildSolid(M, design);
+  const { solid, info } = buildSolid(M, design, tier);
   const bed: number[] = design?.print?.bed ?? info.report?.bed ?? [256, 256, 256];
   const c4 = parts === 4 && seamMismatch(M, solid) < 0.02;
   const seams: Seam[] = parts === 2 ? ["x"] : ["x", "y"];
@@ -795,6 +795,8 @@ export function exportParts(M: M3D, design: any, parts: number, stem: string): P
     partReports[name] = partReport(m, bed);
   }
   for (const [, m] of pieces) m.delete();
+  const extra = extraFiles(M, info, stem);
+  Object.assign(files, extra.files);
 
   const pins: Record<string, any> = {
     key: s.key,
@@ -810,12 +812,14 @@ export function exportParts(M: M3D, design: any, parts: number, stem: string): P
     zip: zipSync(files, { level: 6 }),
     report: {
       ...info.report,
+      tier,
       holes: (info.holes ?? []).length,
       split: parts,
       c4,
       pins,
       rails: seams.reduce((n, x) => n + keys.rails[x].length, 0),
       parts: partReports,
+      ...(Object.keys(extra.reports).length ? { extras: extra.reports } : {}),
     },
   };
 }

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import io
+import math
 import struct
+import zipfile
 
 import numpy as np
 
@@ -18,11 +20,55 @@ def _manifold_from(mesh: dict):
     return m3d.Manifold(m3d.Mesh(vert_properties=verts, tri_verts=tris))
 
 
+THREAD_SEGMENTS = 48  # points around a printed thread's cross-section
+THREAD_DIVISIONS = 24  # twist slices per turn
+
+
+def thread_radius(u: float, minor: float, major: float, pitch: float) -> float:
+    """Thread cutter radius (the bolt's ISO 60° profile, clearance included) at
+    axial phase u: 1/8 P flat at the major radius, 1/4 P flat at the minor and
+    straight flanks between (ISO 68-1). Twin of api/_lib/print.ts."""
+    t = (u / pitch) % 1.0
+    r_min, r_maj = 0.5 * minor, 0.5 * major
+    flank = 5 / 16
+    if t < 1 / 16:
+        return r_maj
+    if t < 1 / 16 + flank:
+        return r_maj - (t - 1 / 16) / flank * (r_maj - r_min)
+    if t < 1 / 16 + flank + 1 / 4:
+        return r_min
+    if t < 1 - 1 / 16:
+        return r_min + (t - 1 / 16 - flank - 1 / 4) / flank * (r_maj - r_min)
+    return r_maj
+
+
+def thread_solid(minor: float, major: float, pitch: float, height: float):
+    """Right-hand internal thread cutter along +z from z = 0: the section at
+    height z is the one at z = 0 turned by +360° z / pitch."""
+    import manifold3d as m3d
+
+    pts = []
+    for i in range(THREAD_SEGMENTS):
+        a = 2 * math.pi * i / THREAD_SEGMENTS
+        r = thread_radius(-pitch * a / (2 * math.pi), minor, major, pitch)
+        pts.append((r * math.cos(a), r * math.sin(a)))
+    turns = height / pitch
+    return m3d.Manifold.extrude(m3d.CrossSection([pts]), height, math.ceil(turns * THREAD_DIVISIONS), 360.0 * turns)
+
+
 def _hole_solid(h: dict, segments: int = 32):
     import manifold3d as m3d
 
     r = 0.5 * h["diameter"]
     height = h["z1"] - h["z0"]
+    if h.get("thread"):
+        # A 45° lead-in at the entry face (1 mm above z0), so the first turn
+        # starts cleanly and elephant's foot does not close it.
+        major, pitch = h["thread"]
+        at = (h["center"][0], h["center"][1], h["z0"])
+        thread = thread_solid(h["diameter"], major, pitch, height).translate(at)
+        lead = m3d.Manifold.cylinder(1.5, 0.5 * major + 1.5, 0.5 * major, segments).translate(at)
+        return thread + lead
     solid = m3d.Manifold.cylinder(height, r, r, segments).translate((h["center"][0], h["center"][1], h["z0"]))
     if h.get("countersink"):
         top_d, depth = h["countersink"]
@@ -69,11 +115,56 @@ def stl_bytes(solid) -> bytes:
     return buf.getvalue()
 
 
-def export_stl(design: dict, tier: str = "preview") -> tuple[bytes, dict]:
+def build_part(part: dict):
+    """A separate part as printed: solids joined, holes cut, floor down on the bed (z = 0)."""
+    import manifold3d as m3d
+
+    solid = m3d.Manifold.batch_boolean([_manifold_from(m) for m in part["solids"]], m3d.OpType.Add)
+    if part.get("cuts"):
+        solid = solid - m3d.Manifold.batch_boolean([_manifold_from(m) for m in part["cuts"]], m3d.OpType.Add)
+    # +90 deg about x takes +y (up on the cabinet) to +z (up from the bed).
+    return solid.rotate((90.0, 0.0, 0.0)).translate((0.0, 0.0, -part["floor_y"]))
+
+
+def extra_files(pb: dict, stem: str) -> tuple[dict[str, bytes], dict]:
+    """Files that go with the body: separate parts as STL and the bracket drawings."""
+    files: dict[str, bytes] = {}
+    reports: dict = {}
+    for part in pb.get("parts") or []:
+        solid = build_part(part)
+        files[f"{stem}-{part['name']}.stl"] = stl_bytes(solid)
+        lo, hi = np.asarray(solid.bounding_box()[:3]), np.asarray(solid.bounding_box()[3:])
+        reports[part["name"]] = {
+            "size_mm": (hi - lo).tolist(),
+            "volume_cm3": solid.volume() / 1000.0,
+            "genus": solid.genus(),
+            "pieces": len(solid.decompose()),
+            "triangles": solid.num_tri(),
+        }
+    br = pb.get("brackets")
+    if br:
+        files[f"{stem}-brackets.svg"] = br["svg"].encode()
+        files[f"{stem}-brackets.dxf"] = br["dxf"].encode()
+        reports["brackets"] = br["report"]
+    return files, reports
+
+
+def export_stl(design: dict, tier: str = "preview", stem: str = "waveguide") -> tuple[bytes, dict]:
+    """One STL, or a kit zip (body STL plus the stand STL / bracket drawings) when the base has extras."""
     solid, pb = build_solid(design, tier)
     report = dict(pb["report"])
+    report["tier"] = tier
     report["final_volume_cm3"] = solid.volume() / 1000.0
     report["genus"] = solid.genus()
     report["triangles"] = solid.num_tri()
     report["holes"] = len(pb["holes"])
-    return stl_bytes(solid), report
+    files, extras = extra_files(pb, stem)
+    if not files:
+        return stl_bytes(solid), report
+    report["extras"] = extras
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(f"{stem}.stl", stl_bytes(solid))
+        for name, data in files.items():
+            zf.writestr(name, data)
+    return buf.getvalue(), report
