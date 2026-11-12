@@ -778,7 +778,7 @@ function render(fine: boolean, redraw = false) {
       if (info.brackets) mesh = withExtras(mesh, info.brackets.preview, 30);
       // Stand screw holes are vertical solids: draw them like the other cuts.
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
-      if (($("driver") as HTMLInputElement).checked && design.mount?.mode === "free") {
+      if (($("driver") as HTMLInputElement).checked) {
         // Grey stand-in for the compression driver body; view only, never exported.
         const dm = driver_mesh(json);
         mesh = withExtras(mesh, [{ vertices: chunk3(dm.positions), triangles: chunk3(dm.indices) }], 3);
