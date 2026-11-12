@@ -17,6 +17,7 @@ try {
     if (role === "admin") await page.locator(".acoustic-card").waitFor();
     else { await page.waitForTimeout(300); assert.equal(await page.locator(".acoustic-card").count(),0); }
     assert.equal(chunks.length > 0, role === "admin", `${role}: private code only loads for eligible identity`);
+    if (role === "anonymous") await page.screenshot({ path: "../.context/acoustic-public-hidden.png" });
     console.log(`${role}: visibility and code loading passed`);
     await page.close();
   }
