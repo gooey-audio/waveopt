@@ -6,4 +6,6 @@ export const FLAGS = {
   enclosure: "enclosure",
   /** The /design page (generative styling); also hidden server-side by middleware.ts. */
   design: "design",
+  /** The ocarina (vessel flute) designer. */
+  ocarina: "ocarina",
 } as const;

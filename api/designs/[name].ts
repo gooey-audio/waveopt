@@ -15,6 +15,9 @@ export function PUT(request: Request): Promise<Response> {
     if (design.kind === "enclosure" && !user.flags.includes(FLAGS.enclosure)) {
       throw new HttpError(403, "enclosure modelling is not enabled for this account yet");
     }
+    if (design.kind === "ocarina" && !user.flags.includes(FLAGS.ocarina)) {
+      throw new HttpError(403, "the ocarina designer is not enabled for this account yet");
+    }
     return json({ ok: true, name: await save(user.id, nameOf(request), design) });
   });
 }

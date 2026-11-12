@@ -62,9 +62,9 @@ const kindOf = (d: Design | undefined): Kind => (d?.kind === "enclosure" ? "encl
 const KIND_TITLE: Record<Kind, string> = { waveguide: "Waveguide", enclosure: "Enclosure", ocarina: "Ocarina" };
 const presetsFor = (k: Kind) => (k === "enclosure" ? boxPresets : k === "ocarina" ? ocPresets : presets);
 const kind = () => kindOf(design);
-/** Enclosure modelling is unfinished: behind a per-account flag on the hosted build. */
-const enclosureOn = () => hasFlag(FLAGS.enclosure);
-const ENCLOSURE_OFF = "Enclosure modelling isn't available yet; opened the waveguide modeller instead.";
+/** Enclosure modelling and the ocarina designer are unfinished: behind per-account flags on the hosted build. */
+const kindOn = (k: Kind) => k === "waveguide" || hasFlag(k === "enclosure" ? FLAGS.enclosure : FLAGS.ocarina);
+const kindOff = (k: Kind) => `${k === "enclosure" ? "Enclosure modelling" : "The ocarina designer"} isn't available yet; opened the waveguide modeller instead.`;
 const undoStack: string[] = [];
 const redoStack: string[] = [];
 let lastCommitted = "";
@@ -79,8 +79,7 @@ let dragging = false;
 
 function kindFromUrl(): Kind | null {
   const m = new URLSearchParams(location.search).get("mode");
-  if (m === "enclosure") return enclosureOn() ? m : null;
-  return m === "waveguide" || m === "ocarina" ? m : null;
+  return (m === "enclosure" || m === "waveguide" || m === "ocarina") && kindOn(m) ? m : null;
 }
 
 /**
@@ -455,7 +454,7 @@ function updateServerUi() {
 }
 
 function switchKind(k: Kind) {
-  if (k === kind() || (k === "enclosure" && !enclosureOn())) return;
+  if (k === kind() || !kindOn(k)) return;
   lastByKind[kind()] = design;
   design = lastByKind[k] ?? structuredClone(presetsFor(k)[0]);
   ensureKindUi();
@@ -986,7 +985,7 @@ async function loadSavedList() {
     sel.replaceChildren(head(list.length ? "Load…" : "No saved designs"));
     sel.title = "Load a saved design";
     for (const it of list) {
-      if (kindOf(it.design) === "enclosure" && !enclosureOn()) continue;
+      if (!kindOn(kindOf(it.design))) continue;
       const o = document.createElement("option");
       o.value = it.name;
       o.textContent = it.name;
@@ -1030,13 +1029,16 @@ async function main() {
   mountAccount($("account"));
   let fromHash = designFromHash();
   const wantKind = kindFromUrl();
-  if (kindOf(fromHash ?? undefined) === "enclosure" && !enclosureOn()) {
+  const urlMode = new URLSearchParams(location.search).get("mode");
+  if (fromHash && !kindOn(kindOf(fromHash))) {
+    toast(kindOff(kindOf(fromHash)), 6000);
     fromHash = null;
-    toast(ENCLOSURE_OFF, 6000);
-  } else if (new URLSearchParams(location.search).get("mode") === "enclosure" && !enclosureOn()) {
-    toast(ENCLOSURE_OFF, 6000);
+  } else if ((urlMode === "enclosure" || urlMode === "ocarina") && !kindOn(urlMode)) {
+    toast(kindOff(urlMode), 6000);
   }
-  ($("kind-mode") as HTMLElement).hidden = !enclosureOn();
+  // Only the families this account can use; no switcher when that is just waveguides.
+  for (const b of document.querySelectorAll<HTMLElement>("#kind-mode [data-kind]")) b.hidden = !kindOn(b.dataset.kind as Kind);
+  ($("kind-mode") as HTMLElement).hidden = !kindOn("enclosure") && !kindOn("ocarina");
   design = fromHash
     ? normalized(fromHash)
     : structuredClone(presetsFor(wantKind ?? "waveguide")[0]);
