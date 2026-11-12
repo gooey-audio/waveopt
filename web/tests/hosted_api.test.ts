@@ -43,6 +43,7 @@ import { GET as health } from "../../api/health";
 import { GET as me } from "../../api/me";
 import { GET as authGet, POST as authPost } from "../../api/auth/[action]";
 import { startSession } from "../../api/_lib/session";
+import middleware, { config as middlewareConfig } from "../../middleware";
 
 const TOKEN = "vercel_blob_rw_StoreID123_secret";
 const STORE = "https://storeid123.private.blob.vercel-storage.com/";
@@ -225,6 +226,34 @@ const GOOD = () => ({
 });
 
 /** Start sign-in; returns the Google redirect's state and the flow cookie. */
+describe("middleware: the design page is hidden without the design flag", () => {
+  beforeEach(resetAccounts);
+  afterEach(() => vi.unstubAllEnvs());
+  const paths = ["/design", "/design.html", "/assets/design-CM-CnZS5.js", "/assets/design-Bq1x.css"];
+
+  it("matches the page and its own chunks only", () => {
+    expect(middlewareConfig.matcher).toEqual(expect.arrayContaining(["/design", "/design.html", "/assets/design-:file"]));
+  });
+
+  it("answers 404 signed out, without the flag, and when sign-in is not configured", async () => {
+    for (const p of paths) expect((await middleware(req(p)))?.status, p).toBe(404);
+    const ann = await signIn("ann");
+    mem.flags.set(ann.id, new Set(["enclosure"]));
+    for (const p of paths) expect((await middleware(req(p, as(ann))))?.status, p).toBe(404);
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    mem.flags.set(brian.id, new Set(["design"]));
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    expect((await middleware(req("/design", as(brian))))?.status).toBe(404);
+  });
+
+  it("lets an account with the flag through", async () => {
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    mem.flags.set(brian.id, new Set(["design", "enclosure"]));
+    for (const p of paths) expect(await middleware(req(p, as(brian))), p).toBeUndefined();
+    expect(await (await me(req("/api/me", as(brian)))).json()).toMatchObject({ flags: ["design", "enclosure"] });
+  });
+});
+
 async function begin(next = "/studio?mode=waveguide#d=abc") {
   const r = await authGet(req(`/api/auth/google?next=${encodeURIComponent(next)}`));
   expect(r.status).toBe(303);
@@ -867,5 +896,134 @@ duringExport("TPU casting mould", () => {
     const text = new TextDecoder().decode(files[`${stem}-mould-README.txt`]);
     expect(text).toMatch(/widest point/);
     expect(text).toMatch(/Cradle stand mould/);
+  }, 120_000);
+});
+
+// A box base takes the open-top mould whatever the split: four wall quadrants
+// and a core on a board, a bridge pinned across the wall tops (carrying a dome
+// tweeter's pocket puck), poured to a line on the walls.
+duringExport("TPU box mould", () => {
+  const BOX_PARTS = ["core", "bridge", ...[1, 2, 3, 4].map((i) => `quad-${i}`)];
+  const boxDesign = async (name: RegExp, step = 0) => {
+    const { createRequire } = await import("node:module");
+    const wasm = createRequire(import.meta.url)(exportWasm.pathname);
+    const d = structuredClone(JSON.parse(wasm.presets_json()).find((p: any) => name.test(p.name)));
+    d.print.base.kind = "box";
+    d.faceplate.style = "flange";
+    if (step) {
+      const [w, h] = JSON.parse(wasm.check_json(JSON.stringify(d))).plate_size_mm;
+      Object.assign(d.print.base, { step_width: w + 2 * step, step_height: h + 2 * step, step_depth: 6, step_corner_radius: 8 });
+    }
+    return d;
+  };
+
+  it.each([2, 4] as const)("builds walls, core and bridge that fill the block (split %i)", async (split) => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould, BOX } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const { parts, cast, envelope, report } = buildMould(M, await boxDesign(/^Biradial · box/), undefined, split);
+    const cores = split === 2 ? ["core"] : [1, 2, 3, 4].map((i) => `core-${i}`);
+    expect(parts.map(([n]) => n)).toEqual([...cores, ...BOX_PARTS.slice(1)]);
+    expect(report.split).toBe("box");
+    expect(report.box.puck).toBe(false);
+    for (const [name, m] of parts) {
+      expect(String(m.status())).toContain("NoError");
+      expect(report.pieces[name]).toBe(1);
+      expect(report.release[name].locked).toBe(false);
+    }
+    const solids = [...parts.map(([, m]) => m), cast];
+    for (let a = 0; a < solids.length; a++)
+      for (let b = a + 1; b < solids.length; b++) expect(solids[a].intersect(solids[b]).volume()).toBeLessThan(1);
+    const c = cast.boundingBox();
+    const e = envelope.boundingBox();
+    const block = M.Manifold.cube([e.max[0] - e.min[0], e.max[1] - e.min[1], c.max[2] - c.min[2]]).translate(e.min[0], e.min[1], c.min[2]);
+    const filled = M.Manifold.union(solids).intersect(block);
+    const voids = block.volume() - filled.volume();
+    expect(voids).toBeGreaterThan(0);
+    expect(voids).toBeLessThan(0.01 * block.volume());
+    expect(e.min[2]).toBeCloseTo(c.min[2] - BOX.lift, 6);
+  }, 120_000);
+
+  it("hangs a dome tweeter's pocket puck from the bridge and vents the step", async () => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const d = await boxDesign(/^Dome tweeter/, 20);
+    const { parts, report } = buildMould(M, d);
+    expect(report.box.puck).toBe(true);
+    for (const r of Object.values(report.release) as any[]) expect(r.locked).toBe(false);
+    expect(report.pour.vents).toBeGreaterThan(4);
+    const bridge = parts.find(([n]) => n === "bridge")![1].boundingBox();
+    const tw = d.print.tweeter;
+    expect(bridge.max[0] - bridge.min[0]).toBeGreaterThanOrEqual(tw.faceplate_diameter + 2 * tw.clearance - 0.5);
+    const flat = buildMould(M, await boxDesign(/^Dome tweeter/)).report;
+    expect(flat.pour.vents).toBeGreaterThan(0);
+    expect(flat.pour.vents).toBeLessThan(report.pour.vents);
+  }, 120_000);
+
+  it.each([
+    [/^Biradial · box/, 0],
+    [/^Dome tweeter/, 20],
+  ] as const)("keys the core quarters back into the whole core (%s)", async (name, step) => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const d = await boxDesign(name, step);
+    const whole = buildMould(M, d, undefined, 2);
+    const quart = buildMould(M, d, undefined, 4);
+    expect(quart.report.box.core_split).toBe(4);
+    expect(quart.report.keys.core % 4).toBe(0);
+    expect(quart.report.keys.core).toBeGreaterThanOrEqual(4);
+    const core = whole.parts.find(([n]) => n === "core")![1];
+    const cores = quart.parts.filter(([n]) => n.startsWith("core-")).map(([, m]) => m);
+    expect(cores.length).toBe(4);
+    cores.forEach((m, i) => {
+      expect(quart.report.pieces[`core-${i + 1}`]).toBe(1);
+      expect(quart.report.release[`core-${i + 1}`].locked).toBe(false);
+      expect(m.intersect(quart.cast).volume()).toBeLessThan(1);
+      for (const other of cores.slice(i + 1)) expect(m.intersect(other).volume()).toBeLessThan(1);
+    });
+    const joined = M.Manifold.union(cores);
+    const sockets = (quart.report.keys.core * 4 * Math.PI * (3.3 ** 3 - 3 ** 3)) / 3;
+    expect(Math.abs(core.volume() - joined.volume())).toBeLessThan(sockets + 1);
+    expect(core.subtract(joined).volume()).toBeLessThan(sockets + 1);
+  }, 120_000);
+
+  it.each([2, 4] as const)("casts a pegged tweeter seat from the bridge (split %i)", async (split) => {
+    const { manifold } = await import("../../api/_lib/print");
+    const { buildMould } = await import("../../api/_lib/mould");
+    const M = await manifold();
+    const d = await boxDesign(/^Dome tweeter/, 20);
+    d.throat.diameter = 33;
+    Object.assign(d.print.tweeter, {
+      seat: "pegs", land: 0.5, lip_height: 0.5, lip_diameter: 38.1, relief_diameter: 76, dome_diameter: 33,
+      screw_count: 4, screw_circle: 52.7, screw_diameter: 4.3, screw_depth: 5, screw_angle_deg: 0,
+    });
+    const { parts, cast, report } = buildMould(M, d, undefined, split);
+    expect(report.holes_cast).toBe(4);
+    expect(report.holes_drill).toEqual([]);
+    for (const r of Object.values(report.release) as any[]) expect(r.locked).toBe(false);
+    const solids = [...parts.map(([, m]) => m), cast];
+    for (let a = 0; a < solids.length; a++)
+      for (let b = a + 1; b < solids.length; b++) expect(solids[a].intersect(solids[b]).volume()).toBeLessThan(1);
+  }, 120_000);
+
+  it("downloads the open-top kit", async () => {
+    const { POST } = await import("../../api/export/stl");
+    const { unzipSync } = await import("fflate");
+    const design = await boxDesign(/^Dome tweeter/, 20);
+    const r = await POST(req("/api/export/stl?split=mould", { method: "POST", body: JSON.stringify(design) }));
+    expect(r.status).toBe(200);
+    const stem = r.headers.get("content-disposition")!.match(/filename="(.+)-tpu-mould\.zip"/)![1];
+    const report = JSON.parse(r.headers.get("x-print-report")!);
+    const files = unzipSync(new Uint8Array(await r.arrayBuffer()));
+    expect(Object.keys(files).sort()).toEqual(BOX_PARTS.map((n) => `${stem}-mould-${n}.stl`).concat(`${stem}-mould-README.txt`).sort());
+    for (const n of BOX_PARTS) {
+      expect(report.parts[n].valid).toBe(true);
+      expect(report.parts[n].fits_bed).toBe(true);
+    }
+    const text = new TextDecoder().decode(files[`${stem}-mould-README.txt`]);
+    expect(text).toMatch(/Open-top/);
+    expect(text).toMatch(/puck/);
   }, 120_000);
 });

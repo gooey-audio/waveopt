@@ -11,6 +11,7 @@ use clap::{Parser, Subcommand};
 mod cabinet_bem;
 mod enclosure;
 mod ocarina;
+mod search;
 mod wg;
 
 #[derive(Parser)]

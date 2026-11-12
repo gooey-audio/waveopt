@@ -13,6 +13,12 @@ core's slab, thicker by the lip in front of that, moulds the lip's front.
 A cradle stand (print.base.kind = "stand") comes with its own one-piece cup
 (see _part_cup): the stand is cast upside down, its floor face the open top.
 
+A box (print.base.kind = "box") is a prism, so it needs no slab or shell: see
+_box_mould. Four bolted wall quadrants stand on a flat board you supply (glass
+or acrylic gives the front a gloss finish), a core plugs the horn, and a bridge
+across the wall tops carries the tweeter-pocket puck. One rod through the
+board, core and bridge clamps it all down. Pour to the line on the walls.
+
 Cast mouth-down. The core is a base slab under the faceplate front plus a plug
 that fills the flare and bore; it pulls out of the cast along +z (out of the
 mouth). The halves wrap the outer body, split on x = 0 or y = 0 (whichever
@@ -61,6 +67,18 @@ CUP = {
     "floor": 5.0,  # TPU under the deepest point of the cavity
 }
 CONCRETE_MIN_MM = 10.0  # thinner concrete sections chip and crack
+RESIN_G_CM3 = 1.1  # clear casting epoxy
+
+# The open-top box mould (_box_mould).
+BOX = {
+    "lift": 3.0,  # walls stand this far above the fill line; the bridge clears it by as much
+    "groove": 0.6,  # fill-line groove depth in the wall faces
+    "bar_width": 30.0,
+    "bar_thickness": 10.0,
+    "pin": 6.0,  # bridge pins into sockets in the wall tops
+    "pin_depth": 5.0,
+    "fit": 0.3,
+}
 
 
 # Design -> frame: the y seam builds in a frame turned -90 degrees about z
@@ -180,10 +198,11 @@ def _inside(polys, x: float, y: float) -> bool:
     return hit
 
 
-def _vents(body, z_rear: float) -> list:
+def _vents(body, z_rear: float, z_open: float | None = None, every: bool = False) -> list:
     """Vents over the biggest flat ceiling (the faceplate back, cast mouth-down):
     air under it has nowhere to go, so drill straight up from its outer edge
-    through the halves to the open top, every `vent_spacing` mm."""
+    through the halves to the open top (`z_open`, default the rear face),
+    every `vent_spacing` mm. `every` vents each flat ceiling over 500 mm²."""
     m3d = _m3d()
     vent, spacing = MOULD["vent"], MOULD["vent_spacing"]
     up, area, z = _triangles(body)
@@ -195,9 +214,16 @@ def _vents(body, z_rear: float) -> list:
     sums = np.bincount(inv, weights=area[flat])
     if sums.max() <= 500:  # mm^2: smaller flat ceilings are left to vibration
         return []
-    z_plate = float(zs[int(np.argmax(sums))])
+    if every:
+        return [v for z, a in zip(zs, sums) if a > 500 for v in _vents_at(body, z_rear, float(z), z_open)]
+    return _vents_at(body, z_rear, float(zs[int(np.argmax(sums))]), z_open)
 
+
+def _vents_at(body, z_rear: float, z_plate: float, z_open: float | None) -> list:
+    m3d = _m3d()
+    vent, spacing = MOULD["vent"], MOULD["vent_spacing"]
     r = vent / 2
+    z_open = z_rear if z_open is None else z_open
     plate = body.slice(z_plate + 0.3)
     behind = body.slice(z_plate - 0.3)
     rings = plate.offset(-(r + 1.5), m3d.JoinType.Round).to_polygons()
@@ -217,7 +243,7 @@ def _vents(body, z_rear: float) -> list:
                 s += spacing
                 if _inside(blocked, x, y) or any(math.hypot(x - sx, y - sy) < spacing / 2 for sx, sy in sites):
                     continue
-                v = _rod("z", (x, y, z_rear - 1), z_plate - z_rear + 1.01, vent)
+                v = _rod("z", (x, y, z_open - 1), z_plate - z_open + 1.01, vent)
                 if (v ^ lowered).volume() < 0.5:
                     sites.append((x, y))
                     out.append(v)
@@ -511,6 +537,248 @@ def _part_cup(part: dict) -> dict:
     return {"cup": cup, "cast": cast, "report": report}
 
 
+def _filled(cs):
+    """A cross-section with its holes filled: the outer (CCW) rings only."""
+    m3d = _m3d()
+    rings = []
+    for ring in cs.to_polygons():
+        r = np.asarray(ring, float)
+        if np.sum(r[:, 0] * np.roll(r[:, 1], -1) - np.roll(r[:, 0], -1) * r[:, 1]) > 0:
+            rings.append(r)
+    return m3d.CrossSection(rings, m3d.FillRule.Positive)
+
+
+def _slab(cs, z0: float, z1: float):
+    return cs.extrude(z1 - z0).translate((0.0, 0.0, z0))
+
+
+def _seam_reach(m, d, z: float) -> float:
+    """How far solid `m` reaches from the axis along the half-seam direction
+    `d` ((1, 0), (0, 1), ...) at height z (0 if it does not)."""
+    big = 1e4
+    x0, x1 = (0.0, big) if d[0] > 0 else (-big, 0.0) if d[0] < 0 else (-0.3, 0.3)
+    y0, y1 = (0.0, big) if d[1] > 0 else (-big, 0.0) if d[1] < 0 else (-0.3, 0.3)
+    hit = m ^ _box(x0, x1, y0, y1, z - 0.3, z + 0.3)
+    if hit.is_empty():
+        return 0.0
+    lo, hi = _bbox(hit)
+    return float(max(hi[0], -lo[0]) if d[0] else max(hi[1], -lo[1]))
+
+
+def _core_key_sites(core, r_in: float) -> list:
+    """Key sites for a core cut on x = 0 and y = 0, in _add_keys order (+x, +y,
+    -x, -y per level): a third and two thirds of the way from the throat to
+    the mouth, midway between the rod hole and the horn wall on each
+    half-seam, wherever the wall leaves room for a key all round."""
+    k = MOULD["key"] + MOULD["key_fit"]
+    lo, hi = _bbox(core)
+    sites = []
+    for f in (1 / 3, 2 / 3):
+        z = float(lo[2] + f * (hi[2] - lo[2]))
+        level = []
+        for d in ((1, 0), (0, 1), (-1, 0), (0, -1)):
+            # The narrower section a key-radius towards the throat bounds it.
+            reach = min(_seam_reach(core, d, z), _seam_reach(core, d, z - k - 1))
+            r = max(r_in + k + 1.5, 0.5 * (r_in + reach))
+            if reach - r < k + 2.5:
+                break
+            level.append((d[0] * r, d[1] * r, z))
+        if len(level) == 4:
+            sites += level
+    return sites
+
+
+def _box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
+    """Open-top mould for a box base, in design coordinates (cast mouth-down
+    on a flat board at z_front; the rear face, z_rear, is the free surface).
+
+    The walls are the block's outside less the body, standing `lift` mm
+    proud of the fill line with a groove marking it, cut into four bolted
+    quadrants (each fits a 256 mm bed where two halves would not). The core
+    is the horn's inside: the flare and the bore pull out through the mouth.
+    A dome tweeter's pocket is wider than the bore, so its puck hangs from a
+    bridge that is pinned across the wall tops. A rod through the
+    board, the core and the bridge clamps the lot down: the bridge holds the
+    walls on the board, the core against its buoyancy and the walls square
+    to it.
+
+    split=4 also cuts the core into four keyed quarters on x = 0 and y = 0,
+    for beds too small for it whole; the bridge's puck (or stem) clamps
+    their tops down together."""
+    m3d = _m3d()
+    k, b = MOULD, BOX
+    wall, ear, flange, bolt, pocket = k["wall"], k["ear"], k["flange"], k["bolt"], k["pocket"]
+    lo, hi = _bbox(body)
+    z_rear, z_front = float(lo[2]), float(hi[2])
+    z_top = z_rear - b["lift"]
+    xb = max(-lo[0], hi[0]) + wall
+    yb = max(-lo[1], hi[1]) + wall
+
+    block = _box(-xb, xb, -yb, yb, z_rear, z_front)
+    pieces = (block - body).decompose()
+    outside = [c for c in pieces if max(-_bbox(c)[0][0], _bbox(c)[1][0]) >= xb - 1e-3]
+    if not outside:
+        raise RuntimeError("mould: no material outside the body")
+    inside = [c for c in pieces if max(-_bbox(c)[0][0], _bbox(c)[1][0]) < xb - 1e-3 and c.volume() > 1]
+    if not inside:
+        raise RuntimeError("mould: the box has no horn to plug")
+    rear = _filled(body.slice(z_rear + 0.25))
+    collar = _box(-xb, xb, -yb, yb, z_top, z_rear) - _slab(rear, z_top - 1, z_rear + 0.01)
+    ears = [_seam_ear(sx, sy, yb, xb, z_top, z_front) for sx in (1, -1) for sy in (1, -1)]
+    ears += [_seam_ear(sx, sy, xb, yb, z_top, z_front, swap=True) for sx in (1, -1) for sy in (1, -1)]
+    walls = _union(outside + [collar] + ears)
+
+    # Fill line: a groove round the inside at the rear face's height.
+    g = b["groove"]
+    walls = walls - _slab(rear.offset(g, m3d.JoinType.Miter), z_rear - 0.5, z_rear + 0.5)
+
+    # Core and puck: the horn's inside (the biggest piece), cut where a
+    # tweeter pocket meets the bore. Anything else open on the rear face (a
+    # pegged tweeter's relief) joins the puck. The puck rides on the bridge
+    # on a stem; with no puck the core gets the stem.
+    inside.sort(key=lambda c: -c.volume())
+    plug, extras = inside[0], inside[1:]
+    drv = (design.get("print") or {}).get("driver") or {}
+    tw = (design.get("print") or {}).get("tweeter") or {}
+    dome = drv.get("kind") == "dome_tweeter"
+    pegged = dome and tw.get("seat") == "pegs"
+    z_cut = z_rear + float(tw.get("pocket_depth") or 0.0)
+    if dome and not pegged and z_cut > z_rear + 0.1:
+        # Just into the bore: a cut on the pocket ceiling itself leaves a skin.
+        core, puck = plug.split_by_plane((0.0, 0.0, 1.0), z_cut + 0.05)
+    else:
+        core, puck = plug, None
+    if extras:
+        puck = _union(([puck] if puck is not None else []) + extras)
+    stem = _slab(_filled(_union(inside).slice(z_rear + 0.25)), z_top - 0.01, z_rear + 0.01)
+
+    # Bridge: a bar along y over the axis, resting on the wall tops with two
+    # pins at each end in sockets (holes from the bed when the walls print).
+    # At least as wide as the stem, so it prints bar down unsupported.
+    fit, tb, pin, pd = b["fit"], b["bar_thickness"], b["pin"], b["pin_depth"]
+    hw = max(b["bar_width"] / 2, float(max(-_bbox(stem)[0][0], _bbox(stem)[1][0])))
+    rlo, rhi = _bbox(_slab(rear, 0, 1))
+    bar = _box(-hw, hw, -yb, yb, z_top - tb, z_top)
+    # Mid-wall at each end (a box with a flat bottom sits off the axis).
+    pin_sites = [(sx * hw / 2, y) for sx in (1, -1) for y in ((float(rhi[1]) + yb) / 2, (float(rlo[1]) - yb) / 2)]
+    bar_keys = [_rod("z", (x, y, z_top - 0.01), pd, pin) for x, y in pin_sites]
+    notches = [_rod("z", (x, y, z_top - 1), pd + fit + 1, pin + 2 * fit) for x, y in pin_sites]
+    bridge = _union([bar, *bar_keys] + ([puck, stem] if puck is not None else []))
+    if puck is not None:
+        bridge = bridge - core  # the stem bears on the core's top, not into it
+    if puck is None:
+        core = core + _slab(_filled(plug.slice(z_rear + 0.25)), z_top, z_rear + 0.01)
+
+    # Holes that open on the rear face under the bridge (a pegged tweeter's
+    # sockets) are cast in: pins hang from the bridge down into them. The
+    # rest are drilled after casting.
+    from .export import _hole_solid
+
+    under = _union([_box(-hw, hw, -yb, yb, z_top - 1, z_top + 0.5), stem, bridge])
+    pins, drill = [], []
+    for h in pb["holes"]:
+        sock = _hole_solid(h) ^ body
+        if sock.is_empty():
+            continue
+        cx, cy = h["center"]
+        col = _rod("z", (cx, cy, z_top - 0.01), float(_bbox(sock)[1][2]) - z_top + 0.01, h["diameter"])
+        top = col ^ _box(-1e4, 1e4, -1e4, 1e4, z_top - 0.01, z_rear)
+        clear = abs((col ^ body).volume() - sock.volume()) < 0.5
+        held = abs((top ^ under).volume() - top.volume()) < 0.5
+        (pins if clear and held else drill).append((h, col, sock))
+    if pins:
+        bridge = bridge + _union([col for _, col, _ in pins])
+    cast = body - _union([sock for _, _, sock in pins]) if pins else body
+    bridge = bridge - cast  # the stem's overlap onto the ring round the throat
+
+    # Clamp bolts across both wall seams, and the rod down the axis.
+    x_bolt, y_bolt = xb + ear / 2, yb + ear / 2
+    zb0, zb1 = z_top + pocket / 2 + 2, z_front - pocket / 2 - 2
+    nb = max(2, math.ceil((zb1 - zb0) / k["bolt_spacing"]) + 1) if zb1 > zb0 else 1
+    bolt_z = _linspace(zb0, max(zb0, zb1), nb)
+    length = flange + ear + 1
+    cutters = []
+    for s in (1, -1):
+        for z in bolt_z:
+            cutters.append(_rod("x", (-length, s * y_bolt, z), 2 * length, bolt))
+            cutters.append(_rod("x", (flange, s * y_bolt, z), length, pocket))
+            cutters.append(_rod("x", (-flange - length, s * y_bolt, z), length, pocket))
+            cutters.append(_rod("y", (s * x_bolt, -length, z), 2 * length, bolt))
+            cutters.append(_rod("y", (s * x_bolt, flange, z), length, pocket))
+            cutters.append(_rod("y", (s * x_bolt, -flange - length, z), length, pocket))
+    rod = _rod("z", (0.0, 0.0, z_top - tb - 1), z_front - z_top + tb + 2, bolt)
+    # Flat ceilings (the step's back under the walls, the pocket ceiling under
+    # the puck) get vents up through the walls or the bridge.
+    vents = [v for v in _vents(body, z_rear, z_top - tb - 1, every=True) if (v ^ (walls + bridge)).volume() > 1]
+    walls = walls - _union(cutters + notches + vents)
+    if vents:
+        bridge = bridge - _union(vents)
+    z_key = (bolt_z[0] + bolt_z[1]) / 2 if nb >= 2 else (z_top + z_front) / 2
+    sites = [(x_bolt, 0.0, z_key), (0.0, y_bolt, z_key), (-x_bolt, 0.0, z_key), (0.0, -y_bolt, z_key)]
+    quads = _add_keys(_split_quads(walls), sites)
+    core = core - rod
+    if split == 4:
+        key_sites = _core_key_sites(core, bolt / 2)
+        cores = [(f"core-{i + 1}", _solid(m)) for i, m in enumerate(_add_keys(_split_quads(core), key_sites))]
+    else:
+        key_sites, cores = [], [("core", _solid(core))]
+    parts = cores + [("bridge", _solid(bridge - rod))]
+    parts += [(f"quad-{i + 1}", _solid(m)) for i, m in enumerate(quads)]
+    return {
+        "parts": parts,
+        "envelope": _box(-xb, xb, -yb, yb, z_top, z_front),
+        "seam_bolts": 4 * nb,
+        "vents": len(vents),
+        "rod_mm": z_front - z_top + tb,
+        "puck": puck is not None,
+        "core_keys": len(key_sites),
+        "cast": cast,
+        "holes_cast": len(pins),
+        "holes_drill": [h for h, _, _ in drill],
+    }
+
+
+def _build_box_mould(design: dict, body, pb: dict, split: int = 2) -> dict:
+    lo, hi = _bbox(body)
+    z_rear, z_front = float(lo[2]), float(hi[2])
+    frame = _box_mould(design, body, pb, split)
+    parts, cast = frame["parts"], frame["cast"]
+    release = _quad_release([p for p in parts if p[0] != "bridge"], cast)
+    bridge = dict(parts)["bridge"]
+    at1, at5 = _overlap(bridge, cast, (0.0, 0.0, -1.0), 1.0), _overlap(bridge, cast, (0.0, 0.0, -1.0), 5.0)
+    release["bridge"] = {"undercut_cm3_per_mm": at1 / 1000, "overlap_5mm_cm3": at5 / 1000, "locked": bool(at5 > LOCKED_MM3), "pull": [0.0, 0.0, -1.0]}
+    tpu_cm3 = sum(m.volume() for _, m in parts) / 1000
+    cast_cm3 = cast.volume() / 1000
+    report = dict(pb["report"])
+    report.update({
+        "mould": True,
+        "split": "box",
+        "seam": "xy",
+        "parting": {"rolled_lip": False, "z_mm": z_front, "below_front_mm": 0.0},
+        "parts": {},
+        "pieces": {n: len(m.decompose()) for n, m in parts},
+        "release": release,
+        "concrete": {"volume_cm3": cast_cm3, "kg": cast_cm3 * CONCRETE_G_CM3 / 1000},
+        "resin": {"volume_cm3": cast_cm3, "kg": cast_cm3 * RESIN_G_CM3 / 1000},
+        "tpu": {"solid_cm3": tpu_cm3, "est_grams": tpu_cm3 * TPU_G_CM3 * TPU_FILL},
+        "bolts": {
+            "size": "M5",
+            "seam": {"count": frame["seam_bolts"], "grip_mm": 2 * MOULD["flange"], "suggest": "M5 × 25 + 2 washers + nut"},
+            "rod": {"count": 1, "length_mm": frame["rod_mm"], "suggest": f"M5 threaded rod, {frame['rod_mm'] + 30:.0f} mm + board thickness, 2 nuts + 2 washers"},
+        },
+        "box": {"lift_mm": BOX["lift"], "puck": frame["puck"], "core_split": 4 if split == 4 else 1, "board_mm": [float(hi[0] - lo[0]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40, float(hi[1] - lo[1]) + 2 * MOULD["wall"] + 2 * MOULD["ear"] + 40]},
+        "holes_cast": frame["holes_cast"],
+        "holes_drill": [
+            {"kind": h.get("kind"), "center": h["center"], "diameter": h["diameter"], "from_z": h["z0"], "to_z": h["z1"]}
+            for h in frame["holes_drill"]
+        ],
+        "pour": {**_pour_loads(cast, z_rear), "fill_height_mm": z_front - z_rear, "vents": frame["vents"], "vent_diameter_mm": MOULD["vent"]},
+    })
+    if split == 4:
+        report["keys"] = {"core": frame["core_keys"], "radius_mm": MOULD["key"], "fit_mm": MOULD["key_fit"]}
+    return {"parts": parts, "cast": cast, "envelope": frame["envelope"], "seam": "xy", "report": report, "extras": _cups(pb, report)}
+
+
 def _design_pull(seam: str, v) -> list[float]:
     return list(v) if seam == "x" else [-v[1], v[0], v[2]]
 
@@ -519,11 +787,14 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     """The mould parts in cast position (design coordinates), the cast, the
     mould envelope, the seam ("x" or "y" for halves, "xy" for quadrants) and a
     report. split=2: core and two halves; split=4: four core quarters and four
-    shell quadrants."""
+    shell quadrants. A box base takes the open-top path (_box_mould): its
+    walls are always quadrants, and split=4 also quarters its core."""
     from .export import _hole_solid, build_body
 
     rolled = (design.get("faceplate") or {}).get("style") == "roundover"
     body, pb = build_body(design, tier)
+    if ((design.get("print") or {}).get("base") or {}).get("kind") == "box":
+        return _build_box_mould(design, body, pb, split)
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])
     z_part = _parting_z(body, rolled)
@@ -617,8 +888,9 @@ def _cups(pb: dict, report: dict) -> list:
 
 def _print_pose(name: str, m, seam: str):
     """Lay each part on the bed: halves parting-face up, core (and core
-    quarters) slab down, quadrants rear face down as cast."""
-    if not name.startswith("quad-"):
+    quarters) slab down, quadrants rear face down as cast. A box mould's core
+    lies on its mouth face and its bridge on its top, puck up."""
+    if not name.startswith("quad-") and name != "bridge":
         m = _turn(m, _TURN.get(seam, 0.0))
         rot = {
             "half-R": [[0, 0, 1], [0, 1, 0], [-1, 0, 0]],  # x' = z, z' = -x
@@ -635,7 +907,94 @@ def _pull_label(v) -> str:
     return f"diagonal ({' '.join(axes)})" if len(axes) == 2 else f"along {axes[0]}"
 
 
+def _box_readme(stem: str, rep: dict) -> str:
+    locked = [n for n, r in rep["release"].items() if r["locked"]]
+    drill = rep["holes_drill"]
+    bolts, pour, box = rep["bolts"], rep["pour"], rep["box"]
+    quartered = box.get("core_split") == 4
+    if quartered:
+        core = [
+            f"  {stem}-mould-core-1..4.stl  mouth face down; the horn plug in four keyed quarters (core-N fills quad-N's corner)",
+        ]
+        core_note = [
+            f"Core quarters: {rep['keys']['core']} key bumps and sockets on their seam faces (Ø{2 * rep['keys']['radius_mm']:g} mm,",
+            f"{rep['keys']['fit_mm']:g} mm fit). Press the four together round the rod, keys engaged, and run tape round the mouth end",
+            "before standing them on the board. Wipe Vaseline on the seam faces: the seams touch the horn surface and",
+            "any liquid that creeps in leaves a fine fin there. Sand it off (and polish, for clear resin).",
+            "",
+        ]
+    else:
+        core = [f"  {stem}-mould-core.stl       mouth face down; plugs the horn and its bore"]
+        core_note = []
+    lines = [
+        f"Open-top TPU mould for {stem} (box base{', core in quarters' if quartered else ''})",
+        "",
+        "The box is a straight-sided block, so this mould is just walls, a core and a bridge on a flat board.",
+        "",
+        "Parts (STLs are already in print orientation):",
+        f"  {stem}-mould-quad-1..4.stl  wall quadrants, top (rear) end down; no supports needed",
+        *core,
+        f"  {stem}-mould-bridge.stl     bar down" + (", tweeter-pocket puck up" if box["puck"] else ""),
+        "Quadrants are numbered counter-clockwise from +x +y, seen from the mouth. Each has a key bump on one seam face",
+        "and a key socket on the other.",
+        "",
+        *core_note,
+        f"Print: TPU 95A, about {rep['tpu']['est_grams']:.0f} g in total. Dry the spool (about 70 °C for 8 h) and print from a dry box.",
+        "  0.4 mm nozzle: 0.16 mm layers for the core (it moulds the horn), 0.20 mm for the rest, 3 walls, 5 top / 4 bottom layers,",
+        "  10-15% gyroid. No supports, no brim.",
+        "",
+        "Hardware:",
+        f"  {bolts['seam']['count']} x {bolts['seam']['suggest']} (wall seams)",
+        f"  1 x {bolts['rod']['suggest']} (down the axis: board, core, bridge)",
+        f"  A flat board at least {box['board_mm'][0]:.0f} x {box['board_mm'][1]:.0f} mm with a Ø5.5 mm hole in the middle:",
+        "  acrylic or glass-smooth melamine. The front of the cast takes its finish, so for clear resin use acrylic.",
+        "",
+        "Cast (mouth down on the board, rear face is the open top):",
+        "  1. Coat the walls, core, bridge and board with mould release (for epoxy: a PVA or wax release; for concrete:",
+        "     form oil). Wipe Vaseline on the seam faces.",
+        f"  2. Bolt the four quadrants into a ring on the board. Stand the core{' (quarters taped together)' if quartered else ''} mouth-down inside it, run the rod up from",
+        "     under the board through the core and the bridge, seat the bridge's pins in the sockets on the wall tops",
+        "     and tighten: the bridge centres the core and holds walls and core down on the board.",
+        "  3. Run a thin bead of silicone round the outside foot of the walls and the core's mouth edge; let it skin.",
+        f"  4. Pour to the groove on the walls (the fill line), {pour['fill_height_mm']:.0f} mm deep:",
+        f"     resin about {rep['resin']['kg']:.2f} kg ({rep['resin']['volume_cm3']:.0f} cm³), or concrete about {rep['concrete']['kg']:.2f} kg.",
+        "     Pour slowly into one corner so the level rises under the step's back without trapping air.",
+        "  5. Demould: undo the rod and lift the bridge off, unbolt the quadrants and pull each one away on its",
+        "     diagonal, lift the cast off the board and draw the core out through the mouth.",
+        "",
+        "Clear resin: use a deep-pour casting epoxy rated for this thickness, or pour in layers inside its rated depth",
+        "(each layer shows as a faint line). Degas it, keep the room warm and still, and let it cure fully",
+        "before demoulding. A pressure pot gives bubble-free castings if the mould fits in it.",
+        "",
+        f"Air traps: {pour['ceiling_area_cm2']:.0f} cm² of mould face points within 45° of straight down (mostly the step's back).",
+    ]
+    if pour["vents"]:
+        lines.append(
+            f"{pour['vents']} × Ø{pour['vent_diameter_mm']:g} mm vents run up through the walls from the step's back: "
+            "liquid showing in them means it is full. Snap the sprues off the cast."
+        )
+    lines.append(f"Uplift at full fill (concrete): {pour['uplift_N']:.1f} N; the rod and bridge carry it.")
+    if rep.get("holes_cast"):
+        lines.append(f"Holes cast in by pins on the bridge: {rep['holes_cast']}.")
+    lines += [n for n in rep.get("notes") or [] if n.startswith("Pegged tweeter")]
+    for n in locked:
+        lines.append(f"Undercut: {n} does not come straight off ({rep['release'][n]['undercut_cm3_per_mm']:.2f} cm³ in the way per mm of pull).")
+    if not locked:
+        lines.append("Release check: every part comes straight off.")
+    if drill:
+        lines.append(f"Drill after casting ({len(drill)}):")
+        for h in drill:
+            lines.append(
+                f"  {h['kind']} Ø{h['diameter']:.1f} at ({h['center'][0]:.1f}, {h['center'][1]:.1f}), z {h['from_z']:.1f}..{h['to_z']:.1f}"
+            )
+    for name, r in (rep.get("extras") or {}).items():
+        lines += ["", *_cup_readme(stem, name, r)]
+    return "\n".join(lines) + "\n"
+
+
 def readme(stem: str, rep: dict) -> str:
+    if rep.get("split") == "box":
+        return _box_readme(stem, rep)
     locked = [n for n, r in rep["release"].items() if r["locked"]]
     drill = rep["holes_drill"]
     quads = rep.get("split") == 4

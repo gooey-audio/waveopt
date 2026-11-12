@@ -9,6 +9,5 @@ serde.workspace = true
 nalgebra = { workspace = true, features = ["serde-serialize"] }
 thiserror.workspace = true
 log.workspace = true
-
-[dev-dependencies]
+# Opaque `EnclosureDesign::style` blob; every consumer (cli, wasm, lem) already links it.
 serde_json.workspace = true

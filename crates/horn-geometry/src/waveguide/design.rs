@@ -400,6 +400,15 @@ pub struct Base {
     pub height: f64,
     /// Box corner radius, seen from the front (mm).
     pub corner_radius: f64,
+    /// Box front step: a flange `step_width` × `step_height` wide and
+    /// `step_depth` deep at the front of the block, centred on it, that
+    /// drops into a baffle pocket while the block behind it passes through
+    /// the cutout (mm, `step_width` 0 = no step, `step_height` 0 = the
+    /// side overhang all round).
+    pub step_width: f64,
+    pub step_height: f64,
+    pub step_depth: f64,
+    pub step_corner_radius: f64,
     pub stand: Stand,
     pub bracket: Bracket,
 }
@@ -455,13 +464,31 @@ pub struct Bracket {
     pub edge_margin: f64,
 }
 
+/// How a dome tweeter seats on the back of the guide.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TweeterSeat {
+    /// The round faceplate nests in a pocket and screws on through its holes.
+    #[default]
+    Pocket,
+    /// The faceplate is removed and the bare tweeter is epoxied to the flat
+    /// back of the guide (the Soma Sonus method): it bears on a ring round
+    /// the throat, a shallow relief outside the ring clears the rest of its
+    /// front plate, and pegs in the old faceplate screw holes centre the dome.
+    /// The `screw_*` holes are the peg sockets, in the relief floor.
+    Pegs,
+}
+
 /// Dome tweeter mount: the round tweeter faceplate nests in a pocket in the
 /// rear of the waveguide (self-centring) and is screwed on through its own
-/// faceplate holes. The pocket ceiling is the tweeter's front face and the
-/// horn throat starts `land` above it; this replaces `Print::rear_thickness`.
+/// faceplate holes, or (`seat: pegs`) the bare tweeter is pegged and glued to
+/// the flat back. The tweeter's front face is the pocket ceiling (or the back
+/// face) and the horn throat starts `land` above it; this replaces
+/// `Print::rear_thickness`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Tweeter {
+    pub seat: TweeterSeat,
     /// Tweeter faceplate diameter (mm); the pocket adds `clearance`.
     pub faceplate_diameter: f64,
     /// Pocket depth = tweeter faceplate thickness (mm).
@@ -485,6 +512,14 @@ pub struct Tweeter {
     pub dome_height: f64,
     /// Dome base below the tweeter's front face (mm).
     pub dome_recess: f64,
+    /// Pegs: the ring the tweeter bears on, outside diameter (mm).
+    pub lip_diameter: f64,
+    /// Pegs: relief depth outside the ring (mm).
+    pub lip_height: f64,
+    /// Pegs: relief outside diameter; clear the tweeter's front plate (mm).
+    pub relief_diameter: f64,
+    /// Pegs: how far each peg stands proud of the relief floor (mm).
+    pub peg_length: f64,
 }
 
 impl Default for WaveguideDesign {
@@ -669,6 +704,12 @@ impl Default for Tweeter {
             dome_diameter: 30.0,
             dome_height: 6.0,
             dome_recess: 1.5,
+            seat: TweeterSeat::Pocket,
+            // The Soma Sonus SB26 guide's ring, relief and pegs.
+            lip_diameter: 38.1,
+            lip_height: 0.5,
+            relief_diameter: 76.0,
+            peg_length: 2.0,
         }
     }
 }
@@ -705,6 +746,10 @@ impl Default for Base {
             leg_spacing: 0.0,
             height: 0.0,
             corner_radius: 3.0,
+            step_width: 0.0,
+            step_height: 0.0,
+            step_depth: 0.0,
+            step_corner_radius: 3.0,
             stand: Stand::default(),
             bracket: Bracket::default(),
         }
@@ -756,14 +801,26 @@ impl WaveguideDesign {
     }
 
     /// Material behind the throat plane (mm): the rear plate, or the tweeter
-    /// pocket plus land.
+    /// pocket plus land (just the land for a pegged tweeter).
     pub fn rear_thickness(&self) -> f64 {
-        if self.is_dome() { self.print.tweeter.pocket_depth + self.print.tweeter.land } else { self.print.rear_thickness }
+        let tw = &self.print.tweeter;
+        match (self.is_dome(), tw.seat) {
+            (false, _) => self.print.rear_thickness,
+            (true, TweeterSeat::Pocket) => tw.pocket_depth + tw.land,
+            (true, TweeterSeat::Pegs) => tw.land,
+        }
     }
 
-    /// Tweeter pocket radius including clearance (mm).
+    /// Dome tweeter bare and pegged to the flat back.
+    pub fn is_pegged(&self) -> bool {
+        self.is_dome() && self.print.tweeter.seat == TweeterSeat::Pegs
+    }
+
+    /// Tweeter pocket radius including clearance (mm); the relief radius
+    /// for a pegged tweeter.
     pub fn pocket_radius(&self) -> f64 {
-        0.5 * self.print.tweeter.faceplate_diameter + self.print.tweeter.clearance
+        let tw = &self.print.tweeter;
+        if self.is_pegged() { 0.5 * tw.relief_diameter } else { 0.5 * tw.faceplate_diameter + tw.clearance }
     }
 
     /// Validate parameter ranges; returns human-readable problems.
@@ -916,6 +973,10 @@ impl WaveguideDesign {
             ("print.base.leg_spacing", b.leg_spacing),
             ("print.base.height", b.height),
             ("print.base.corner_radius", b.corner_radius),
+            ("print.base.step_width", b.step_width),
+            ("print.base.step_height", b.step_height),
+            ("print.base.step_depth", b.step_depth),
+            ("print.base.step_corner_radius", b.step_corner_radius),
         ] {
             if !(v.is_finite() && v >= 0.0) {
                 errs.push(format!("{name} must be >= 0"));
@@ -927,6 +988,15 @@ impl WaveguideDesign {
             let crate::waveguide::shapes::Outline::RoundedRect { cy, hw, hh, .. } = o else { unreachable!() };
             if hw < rw + 2.0 || cy + hh < rh + 2.0 || hh - cy < rh + 2.0 {
                 errs.push("the box must be at least 2 mm larger than the mouth all round (print.base.width / height)".into());
+            }
+            if let Some((s, _)) = crate::waveguide::shapes::box_step(self) {
+                let crate::waveguide::shapes::Outline::RoundedRect { hw: sw, hh: sh, .. } = s else { unreachable!() };
+                if sw < hw + 1.0 || sh < hh + 1.0 {
+                    errs.push("the box step must be at least 1 mm larger than the box all round (print.base.step_width / step_height)".into());
+                }
+                if !(b.step_depth > 0.0 && b.step_depth < self.depth) {
+                    errs.push("print.base.step_depth must be within (0, depth)".into());
+                }
             }
         }
         if b.kind.separate() {
@@ -983,22 +1053,44 @@ impl WaveguideDesign {
                 errs.push("steel brackets bolt on with the driver: set a driver bolt pattern".into());
             }
         }
+        if self.is_pegged() {
+            let t = &self.print.tweeter;
+            if !(t.lip_diameter >= 2.0 * r0 + 2.0) {
+                errs.push("print.tweeter.lip_diameter must be at least 2 mm wider than the throat".into());
+            }
+            if !(t.relief_diameter >= t.lip_diameter + 4.0) {
+                errs.push("print.tweeter.relief_diameter must be at least 4 mm wider than the lip".into());
+            }
+            if !(t.lip_height > 0.0 && t.lip_height <= t.land) {
+                errs.push("print.tweeter.lip_height must be within (0, land]: the relief must not reach past the throat".into());
+            }
+            if t.screw_count > 0 {
+                let (r_in, r_out) = (0.5 * (t.screw_circle - t.screw_diameter), 0.5 * (t.screw_circle + t.screw_diameter));
+                if r_in < 0.5 * t.lip_diameter + 0.5 || r_out > 0.5 * t.relief_diameter - 0.5 {
+                    errs.push("the tweeter pegs must sit in the relief, between the lip and the relief edge".into());
+                }
+            }
+            if !(t.peg_length >= 0.0) {
+                errs.push("print.tweeter.peg_length must be >= 0".into());
+            }
+        }
         if self.is_dome() {
             let t = &self.print.tweeter;
-            if t.pocket_depth <= 0.0 {
+            if !self.is_pegged() && t.pocket_depth <= 0.0 {
                 errs.push("print.tweeter.pocket_depth must be positive".into());
             }
             if t.land < 0.0 {
                 errs.push("print.tweeter.land must be >= 0".into());
             }
-            if self.pocket_radius() < r0 + 2.0 {
+            if !self.is_pegged() && self.pocket_radius() < r0 + 2.0 {
                 errs.push("the tweeter faceplate must be at least 4 mm wider than the throat".into());
             }
             if t.clearance < 0.0 {
                 errs.push("print.tweeter.clearance must be >= 0".into());
             }
-            if t.dome_diameter <= 0.0 || t.dome_diameter >= t.faceplate_diameter {
-                errs.push("print.tweeter.dome_diameter must be within (0, faceplate diameter)".into());
+            let dome_max = if self.is_pegged() { t.lip_diameter } else { t.faceplate_diameter };
+            if t.dome_diameter <= 0.0 || t.dome_diameter >= dome_max {
+                errs.push(format!("print.tweeter.dome_diameter must be within (0, {} diameter)", if self.is_pegged() { "lip" } else { "faceplate" }));
             }
             if t.dome_height <= 0.0 || t.dome_height > 0.5 * t.dome_diameter {
                 errs.push("print.tweeter.dome_height must be within (0, dome radius]".into());

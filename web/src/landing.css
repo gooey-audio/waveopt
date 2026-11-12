@@ -324,6 +324,11 @@ footer a:hover {
   text-decoration: none;
 }
 
+.findings-link[hidden],
+.masthead nav a[hidden] {
+  display: none;
+}
+
 .findings-link:hover {
   border-color: rgba(57, 135, 229, 0.5);
 }

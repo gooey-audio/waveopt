@@ -2,7 +2,7 @@
 
 use std::f64::consts::PI;
 
-use horn_geometry::enclosure::design::{BoxType, EnclosureDesign, Space, Wiring};
+use horn_geometry::enclosure::design::{BoxType, DriverFilter, EnclosureDesign, Space, Wiring};
 use num_complex::Complex64;
 use serde::Serialize;
 
@@ -294,6 +294,14 @@ pub fn solve(design: &EnclosureDesign, load: Load) -> Result<LemResponse, String
                 lim = (r, "thermal");
             }
         }
+        for (s, r) in net.slots.iter().zip(&out.drivers) {
+            if high_passed(s) && s.drv.pe > 0.0 && r.power_w[k] > 0.0 {
+                let x = (s.drv.pe / r.power_w[k]).sqrt();
+                if x < lim.0 {
+                    lim = (x, "thermal");
+                }
+            }
+        }
         if let Some(x) = &out.pr_excursion_mm {
             if pr_xmax > 0.0 && x[k] > 0.0 && pr_xmax / x[k] < lim.0 {
                 lim = (pr_xmax / x[k], "pr_xmax");
@@ -313,8 +321,27 @@ pub fn solve(design: &EnclosureDesign, load: Load) -> Result<LemResponse, String
     Ok(out)
 }
 
+/// An active filter with a high-pass: the slot's power depends strongly on
+/// frequency, so its thermal limit is checked per frequency instead.
+fn high_passed(s: &crate::circuit::Slot) -> bool {
+    matches!(s.filter, DriverFilter::Active { hp: Some(_), .. })
+}
+
+/// The slots of the bass system: those whose back loads the box (all of
+/// them when none does). Sealed slots (tweeters) are left out of the
+/// passband, sensitivity and alignment figures.
+fn bass_slots(net: &Network) -> Vec<&crate::circuit::Slot> {
+    let b: Vec<_> = net.slots.iter().filter(|s| s.in_box).collect();
+    if b.is_empty() {
+        net.slots.iter().collect()
+    } else {
+        b
+    }
+}
+
 /// Source voltage at which the first driver reaches Pe, from the DC
-/// resistances (filters' low-pass action ignored); `None` without Pe.
+/// resistances (filters' low-pass action ignored; high-passed slots are
+/// checked per frequency); `None` without Pe.
 /// One driver: √(Pe·Re)·(Re + Rg)/Re.
 fn thermal_voltage(net: &Network) -> Option<f64> {
     let rs: Vec<f64> = net.slots.iter().map(|s| s.r_dc()).collect();
@@ -329,7 +356,7 @@ fn thermal_voltage(net: &Network) -> Option<f64> {
     net.slots
         .iter()
         .zip(&rs)
-        .filter(|(s, _)| s.drv.pe > 0.0)
+        .filter(|(s, _)| s.drv.pe > 0.0 && !high_passed(s))
         .map(|(s, &r)| match net.wiring {
             Wiring::Parallel => r * (s.drv.pe / s.drv.re).sqrt() * per,
             Wiring::Series => (s.drv.pe / s.drv.re).sqrt() * per,
@@ -339,7 +366,7 @@ fn thermal_voltage(net: &Network) -> Option<f64> {
 
 /// η0-based SPL at the simulated voltage, distance and space: each
 /// driver's catalogue pressure at its resistive share of the voltage,
-/// summed with polarity (filters ignored).
+/// summed with polarity (filters ignored) over the bass slots.
 fn sensitivity(design: &EnclosureDesign, net: &Network) -> f64 {
     let s = &design.sim;
     let space_db = if s.space == Space::Full { -20.0 * 2f64.log10() } else { 0.0 };
@@ -350,15 +377,16 @@ fn sensitivity(design: &EnclosureDesign, net: &Network) -> f64 {
         return db(d, s.voltage * d.re / (d.re + net.rg));
     }
     let rs: Vec<f64> = net.slots.iter().map(|s| s.r_dc()).collect();
+    let bass = |sl: &crate::circuit::Slot| sl.in_box || !net.slots.iter().any(|t| t.in_box);
     let p: f64 = match net.wiring {
         Wiring::Parallel => {
             let r_par = 1.0 / rs.iter().map(|r| 1.0 / r).sum::<f64>();
             let v_node = s.voltage * r_par / (r_par + net.rg);
-            net.slots.iter().zip(&rs).map(|(sl, &r)| sl.sign * 10f64.powf(db(&sl.drv, v_node * sl.drv.re / r) / 20.0)).sum()
+            net.slots.iter().zip(&rs).filter(|(sl, _)| bass(sl)).map(|(sl, &r)| sl.sign * 10f64.powf(db(&sl.drv, v_node * sl.drv.re / r) / 20.0)).sum()
         }
         Wiring::Series => {
             let i = s.voltage / (net.rg + rs.iter().sum::<f64>());
-            net.slots.iter().map(|sl| sl.sign * 10f64.powf(db(&sl.drv, i * sl.drv.re) / 20.0)).sum()
+            net.slots.iter().filter(|sl| bass(sl)).map(|sl| sl.sign * 10f64.powf(db(&sl.drv, i * sl.drv.re) / 20.0)).sum()
         }
     };
     20.0 * p.abs().max(1e-30).log10()
@@ -371,7 +399,7 @@ fn derived(design: &EnclosureDesign, net: &Network, r: &LemResponse) -> Derived 
     let s1w = spl_1w(d.eta0);
     let sens = sensitivity(design, net);
     // Passband: 4–10× the highest system resonance, inside the sweep.
-    let f_res = net.slots.iter().map(|s| Some(s.drv.fs)).chain([bx.fc, bx.fb]).flatten().fold(0.0, f64::max);
+    let f_res = bass_slots(net).iter().map(|s| Some(s.drv.fs)).chain([bx.fc, bx.fb]).flatten().fold(0.0, f64::max);
     let (pb_lo, pb_hi) = ((4.0 * f_res).min(0.5 * s.f_hi), (10.0 * f_res).min(s.f_hi));
     let idx: Vec<usize> = (0..r.freqs.len()).filter(|&i| r.freqs[i] >= pb_lo && r.freqs[i] <= pb_hi).collect();
     let mean = |v: &[f64]| -> f64 {
@@ -429,7 +457,7 @@ fn alignment_hint(design: &EnclosureDesign, net: &Network) -> String {
     let d = net.drv;
     let bx = &net.bx;
     // Several drivers share the box: they act like one with Σ Vas.
-    let vas: f64 = net.slots.iter().map(|s| s.drv.vas).sum();
+    let vas: f64 = bass_slots(net).iter().map(|s| s.drv.vas).sum();
     match design.box_.box_type {
         BoxType::InfiniteBaffle => format!("Infinite baffle: Qts {:.2} sets the roll-off (0.5–0.7 suits IB)", d.qts),
         BoxType::Closed => {

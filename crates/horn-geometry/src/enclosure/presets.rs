@@ -5,7 +5,7 @@ use super::drivers;
 
 /// All presets, in UI order.
 pub fn all() -> Vec<EnclosureDesign> {
-    vec![vented_20l(), closed_10l(), pr_sub(), infinite_baffle(), two_woofer_vented()]
+    vec![vented_20l(), closed_10l(), pr_sub(), infinite_baffle(), two_woofer_vented(), two_way_vented()]
 }
 
 /// Look up a preset by name.
@@ -21,7 +21,7 @@ fn driver(name: &str) -> Driver {
 fn base(name: &str, drv: &str, box_: BoxSpec, cabinet: Cabinet) -> EnclosureDesign {
     let driver = driver(drv);
     let slot = DriverSlot { driver: driver.clone(), x: cabinet.driver_x, y: cabinet.driver_y, ..DriverSlot::default() };
-    let mut d = EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver, drivers: vec![slot], wiring: Wiring::Parallel, box_, cabinet, sim: SimSpec::default() };
+    let mut d = EnclosureDesign { kind: "enclosure".into(), name: name.into(), driver, drivers: vec![slot], wiring: Wiring::Parallel, box_, cabinet, sim: SimSpec::default(), style: None };
     d.sync();
     d
 }
@@ -86,6 +86,35 @@ pub fn two_woofer_vented() -> EnclosureDesign {
     d.box_.fb = Some(38.0);
     let second = DriverSlot { y: -5.0, ..d.drivers[0].clone() };
     d.drivers.push(second);
+    d.sync();
+    d
+}
+
+/// 2-way stand-mount: a 7" woofer in about 18 L tuned to 42 Hz with a rear
+/// port, and a 1" dome tweeter (own sealed chamber) above it. Active
+/// Linkwitz–Riley 4th-order crossover at 2.5 kHz, the tweeter padded down
+/// 3 dB to the woofer's sensitivity.
+pub fn two_way_vented() -> EnclosureDesign {
+    let mut d = base(
+        "2-way: RS180 + ND25FA vented",
+        "Dayton Audio RS180-8",
+        BoxSpec { box_type: BoxType::Vented, vb: 18.0, ql: 7.0, fb: Some(42.0), ..BoxSpec::default() },
+        Cabinet { width: 220.0, height: 400.0, depth: 320.0, edge_radius: 12.0, driver_y: -40.0, port_y: -100.0, ..Cabinet::default() },
+    );
+    let xo = FilterSection { fc: 2500.0, order: 4, alignment: Alignment::LinkwitzRiley };
+    d.drivers[0].filter = DriverFilter::Active { hp: None, lp: Some(xo), gain_db: 0.0, delay_ms: 0.0 };
+    d.drivers.push(DriverSlot {
+        driver: driver("Dayton Audio ND25FA-4"),
+        x: 0.0,
+        y: 85.0,
+        filter: DriverFilter::Active { hp: Some(xo), lp: None, gain_db: -3.0, delay_ms: 0.0 },
+        chamber: Chamber::Sealed,
+        ..DriverSlot::default()
+    });
+    d.box_.port.position = PortPosition::Rear;
+    d.cabinet.port_y = 0.0;
+    d.sim.f_hi = 20000.0;
+    d.sim.n = 300;
     d.sync();
     d
 }

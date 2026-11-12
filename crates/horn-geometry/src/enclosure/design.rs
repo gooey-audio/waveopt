@@ -34,6 +34,11 @@ pub struct EnclosureDesign {
     pub box_: BoxSpec,
     pub cabinet: Cabinet,
     pub sim: SimSpec,
+    /// Look of the speaker from the `/design` page (form, materials, feet,
+    /// waveguide …). Opaque here: kept through load, `sync` and save so a
+    /// styled design survives a trip through the studio.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<serde_json::Value>,
 }
 
 /// Wire form of [`EnclosureDesign`]: `drivers` may be missing (a design
@@ -51,12 +56,13 @@ struct RawEnclosureDesign {
     box_: BoxSpec,
     cabinet: Cabinet,
     sim: SimSpec,
+    style: Option<serde_json::Value>,
 }
 
 impl Default for RawEnclosureDesign {
     fn default() -> Self {
         let d = EnclosureDesign::default();
-        Self { kind: d.kind, name: d.name, driver: d.driver, drivers: None, wiring: d.wiring, box_: d.box_, cabinet: d.cabinet, sim: d.sim }
+        Self { kind: d.kind, name: d.name, driver: d.driver, drivers: None, wiring: d.wiring, box_: d.box_, cabinet: d.cabinet, sim: d.sim, style: d.style }
     }
 }
 
@@ -66,7 +72,7 @@ impl From<RawEnclosureDesign> for EnclosureDesign {
             Some(v) if !v.is_empty() => v,
             _ => vec![DriverSlot { driver: r.driver.clone(), x: r.cabinet.driver_x, y: r.cabinet.driver_y, ..DriverSlot::default() }],
         };
-        let mut d = EnclosureDesign { kind: r.kind, name: r.name, driver: r.driver, drivers, wiring: r.wiring, box_: r.box_, cabinet: r.cabinet, sim: r.sim };
+        let mut d = EnclosureDesign { kind: r.kind, name: r.name, driver: r.driver, drivers, wiring: r.wiring, box_: r.box_, cabinet: r.cabinet, sim: r.sim, style: r.style };
         d.mirror_slot0();
         d
     }
@@ -95,6 +101,38 @@ pub enum DriverFilter {
     Lowpass { fc: f64, order: u32 },
     /// Series inductor (mH) with its DC resistance (Ω).
     SeriesInductor { l_mh: f64, r_ohm: f64 },
+    /// An ideal active (DSP) crossover channel: optional high-pass and
+    /// low-pass sections (both: a band-pass), a gain and a delay. The
+    /// amplifier drives the driver directly, so the filter draws no current.
+    Active {
+        #[serde(skip_serializing_if = "Option::is_none")]
+        hp: Option<FilterSection>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        lp: Option<FilterSection>,
+        gain_db: f64,
+        delay_ms: f64,
+    },
+}
+
+/// Alignment of an active filter section.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Alignment {
+    /// Butterworth, order 1..=4 (−3 dB at fc).
+    #[default]
+    Butterworth,
+    /// Linkwitz–Riley (a squared Butterworth), order 2, 4 or 8 (−6 dB at fc).
+    LinkwitzRiley,
+}
+
+/// One high-pass or low-pass section of an active filter.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct FilterSection {
+    /// Cut-off (Hz).
+    pub fc: f64,
+    pub order: u32,
+    #[serde(default)]
+    pub alignment: Alignment,
 }
 
 /// Wire form of [`DriverFilter`]: the tag plus every variant's fields.
@@ -105,6 +143,10 @@ struct FilterRepr {
     order: Option<u32>,
     l_mh: Option<f64>,
     r_ohm: Option<f64>,
+    hp: Option<FilterSection>,
+    lp: Option<FilterSection>,
+    gain_db: Option<f64>,
+    delay_ms: Option<f64>,
 }
 
 impl TryFrom<FilterRepr> for DriverFilter {
@@ -116,7 +158,8 @@ impl TryFrom<FilterRepr> for DriverFilter {
             "none" => Ok(DriverFilter::None),
             "lowpass" => Ok(DriverFilter::Lowpass { fc: need(r.fc, "fc")?, order: r.order.ok_or("lowpass filter needs `order`")? }),
             "series_inductor" => Ok(DriverFilter::SeriesInductor { l_mh: need(r.l_mh, "l_mh")?, r_ohm: r.r_ohm.unwrap_or(0.0) }),
-            k => Err(format!("unknown filter kind `{k}`; expected none, lowpass or series_inductor")),
+            "active" => Ok(DriverFilter::Active { hp: r.hp, lp: r.lp, gain_db: r.gain_db.unwrap_or(0.0), delay_ms: r.delay_ms.unwrap_or(0.0) }),
+            k => Err(format!("unknown filter kind `{k}`; expected none, lowpass, series_inductor or active")),
         }
     }
 }
@@ -143,11 +186,33 @@ pub struct DriverSlot {
     /// Volume the driver displaces inside the box (L); informational for
     /// now (`box.displacement` is what the net volume uses).
     pub displacement_l: Option<f64>,
+    /// What the back of the diaphragm sees: the cabinet (`box`) or a
+    /// sealed chamber of the driver's own (`sealed`: a tweeter, or a
+    /// midrange with a closed basket; its T/S parameters are as mounted).
+    #[serde(skip_serializing_if = "Chamber::is_box")]
+    pub chamber: Chamber,
+}
+
+/// The back load of a driver slot.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Chamber {
+    /// The diaphragm's back loads the cabinet (woofers).
+    #[default]
+    Box,
+    /// The driver has its own sealed back chamber and does not see the box.
+    Sealed,
+}
+
+impl Chamber {
+    pub fn is_box(&self) -> bool {
+        *self == Chamber::Box
+    }
 }
 
 impl Default for DriverSlot {
     fn default() -> Self {
-        Self { driver: Driver::default(), x: 0.0, y: 0.0, polarity: Polarity::Normal, filter: DriverFilter::None, displacement_l: None }
+        Self { driver: Driver::default(), x: 0.0, y: 0.0, polarity: Polarity::Normal, filter: DriverFilter::None, displacement_l: None, chamber: Chamber::Box }
     }
 }
 
@@ -559,6 +624,32 @@ fn validate_filter(i: usize, f: &DriverFilter, errs: &mut Vec<String>) {
             }
             if !(r_ohm.is_finite() && r_ohm >= 0.0) {
                 errs.push(format!("{prefix}.r_ohm must be >= 0"));
+            }
+        }
+        DriverFilter::Active { hp, lp, gain_db, delay_ms } => {
+            for (name, sec) in [("hp", hp), ("lp", lp)] {
+                let Some(sec) = sec else { continue };
+                if !(sec.fc.is_finite() && (10.0..=40000.0).contains(&sec.fc)) {
+                    errs.push(format!("{prefix}.{name}.fc must be within 10..40000 Hz"));
+                }
+                let ok = match sec.alignment {
+                    Alignment::Butterworth => (1..=4).contains(&sec.order),
+                    Alignment::LinkwitzRiley => matches!(sec.order, 2 | 4 | 8),
+                };
+                if !ok {
+                    errs.push(format!("{prefix}.{name}.order must be 1..4 (Butterworth) or 2, 4, 8 (Linkwitz-Riley)"));
+                }
+            }
+            if let (Some(h), Some(l)) = (hp, lp) {
+                if h.fc >= l.fc {
+                    errs.push(format!("{prefix}: the high-pass ({:.0} Hz) must be below the low-pass ({:.0} Hz)", h.fc, l.fc));
+                }
+            }
+            if !(gain_db.is_finite() && (-40.0..=20.0).contains(&gain_db)) {
+                errs.push(format!("{prefix}.gain_db must be within -40..20 dB"));
+            }
+            if !(delay_ms.is_finite() && (0.0..=20.0).contains(&delay_ms)) {
+                errs.push(format!("{prefix}.delay_ms must be within 0..20 ms"));
             }
         }
     }

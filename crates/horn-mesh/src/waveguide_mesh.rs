@@ -12,7 +12,7 @@ use std::f64::consts::PI;
 
 use horn_geometry::waveguide::design::{BaseKind, HoleStyle, Ledge, MountMode, WaveguideDesign};
 use horn_geometry::waveguide::lip::Lip;
-use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, front_bottom, front_top_z, plate_outline, plate_size, Outline};
+use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, box_step, front_bottom, front_top_z, plate_outline, plate_size, Outline};
 use horn_geometry::waveguide::surface::{interp, HornSurface};
 use horn_geometry::waveguide::symmetry::{detect, Symmetry};
 use serde::{Deserialize, Serialize};
@@ -251,6 +251,8 @@ pub struct OuterBody {
     /// Box mount: the body is this outline's prism from the rear face to
     /// the mouth plane (exact, not interpolated from the table).
     pub prism: Option<Outline>,
+    /// Box front step: its outline and the height of its back face.
+    pub step: Option<(Outline, f64)>,
 }
 
 /// Smallest gap kept between the flat base and the faceplate edge in the
@@ -301,10 +303,12 @@ impl OuterBody {
         let dz = (z_top - z_bottom) / (n_z - 1) as f64;
         let drv = &d.print.driver;
         let mount = if d.is_dome() {
-            // The boss holds the tweeter pocket and the screw holes above it.
+            // The boss holds the tweeter pocket (or a pegged tweeter's relief)
+            // and the screw or peg holes above it.
             let tw = &d.print.tweeter;
             let screws = if tw.screw_count > 0 && tw.screw_diameter > 0.0 { tw.screw_depth } else { 0.0 };
-            let z_mount = (z_bottom + tw.pocket_depth + screws + wall).min(z_top - 1.0);
+            let seat = if d.is_pegged() { tw.lip_height } else { tw.pocket_depth };
+            let z_mount = (z_bottom + seat + screws + wall).min(z_top - 1.0);
             let r_screws = 0.5 * tw.screw_circle + 0.5 * tw.screw_diameter + wall;
             Some(((d.pocket_radius() + wall).max(r_screws), z_mount))
         } else if drv.has_holes() {
@@ -384,7 +388,7 @@ impl OuterBody {
                 let r = o.radius(it as f64 * 2.0 * PI / n_theta as f64);
                 table[it * n_z..(it + 1) * n_z].fill(r);
             }
-            return Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs: None, prism: Some(o) };
+            return Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs: None, prism: Some(o), step: box_step(d) };
         }
         let legs = (base.kind == BaseKind::Legs).then(|| {
             // By default the legs sit under the rear face, so they carry the
@@ -438,7 +442,7 @@ impl OuterBody {
                 }
             }
         }
-        let mut out = Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs, prism: None };
+        let mut out = Self { n_theta, zs, table, z_top, z_bottom, mount, flat_mount, legs, prism: None, step: None };
         if let (true, Some((rm, zm))) = (flat_mount, mount) {
             // The flat top needs the body inside the boss all round.
             out.flat_mount = (0..n_theta).all(|it| out.upper(zm, it as f64 * 2.0 * PI / n_theta as f64) < rm - 1.0);
@@ -480,9 +484,10 @@ impl OuterBody {
 
     /// Outer radius including the driver boss.
     pub fn radius(&self, z: f64, theta: f64) -> f64 {
-        match self.prism {
-            Some(o) => o.radius(theta),
-            None => self.boss(z, theta),
+        match (self.prism, self.step) {
+            (Some(_), Some((st, zs))) if z > zs => st.radius(theta),
+            (Some(o), _) => o.radius(theta),
+            (None, _) => self.boss(z, theta),
         }
     }
 }
@@ -744,7 +749,7 @@ fn plate_and_outer(
     tag_outer: u32,
 ) -> Station {
     if let Some(bx) = outer.prism {
-        return box_front_and_sides(m, s, &bx, outer.z_bottom, d.depth, rim, range, sz, min_seg, tag_front, tag_outer);
+        return box_front_and_sides(m, s, &bx, outer.step, outer.z_bottom, d.depth, rim, range, sz, min_seg, tag_front, tag_outer);
     }
     let (prev, z0) = match Lip::new(d) {
         Some(lip) => front_lip(m, &lip, &s.rim, outer, rim, range, sz, min_seg, tag_front, tag_outer),
@@ -918,6 +923,7 @@ fn box_front_and_sides(
     m: &mut LoftMesh,
     s: &HornSurface,
     bx: &Outline,
+    step: Option<(Outline, f64)>,
     zb: f64,
     l: f64,
     rim: Station,
@@ -928,26 +934,44 @@ fn box_front_and_sides(
     tag_outer: u32,
 ) -> Station {
     let hb = sz.baffle;
-    let thetas = outline_thetas(bx, range, hb, min_seg);
-    let st = meridian_stations(|t, u| (lerp(s.rim.radius(t), bx.radius(t), u), l), range, sz.mouth, hb, false);
-    let mut prev = rim;
-    for (k, &u) in st.iter().enumerate().skip(1) {
-        let ring = if k == st.len() - 1 {
-            m.ring_at(thetas.clone(), |t| polar(bx.radius(t), t, l))
-        } else {
-            let h = lerp(sz.mouth, hb, k as f64 / (st.len() - 1) as f64);
-            m.ring(range, h, min_seg, |t| polar(lerp(s.rim.radius(t), bx.radius(t), u), t, l))
-        };
-        m.stitch(&prev, &ring, range, tag_front);
-        prev = ring;
-    }
-    for &u in uniform_stations(l - zb, hb).iter().skip(1) {
-        let z = lerp(l, zb, u);
-        let ring = m.ring_like(&prev, range, hb, min_seg, |t| polar(bx.radius(t), t, z));
-        m.stitch(&prev, &ring, range, tag_outer);
-        prev = ring;
-    }
-    prev
+    // A flat annulus at height z from `prev` (on `inner`) out to `outer`.
+    let annulus = |m: &mut LoftMesh, prev: Station, inner: &dyn Fn(f64) -> f64, outer: &Outline, z: f64, h0: f64, tag: u32| {
+        let thetas = outline_thetas(outer, range, hb, min_seg);
+        let st = meridian_stations(|t, u| (lerp(inner(t), outer.radius(t), u), z), range, h0, hb, false);
+        let mut prev = prev;
+        for (k, &u) in st.iter().enumerate().skip(1) {
+            let ring = if k == st.len() - 1 {
+                m.ring_at(thetas.clone(), |t| polar(outer.radius(t), t, z))
+            } else {
+                let h = lerp(h0, hb, k as f64 / (st.len() - 1) as f64);
+                m.ring(range, h, min_seg, |t| polar(lerp(inner(t), outer.radius(t), u), t, z))
+            };
+            m.stitch(&prev, &ring, range, tag);
+            prev = ring;
+        }
+        prev
+    };
+    let sides = |m: &mut LoftMesh, prev: Station, o: &Outline, z0: f64, z1: f64| {
+        let mut prev = prev;
+        for &u in uniform_stations(z0 - z1, hb).iter().skip(1) {
+            let z = lerp(z0, z1, u);
+            let ring = m.ring_like(&prev, range, hb, min_seg, |t| polar(o.radius(t), t, z));
+            m.stitch(&prev, &ring, range, tag_outer);
+            prev = ring;
+        }
+        prev
+    };
+    let front = step.map_or(*bx, |(o, _)| o);
+    let prev = annulus(m, rim, &|t| s.rim.radius(t), &front, l, sz.mouth, tag_front);
+    let prev = match step {
+        // Step sides, then the ledge in to the block behind it.
+        Some((st, zs)) => {
+            let prev = sides(m, prev, &st, l, zs);
+            annulus(m, prev, &|t| st.radius(t), bx, zs, hb, tag_outer)
+        }
+        None => prev,
+    };
+    sides(m, prev, bx, step.map_or(l, |(_, zs)| zs), zb)
 }
 
 /// Azimuths for an outline ring: equal arc length plus points along any
@@ -1066,6 +1090,34 @@ pub struct PrintReport {
 }
 
 /// Watertight printable solid (full model, no symmetry reduction).
+/// Dummy of the compression driver for the 3D view only: a closed cylinder
+/// (`print.driver.body_diameter` x `body_length`) behind the rear plate on
+/// the horn axis. Never printed or simulated.
+pub fn driver_dummy(d: &WaveguideDesign) -> TaggedMesh {
+    const N: u32 = 64;
+    let drv = &d.print.driver;
+    let r = 0.5 * drv.body_diameter.max(1.0);
+    let z0 = -d.rear_thickness();
+    let z1 = z0 - drv.body_length.max(1.0);
+    let mut vertices = vec![[0.0, 0.0, z0], [0.0, 0.0, z1]];
+    for i in 0..N {
+        let t = 2.0 * PI * i as f64 / N as f64;
+        vertices.push([r * t.cos(), r * t.sin(), z0]);
+        vertices.push([r * t.cos(), r * t.sin(), z1]);
+    }
+    let mut triangles = Vec::new();
+    for i in 0..N {
+        let j = (i + 1) % N;
+        let (a0, a1, b0, b1) = (2 + 2 * i, 3 + 2 * i, 2 + 2 * j, 3 + 2 * j);
+        triangles.push([0, b0, a0]);
+        triangles.push([1, a1, b1]);
+        triangles.push([a0, b0, b1]);
+        triangles.push([a0, b1, a1]);
+    }
+    let tags = vec![TAG_ENCLOSURE; triangles.len()];
+    TaggedMesh { vertices, triangles, tags, symmetry: Symmetry::Off }
+}
+
 pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let s = HornSurface::new(d);
     let range = ThetaRange::full();
@@ -1077,7 +1129,13 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let r0 = s.r0;
     // A dome tweeter's faceplate nests in a pocket; the bore starts at its
     // front face (the pocket ceiling).
-    let pocket = if d.is_dome() { Some((d.pocket_radius(), -d.print.tweeter.land)) } else { None };
+    let pocket = if d.is_dome() && !d.is_pegged() { Some((d.pocket_radius(), -d.print.tweeter.land)) } else { None };
+    // A pegged tweeter bears on a ring round the throat; a shallow relief
+    // outside it (outer radius, ring radius, floor height) holds the pegs.
+    let relief = d.is_pegged().then(|| {
+        let tw = &d.print.tweeter;
+        (0.5 * tw.relief_diameter, 0.5 * tw.lip_diameter, -tw.land + tw.lip_height)
+    });
     let z_bore = pocket.map(|(_, zc)| zc).unwrap_or(-tb);
     let flush = z_bore > -1e-6;
     let bore_bottom = if flush {
@@ -1103,9 +1161,9 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let zb = outer.z_bottom;
     let rmax = (0..32).map(|i| outer.radius(zb, i as f64 * PI / 16.0)).fold(0.0, f64::max);
     let mut prev = last;
-    let r_in = pocket.map(|(rp, _)| rp).unwrap_or(r0);
+    let r_in = pocket.map(|(rp, _)| rp).or(relief.map(|(ro, _, _)| ro)).unwrap_or(r0);
     let rear = uniform_stations(rmax - r_in, sizing.baffle);
-    let n_rear = if pocket.is_some() { rear.len() } else { rear.len().saturating_sub(1) };
+    let n_rear = if pocket.is_some() || relief.is_some() { rear.len() } else { rear.len().saturating_sub(1) };
     let keep = d.print.base.kind.fills_body() || outer.prism.is_some();
     for &u in rear.iter().take(n_rear).skip(1) {
         // The pocket edge is sampled finely: it locates the tweeter. A
@@ -1128,6 +1186,34 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
             m.stitch(&prev, &ring, range, TAG_OUTER);
             prev = ring;
         }
+    }
+    if let Some((ro, rl, zf)) = relief {
+        // Relief wall, floor, the ring's outer wall, then the ring face in
+        // to the bore (which starts on it).
+        let walls = |m: &mut LoftMesh, prev: Station, r: f64, za: f64, zz: f64| {
+            let mut prev = prev;
+            for &u in uniform_stations((zz - za).abs(), sizing.throat).iter().skip(1) {
+                let ring = m.ring_like(&prev, range, sizing.throat, min_seg, |t| polar(r, t, lerp(za, zz, u)));
+                m.stitch(&prev, &ring, range, TAG_OUTER);
+                prev = ring;
+            }
+            prev
+        };
+        let flat = |m: &mut LoftMesh, prev: Station, ra: f64, rz: f64, z: f64, last: bool| {
+            let mut prev = prev;
+            let st = uniform_stations(ra - rz, sizing.throat);
+            let n = if last { st.len() } else { st.len() - 1 };
+            for &u in st.iter().take(n).skip(1) {
+                let ring = m.ring(range, sizing.throat, min_seg, |t| polar(lerp(ra, rz, u), t, z));
+                m.stitch(&prev, &ring, range, TAG_OUTER);
+                prev = ring;
+            }
+            prev
+        };
+        prev = walls(&mut m, prev, ro, zb, zf);
+        prev = flat(&mut m, prev, ro, rl, zf, true);
+        prev = walls(&mut m, prev, rl, zf, zb);
+        prev = flat(&mut m, prev, rl, r0, zb, false);
     }
     m.stitch(&prev, &bore_bottom, range, TAG_OUTER);
     m.orient_outward();
@@ -1318,13 +1404,14 @@ pub fn mounting_holes(d: &WaveguideDesign, outer: &OuterBody) -> Vec<HoleSpec> {
     let drv = &d.print.driver;
     if d.is_dome() {
         let tw = &d.print.tweeter;
-        let zc = -tw.land;
+        // Screws start at the pocket ceiling, pegs in the relief floor.
+        let zc = if d.is_pegged() { -tw.land + tw.lip_height } else { -tw.land };
         if tw.screw_count > 0 && tw.screw_diameter > 0.0 {
             for i in 0..tw.screw_count {
                 let a = tw.screw_angle_deg.to_radians() + 2.0 * PI * i as f64 / tw.screw_count as f64;
                 let r = 0.5 * tw.screw_circle;
                 holes.push(HoleSpec {
-                    kind: "tweeter".into(),
+                    kind: if d.is_pegged() { "tweeter_peg".into() } else { "tweeter".into() },
                     center: [r * a.cos(), r * a.sin()],
                     z0: zc - 1.0,
                     z1: zc + tw.screw_depth,
@@ -1498,10 +1585,14 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec], oute
             horn_over / 100.0
         ));
     }
-    if !d.is_roundover() && d.print.ledge == Ledge::Flat && over - horn_over > 1.0 {
+    let boxed = d.print.base.kind == BaseKind::Box;
+    if boxed && over - horn_over > 1.0 {
+        notes.push("The box's front step overhangs when printed mouth-up: support it, or cast the block in the open box mould.".into());
+    }
+    if !boxed && !d.is_roundover() && d.print.ledge == Ledge::Flat && over - horn_over > 1.0 {
         notes.push("The flat ledge under the faceplate needs supports, but only on non-acoustic surfaces. Alternatively choose the 45° chamfer ledge and chamfer the baffle cutout to match.".into());
     }
-    if d.print.max_overhang_deg > 45.5 && over - horn_over > 1.0 {
+    if !boxed && d.print.max_overhang_deg > 45.5 && over - horn_over > 1.0 {
         notes.push(format!(
             "The slim outer body (max overhang {:.0}°) needs supports on the outer, non-acoustic surface when printed whole and mouth-up. Print halves or quarters on a cut face, or set Printing > Max overhang to 45° for a support-free body.",
             d.print.max_overhang_deg
@@ -1541,10 +1632,31 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec], oute
         if 2.0 * rp > size[0].min(size[1]) - 2.0 {
             notes.push("The tweeter pocket is wider than the part. Increase the flange or check the faceplate diameter.".into());
         }
-        notes.push(format!(
-            "The tweeter pocket ceiling is a {:.0} mm bridge when printed rear-down. It is not acoustic; most printers bridge it cleanly, or add supports.",
-            rp - r0
-        ));
+        if d.is_pegged() {
+            notes.push(format!(
+                "Pegged tweeter (the 004 Soma Sonus method): remove its faceplate, epoxy {} Ø{:.1} mm pegs (dowels) into the sockets, {:.1} mm proud of the relief floor, and epoxy the tweeter on: it bears on the {:.1} mm ring round the throat.",
+                tw.screw_count, tw.screw_diameter, tw.peg_length, tw.lip_diameter
+            ));
+            // A socket must not break into the horn as the flare widens.
+            let s = HornSurface::new(d);
+            let zf = -tw.land + tw.lip_height;
+            let thin = (0..tw.screw_count).any(|i| {
+                let a = tw.screw_angle_deg.to_radians() + 2.0 * PI * i as f64 / tw.screw_count as f64;
+                let r_hole = 0.5 * (tw.screw_circle - tw.screw_diameter);
+                (0..=8).any(|k| {
+                    let z = zf + tw.screw_depth * k as f64 / 8.0;
+                    z > 0.0 && s.radius(z, a) > r_hole - 1.0
+                })
+            });
+            if thin {
+                notes.push("The peg sockets come within 1 mm of the horn wall. Shorten Screw depth.".into());
+            }
+        } else {
+            notes.push(format!(
+                "The tweeter pocket ceiling is a {:.0} mm bridge when printed rear-down. It is not acoustic; most printers bridge it cleanly, or add supports.",
+                rp - r0
+            ));
+        }
     } else if drv.has_holes() {
         let bore_d = if drv.is_through() { drv.clearance_diameter() } else { drv.hole_outer_diameter() };
         if 0.5 * drv.bolt_circle - 0.5 * bore_d < r0 + 1.0 {
@@ -2036,6 +2148,95 @@ mod tests {
                 let full = 4.0 * hw * hh * (d.depth + d.rear_thickness());
                 assert!(p.report.volume_cm3 * 1000.0 > 0.6 * full, "{}: {} of {}", d.name, p.report.volume_cm3, full / 1000.0);
             }
+        }
+    }
+
+    #[test]
+    fn pegged_tweeter_seats_on_a_ring_in_a_relief() {
+        use horn_geometry::waveguide::design::TweeterSeat;
+        for kind in [BaseKind::None, BaseKind::Box] {
+            let mut d = presets::dome_tweeter_round();
+            d.print.base.kind = kind;
+            d.throat.diameter = 33.0;
+            let tw = &mut d.print.tweeter;
+            tw.seat = TweeterSeat::Pegs;
+            tw.land = 0.5;
+            tw.dome_diameter = 33.0;
+            (tw.screw_count, tw.screw_circle, tw.screw_diameter, tw.screw_depth, tw.screw_angle_deg) = (4, 52.7, 4.3, 5.0, 0.0);
+            assert!(d.validate().is_ok(), "{kind:?}: {:?}", d.validate());
+            let p = print_body(&d, &MeshSizing::quick());
+            assert!(p.report.watertight, "{kind:?}: {:?}", p.mesh.edge_report());
+            assert_eq!(p.mesh.size_stats().slivers, 0, "{kind:?} slivers");
+            // The back face is the tweeter's face, `land` behind the throat; the
+            // relief floor sits `lip_height` in front of it.
+            let tw = &d.print.tweeter;
+            let zb = -tw.land;
+            let z_min = p.mesh.vertices.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min);
+            assert!((z_min - zb).abs() < 1e-9, "{z_min}");
+            let zf = zb + tw.lip_height;
+            let on = |r: f64, z: f64| p.mesh.vertices.iter().any(|v| (v[2] - z).abs() < 1e-9 && (v[0].hypot(v[1]) - r).abs() < 0.05);
+            assert!(on(0.5 * tw.relief_diameter, zf) && on(0.5 * tw.lip_diameter, zf) && on(0.5 * tw.lip_diameter, zb));
+            let pegs: Vec<_> = p.holes.iter().filter(|h| h.kind == "tweeter_peg").collect();
+            assert_eq!(pegs.len(), 4);
+            for h in pegs {
+                assert!((h.center[0].hypot(h.center[1]) - 26.35).abs() < 1e-9 && (h.z1 - (zf + tw.screw_depth)).abs() < 1e-9);
+            }
+            assert!(p.report.notes.iter().any(|n| n.contains("Soma Sonus")));
+            assert!(!p.report.notes.iter().any(|n| n.contains("horn wall")), "{:?}", p.report.notes);
+        }
+        // Pegs outside the relief, or a relief deeper than the land, are refused.
+        let mut d = presets::dome_tweeter_round();
+        d.print.tweeter.seat = TweeterSeat::Pegs;
+        d.print.tweeter.lip_height = d.print.tweeter.land + 1.0;
+        assert!(d.validate().unwrap_err().iter().any(|e| e.contains("lip_height")));
+        d.print.tweeter.lip_height = 0.5;
+        d.print.tweeter.screw_circle = 92.0;
+        assert!(d.validate().unwrap_err().iter().any(|e| e.contains("pegs must sit in the relief")));
+    }
+
+    #[test]
+    fn stepped_box_has_a_front_flange() {
+        for d in presets::all() {
+            let mut d = d.clone();
+            d.print.base.kind = BaseKind::Box;
+            d.faceplate.style = horn_geometry::waveguide::design::FaceplateStyle::Flange;
+            let Outline::RoundedRect { cy, hw, hh, .. } = box_outline(&d) else { unreachable!() };
+            for (sw, sh, sd) in [(2.0 * hw + 40.0, 0.0, 8.0), (2.0 * hw + 20.0, 2.0 * hh + 50.0, 5.0)] {
+                d.print.base.step_width = sw;
+                d.print.base.step_height = sh;
+                d.print.base.step_depth = sd;
+                d.print.base.step_corner_radius = 9.5;
+                assert!(d.validate().is_ok(), "{}: {:?}", d.name, d.validate());
+                let p = print_body(&d, &MeshSizing::quick());
+                assert!(p.report.watertight, "{} {sw}: {:?}", d.name, p.mesh.edge_report());
+                assert_eq!(p.mesh.size_stats().slivers, 0, "{} {sw} slivers", d.name);
+                let (st, zs) = box_step(&d).unwrap();
+                let Outline::RoundedRect { hw: shw, hh: shh, .. } = st else { unreachable!() };
+                let (mut lo, mut hi) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
+                for v in &p.mesh.vertices {
+                    for k in 0..3 {
+                        lo[k] = lo[k].min(v[k]);
+                        hi[k] = hi[k].max(v[k]);
+                    }
+                    // Behind the step the block keeps the box outline.
+                    if v[2] < zs - 1e-6 {
+                        assert!(v[0].abs() <= hw + 1e-6 && (v[1] - cy).abs() <= hh + 1e-6, "{}: {v:?}", d.name);
+                    }
+                }
+                assert!((hi[0] - shw).abs() < 1e-6 && (lo[0] + shw).abs() < 1e-6, "{}: {lo:?} {hi:?}", d.name);
+                assert!((hi[1] - (cy + shh)).abs() < 1e-6 && (lo[1] - (cy - shh)).abs() < 1e-6, "{}: {lo:?} {hi:?}", d.name);
+                assert!((zs - (d.depth - sd)).abs() < 1e-12);
+                let mut free = d.clone();
+                free.mount.mode = MountMode::Free;
+                let m = bem_body(&free, &MeshSizing::quick());
+                assert!(m.edge_report().is_closed(), "{} bem: {:?}", d.name, m.edge_report());
+            }
+            // Too small a step, or too deep, is refused.
+            d.print.base.step_width = 2.0 * hw;
+            assert!(d.validate().unwrap_err().iter().any(|e| e.contains("box step")));
+            d.print.base.step_width = 2.0 * hw + 20.0;
+            d.print.base.step_depth = d.depth;
+            assert!(d.validate().unwrap_err().iter().any(|e| e.contains("step_depth")));
         }
     }
 

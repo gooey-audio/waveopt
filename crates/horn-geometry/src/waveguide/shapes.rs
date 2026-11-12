@@ -232,6 +232,22 @@ pub fn box_outline(d: &WaveguideDesign) -> Outline {
     Outline::RoundedRect { cx: 0.0, cy: hh - floor, hw, hh, r: b.corner_radius.clamp(0.0, hw.min(hh)) }
 }
 
+/// The front step of a `BaseKind::Box` mount, if any: its outline (centred
+/// on the box) and the height its back face sits at (`depth - step_depth`).
+pub fn box_step(d: &WaveguideDesign) -> Option<(Outline, f64)> {
+    use super::design::BaseKind;
+    let b = &d.print.base;
+    if b.kind != BaseKind::Box || b.step_width <= 0.0 {
+        return None;
+    }
+    let Outline::RoundedRect { cx, cy, hw: bw, hh: bh, .. } = box_outline(d) else { unreachable!() };
+    let hw = 0.5 * b.step_width;
+    // Height 0: the same overhang above and below as at the sides.
+    let hh = if b.step_height > 0.0 { 0.5 * b.step_height } else { bh + hw - bw };
+    let r = b.step_corner_radius.clamp(0.0, hw.min(hh));
+    Some((Outline::RoundedRect { cx, cy, hw, hh, r }, d.depth - b.step_depth))
+}
+
 /// Smallest material under the driver body in a cradle stand's saddle (mm).
 pub const STAND_MIN_SADDLE: f64 = 3.0;
 
