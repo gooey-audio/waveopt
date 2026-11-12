@@ -1,9 +1,11 @@
+import { requireAcousticFieldAccess } from "../src/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { prepareField } from "../src/bem/prepare";
 import { solveFrequencies } from "../src/bem/pool";
 import { bem_problem } from "../src/pkg/horn_wasm";
 import type { FieldRun } from "../src/bem/visualization";
 
+vi.mock("../src/server", () => ({ requireAcousticFieldAccess: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("../src/pkg/horn_wasm", () => ({ bem_problem: vi.fn() }));
 vi.mock("../src/bem/pool", () => ({
   Cancelled: class extends Error {}, WORKER_MATRIX_LIMIT: 3e9, solveFrequencies: vi.fn(),
@@ -43,6 +45,12 @@ describe("dedicated acoustic preparation", () => {
     const active = new AbortController();
     vi.mocked(solveFrequencies).mockImplementation(async (job) => { active.abort(); job.onResult("{}"); });
     await expect(prepareField(run,active.signal,vi.fn())).rejects.toThrow();
+  });
+  it("refuses preparation before meshing when authorization fails", async () => {
+    vi.mocked(requireAcousticFieldAccess).mockRejectedValueOnce(new Error("not available"));
+    await expect(prepareField(run,new AbortController().signal,vi.fn())).rejects.toThrow("not available");
+    expect(bem_problem).not.toHaveBeenCalled();
+    expect(solveFrequencies).not.toHaveBeenCalled();
   });
   it("propagates failures for retry and refuses unsupported designs", async () => {
     vi.mocked(solveFrequencies).mockRejectedValueOnce(new Error("worker failed"));

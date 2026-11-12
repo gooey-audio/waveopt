@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WaveOpt Studio — Design</title>
+    <meta name="description" content="Generative speaker styling: contact sheets of cabinet forms, driver layouts, waveguides, feet and materials." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
+  </head>
+  <body>
+    <div id="design-app">
+      <header class="topbar">
+        <a class="brand" href="/" title="Back to the modeller picker"><span class="logo"></span>WaveOpt Studio</a>
+        <div class="seg" id="view-tabs" title="Contact sheet or single-design editor">
+          <button data-view="sheet" class="on">Sheet</button>
+          <button data-view="edit">Editor</button>
+        </div>
+        <span class="sheet-only ctl">
+          <label title="Seed of this sheet: the same seed gives the same designs">Seed <input id="seed" type="number" min="0" step="1" /></label>
+          <button id="shuffle" title="A new random sheet">New sheet</button>
+          <select id="count" title="Designs per sheet">
+            <option value="24">24</option>
+            <option value="48" selected>48</option>
+            <option value="96">96</option>
+          </select>
+          <label class="wild" title="0: classic proportions and finishes. 1: anything in the catalogue">Wildness <input id="wildness" type="range" min="0" max="1" step="0.05" /> <span id="wildness-v"></span></label>
+        </span>
+        <div class="seg" id="scale" title="Fit each tile, or draw every design at the same scale">
+          <button data-scale="fit" class="on">Fit</button>
+          <button data-scale="true">True scale</button>
+        </div>
+        <div class="spacer"></div>
+        <span class="sheet-only">
+          <button id="breed" class="primary" disabled title="Next generation: mutations and crossovers of the selected tiles">Breed</button>
+          <button id="clear-sel" disabled>Clear</button>
+          <button id="export-png" title="Download the contact sheet as one PNG">PNG</button>
+          <button id="export-json" title="Download every design on this sheet as JSON">JSON</button>
+        </span>
+        <span class="edit-only" hidden>
+          <button id="variations" class="primary" title="A sheet of variations of this design (locked genes stay put)">Variations</button>
+          <button id="to-studio" title="Open the cabinet, woofers and port in the Enclosure modeller; the style rides along">Open in Enclosure ↗</button>
+          <button id="copy-link">Copy link</button>
+          <button id="export-stl" title="Visual STL of the whole speaker (not watertight)">STL</button>
+        </span>
+        <a class="studio-link" href="/studio?mode=enclosure">Studio</a>
+      </header>
+
+      <section id="sheet-view">
+        <div class="sheet-bar">
+          <div id="history" class="history"></div>
+          <div class="locks" id="sheet-locks" title="Groups that breeding and variations leave alone"></div>
+          <span id="sheet-status" class="muted"></span>
+        </div>
+        <div id="favs" class="favs" hidden></div>
+        <div id="grid" class="grid"></div>
+      </section>
+
+      <section id="edit-view" hidden>
+        <aside id="genes" class="genes"></aside>
+        <main class="edit-main">
+          <div id="edit-viewport"></div>
+          <div class="edit-head">
+            <input id="edit-name" class="name" spellcheck="false" />
+            <span id="edit-id" class="muted mono"></span>
+            <button id="fav" title="Keep this design in your favourites">♡ Favourite</button>
+            <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+            <button id="reset-view">Reset view</button>
+          </div>
+          <div id="edit-notes" class="edit-notes"></div>
+        </main>
+      </section>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+    <script type="module" src="/src/design/main.ts"></script>
+  </body>
+</html>

@@ -49,7 +49,7 @@ MOULD = {
 }
 
 TPU_G_CM3 = 1.21
-TPU_FILL = 0.3  # 2-3 walls + 10-15% gyroid, roughly
+TPU_FILL = 0.3  # ~1.2 mm walls + 10-15% gyroid, roughly
 CONCRETE_G_CM3 = 2.3
 G = 9.81
 LOCKED_MM3 = 50.0  # release overlap above this means the piece is stuck
@@ -680,8 +680,12 @@ def readme(stem: str, rep: dict) -> str:
         "Parts (STLs are already in print orientation):",
         *parts,
         "",
-        "Print: TPU 95A (85A demoulds easier but prints harder), 2-3 walls, 10-15% gyroid,",
-        f"about {rep['tpu']['est_grams']:.0f} g of TPU in total.",
+        f"Print: TPU 95A (85A demoulds easier but prints harder), about {rep['tpu']['est_grams']:.0f} g of TPU in total.",
+        "  Dry the spool (about 70 °C for 8 h) and print from a dry box; an AMS lite cannot feed TPU.",
+        "  0.4 mm nozzle: 0.20 mm layers (0.16 mm for the core: it moulds the flare), 3 walls, 5 top / 4 bottom layers.",
+        "  0.6 mm nozzle, about half the time: 0.28 mm layers, 2 walls, 4 top / 3 bottom layers.",
+        "  10-15% gyroid, 20-25% infill/wall overlap, monotonic top surfaces, seam aligned. No supports, no brim.",
+        "  Keep about 1.2 mm of wall on the cavity faces: thinner walls weep cement water and pit the cast.",
         "",
         "Hardware:",
         *hardware,
@@ -770,6 +774,7 @@ def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", s
 
     built = build_mould(design, tier, split=split)
     report, seam = built["report"], built["seam"]
+    report["tier"] = tier
     bed = (design.get("print") or {}).get("bed") or report.get("bed") or [256, 256, 256]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:

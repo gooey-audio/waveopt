@@ -7,17 +7,24 @@ use crate::cabinet::MotorSi;
 use crate::cavity::Coefficients;
 use horn_lem::LemResponse;
 
+/// Coefficients of the single driver (slot 0; the cabinet model rejects
+/// designs with more slots). Polarity and a filter enter through the
+/// slot's sign, its source impedance `Ze + Zf + H·Rg` and the low-pass
+/// transfer H on the drive voltage; without them this is the classic
+/// `Bl·e/Ze` drive.
 pub fn coefficients(lem: &LemResponse, index: usize, voltage: f64) -> Result<Coefficients, String> {
     let coupling = lem.coupling.as_ref().ok_or("lumped solve has no structural coupling data")?;
+    let slot = coupling.drivers.first().ok_or("lumped solve has no driver coupling data")?;
     let f = lem.freqs[index];
     let w = 2.0 * std::f64::consts::PI * f;
     let jw = Complex64::new(0.0, w);
-    let d = &lem.driver_si;
+    let d = &slot.driver_si;
     let bx = &coupling.box_model;
-    let ze = Complex64::new(coupling.ze[index][0], coupling.ze[index][1]);
+    let ze = Complex64::new(slot.ze[index][0], slot.ze[index][1]);
+    let drive = Complex64::new(slot.transfer[index][0], slot.transfer[index][1]) * voltage * slot.sign;
     let suspension = d.rms + 1.0 / (jw * d.cms);
-    let zm = suspension + jw * coupling.moving_mass_kg + d.bl * d.bl / ze;
-    let free_flow = d.sd * d.bl * voltage / (ze * zm);
+    let zm = suspension + jw * slot.moving_mass_kg + d.bl * d.bl / ze;
+    let free_flow = d.sd * d.bl * drive / (ze * zm);
     let mut yp = Complex64::new(0.0, 0.0);
     if let Some(port) = bx.port {
         let mut zp = port.rap + jw * port.map;
@@ -31,7 +38,7 @@ pub fn coefficients(lem: &LemResponse, index: usize, voltage: f64) -> Result<Coe
         zc: bx.rab + 1.0 / (jw * bx.cab),
         admittance: [d.sd * d.sd / zm, yp, leak],
         free_flow,
-        f0: -d.bl * voltage / ze,
+        f0: -d.bl * drive / ze,
         reaction: (d.bl * d.bl / ze + suspension) / d.sd,
     })
 }

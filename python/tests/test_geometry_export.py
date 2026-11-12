@@ -33,6 +33,18 @@ def test_stl_export_is_watertight_with_holes(name):
     assert rep["final_volume_cm3"] < rep["volume_cm3"]
 
 
+@pytest.mark.parametrize("name", ["Round OS", "C4 · Cross Ribs"])
+def test_print_tier_stl_export_is_watertight(name):
+    d = preset(name)
+    _, coarse = export.export_stl(d, tier="preview")
+    data, rep = export.export_stl(d, tier="print")
+    assert len(data) == 84 + 50 * struct.unpack("<I", data[80:84])[0]
+    assert rep["tier"] == "print" and rep["watertight"]
+    assert rep["genus"] == coarse["genus"]
+    assert rep["triangles"] > 5 * coarse["triangles"]
+    assert rep["final_volume_cm3"] == pytest.approx(coarse["final_volume_cm3"], rel=0.01)
+
+
 def test_printed_thread_driver_holes():
     d = copy.deepcopy(preset("Tritonia"))
     _, insert = export.export_stl(d, tier="quick")

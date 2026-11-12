@@ -1,4 +1,5 @@
 // A dedicated sweep; never reads or populates the ordinary simulation cache.
+import { requireAcousticFieldAccess } from "../server";
 import { bem_problem } from "../pkg/horn_wasm";
 import { ARC_DISTANCE_M, TIERS, arcAngles, bemProblem, meshResolution, parseResult, progressiveOrder, type BemBody } from "./pipeline";
 import { Cancelled, solveFrequencies, WORKER_MATRIX_LIMIT } from "./pool";
@@ -6,6 +7,8 @@ import { buildSlices, expandBody, fieldKey, makeFrame, type FieldRun, type Prepa
 
 export async function prepareField(run: FieldRun, signal: AbortSignal, progress: (done: number, total: number, message: string) => void): Promise<PreparedField> {
   const check = () => { if (signal.aborted) throw new Cancelled(); };
+  check();
+  await requireAcousticFieldAccess(signal);
   check();
   if (run.design.reference || run.design.kind === "enclosure") throw new Error("Acoustic field supports parametric waveguides in this browser");
   const tier = TIERS[run.tier];

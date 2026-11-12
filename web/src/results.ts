@@ -1,17 +1,32 @@
 // Results panel: run controls, instant checks, score card, plots, print report.
 
 import { api, followJob, type JobEvent } from "./api";
-import { isServerAvailable } from "./server";
+import { FLAGS, hasFlag, isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
-import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS } from "./bem/pipeline";
+import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS, tiersFor } from "./bem/pipeline";
+import { bem_mesh } from "./pkg/horn_wasm";
 import { LocalExploration } from "./bem/explore";
 import { beamwidth, meshDelta, normalize, type FreqRow } from "./bem/convergence";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
 import { fmtArea, fmtDist, fmtLen, fmtSize, onUnitsChange } from "./units";
-import { AcousticFieldCard } from "./acoustic_field";
+import type { AcousticFieldCard } from "./acoustic_field";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
+
+/** Auto-run stays a quick check: big lens meshes wait for an explicit Run. */
+const AUTO_MAX_UNKNOWNS = 6000;
+
+function autoRunTooBig(design: Design): boolean {
+  try {
+    const m = bem_mesh(JSON.stringify(design), "lens-quick", 1);
+    const n = m.indices.length / 3;
+    m.free();
+    return n > AUTO_MAX_UNKNOWNS;
+  } catch {
+    return false;
+  }
+}
 
 interface RunState {
   rows: FreqRow[];
@@ -54,7 +69,7 @@ export class ResultsPanel {
   private el: HTMLElement;
   private getDesign: () => Design;
   private run: RunState = emptyRun();
-  private acousticField: AcousticFieldCard;
+  private acousticField: AcousticFieldCard | null = null;
   private ref: { rows: FreqRow[]; analysis: any; name: string; mesh: string } | null = null;
   /** The latest finished run and the one before it, for the mesh-convergence card. */
   private lastDone: RunState | null = null;
@@ -103,8 +118,15 @@ export class ResultsPanel {
     this.el = el;
     this.getDesign = getDesign;
     this.applyDesign = applyDesign;
-    this.acousticField = new AcousticFieldCard(getDesign);
     this.build();
+    if (hasFlag(FLAGS.acousticField)) {
+      void import("./acoustic_field").then(({ AcousticFieldCard }) => {
+        if (!hasFlag(FLAGS.acousticField)) return;
+        this.acousticField = new AcousticFieldCard(getDesign);
+        this.el.firstElementChild?.after(this.acousticField.element);
+        this.syncAcousticRun();
+      }).catch(() => {}); // unavailable preview assets never interrupt ordinary analysis
+    }
     onUnitsChange(() => {
       this.renderMeshResolution();
       this.renderListenNotes();
@@ -128,12 +150,11 @@ export class ResultsPanel {
     const [runCard, runBody] = card("Sound check", "BEM simulation");
     this.meshNote = runCard.querySelector(".sub") as HTMLSpanElement;
     const row = h("div", "run-row");
-    for (const [v, l] of [["quick", "Quick · 16 freqs"], ["full", "Full · 32 freqs"]]) {
-      const o = h("option", "", l);
-      o.value = v;
-      this.tierSel.appendChild(o);
-    }
-    this.tierSel.title = "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. These are requested ranges, not validated accuracy limits; check mesh resolution.";
+    this.syncTiers(this.getDesign());
+    this.tierSel.title =
+      "Quick: coarser mesh, 16 frequencies to 16 kHz. Full: finer mesh, 32 frequencies to 20 kHz. " +
+      "Lens tiers (lens designs only) stop at 5 or 8 kHz: thin plates add unknowns over their whole area. " +
+      "These are requested ranges, not validated accuracy limits; check mesh resolution.";
     this.tierSel.addEventListener("change", () => this.onTierChange?.());
     Object.assign(this.scaleIn, { type: "number", min: String(MIN_MESH_SCALE), max: "1", step: "0.05", value: "1", className: "mesh-scale" });
     this.scaleIn.title =
@@ -186,7 +207,7 @@ export class ResultsPanel {
     const [exCard, exb] = card("Suggest tweaks", "keeps rim & creases, nudges the profile");
     this.exploreBody = exb;
     this.renderExplore(null);
-    this.el.append(runCard, this.acousticField.element, scoreCard, exCard, checksCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, printCard);
+    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, printCard);
     this.renderListenNotes();
     this.renderAll();
   }
@@ -264,12 +285,38 @@ export class ResultsPanel {
     setTimeout(() => (t.hidden = true), 4000);
   }
 
+  /** Offer the lens tiers for lens designs, and switch to the cheap one when a lens appears or goes. */
+  private syncTiers(design: Design) {
+    const want = tiersFor(design);
+    const have = [...this.tierSel.options].map((o) => o.value);
+    if (want.join() === have.join()) return;
+    const labels: Record<string, string> = { quick: "Quick · 16 freqs", full: "Full · 32 freqs", "lens-quick": "Lens quick · to 5 kHz", "lens-full": "Lens full · to 8 kHz" };
+    this.tierSel.replaceChildren(
+      ...want.map((v) => {
+        const o = h("option", "", labels[v] ?? TIERS[v]?.label ?? v);
+        o.value = v;
+        return o;
+      }),
+    );
+    this.tierSel.value = want[0];
+    this.onTierChange?.();
+  }
+
   // ------------------------------------------------------------------ run
   designChanged() {
-    this.acousticField.designChanged();
+    this.acousticField?.designChanged();
+    const design = this.getDesign();
+    this.syncTiers(design);
     if (!this.autoChk.checked) return;
     clearTimeout(this.autoTimer);
-    this.autoTimer = window.setTimeout(() => this.submit("quick"), 1500);
+    this.autoTimer = window.setTimeout(() => {
+      const tier = design.lens?.enabled ? "lens-quick" : "quick";
+      if (tier === "lens-quick" && autoRunTooBig(design)) {
+        this.toast(`Auto-run skipped: this lens needs more than ${AUTO_MAX_UNKNOWNS} unknowns. Press Run when ready.`);
+        return;
+      }
+      this.submit(tier);
+    }, 1500);
   }
 
   private isBrowser() {
@@ -351,14 +398,19 @@ export class ResultsPanel {
         if (this.run.analysis && this.run !== this.lastDone) {
           this.prevRun = this.lastDone;
           this.lastDone = this.run;
-          this.acousticField.setRun(this.run.browser && this.run.design && !this.run.design.reference ? {
-            design: this.run.design, tier: this.run.tier, meshScale: this.run.meshScale,
-            frequencies: this.run.rows.map((r) => r.freq).sort((a, b) => a - b),
-          } : null);
+          this.syncAcousticRun();
           this.renderConvergence();
         }
         break;
     }
+  }
+
+  private syncAcousticRun() {
+    const run = this.lastDone;
+    this.acousticField?.setRun(run?.browser && run.design && !run.design.reference ? {
+      design: run.design, tier: run.tier, meshScale: run.meshScale,
+      frequencies: run.rows.map((r) => r.freq).sort((a, b) => a - b),
+    } : null);
   }
 
   private setProgress(frac: number | null, text: string) {
@@ -404,6 +456,11 @@ export class ResultsPanel {
       kv.append(ks, h("b", "", v));
     };
     add("Nominal coverage H × V", `${rep.coverage_deg[0].toFixed(0)}° × ${rep.coverage_deg[1].toFixed(0)}°`, "Twice the OS-SE asymptotic angle including creases. The BEM result is the real answer.");
+    const [vu, vd] = rep.coverage_v_up_down_deg ?? [0, 0];
+    const [hb, ht] = rep.coverage_h_bottom_top_deg ?? [0, 0];
+    if (Math.abs(vu - vd) > 0.5 || Math.abs(hb - ht) > 0.5) {
+      add("Defined coverage", `V ${vu.toFixed(0)}° up / ${vd.toFixed(0)}° down · H ${hb.toFixed(0)}° bottom → ${ht.toFixed(0)}° top`, "Keele-style asymmetric horn: vertical half-angles from the axis, and horizontal coverage at the bottom and top of the pattern. Compare with the BEM vertical polar.");
+    }
     add("Pattern control from (Keele)", `${fmtHz(rep.pattern_control_hz[0])} / ${fmtHz(rep.pattern_control_hz[1])} Hz`, "Rule of thumb from mouth size and coverage: horizontal / vertical");
     add("Wall angle at rim", `${rep.min_mouth_wall_angle_deg.toFixed(0)}°`, "90° = tangent to the baffle (smooth). Below ~60° expect mouth diffraction.");
     add("Sharpest crease radius", fmtLen(rep.min_crease_radius_mm, 1), "Cross-section curvature at 80% depth");
@@ -614,7 +671,10 @@ export class ResultsPanel {
     const good = a.score >= 65;
     const icon = h("span", good ? "icon-good" : a.score >= 50 ? "icon-warn" : "icon-bad", good ? "✓" : a.score >= 50 ? "!" : "✕");
     verdict.append(icon, document.createTextNode(`${a.verdict}${good ? ": likely to sound good" : a.score >= 50 ? ": usable, with caveats" : ": expect audible problems"}`));
-    const sub = h("div", "muted", `Coverage ≈ ${a.median_beamwidth[0].toFixed(0)}° H × ${a.median_beamwidth[1].toFixed(0)}° V · control from ${fmtHz(Math.min(...a.pattern_control_hz))} Hz`);
+    const [vDown, vUp] = a.median_beam_edges_v ?? [0, 0];
+    const aim = 0.5 * (vDown + vUp);
+    const aimText = Math.abs(aim) >= 2 ? ` · V aims ${Math.abs(aim).toFixed(0)}° ${aim < 0 ? "down" : "up"} (${vUp.toFixed(0)}° up, ${(-vDown).toFixed(0)}° down)` : "";
+    const sub = h("div", "muted", `Coverage ≈ ${a.median_beamwidth[0].toFixed(0)}° H × ${a.median_beamwidth[1].toFixed(0)}° V${aimText} · control from ${fmtHz(Math.min(...a.pattern_control_hz))} Hz`);
     s.append(hero, verdict, sub);
     b.appendChild(s);
     const meters = h("div", "meters");

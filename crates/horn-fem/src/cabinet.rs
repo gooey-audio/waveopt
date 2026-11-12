@@ -172,8 +172,12 @@ pub fn check_design(raw: &Value, d: &EnclosureDesign, s: &Settings) -> Vec<Strin
             }
         }
     }
+    if d.drivers.len() > 1 {
+        errs.push(format!("vibration analysis supports one driver; this design has {}", d.drivers.len()));
+    }
     let c = &d.cabinet;
-    for (k, v) in [("driver_x", c.driver_x), ("driver_y", c.driver_y), ("port_x", c.port_x), ("port_y", c.port_y)] {
+    let (sx, sy) = d.drivers.first().map_or((c.driver_x, c.driver_y), |s| (s.x, s.y));
+    for (k, v) in [("driver_x", sx), ("driver_y", sy), ("port_x", c.port_x), ("port_y", c.port_y)] {
         if !v.is_finite() {
             errs.push(format!("cabinet.{k} must be finite"));
         }
@@ -204,8 +208,9 @@ pub fn build(d: &EnclosureDesign, s: &Settings) -> Result<Model, String> {
         [dot(rel, u) + x, dot(rel, v) + y]
     };
     let mut holes: [Vec<Hole>; 6] = Default::default();
-    let rad = (d.driver.sd * 1e-4 / std::f64::consts::PI).sqrt();
-    let [dx, dy] = local(Wall::Front, c.driver_x * 1e-3, c.driver_y * 1e-3);
+    let slot = d.single_driver("vibration analysis")?;
+    let rad = (slot.driver.sd * 1e-4 / std::f64::consts::PI).sqrt();
+    let [dx, dy] = local(Wall::Front, slot.x * 1e-3, slot.y * 1e-3);
     holes[0].push(Hole { cx: dx, cy: dy, rx: rad, ry: rad, tag: TAG_DRIVER, round: true });
     let bt = d.box_.box_type;
     if bt == BoxType::Vented || bt == BoxType::PassiveRadiator {

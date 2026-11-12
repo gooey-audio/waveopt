@@ -8,6 +8,7 @@
 
 use clap::{Parser, Subcommand};
 
+mod cabinet_bem;
 mod enclosure;
 mod wg;
 

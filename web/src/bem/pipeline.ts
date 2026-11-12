@@ -15,10 +15,18 @@ export const PRECISION = "F32";
 const geomspace = (lo: number, hi: number, n: number) =>
   Array.from({ length: n }, (_, i) => (i === 0 ? lo : i === n - 1 ? hi : lo * (hi / lo) ** (i / (n - 1))));
 
-export const TIERS: Record<string, { mesh: string; freqs: number[]; step: number; label: string }> = {
+export const TIERS: Record<string, { mesh: string; freqs: number[]; step: number; label: string; fTop?: number }> = {
   quick: { mesh: "quick", freqs: geomspace(400, 16000, 16), step: 5.0, label: "Quick (16 freqs to 16 kHz)" },
   full: { mesh: "full", freqs: geomspace(250, 20000, 32), step: 5.0, label: "Full (32 freqs to 20 kHz)" },
+  // Lens plates add unknowns over their whole area, so lens tiers stop lower.
+  "lens-quick": { mesh: "lens-quick", freqs: geomspace(300, 5000, 16), step: 5.0, label: "Lens quick (16 freqs to 5 kHz)", fTop: 5000.0 },
+  "lens-full": { mesh: "lens-full", freqs: geomspace(250, 8000, 24), step: 5.0, label: "Lens full (24 freqs to 8 kHz)", fTop: 8000.0 },
 };
+
+/** Tiers offered for a design: lens designs get the lens tiers first. */
+export function tiersFor(design: any): string[] {
+  return design?.lens?.enabled ? ["lens-quick", "lens-full", "quick", "full"] : ["quick", "full"];
+}
 
 /** Finest mesh scale (horn-mesh `MIN_BEM_SCALE`); memory limits bite first on big designs. */
 export const MIN_MESH_SCALE = 0.1;
@@ -33,7 +41,7 @@ export interface BemBody {
   mesh: { vertices: number[][]; triangles: number[][]; tags: number[]; symmetry: "off" | "x" | "xy" };
 }
 
-const TAG_NAMES: Record<number, string> = { 1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port" };
+const TAG_NAMES: Record<number, string> = { 1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port", 31: "lens" };
 
 export function tagName(tag: number): string {
   if (TAG_NAMES[tag]) return TAG_NAMES[tag];
@@ -196,7 +204,7 @@ export function freqEvent(s: SolvedFreq, area: number, done: number, total: numb
 }
 
 /** Score the sweep (jobs.py `_analyze`). */
-export function analyzeSweep(results: SolvedFreq[], step: number, area: number, resolution: any): any {
+export function analyzeSweep(results: SolvedFreq[], step: number, area: number, resolution: any, fTop?: number): any {
   const analysis = analyze({
     freqs: results.map((r) => r.freq),
     angles: arcAngles(step),
@@ -204,7 +212,7 @@ export function analyzeSweep(results: SolvedFreq[], step: number, area: number, 
     splV: results.map((r) => r.splV),
     z: results.map((r) => r.z),
     throatAreaM2: area,
-  });
+  }, fTop);
   analysis.mesh_resolution = resolution;
   if (resolution.warning) analysis.notes_bad.unshift(resolution.warning);
   return analysis;

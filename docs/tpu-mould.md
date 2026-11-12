@@ -69,8 +69,32 @@ The plane is the top of the highest face that looks back (`parting` in the repor
 
 ## Print
 
-- **Filament:** TPU 95A. 85A comes off the cast more easily but is harder to print.
-- **Settings:** 2–3 walls and 10–15% gyroid infill. Concrete is far less demanding than resin.
+The mould doesn't need to be strong. A 150 mm pour puts only about 3.4 kPa (0.5 psi) on it, and the bolts carry the uplift. It does need cavity faces that hold water, flat parting faces and accurate keys, and enough flex to peel off the cast. The README in the zip repeats these settings.
+
+- **Filament:** TPU 95A (Bambu's TPU 95A HF profile is a good start). 85A comes off the cast more easily but is harder to print.
+- **Dry it:** about 70 °C for 8 h, then print from a dry box. Some parts run for days, and wet TPU strings and leaves gaps. On a Bambu Lab A1, feed it from the external spool holder: the AMS lite can't feed TPU.
+- **Plate:** textured PEI at about 35 °C. On smooth PEI, use glue stick as a release layer.
+
+| Setting | 0.4 mm nozzle | 0.6 mm nozzle (about half the time) |
+|---|---|---|
+| Layer height | 0.20 mm; 0.16 mm for the core | 0.28 mm |
+| Walls | 3 (about 1.2 mm) | 2 (about 1.25 mm) |
+| Top / bottom layers | 5 / 4 | 4 / 3 |
+| Infill | 10–15% gyroid | 10% gyroid |
+| Infill/wall overlap | 20–25% | 20–25% |
+| Top surfaces | Monotonic | Monotonic |
+| Seam | Aligned or back | Aligned or back |
+| Supports, brim | None | None |
+| Ironing, fuzzy skin, one wall on top | Off | Off |
+
+The reasons:
+
+- **Keep about 1.2 mm of wall on the cavity faces.** Thinner walls weep cement water, and the cast comes out pitted. Save material on infill, not walls.
+- **Gyroid** at 10–15% is plenty at this load. It flexes evenly in every direction, so the parts peel off. More infill only adds hours and makes the mould harder to strip.
+- **The concrete copies every layer line.** The core moulds the flare, so give it the finer layers. 0.2–0.28 mm is fine for the shell, which moulds the outer body.
+- **Parting faces print as top surfaces** (the halves print parting face up). 4–5 monotonic top layers keep them flat, so a film of Vaseline seals the seam.
+- **The seam leaves a ridge on the cast.** *Aligned* puts it in one line you can sand off. *Random* scatters blobs over the cast.
+- **Bolt the flanges snug, with washers.** TPU creeps under load, and overtightened bolts bow the parting faces.
 
 ## Cast
 

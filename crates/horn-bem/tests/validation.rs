@@ -341,6 +341,76 @@ fn interior_point_source_reproduced() {
     }
 }
 
+/// Thin plates (acoustic lens slabs) next to a source body: the Neumann
+/// data of an interior monopole on every element, plate included, must
+/// reproduce the monopole outside both bodies. The plate's faces are only
+/// `t` apart with elements up to 6t wide, so this exercises the
+/// near-singular quadrature across the slab against an exact answer.
+#[test]
+fn thin_slab_beside_interior_source() {
+    let sphere = octasphere(A, 10, 1);
+    eprintln!("\nthin slab beside an interior monopole");
+    eprintln!(" symmetry  t (mm)  h (mm)   ka    max dB err  max phase err");
+    // Off the x = 0 plane, so the half model has a distinct image source.
+    let x0 = [0.02, 0.01, 0.02];
+    for sym in [Symmetry::Off, Symmetry::X] {
+        for &t in &[0.0015f64, 0.003, 0.0045] {
+            let h = (6.0 * t).min(0.012);
+            // 10 mm above the sphere, 120 × 90 mm, thin along z.
+            let slab = thin_slab([0.0, 0.0, A + 0.01 + 0.5 * t], [0.12, 0.09, t], h, 31);
+            let mesh = restrict_to_symmetry(&merge(&sphere, &slab), sym);
+            let pts: Vec<[f64; 3]> = points_at(0.6, &directions())
+                .into_iter()
+                .chain([[0.0, 0.0, A + 0.05], [0.03, -0.02, A + 0.03], [0.07, 0.0, A + 0.012]])
+                .collect();
+            let prep = PreparedProblem::new(
+                Problem { mesh, velocities: HashMap::new(), element_velocities: None, observation_points: pts.clone() },
+                SolveOptions { symmetry: sym, ..Default::default() },
+            )
+            .unwrap();
+            for &ka in &[0.5, 3.0] {
+                let f = freq_for_ka(ka);
+                let omega = 2.0 * PI * f;
+                let k = omega / C0;
+                let rule = horn_bem::quadrature::tri_rule_collapsed(4);
+                let m = prep.mesh();
+                let vn: Vec<Complex64> = m
+                    .triangles
+                    .iter()
+                    .zip(prep.normals())
+                    .map(|(tri, n)| {
+                        let v = tri.map(|i| m.vertices[i as usize]);
+                        let mut s = Complex64::new(0.0, 0.0);
+                        for (b, w) in rule.bary.iter().zip(&rule.w) {
+                            let y = [0, 1, 2].map(|d| b[0] * v[0][d] + b[1] * v[1][d] + b[2] * v[2][d]);
+                            // The half model mirrors the data: the exact field is
+                            // the source plus its image.
+                            s += monopole_normal_derivative(y, *n, x0, k) * *w;
+                            if sym == Symmetry::X {
+                                s += monopole_normal_derivative(y, *n, [-x0[0], x0[1], x0[2]], k) * *w;
+                            }
+                        }
+                        s / Complex64::new(0.0, -omega * RHO)
+                    })
+                    .collect();
+                let res = solve_frequency_with_velocities(&prep, f, &vn).unwrap();
+                let (mut max_db, mut max_ph) = (0.0f64, 0.0f64);
+                for (x, p) in pts.iter().zip(&res.pressure_at_points) {
+                    let mut ex = monopole(*x, x0, k);
+                    if sym == Symmetry::X {
+                        ex += monopole(*x, [-x0[0], x0[1], x0[2]], k);
+                    }
+                    max_db = max_db.max(db_ratio(*p, ex).abs());
+                    max_ph = max_ph.max(phase_diff_deg(*p, ex).abs());
+                }
+                eprintln!(" {sym:?}  {:6.1} {:7.1} {ka:6.2} {max_db:10.4} {max_ph:12.3}", t * 1e3, h * 1e3);
+                assert!(max_db < 0.3, "{sym:?} t={t} ka={ka}: {max_db} dB");
+                assert!(max_ph < 3.0, "{sym:?} t={t} ka={ka}: {max_ph} deg");
+            }
+        }
+    }
+}
+
 #[test]
 fn recessed_cylinder_symmetry_and_sanity() {
     let full = recessed_cylinder(0.1, 0.2, 0.05, 0.03, 32, 0.012);

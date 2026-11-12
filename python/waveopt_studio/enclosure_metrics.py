@@ -1,7 +1,8 @@
 """Figures for an enclosure BEM run: the real-cabinet response (lumped
 volume velocities × BEM transfers), baffle step, low-frequency
 directivity and max SPL, in the same `notes_good/notes_bad` shape as
-`metrics.analyze`."""
+`metrics.analyze`, plus the `flat` and `preference` scores of
+`enclosure_score`."""
 
 from __future__ import annotations
 
@@ -30,9 +31,22 @@ def _sphere_mean(p: np.ndarray, angles_deg: np.ndarray) -> np.ndarray:
     return (np.abs(p) ** 2 * w).sum(axis=-1)
 
 
-def analyze(lem: dict, freqs: np.ndarray, angles: np.ndarray, ph: np.ndarray, pv: np.ndarray, space: str = "half") -> dict:
+def analyze(
+    lem: dict,
+    freqs: np.ndarray,
+    angles: np.ndarray,
+    ph: np.ndarray,
+    pv: np.ndarray,
+    space: str = "half",
+    *,
+    design: dict | None = None,
+    scorer: str = "flat",
+    target=None,
+    structure=None,
+) -> dict:
     """`lem`: response with `spl_bem` (sweep grid); `ph`, `pv`: total
-    complex pressure on the H/V orbits at the BEM frequencies."""
+    complex pressure on the H/V orbits at the BEM frequencies. `scorer`
+    picks the headline score; both are stored under `scores`."""
     f = np.asarray(lem["freqs"], float)
     spl = np.asarray(lem["spl"], float)
     bem = _arr(lem.get("spl_bem") or [None] * len(f))
@@ -96,7 +110,11 @@ def analyze(lem: dict, freqs: np.ndarray, angles: np.ndarray, ph: np.ndarray, pv
             notes_good.append(f"DI {di[k]:.1f} dB at {freqs[k]:.0f} Hz from the H/V orbits.")
     for w in lem.get("warnings", []):
         notes_bad.append(w)
-    out["notes_good"] = notes_good
-    out["notes_bad"] = notes_bad
-    out["score"] = None
+    from . import enclosure_score, metrics
+
+    polars = metrics.Polars(np.asarray(freqs, float), np.asarray(angles, float), ph, pv) if len(freqs) >= 2 else None
+    sc = enclosure_score.score_lem(lem, design=design, scorer=scorer, target=target, polars=polars, structure=structure)
+    out.update({k: v for k, v in sc.items() if k not in ("notes_good", "notes_bad")})
+    out["notes_good"] = notes_good + sc["notes_good"]
+    out["notes_bad"] = notes_bad + sc["notes_bad"]
     return out

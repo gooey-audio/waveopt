@@ -16,6 +16,10 @@ try {
       return post.call(this, message, ...rest);
     };
   });
+  // Test-only authenticated identity fixtures; no local feature override exists in production.
+  await page.route("**/api/health", (r) => r.fulfill({ json: { ok: true, hosted: true, features: ["accounts"] } }));
+  await page.route("**/api/me", (r) => r.fulfill({ json: { user: { email: "brian@brianhurlow.com", name: "Brian", picture: null }, flags: ["acoustic-field"] } }));
+  await page.route("**/api/acoustic-field", (r) => r.fulfill({ json: { allowed: true } }));
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error" && /THREE|shader|WebGL/.test(m.text())) errors.push(m.text()); });
