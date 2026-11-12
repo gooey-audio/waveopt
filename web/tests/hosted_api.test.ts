@@ -40,6 +40,7 @@ vi.mock("../../api/_lib/db", () => ({
 import { GET as list } from "../../api/designs/index";
 import { DELETE as del, PUT as put } from "../../api/designs/[name]";
 import { GET as health } from "../../api/health";
+import { GET as acousticField } from "../../api/acoustic-field";
 import { GET as me } from "../../api/me";
 import { GET as authGet, POST as authPost } from "../../api/auth/[action]";
 import { startSession } from "../../api/_lib/session";
@@ -250,7 +251,7 @@ describe("middleware: the design page is hidden without the design flag", () => 
     const brian = await signIn("brian", "brian@brianhurlow.com");
     mem.flags.set(brian.id, new Set(["design", "enclosure"]));
     for (const p of paths) expect(await middleware(req(p, as(brian))), p).toBeUndefined();
-    expect(await (await me(req("/api/me", as(brian)))).json()).toMatchObject({ flags: ["design", "enclosure"] });
+    expect(await (await me(req("/api/me", as(brian)))).json()).toMatchObject({ flags: ["acoustic-field", "design", "enclosure"] });
   });
 });
 
@@ -897,6 +898,39 @@ duringExport("TPU casting mould", () => {
     expect(text).toMatch(/widest point/);
     expect(text).toMatch(/Cradle stand mould/);
   }, 120_000);
+});
+
+
+describe("private acoustic field preview", () => {
+  beforeEach(resetAccounts);
+  afterEach(() => vi.unstubAllEnvs());
+  const asset = "/assets/acoustic_field-example.js";
+  it("hides the capability and code signed out and from other accounts even with a database flag", async () => {
+    const ann = await signIn("ann");
+    mem.flags.set(ann.id, new Set(["acoustic-field", "design"]));
+    for (const init of [{}, as(ann)]) {
+      expect((await acousticField(req("/api/acoustic-field", init))).status).toBe(404);
+      expect((await middleware(req(asset, init)))?.status).toBe(404);
+      expect((await (await me(req("/api/me", init))).json()).flags).not.toContain("acoustic-field");
+    }
+  });
+  it("grants only Brian's authenticated session, without requiring a manual database grant", async () => {
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    expect((await (await me(req("/api/me", as(brian)))).json()).flags).toContain("acoustic-field");
+    const response = await acousticField(req("/api/acoustic-field", as(brian)));
+    expect(await response.json()).toEqual({ allowed: true });
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await middleware(req(asset, as(brian)))).toBeUndefined();
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    expect((await acousticField(req("/api/acoustic-field", as(brian)))).status).toBe(404);
+    expect((await middleware(req(asset, as(brian))))?.status).toBe(404);
+  });
+  it("rejects revoked sessions for the feature endpoint and assets", async () => {
+    const brian = await signIn("brian", "brian@brianhurlow.com");
+    mem.sessions.clear();
+    expect((await acousticField(req("/api/acoustic-field", as(brian)))).status).toBe(404);
+    expect((await middleware(req(asset, as(brian))))?.status).toBe(404);
+  });
 });
 
 // A box base takes the open-top mould whatever the split: four wall quadrants

@@ -1,7 +1,7 @@
 // Results panel: run controls, instant checks, score card, plots, print report.
 
 import { api, followJob, type JobEvent } from "./api";
-import { isServerAvailable } from "./server";
+import { FLAGS, hasFlag, isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
 import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS, tiersFor } from "./bem/pipeline";
 import { bem_mesh } from "./pkg/horn_wasm";
@@ -10,6 +10,7 @@ import { beamwidth, meshDelta, normalize, type FreqRow } from "./bem/convergence
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
 import { fmtArea, fmtDist, fmtLen, fmtSize, onUnitsChange } from "./units";
+import type { AcousticFieldCard } from "./acoustic_field";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
 
@@ -35,6 +36,7 @@ interface RunState {
   meshSummary: any | null;
   tier: string;
   meshScale: number;
+  browser?: boolean;
 }
 
 const emptyRun = (design: Design | null = null, tier = "quick", meshScale = 1): RunState => ({ rows: [], analysis: null, angles: [], design, meshSummary: null, tier, meshScale });
@@ -67,6 +69,7 @@ export class ResultsPanel {
   private el: HTMLElement;
   private getDesign: () => Design;
   private run: RunState = emptyRun();
+  private acousticField: AcousticFieldCard | null = null;
   private ref: { rows: FreqRow[]; analysis: any; name: string; mesh: string } | null = null;
   /** The latest finished run and the one before it, for the mesh-convergence card. */
   private lastDone: RunState | null = null;
@@ -116,6 +119,14 @@ export class ResultsPanel {
     this.getDesign = getDesign;
     this.applyDesign = applyDesign;
     this.build();
+    if (hasFlag(FLAGS.acousticField)) {
+      void import("./acoustic_field").then(({ AcousticFieldCard }) => {
+        if (!hasFlag(FLAGS.acousticField)) return;
+        this.acousticField = new AcousticFieldCard(getDesign);
+        this.el.firstElementChild?.after(this.acousticField.element);
+        this.syncAcousticRun();
+      }).catch(() => {}); // unavailable preview assets never interrupt ordinary analysis
+    }
     onUnitsChange(() => {
       this.renderMeshResolution();
       this.renderListenNotes();
@@ -293,6 +304,7 @@ export class ResultsPanel {
 
   // ------------------------------------------------------------------ run
   designChanged() {
+    this.acousticField?.designChanged();
     const design = this.getDesign();
     this.syncTiers(design);
     if (!this.autoChk.checked) return;
@@ -318,6 +330,7 @@ export class ResultsPanel {
     this.stop?.();
     this.stop = null;
     this.run = emptyRun(design, tier ?? this.tierSel.value, scale);
+    this.run.browser = this.isBrowser();
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
@@ -385,10 +398,19 @@ export class ResultsPanel {
         if (this.run.analysis && this.run !== this.lastDone) {
           this.prevRun = this.lastDone;
           this.lastDone = this.run;
+          this.syncAcousticRun();
           this.renderConvergence();
         }
         break;
     }
+  }
+
+  private syncAcousticRun() {
+    const run = this.lastDone;
+    this.acousticField?.setRun(run?.browser && run.design && !run.design.reference ? {
+      design: run.design, tier: run.tier, meshScale: run.meshScale,
+      frequencies: run.rows.map((r) => r.freq).sort((a, b) => a - b),
+    } : null);
   }
 
   private setProgress(frac: number | null, text: string) {

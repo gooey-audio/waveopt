@@ -1308,3 +1308,27 @@ details.table-view > summary {
 .vib3d.expanded .vib3d-side { flex: 0 0 380px; overflow: auto; }
 body.vib3d-open { overflow: hidden; }
 .vib3d:not(.expanded) .vib3d-label { font-size: 10px; padding: 2px 5px; }
+
+/* Prepared acoustic pressure field */
+.acoustic-card progress { width: 100%; height: 7px; accent-color: #3987e5; }
+.acoustic-warning { color: #e6b36a; font-size: 12px; }
+.acoustic-warning:empty, .acoustic-analyzed:empty { display: none; }
+.acoustic-toolbar, .acoustic-frequency, .acoustic-phase { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+.acoustic-toolbar select { flex: 1 1 42%; min-width: 0; }
+.acoustic-toolbar label { margin-right: auto; }
+.acoustic-frequency input, .acoustic-phase input { flex: 1 1 100px; min-width: 70px; }
+.acoustic-frequency strong { min-width: 80px; font-variant-numeric: tabular-nums; text-align: right; }
+.acoustic-phase span { font-size: 11px; }
+.acoustic-phase > span:last-child { flex: 1 0 100%; }
+.acoustic-stage { height: 380px; position: relative; border: 1px solid #414650; border-radius: 6px; overflow: hidden; outline: none; }
+.acoustic-stage:focus-visible { border-color: #3987e5; }
+.acoustic-stage canvas { width: 100%; height: 100%; display: block; cursor: grab; }
+.acoustic-legend { position: absolute; left: 10px; top: 10px; width: 210px; padding: 8px; border-radius: 4px; background: #15171cde; color: #e8e6e0; font-size: 10px; pointer-events: none; }
+.acoustic-legend strong, .acoustic-legend > span { display: block; }
+.acoustic-ramp { height: 9px; margin-top: 8px; }
+.acoustic-scale { display: flex; justify-content: space-between; margin: 3px 0; font-variant-numeric: tabular-nums; }
+.acoustic-hint { font-size: 11px; }
+.acoustic-view.expanded { position: fixed; inset: 0; z-index: 1000; padding: 14px 18px; background: #12120f; display: flex; flex-direction: column; overflow: auto; }
+.acoustic-view.expanded .acoustic-stage { flex: 1 1 auto; min-height: 280px; }
+.acoustic-view.expanded .acoustic-toolbar select { flex: 0 1 auto; }
+body.acoustic-open { overflow: hidden; }

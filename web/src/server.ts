@@ -49,13 +49,15 @@ export function currentUser(): User | null {
 }
 
 /** Features still in progress, switched on per account (user_flags). */
-export const FLAGS = { enclosure: "enclosure", design: "design" } as const;
+export const FLAGS = { enclosure: "enclosure", design: "design", acousticField: "acoustic-field" } as const;
 
 /**
  * A feature flag. On the hosted build it comes from the signed-in account
- * (/api/me); the local studio and a plain preview have every flag on.
+ * (/api/me); the local studio and a plain preview have every flag on except
+ * the account-only acoustic field preview, which always requires hosted identity.
  */
 export function hasFlag(f: string): boolean {
+  if (f === FLAGS.acousticField) return isHosted() && !!me.user && me.flags.includes(f);
   return !isHosted() || me.flags.includes(f);
 }
 
@@ -85,4 +87,11 @@ export async function probeServer(): Promise<boolean> {
     }
   }
   return !!health?.ok;
+}
+
+/** The preparation entry point fails closed even if the UI was previously authorized. */
+export async function requireAcousticFieldAccess(signal: AbortSignal): Promise<void> {
+  if (!hasFlag(FLAGS.acousticField)) throw new Error("Acoustic field preview is not available for this account");
+  const response = await fetch("/api/acoustic-field", { signal, cache: "no-store", credentials: "same-origin" });
+  if (!response.ok || (await response.json()).allowed !== true) throw new Error("Acoustic field preview is not available for this account");
 }

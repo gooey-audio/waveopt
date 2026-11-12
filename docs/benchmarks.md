@@ -188,3 +188,35 @@ Three likely causes:
 | Fluted superellipse | 41 ms | 27 ms | 11 ms |
 
 In the browser (WASM) these run about 2–4× slower. Drags use the coarse preview, which refines 220 ms after the pointer stops.
+
+## Browser acoustic field preparation and playback
+
+Measured 2026-11-03 on an Apple M4 Pro, Chrome with ANGLE Metal, production web
+build, default **Tritonia-like · tuned**, mesh scale 1. The dedicated preparation
+sweep includes meshing, solid masking, surface pressure and both air slices; it
+repeats the solve independently of the ordinary simulation cache.
+
+| Tier | Reduced solver triangles | Frequencies prepared | XZ / YZ grid | Preparation | Cached frequency update, mean / max |
+|---|---:|---:|---|---:|---:|
+| Quick | 612 | 16 | 158×233 / 172×233 | 80.3 s | 16.5 / 17.5 ms |
+| Full | 1,508 | 32 | 197×256 / 214×256 | 351.4 s | 16.2 / 17.8 ms |
+
+Updates were measured over twelve frequency changes in the expanded view, through
+its next animation frame. Frequency and phase controls issued no solver work.
+Phase playback uses a GPU uniform, with one slowed phase cycle every two seconds.
+Both tiers passed real-browser cancellation/retry, frequency keyboard controls,
+slice and pressure mode switching, phase-scale locking, stale-design labels,
+hidden-view suspension and resource cleanup.
+
+Full prepares 20 kHz but disables its display: the 256-sample axis cap limits this
+design's slices to 17,634 Hz at eight samples/wavelength. Quick's grid supports its
+16 kHz endpoint. This display sampling limit is separate from BEM mesh resolution;
+the existing conservative mesh warnings still apply, including to frequencies
+that can be displayed.
+
+Reproduce with `web/tests/acoustic_browser_smoke.mjs` (add `--full`); see
+[Acoustic field](studio.md#acoustic-field). Software rendering and concurrent
+preparation can exceed the 100 ms interaction target; the earlier contended Quick
+software-rendered check peaked at 290 ms. The isolated Full software-rendered
+check stayed below 82 ms. Preparation and rendering costs depend on geometry,
+mesh scale, device and browser.
