@@ -49,7 +49,7 @@ export function currentUser(): User | null {
 }
 
 /** Features still in progress, switched on per account (user_flags). */
-export const FLAGS = { enclosure: "enclosure" } as const;
+export const FLAGS = { enclosure: "enclosure", design: "design" } as const;
 
 /**
  * A feature flag. On the hosted build it comes from the signed-in account

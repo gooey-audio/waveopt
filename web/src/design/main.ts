@@ -16,6 +16,7 @@ import { caption, diverseSheet, repair, sizeLabel, tileId } from "./sample";
 import { composeSheet, renderTiles } from "./sheet";
 import { Stage, type Scale } from "./stage";
 import { enclosurePresets, enclosureTools, loadStudioWaveguides, studioWaveguide } from "./wasm";
+import { FLAGS, hasFlag, probeServer } from "../server";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -639,6 +640,13 @@ async function boot() {
     } catch (e: any) {
       (window as any).__sheet = { error: String(e?.stack ?? e) };
     }
+    return;
+  }
+  // Not public yet: on the hosted site only accounts with the `design` flag see this page
+  // (middleware.ts answers 404 to everyone else; this covers a cached copy).
+  await probeServer();
+  if (!hasFlag(FLAGS.design)) {
+    location.replace("/");
     return;
   }
   wire();

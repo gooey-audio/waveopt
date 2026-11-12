@@ -173,6 +173,7 @@ preview have every flag on.
 | Flag | Gates |
 | --- | --- |
 | `enclosure` | The enclosure modeller. Without it, the landing card and the studio's Waveguide/Enclosure switch are hidden; `?mode=enclosure`, enclosure design links and saved enclosure designs open the waveguide modeller instead; `PUT /api/designs` refuses `kind: "enclosure"` (403). The code still ships in the bundle: the flag hides the feature, it does not protect it. |
+| `design` | The Design page (`/design`, generative styling). On the hosted site `middleware.ts` answers 404 for `/design` and its own `design-*` script and style chunks unless the signed-in account has the flag, so the page does not exist for anyone else; the landing links and the studio's **Style ↗** button are hidden too. |
 
 **Environment variables** (Vercel project settings):
 

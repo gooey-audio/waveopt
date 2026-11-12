@@ -88,6 +88,28 @@ try {
   const varied = await page.evaluate(() => window.__design.sheet);
   check(varied.every((g) => g.form.width === back.form.width && g.form.height === back.form.height), "variations keep the locked size");
   await page.screenshot({ path: `${out}/design-06-variations.png` });
+
+  // Hosted, without the design flag: no links to the page, and the page itself sends you home.
+  const hosted = await browser.newPage();
+  const asAccount = (flags) =>
+    hosted.route("**/api/**", (r) => {
+      const u = new URL(r.request().url());
+      if (u.pathname === "/api/health") return r.fulfill({ json: { ok: true, hosted: true, features: ["accounts", "designs", "export"] } });
+      if (u.pathname === "/api/me") return r.fulfill({ json: { user: flags ? { email: "brian@brianhurlow.com", name: "Brian", picture: null } : null, flags: flags ?? [] } });
+      return r.fulfill({ status: 404, json: {} });
+    });
+  await asAccount(null);
+  await hosted.goto(`${base}/`);
+  await hosted.waitForTimeout(800);
+  check(await hosted.evaluate(() => document.getElementById("design-link").hidden && document.getElementById("design-nav").hidden), "hosted, signed out: landing hides the design links");
+  await hosted.goto(`${base}/design#s=7`);
+  await hosted.waitForURL((u) => u.pathname === "/", { timeout: 15000 });
+  check(true, "hosted, no flag: /design goes back to the landing page");
+  await hosted.unroute("**/api/**");
+  await asAccount(["design", "enclosure"]);
+  await hosted.goto(`${base}/`);
+  await hosted.waitForTimeout(800);
+  check(await hosted.evaluate(() => !document.getElementById("design-link").hidden), "hosted, design flag: landing shows the design link");
 } finally {
   await browser.close();
   await server?.close();

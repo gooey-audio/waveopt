@@ -23,6 +23,11 @@ web/src/design/
 scripts/design/sheet.mjs   headless contact sheets (Vite + playwright-core + Chrome's software WebGL)
 ```
 
+**Access.** On the hosted site the page is private: only accounts with the `design` feature flag can open it
+(`node scripts/db.mjs grant <email> design`). For everyone else `middleware.ts` answers 404 for `/design` and its
+script and style chunks, and the landing links and the studio's **Style ↗** button are hidden. The local studio and
+`npm run dev` have every flag on.
+
 ## Quick start
 
 ```bash

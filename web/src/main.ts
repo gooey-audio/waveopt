@@ -393,7 +393,7 @@ function ensureKindUi() {
   ($("overhang").parentElement as HTMLElement).hidden = k === "enclosure";
   if (k !== "enclosure") viewer.onPick(null);
   ($("box-results") as HTMLElement).hidden = k !== "enclosure";
-  ($("style-design") as HTMLElement).hidden = k !== "enclosure";
+  ($("style-design") as HTMLElement).hidden = k !== "enclosure" || !hasFlag(FLAGS.design);
   updateServerUi();
 }
 
