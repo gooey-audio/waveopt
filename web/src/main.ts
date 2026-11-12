@@ -1215,6 +1215,26 @@ async function main() {
   });
   // Export opens a dialog to pick the type; the last choice is remembered.
   const exportDialog = $("export-dialog") as HTMLDialogElement;
+  const optionText = (value: string, sel: string) => exportDialog.querySelector(`input[value="${value}"]`)!.closest("label")!.querySelector(sel)!.textContent ?? "";
+  // [split, [title, box title], [note, box note]]: a box gets the open-top mould.
+  const MOULD_LABELS: [string, [string, string], [string, string]][] = [
+    [
+      "mould",
+      [optionText("mould", "b"), "TPU mould – open box"],
+      [
+        optionText("mould", "small"),
+        "Four bolted wall quadrants and a core on a flat board you supply, with a bridge across the top (it carries a dome tweeter's pocket). Pour concrete or clear resin to the line on the walls. Zip of 6 STLs and a README.",
+      ],
+    ],
+    [
+      "mould4",
+      [optionText("mould4", "b"), "TPU mould – open box, core in quarters"],
+      [
+        optionText("mould4", "small"),
+        "The same open-top mould with the core cut into four keyed quarters, for beds too small for it whole. Zip of 9 STLs and a README.",
+      ],
+    ],
+  ];
   const kinds = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-kind"]'));
   const tiers = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-tier"]'));
   $("export").addEventListener("click", () => {
@@ -1229,6 +1249,13 @@ async function main() {
       tier = localStorage.getItem(TIER_KEY) ?? "print";
     } catch {
       /* storage disabled */
+    }
+    // A box is a prism: its mould is the open-top kit, with the core whole or in quarters.
+    const box = design.print?.base?.kind === "box";
+    for (const [value, title, note] of MOULD_LABELS) {
+      const label = kinds().find((r) => r.value === value)!.closest("label")!;
+      label.querySelector("b")!.textContent = box ? title[1] : title[0];
+      label.querySelector("small")!.textContent = box ? note[1] : note[0];
     }
     const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
     pick.checked = true;
@@ -1255,11 +1282,12 @@ async function main() {
   for (const r of kinds()) r.closest("label")!.addEventListener("dblclick", () => exportDialog.close("export"));
   const EXPORT_NAMES: Record<string, string> = { "1": "whole body", "2": "halves", "4": "quarters", mould: "TPU mould – halves", mould4: "TPU mould – quadrants" };
   async function exportStl(split: string, tier: string) {
+    const names = design.print?.base?.kind === "box" ? { ...EXPORT_NAMES, mould: "TPU mould – open box", mould4: "TPU mould – open box, core in quarters" } : EXPORT_NAMES;
     const btn = $("export") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "Exporting…";
     const surface = tier === "print" ? "smoothest" : "standard";
-    const what = `${EXPORT_NAMES[split] ?? "STL"} (${surface})`;
+    const what = `${names[split] ?? "STL"} (${surface})`;
     const started = performance.now();
     const busy = () => toast(`Exporting ${what}… ${Math.round((performance.now() - started) / 1000)} s`, 0, "busy");
     busy();
@@ -1296,6 +1324,16 @@ async function main() {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
         const tris = rep.triangles ? `, ${Math.round(rep.triangles / 1000)}k triangles` : "";
         toast(`${extras ? "Kit (zip)" : "STL"} ready (${surface}${tris}): ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
+      } else if (rep.split === "box") {
+        const stuck = Object.entries(rep.release ?? {}).filter(([, r]: [string, any]) => r.locked).map(([n]) => n);
+        const fits = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false);
+        const quartered = rep.box?.core_split === 4;
+        const coreFits = quartered || rep.parts?.core?.fits_bed !== false;
+        const fit = fits ? "" : coreFits ? " · some parts are too big for the bed" : " · the core is too big for the bed: try the core in quarters";
+        toast(
+          `Open box mould ready (zip, ${surface}): 4 wall quadrants + ${quartered ? `4 keyed core quarters (${rep.keys?.core ?? 0} keys)` : "core"} + bridge · ${rep.bolts?.seam?.count ?? 0}× M5 bolts + 1 rod · ~${rep.resin?.kg?.toFixed(2)} kg resin or ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${stuck.length ? ` · undercut: ${stuck.join(", ")}` : " · all parts come straight off"}${fit}`,
+          9000,
+        );
       } else if (split === "mould" || split === "mould4") {
         const quads = split === "mould4";
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);

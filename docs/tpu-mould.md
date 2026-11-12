@@ -126,6 +126,58 @@ With **Base** set to *Cradle stand*, both mould zips (halves and quadrants) also
 - The walls have no draft. The release check (`extras.stand.release`) confirms that the cast lifts straight out. Oil the cup well, then flex the walls out to free the cast.
 - The report gives `extras.stand.thinnest_mm`, the thinnest concrete section (usually the feet, the arm or the saddle bottom). Below 10 mm (`thin`), the README warns: concrete that thin chips and cracks. Raise **Foot thickness**, **Arm height** or **Base below plate**.
 
+## Box: open-top mould
+
+A box base (Printing > Base > Box) is a straight-sided block, so it gets a
+simpler mould. The Export dialog calls it **TPU mould – open box**.
+
+**Parts**
+- **Wall quadrants (4).** The block's outline, bolted at both seams. Each one
+  fits a 256 mm bed.
+- **Core.** It plugs the horn and pulls out through the mouth.
+- **Bridge.** It sits across the wall tops on four pins.
+
+**Pour**
+- Pour mouth-down onto a flat board you supply. Acrylic gives the front a
+  gloss finish.
+- One M5 rod runs up through the board, the core and the bridge. It clamps
+  everything down and holds the core against buoyancy.
+- The walls stand 3 mm above the fill line, and a groove marks the line.
+- Nothing else is printed. The rear face is the free surface.
+
+**Core in quarters**
+- **TPU mould – open box, core in quarters** (split `mould4`) also cuts the
+  core on x = 0 and y = 0, for beds too small for it whole.
+- The quarters carry ball keys (a bump on one seam face, a socket on the
+  other) a third and two thirds of the way from the throat to the mouth.
+  Each key sits midway between the rod hole and the horn wall, so the
+  quarters key back into exactly the one-piece core.
+- Tape them together round the rod; the bridge's puck or stem clamps their
+  tops.
+- The core seams touch the horn surface: seal them with Vaseline and sand
+  off any fin.
+
+**Optional features**
+- **Front step.** Set Front step width/height/depth to add a flange that
+  drops into a baffle pocket while the block passes the cutout. The step's
+  back is a flat ceiling under the walls, so vents run up from it.
+- **Pegged tweeter** (Tweeter seat: *Bare, pegged and glued*, the Soma
+  Sonus method). The ring round the throat, the shallow relief outside it and
+  the peg sockets all open on the free surface. The bridge carries the
+  relief and pins that cast the sockets, so nothing is drilled. Epoxy pegs
+  into the sockets, then epoxy the bare tweeter on.
+- **Dome tweeter.** The tweeter pocket is wider than the bore, so its puck
+  hangs from the bridge rather than the core. That keeps every part
+  releasing straight off.
+
+**Materials**
+- The pour works for concrete or clear casting epoxy. The README lists both
+  weights.
+- For clear resin, use a deep-pour epoxy rated for the block's thickness, or
+  pour in layers.
+- Holes on the rear face are drilled after casting. In epoxy, bond brass
+  inserts with epoxy; heat-set inserts do not work.
+
 ## Sources
 
 - [Hackaday: casting concrete with a 3D-printed mould](https://hackaday.com/tag/tpu-mold)

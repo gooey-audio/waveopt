@@ -10,6 +10,7 @@ use clap::{Parser, Subcommand};
 
 mod cabinet_bem;
 mod enclosure;
+mod search;
 mod wg;
 
 #[derive(Parser)]

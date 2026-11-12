@@ -49,6 +49,29 @@ fn ts(name: &str, source: &str, re: f64, le: f64, fs: f64, qms: f64, qes: f64, v
     }
 }
 
+/// Vas (L) from a sensitivity at 2.83 V / 1 m (half space, power into Re),
+/// for tweeter sheets that omit Vas. η0 comes from
+/// `SPL = 10·log10(η0·ρc/(2π·p_ref²)) + 10·log10(2.83²/Re)`, then
+/// `Vas = η0·c³·Qes / (4π²·Fs³)`. The constants are horn-lem's (ρ 1.21 kg/m³,
+/// c 343 m/s), so the lumped model reproduces the sensitivity. Only the
+/// passband level depends on it for a sealed tweeter.
+pub fn vas_from_sensitivity(spl_2v83: f64, re: f64, fs: f64, qes: f64) -> f64 {
+    const RHO: f64 = 1.21;
+    const C: f64 = 343.0;
+    const P_REF: f64 = 20e-6;
+    let pi = std::f64::consts::PI;
+    let spl_1w = spl_2v83 - 10.0 * (2.83f64 * 2.83 / re).log10();
+    let eta0 = 10f64.powf(spl_1w / 10.0) * 2.0 * pi * P_REF * P_REF / (RHO * C);
+    eta0 * C.powi(3) * qes / (4.0 * pi * pi * fs.powi(3)) * 1e3
+}
+
+/// A tweeter from a sheet without Vas or Xmax: Vas from the sensitivity,
+/// Xmax 0 (unknown: no excursion limit; the thermal limit still applies).
+#[allow(clippy::too_many_arguments)]
+fn tweeter(name: &str, source: &str, re: f64, le: f64, fs: f64, qms: f64, qes: f64, sd: f64, pe: f64, spl: f64) -> DriverPreset {
+    ts(name, source, re, le, fs, qms, qes, vas_from_sensitivity(spl, re, fs, qes), sd, 0.0, pe, spl)
+}
+
 /// All drivers, in UI order.
 pub fn all() -> Vec<DriverPreset> {
     vec![
@@ -58,6 +81,31 @@ pub fn all() -> Vec<DriverPreset> {
         ts("Peerless SDS-P830657", "Tymphany product sheet SDS-P830657 Rev1 MP1 (2025-07)", 5.9, 0.591, 48.0, 2.67, 0.565, 20.1, 141.0, 5.46, 60.0, 89.0),
         ts("Dayton Audio DC160-8", "Dayton Audio spec sheet DC160-8", 6.6, 2.26, 35.7, 3.46, 0.38, 17.9, 134.8, 3.15, 50.0, 86.1),
         ts("Dayton Audio RSS265HF-4", "Dayton Audio spec sheet RSS265HF-4 (2020-02)", 3.5, 0.96, 25.6, 3.06, 0.53, 54.0, 356.3, 12.3, 350.0, 87.8),
+        // Tweeters: use them in a slot with `chamber: sealed` and a high-pass.
+        tweeter(
+            "Dayton Audio ND25FA-4",
+            "Dayton Audio product page ND25FA-4 (product 1196): 90 dB @ 2.83 V/1 m, 2.5-20 kHz, cutout Ø45 mm, Ø66 mm overall; Vas and Xmax not given (Vas from the sensitivity)",
+            3.2,
+            0.03,
+            1350.0,
+            3.87,
+            2.61,
+            7.5,
+            20.0,
+            90.0,
+        ),
+        tweeter(
+            "Dayton Audio DC28F-8",
+            "Dayton Audio product page DC28F-8 (product 29): 89 dB @ 1 W/1 m (taken as 2.83 V), crossover as low as 1.8 kHz, cutout Ø74 mm, Ø110 mm overall; Vas and Xmax not given (Vas from the sensitivity)",
+            5.4,
+            0.09,
+            834.0,
+            0.81,
+            1.33,
+            6.6,
+            50.0,
+            89.0,
+        ),
     ]
 }
 

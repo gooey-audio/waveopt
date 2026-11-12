@@ -18,12 +18,14 @@ use horn_geometry::enclosure::EnclosureDesign;
 use horn_lem::load::{HTable, RadiationMatrix, ZaTable};
 use horn_lem::{Load, RadiationTable};
 use horn_mesh::cabinet_bem::{cabinet_bem_mesh, tier_edge_mm, BemCabinet};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 const SPACE_DB: f64 = 6.020599913279624; // 20 log10 2: 2π → 4π
 const P_REF: f64 = 20e-6;
 
 /// A BEM tier (`jobs.TIERS`): frequencies, polar step and mesh size.
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Tier {
     pub name: String,
     pub freqs: Vec<f64>,
@@ -123,7 +125,8 @@ fn arc_points(distance: f64, step: f64) -> (Vec<f64>, Vec<[f64; 3]>, Vec<[f64; 3
 
 /// One drive group: its tags, design area and volume velocity per unit
 /// excitation.
-struct Group {
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Group {
     name: String,
     tags: Vec<u32>,
     /// Σ design area (m²) = volume velocity of the excitation (m³/s).
@@ -133,8 +136,9 @@ struct Group {
 }
 
 /// Per-frequency result of one group driven: transfers per unit volume
-/// velocity (`jobs._stage_row`).
-struct Row {
+/// velocity (`jobs._stage_row`). Complex numbers serialise as `[re, im]`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct Row {
     /// `za[l]`: mean pressure on group l per unit volume velocity of this group.
     za: Vec<C>,
     h_axis: C,
@@ -309,23 +313,87 @@ fn figures(lem: &horn_lem::LemResponse, d: &EnclosureDesign, freqs: &[f64], angl
     (Value::Object(out), notes, bad)
 }
 
+/// The BEM half of a run (mesh and sweep) over a subset of the tier's
+/// frequencies: everything [`finish`] needs. `box bem --shard i/n` writes
+/// one of these per shard and `box bem-merge` joins them ([`merge`]).
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct Part {
+    pub kind: String,
+    pub version: u32,
+    /// Hash of the design, tier and precision: parts merge only when equal.
+    pub key: String,
+    pub design: EnclosureDesign,
+    pub tier: Tier,
+    pub precision: Precision,
+    pub scorer: String,
+    pub target: horn_score::Target,
+    /// `[i, n]`: every n-th frequency from i.
+    pub shard: [usize; 2],
+    /// Indices into `tier.freqs` solved here, increasing.
+    pub freq_idx: Vec<usize>,
+    pub groups: Vec<Group>,
+    pub angles: Vec<f64>,
+    /// `rows[g][k]`: group g driven, frequency `freq_idx[k]`.
+    pub rows: Vec<Vec<Row>>,
+    pub mesh: Value,
+    pub warnings: Vec<String>,
+    pub timings: Value,
+}
+
+const PART_KIND: &str = "enclosure_bem_part";
+
+/// FNV-1a (64 bit) of the design JSON, the tier and the precision.
+fn part_key(d: &EnclosureDesign, tier: &Tier, precision: Precision) -> String {
+    let text = format!("{}|{}|{:?}|{}|{}|{:?}", serde_json::to_string(d).unwrap_or_default(), tier.name, tier.freqs, tier.step_deg, tier.edge_mm, precision);
+    let mut h: u64 = 0xcbf29ce484222325;
+    for b in text.bytes() {
+        h ^= b as u64;
+        h = h.wrapping_mul(0x100000001b3);
+    }
+    format!("{h:016x}")
+}
+
+/// `--shard i/n`: `(i, n)` with `i < n`.
+pub fn parse_shard(s: &str) -> Result<(usize, usize)> {
+    let bad = || anyhow::anyhow!("--shard must be i/n with 0 <= i < n (e.g. 0/4)");
+    let (i, n) = s.split_once('/').ok_or_else(bad)?;
+    let (i, n): (usize, usize) = (i.trim().parse().map_err(|_| bad())?, n.trim().parse().map_err(|_| bad())?);
+    if n == 0 || i >= n {
+        return Err(bad());
+    }
+    Ok((i, n))
+}
+
 /// Run the whole pipeline. Returns the result JSON.
 pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<Value> {
+    let part = solve_part(d, opts, (0, 1), progress)?;
+    finish(&part, progress)
+}
+
+/// Mesh and BEM sweep of shard `(i, n)` of the tier's frequencies.
+pub fn solve_part(d: &EnclosureDesign, opts: &Options, shard: (usize, usize), progress: &Progress) -> Result<Part> {
     if let Err(e) = d.validate() {
         bail!("invalid design: {} (try `horn-cli box sync` first)", e.join("; "));
     }
     let tier = &opts.tier;
+    let (si, sn) = shard;
+    let freq_idx: Vec<usize> = (si..tier.freqs.len()).step_by(sn.max(1)).collect();
+    let freqs: Vec<f64> = freq_idx.iter().map(|&k| tier.freqs[k]).collect();
+    if freqs.is_empty() {
+        bail!("shard {si}/{sn} has no frequencies (the tier has {})", tier.freqs.len());
+    }
     let threads = rayon::current_num_threads();
     progress.event(
-        json!({"type": "start", "design": d.name, "tier": tier.name, "freqs": tier.freqs.len(), "threads": threads, "precision": format!("{:?}", opts.precision)}),
+        json!({"type": "start", "design": d.name, "tier": tier.name, "freqs": freqs.len(), "shard": [si, sn], "threads": threads, "precision": format!("{:?}", opts.precision)}),
         || {
             format!(
-                "box bem: \"{}\" · tier {} ({} freqs, {:.0}–{:.0} Hz) · {:?} · {threads} threads",
+                "box bem: \"{}\" · tier {} ({} freqs, {:.0}–{:.0} Hz{}) · {:?} · {threads} threads",
                 d.name,
                 tier.name,
-                tier.freqs.len(),
+                freqs.len(),
                 tier.freqs[0],
                 tier.freqs[tier.freqs.len() - 1],
+                if sn > 1 { format!(", shard {si}/{sn}") } else { String::new() },
                 opts.precision
             )
         },
@@ -377,20 +445,20 @@ pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<V
     let n = prep.num_unknowns();
     let bytes = horn_bem::SweepPlan::matrix_bytes(&prep) as f64;
     let budget = opts.max_memory_bytes.unwrap_or_else(|| (physical_memory_bytes() as f64 * 0.6) as usize);
-    let mut plan = horn_bem::SweepPlan::auto(&prep, tier.freqs.len(), budget);
+    let mut plan = horn_bem::SweepPlan::auto(&prep, freqs.len(), budget);
     if let Some(k) = opts.concurrency {
-        let k = k.clamp(1, tier.freqs.len().max(1));
+        let k = k.clamp(1, freqs.len().max(1));
         plan = horn_bem::SweepPlan { concurrency: k, lu_threads: (threads / k).max(1) };
     }
     progress.event(
         json!({"type": "status", "stage": "solving", "unknowns": n, "matrix_mb": (bytes / 1e6).round(), "excitations": groups.len(),
-               "frequencies": tier.freqs.len(), "concurrency": plan.concurrency, "lu_threads": plan.lu_threads, "memory_budget_gb": (budget as f64 / 1e9 * 10.0).round() / 10.0, "t": progress.elapsed()}),
+               "frequencies": freqs.len(), "concurrency": plan.concurrency, "lu_threads": plan.lu_threads, "memory_budget_gb": (budget as f64 / 1e9 * 10.0).round() / 10.0, "t": progress.elapsed()}),
         || {
             format!(
                 "solve: {n} unknowns, {} excitations ({}), {} frequencies · {} in flight × {} LU thread(s) · matrices {:.2} of {:.1} GB",
                 groups.len(),
                 groups.iter().map(|g| g.name.as_str()).collect::<Vec<_>>().join(", "),
-                tier.freqs.len(),
+                freqs.len(),
                 plan.concurrency,
                 plan.lu_threads,
                 bytes * plan.concurrency as f64 / 1e9,
@@ -401,9 +469,9 @@ pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<V
 
     // 3. Sweep, one assembly + LU per frequency for all groups.
     let t_solve = Instant::now();
-    let total = tier.freqs.len();
+    let total = freqs.len();
     let mut done = 0usize;
-    let results = horn_bem::solve_sweep_multi_planned(&prep, &tier.freqs, &excitations, plan, |r: &[FrequencyResult]| {
+    let results = horn_bem::solve_sweep_multi_planned(&prep, &freqs, &excitations, plan, |r: &[FrequencyResult]| {
         done += 1;
         let el = t_solve.elapsed().as_secs_f64();
         let eta = el / done as f64 * (total - done) as f64;
@@ -432,12 +500,91 @@ pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<V
                 .collect()
         })
         .collect();
-    let (load, reciprocity) = radiation_load(&groups, &tier.freqs, &rows, distance);
+    Ok(Part {
+        kind: PART_KIND.into(),
+        version: 1,
+        key: part_key(d, tier, opts.precision),
+        design: d.clone(),
+        tier: tier.clone(),
+        precision: opts.precision,
+        scorer: opts.scorer.as_str().into(),
+        target: opts.target.clone(),
+        shard: [si, sn],
+        freq_idx,
+        groups,
+        angles,
+        rows,
+        mesh: json!({"symmetry": cab.symmetry, "stats": cab.stats, "radiators": cab.radiators, "unknowns": n}),
+        warnings: cab.stats.warnings.clone(),
+        timings: json!({"mesh_s": mesh_s, "setup_s": prep.setup_seconds(), "solve_s": solve_s, "threads": threads, "concurrency": plan.concurrency, "lu_threads": plan.lu_threads}),
+    })
+}
+
+/// Join shard parts into one covering every frequency of the tier. Every
+/// part must have the same key, and the frequencies must be covered once.
+pub fn merge(mut parts: Vec<Part>) -> Result<Part> {
+    let Some(first) = parts.first() else { bail!("no parts to merge") };
+    for p in &parts {
+        if p.kind != PART_KIND {
+            bail!("not a box bem part (kind {:?}); write parts with `box bem --shard i/n`", p.kind);
+        }
+        if p.key != first.key {
+            bail!("parts of different runs: key {} vs {} (design, tier or precision differ)", p.key, first.key);
+        }
+        if p.groups.len() != first.groups.len() || p.groups.iter().zip(&first.groups).any(|(a, b)| a.name != b.name) {
+            bail!("parts with different radiator groups");
+        }
+    }
+    let nf = first.tier.freqs.len();
+    let mut owner: Vec<Option<(usize, usize)>> = vec![None; nf];
+    for (pi, p) in parts.iter().enumerate() {
+        if p.rows.iter().any(|r| r.len() != p.freq_idx.len()) {
+            bail!("part {} is inconsistent: rows and freq_idx differ in length", pi + 1);
+        }
+        for (k, &f) in p.freq_idx.iter().enumerate() {
+            match owner.get(f) {
+                None => bail!("part {} has frequency index {f} outside the tier", pi + 1),
+                Some(Some(_)) => bail!("frequency {:.1} Hz is in more than one part", first.tier.freqs[f]),
+                Some(None) => owner[f] = Some((pi, k)),
+            }
+        }
+    }
+    let missing: Vec<String> = (0..nf).filter(|&f| owner[f].is_none()).map(|f| format!("{:.1}", first.tier.freqs[f])).collect();
+    if !missing.is_empty() {
+        bail!("{} of {nf} frequencies missing ({} Hz): add the other shards", missing.len(), missing.join(", "));
+    }
+    let ng = first.groups.len();
+    let rows: Vec<Vec<Row>> = (0..ng).map(|g| owner.iter().map(|o| o.map(|(pi, k)| parts[pi].rows[g][k].clone()).expect("checked")).collect()).collect();
+    let sum = |key: &str| parts.iter().map(|p| p.timings[key].as_f64().unwrap_or(0.0)).sum::<f64>();
+    let max = |key: &str| parts.iter().map(|p| p.timings[key].as_f64().unwrap_or(0.0)).fold(0.0, f64::max);
+    let timings = json!({"mesh_s": max("mesh_s"), "setup_s": max("setup_s"), "solve_s": sum("solve_s"), "threads": max("threads"), "concurrency": max("concurrency"), "lu_threads": max("lu_threads"), "shards": parts.len()});
+    let mut out = parts.swap_remove(0);
+    out.shard = [0, 1];
+    out.freq_idx = (0..nf).collect();
+    out.rows = rows;
+    out.timings = timings;
+    Ok(out)
+}
+
+/// Radiation load, lumped model, superposition, figures and score from a
+/// part covering the whole tier. Returns the result JSON.
+pub fn finish(part: &Part, progress: &Progress) -> Result<Value> {
+    let d = &part.design;
+    let tier = &part.tier;
+    let nf = tier.freqs.len();
+    if part.freq_idx.len() != nf || part.freq_idx.iter().enumerate().any(|(i, &k)| i != k) {
+        bail!("part {}/{} covers {} of {nf} frequencies: merge the shards first (`box bem-merge`)", part.shard[0], part.shard[1], part.freq_idx.len());
+    }
+    let groups = &part.groups;
+    let rows = &part.rows;
+    let angles = &part.angles;
+    let n_arc = angles.len();
+    let distance = d.sim.distance;
+    let (load, reciprocity) = radiation_load(groups, &tier.freqs, rows, distance);
 
     // 5. Lumped model with the BEM load (design grid), and on the BEM grid
     //    for the volume velocities of the superposition.
     let lem = horn_lem::solve(d, Load::Tabulated(load.clone())).map_err(|e| anyhow::anyhow!("lumped model: {e}"))?;
-    let nf = tier.freqs.len();
     let (mut ph, mut pv): (Vec<Vec<C>>, Vec<Vec<C>>) = (Vec::new(), Vec::new());
     let mut notes_bad: Vec<String> = Vec::new();
     if nf >= 8 {
@@ -469,9 +616,9 @@ pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<V
             notes_bad.push("The BEM frequencies are not a geometric grid: polars and DI skipped.".into());
         }
     }
-    let (mut figs, notes_good, more_bad) = figures(&lem, d, &tier.freqs, &angles, &ph, &pv);
+    let (mut figs, notes_good, more_bad) = figures(&lem, d, &tier.freqs, angles, &ph, &pv);
     notes_bad.extend(more_bad);
-    for w in &cab.stats.warnings {
+    for w in &part.warnings {
         notes_bad.push(w.clone());
     }
     if let Some(r) = reciprocity {
@@ -481,22 +628,27 @@ pub fn run(d: &EnclosureDesign, opts: &Options, progress: &Progress) -> Result<V
     }
 
     // 6. Score.
+    let scorer: horn_score::Scorer = part.scorer.parse().map_err(|e| anyhow::anyhow!("{e}"))?;
     let polars = (!ph.is_empty()).then(|| horn_score::Polars { freqs: tier.freqs.clone(), angles: angles.clone(), h: ph.clone(), v: pv.clone() });
-    let ctx = horn_score::Context::from_lem(&lem, d, polars, opts.target.clone());
-    let score = horn_score::score(&ctx, opts.scorer).map_err(|e| anyhow::anyhow!("scoring: {e}"))?;
+    let ctx = horn_score::Context::from_lem(&lem, d, polars, part.target.clone());
+    let score = horn_score::score(&ctx, scorer).map_err(|e| anyhow::anyhow!("scoring: {e}"))?;
 
     if let Value::Object(m) = &mut figs {
         m.insert("reciprocity_max_rel".into(), reciprocity.map_or(Value::Null, |x| round(x, 4)));
         m.insert("notes_good".into(), json!(notes_good));
         m.insert("notes_bad".into(), json!(notes_bad));
     }
-    let timings = json!({"mesh_s": mesh_s, "setup_s": prep.setup_seconds(), "solve_s": solve_s, "per_freq_s": solve_s / nf as f64, "threads": threads, "concurrency": plan.concurrency, "lu_threads": plan.lu_threads});
+    let mut timings = part.timings.clone();
+    let solve_s = timings["solve_s"].as_f64().unwrap_or(0.0);
+    if let Value::Object(m) = &mut timings {
+        m.insert("per_freq_s".into(), json!(solve_s / nf as f64));
+    }
     let out = json!({
         "kind": "enclosure_bem",
         "version": 1,
         "design": d,
-        "tier": {"name": tier.name, "freqs": tier.freqs, "step_deg": tier.step_deg, "edge_mm": tier.edge_mm, "precision": format!("{:?}", opts.precision)},
-        "mesh": {"symmetry": cab.symmetry, "stats": cab.stats, "radiators": cab.radiators, "unknowns": n},
+        "tier": {"name": tier.name, "freqs": tier.freqs, "step_deg": tier.step_deg, "edge_mm": tier.edge_mm, "precision": format!("{:?}", part.precision)},
+        "mesh": part.mesh,
         "load": load,
         "lem": lem,
         "figures": figs,
@@ -643,6 +795,50 @@ mod tests {
         let s = out["score"]["score"].as_f64().unwrap();
         assert!((0.0..=100.0).contains(&s));
         assert!(out["score"]["scores"]["preference"]["subscores"]["nbd_pir"].is_number());
+    }
+
+    #[test]
+    fn shards_merge_to_the_unsharded_run() {
+        let d = presets::vented_20l();
+        let tier = Tier { name: "test".into(), freqs: geomspace(20.0, 400.0, 8), step_deg: 30.0, edge_mm: 80.0 };
+        let opts = Options { tier, precision: Precision::F64, scorer: horn_score::Scorer::Flat, target: horn_score::Target::default(), concurrency: Some(1), max_memory_bytes: None };
+        let quiet = Progress::new(false, true);
+        let whole = run(&d, &opts, &quiet).unwrap();
+        // Through JSON, as `box bem --shard` and `box bem-merge` do.
+        let part = |i| -> Part { serde_json::from_str(&serde_json::to_string(&solve_part(&d, &opts, (i, 3), &quiet).unwrap()).unwrap()).unwrap() };
+        let parts = vec![part(2), part(0), part(1)];
+        assert_eq!(parts[0].freq_idx, [2, 5]);
+        let merged = finish(&merge(parts.clone()).unwrap(), &quiet).unwrap();
+        // Equal to rounding: the field sums run on rayon, so the last bit
+        // can differ between any two runs, sharded or not.
+        fn close(a: &Value, b: &Value, path: &str) {
+            match (a, b) {
+                (Value::Number(x), Value::Number(y)) => {
+                    let (x, y) = (x.as_f64().unwrap(), y.as_f64().unwrap());
+                    assert!((x - y).abs() <= 1e-9 * x.abs().max(y.abs()).max(1e-6), "{path}: {x} vs {y}");
+                }
+                (Value::Array(x), Value::Array(y)) => {
+                    assert_eq!(x.len(), y.len(), "{path}");
+                    x.iter().zip(y).enumerate().for_each(|(i, (x, y))| close(x, y, &format!("{path}[{i}]")));
+                }
+                (Value::Object(x), Value::Object(y)) => {
+                    assert_eq!(x.keys().collect::<Vec<_>>(), y.keys().collect::<Vec<_>>(), "{path}");
+                    x.iter().for_each(|(k, v)| close(v, &y[k], &format!("{path}.{k}")));
+                }
+                _ => assert_eq!(a, b, "{path}"),
+            }
+        }
+        for k in ["load", "lem", "figures", "score", "mesh"] {
+            close(&merged[k], &whole[k], k);
+        }
+        // Missing, duplicate and foreign parts are refused.
+        assert!(merge(parts[..2].to_vec()).unwrap_err().to_string().contains("missing"));
+        assert!(merge(vec![parts[0].clone(), parts[0].clone(), parts[1].clone(), parts[2].clone()]).unwrap_err().to_string().contains("more than one"));
+        let mut other = parts[1].clone();
+        other.key = "x".into();
+        assert!(merge(vec![parts[0].clone(), other, parts[2].clone()]).is_err());
+        assert!(finish(&parts[0], &quiet).is_err(), "a single shard cannot be finished");
+        assert!(parse_shard("2/2").is_err() && parse_shard("1/3").unwrap() == (1, 3));
     }
 
     #[test]

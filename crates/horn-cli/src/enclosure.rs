@@ -113,10 +113,35 @@ pub enum BoxCommand {
         /// No progress on stderr
         #[arg(long, short = 'q')]
         quiet: bool,
+        /// Solve only every n-th frequency from i (`i/n`, e.g. `0/4`) and
+        /// write a part file; join the parts with `box bem-merge`
+        #[arg(long)]
+        shard: Option<String>,
     },
+    /// Join the part files of `box bem --shard i/n` (any order) and finish
+    /// the run: radiation load, lumped model, polars, figures and score.
+    /// The result is the same as one unsharded `box bem`.
+    BemMerge {
+        /// Part files (all n shards of one run)
+        #[arg(required = true)]
+        parts: Vec<String>,
+        /// Write the result JSON here instead of stdout
+        #[arg(long, short = 'o')]
+        out: Option<String>,
+        /// NDJSON progress events on stderr instead of human lines
+        #[arg(long)]
+        progress: bool,
+        /// No progress on stderr
+        #[arg(long, short = 'q')]
+        quiet: bool,
+    },
+    /// Enclosure search from a TOML spec (plan H5): sample, lumped screen,
+    /// BEM of the best, local search, rescore, select, export. Every stage
+    /// is resumable; `--shard i/n` splits the BEM stages over machines.
+    Search(Box<crate::search::SearchArgs>),
 }
 
-fn read_text(path: &str) -> Result<String> {
+pub(crate) fn read_text(path: &str) -> Result<String> {
     let mut text = String::new();
     if path == "-" {
         std::io::stdin().read_to_string(&mut text)?;
@@ -158,7 +183,7 @@ fn read_blob(name: &str) -> Result<String> {
     String::from_utf8(out.stdout).context("blob is not UTF-8")
 }
 
-fn read_design(path: &str) -> Result<EnclosureDesign> {
+pub(crate) fn read_design(path: &str) -> Result<EnclosureDesign> {
     if let Some(name) = path.strip_prefix("preset:") {
         return presets::by_name(name).with_context(|| format!("unknown preset {name}"));
     }
@@ -171,7 +196,7 @@ fn read_design(path: &str) -> Result<EnclosureDesign> {
 }
 
 /// `lo:hi:n` (geometric) or `f1,f2,...` (Hz, increasing).
-fn parse_freqs(spec: &str) -> Result<Vec<f64>> {
+pub(crate) fn parse_freqs(spec: &str) -> Result<Vec<f64>> {
     let bad = || anyhow::anyhow!("--freqs must be lo:hi:n or a comma list of increasing positive Hz");
     let f: Vec<f64> = if let [lo, hi, n] = spec.split(':').collect::<Vec<_>>()[..] {
         let (lo, hi, n): (f64, f64, usize) = (lo.parse().map_err(|_| bad())?, hi.parse().map_err(|_| bad())?, n.parse().map_err(|_| bad())?);
@@ -188,6 +213,53 @@ fn parse_freqs(spec: &str) -> Result<Vec<f64>> {
     Ok(f)
 }
 
+/// `--target`: a `horn_score::Target` JSON path or inline JSON; the default target when absent.
+pub(crate) fn parse_target(target: Option<&str>) -> Result<horn_score::Target> {
+    let target: horn_score::Target = match target {
+        None => horn_score::Target::default(),
+        Some(s) => {
+            let text = if s.trim_start().starts_with('{') { s.to_string() } else { read_text(s)? };
+            serde_json::from_str(&text).context("parsing the target JSON")?
+        }
+    };
+    target.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+    Ok(target)
+}
+
+/// A file-name-safe version of a design name.
+pub(crate) fn slug(name: &str) -> String {
+    let s: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' { c } else { '_' }).collect();
+    if s.is_empty() {
+        "design".into()
+    } else {
+        s
+    }
+}
+
+/// Write a result to `out`, to stdout when it is redirected, or (in a
+/// terminal) to `runs/bem/<stem>.json` (gitignored).
+fn write_result(result: serde_json::Value, out: Option<String>, stem: &str, quiet: bool) -> Result<()> {
+    match out {
+        Some(path) => {
+            std::fs::write(&path, serde_json::to_vec(&result)?).with_context(|| format!("writing {path}"))?;
+            if !quiet {
+                eprintln!("  result: {path}");
+            }
+            Ok(())
+        }
+        None if std::io::IsTerminal::is_terminal(&std::io::stdout()) => {
+            let path = format!("runs/bem/{stem}.json");
+            std::fs::create_dir_all("runs/bem")?;
+            std::fs::write(&path, serde_json::to_vec(&result)?).with_context(|| format!("writing {path}"))?;
+            if !quiet {
+                eprintln!("  result: {path}  (stdout gets the JSON when redirected; or use --out FILE)");
+            }
+            Ok(())
+        }
+        None => emit(result),
+    }
+}
+
 fn emit(v: serde_json::Value) -> Result<()> {
     let out = std::io::stdout();
     let mut lock = out.lock();
@@ -198,7 +270,7 @@ fn emit(v: serde_json::Value) -> Result<()> {
 
 pub fn run(cmd: BoxCommand) -> Result<()> {
     match cmd {
-        BoxCommand::Bem { design, tier, freqs, scorer, target, precision, threads, concurrency, max_memory_gb, out, progress, quiet } => {
+        BoxCommand::Bem { design, tier, freqs, scorer, target, precision, threads, concurrency, max_memory_gb, out, progress, quiet, shard } => {
             if let Some(n) = threads {
                 rayon::ThreadPoolBuilder::new().num_threads(n).build_global().context("configuring the thread pool")?;
             }
@@ -208,14 +280,7 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
                 t.freqs = parse_freqs(&spec)?;
                 t.name = format!("{tier}+freqs");
             }
-            let target: horn_score::Target = match target {
-                None => horn_score::Target::default(),
-                Some(s) => {
-                    let text = if s.trim_start().starts_with('{') { s } else { read_text(&s)? };
-                    serde_json::from_str(&text).context("parsing the target JSON")?
-                }
-            };
-            target.validate().map_err(|e| anyhow::anyhow!("{e}"))?;
+            let target = parse_target(target.as_deref())?;
             let opts = crate::cabinet_bem::Options {
                 tier: t,
                 precision: match precision.as_str() {
@@ -229,29 +294,30 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
                 max_memory_bytes: max_memory_gb.filter(|g| g.is_finite() && *g > 0.0).map(|g| (g * 1e9) as usize),
             };
             let p = crate::cabinet_bem::Progress::new(progress, quiet);
-            let result = crate::cabinet_bem::run(&d, &opts, &p)?;
-            match out {
-                Some(path) => {
-                    std::fs::write(&path, serde_json::to_vec(&result)?).with_context(|| format!("writing {path}"))?;
-                    if !quiet && !progress {
-                        eprintln!("  result: {path}");
-                    }
-                    Ok(())
+            let stem = format!("{}-{}", slug(&d.name), opts.tier.name);
+            if let Some(s) = shard {
+                let (i, n) = crate::cabinet_bem::parse_shard(&s)?;
+                let part = crate::cabinet_bem::solve_part(&d, &opts, (i, n), &p)?;
+                if !quiet && !progress {
+                    eprintln!("  shard {i}/{n}: {} of {} frequencies; join all {n} parts with `horn-cli box bem-merge`", part.freq_idx.len(), opts.tier.freqs.len());
                 }
-                None if std::io::IsTerminal::is_terminal(&std::io::stdout()) => {
-                    // Interactive: keep the full result under runs/bem/ (gitignored).
-                    let slug: String = d.name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '.' { c } else { '_' }).collect();
-                    let path = format!("runs/bem/{}-{}.json", if slug.is_empty() { "design" } else { &slug }, opts.tier.name);
-                    std::fs::create_dir_all("runs/bem")?;
-                    std::fs::write(&path, serde_json::to_vec(&result)?).with_context(|| format!("writing {path}"))?;
-                    if !quiet {
-                        eprintln!("  result: {path}  (stdout gets the JSON when redirected; or use --out FILE)");
-                    }
-                    Ok(())
-                }
-                None => emit(result),
+                return write_result(serde_json::to_value(&part)?, out, &format!("{stem}.part-{i}-of-{n}"), quiet || progress);
             }
+            let result = crate::cabinet_bem::run(&d, &opts, &p)?;
+            write_result(result, out, &stem, quiet || progress)
         }
+        BoxCommand::BemMerge { parts, out, progress, quiet } => {
+            let parts: Vec<crate::cabinet_bem::Part> = parts
+                .iter()
+                .map(|path| serde_json::from_str(&read_text(path)?).with_context(|| format!("parsing the part file {path}")))
+                .collect::<Result<_>>()?;
+            let merged = crate::cabinet_bem::merge(parts)?;
+            let stem = format!("{}-{}", slug(&merged.design.name), merged.tier.name);
+            let p = crate::cabinet_bem::Progress::new(progress, quiet);
+            let result = crate::cabinet_bem::finish(&merged, &p)?;
+            write_result(result, out, &stem, quiet || progress)
+        }
+        BoxCommand::Search(args) => crate::search::run(*args),
         BoxCommand::Presets => emit(serde_json::to_value(presets::all())?),
         BoxCommand::Drivers => emit(json!({ "drivers": drivers::all(), "radiators": drivers::radiators() })),
         BoxCommand::Check { design } => {
