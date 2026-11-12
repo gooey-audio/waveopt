@@ -9,4 +9,4 @@ pub mod drivers;
 pub mod presets;
 
 pub use derived::PortSpot;
-pub use design::{DriverFilter, DriverSlot, EnclosureDesign, Polarity, Wiring, MAX_DRIVERS};
+pub use design::{Alignment, Chamber, DriverFilter, DriverSlot, EnclosureDesign, FilterSection, Polarity, Wiring, MAX_DRIVERS};

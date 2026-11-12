@@ -157,6 +157,31 @@ resistance and ignores the filters. It adds:
 - `coupling.drivers[k]` with the slot's `driver_si`, moving mass, polarity sign, its source
   impedance Ze + Zf + H·Rg and the transfer H. The vibration analysis reads slot 0 from here.
 
+#### Tweeters and active crossovers
+
+Full-range plan [F1](enclosure-fullrange-plan.md):
+
+- `drivers[k].chamber`: `box` (default, not written to the JSON) or `sealed`. A sealed slot has
+  a back chamber of its own, as a tweeter or a midrange with a closed basket. It neither feels
+  the box pressure p_b nor adds volume velocity to the box, so the sum in p_b and α runs over
+  the box slots only. Its T/S parameters are as mounted.
+- `drivers[k].filter = {"kind": "active", "hp": {fc, order, alignment}, "lp": {…}, "gain_db",
+  "delay_ms"}`: an ideal DSP channel. Either section is optional (both make a band-pass).
+  `alignment` is `butterworth` (order 1–4, −3 dB at fc; the default) or `linkwitz_riley` (order
+  2, 4 or 8, the squared Butterworth, −6 dB at fc). The high-pass is the low-pass with s → 1/s.
+  `H_k` is the product of the sections, the gain and e^(−jω·delay).
+- With an active high-pass, the slot's thermal limit is checked per frequency from its own
+  power, Pe / P_k(f), not from the DC resistance. Every other slot keeps the DC-resistance rule.
+- The bass figures (the passband for F3/F6/F10, the η0 sensitivity, α, the Keele hint) use the
+  box slots, so a tweeter's resonance does not move them.
+
+The preset **2-way: RS180 + ND25FA vented** puts an RS180-8 in about 18 L with a rear port and a
+sealed ND25FA-4 tweeter 125 mm above it, with an LR4 active crossover at 2.5 kHz and the tweeter
+3 dB down. Tests (`crates/horn-lem/tests/two_way.rs`): an LR4 split of one driver into two
+identical slots sums to the single driver within 0.01 dB (LR2 with one inverted); a sealed slot
+does not change with the box and equals the same driver alone; a high-pass cuts the tweeter's
+power at its slope.
+
 The derived T/S figures (Fs, Qts, Vas, η0, …) are slot 0's. α, Fc/Qtc, the Keele hint and the
 η0 sensitivity (each driver's catalogue pressure at its resistive share of the voltage, summed
 with polarity) cover every driver. Fc and Qtc are exact for identical drivers.
@@ -195,6 +220,9 @@ The values are transcribed from manufacturer datasheets (the `source` field name
 - Peerless SDS-P830657
 - Dayton Audio DC160-8
 - Dayton Audio RSS265HF-4
+- Dayton Audio ND25FA-4 and DC28F-8 (dome tweeters; their pages give no Vas or Xmax. Vas is
+  derived from the published sensitivity so that the lumped model reproduces it, and Xmax is
+  left at 0, so only the thermal limit applies. Use them in a `sealed` slot with a high-pass.)
 - Dayton Audio RSS265-PR (passive radiator; its published Rms disagrees with Fs, Mms and
   Qms, so Qmp is used instead)
 

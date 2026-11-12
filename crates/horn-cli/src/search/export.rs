@@ -101,6 +101,25 @@ fn design_sheet(ctx: &Ctx, rank: usize, d: &EnclosureDesign, rec: &Value, fam: O
                 x
             }
             DriverFilter::SeriesInductor { l_mh, r_ohm } => format!("series inductor {l_mh:.2} mH ({r_ohm:.2} Ω)"),
+            DriverFilter::Active { hp, lp, gain_db, delay_ms } => {
+                let sec = |what: &str, x: Option<horn_geometry::enclosure::FilterSection>| {
+                    x.map(|x| {
+                        let kind = match x.alignment {
+                            horn_geometry::enclosure::Alignment::Butterworth => "Butterworth",
+                            horn_geometry::enclosure::Alignment::LinkwitzRiley => "Linkwitz-Riley",
+                        };
+                        format!("{what} {kind} order {} at {:.0} Hz", x.order, x.fc)
+                    })
+                };
+                let mut parts: Vec<String> = [sec("high-pass", hp), sec("low-pass", lp)].into_iter().flatten().collect();
+                if gain_db != 0.0 {
+                    parts.push(format!("gain {gain_db:+.1} dB"));
+                }
+                if delay_ms != 0.0 {
+                    parts.push(format!("delay {delay_ms:.3} ms"));
+                }
+                format!("active (DSP): {}", if parts.is_empty() { "flat".to_string() } else { parts.join(", ") })
+            }
         };
         let _ = writeln!(s, "{}. {name} at x {:.0}, y {:.0} mm from the baffle centre ({:.0} mm from the top), {} polarity, {filt}.", k + 1, slot.x, slot.y, 0.5 * c.height - slot.y, sname(&slot.polarity));
     }

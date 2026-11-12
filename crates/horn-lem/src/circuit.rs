@@ -14,7 +14,9 @@
 //!   without) and `Zf_k = jωL + R` a series inductor;
 //! - series wiring: every `i_k` equals `i`, `V = e − Rg i` and
 //!   `V = Σ (Ze_k i + s_k Bl_k u_k)`;
-//! - box: `p_b = −(Σ Sd_l u_l + U_p)/Y`, `Y = 1/(Rab + 1/(jωCab)) + 1/Ral`;
+//! - box: `p_b = −(Σ Sd_l u_l + U_p)/Y`, `Y = 1/(Rab + 1/(jωCab)) + 1/Ral`,
+//!   summed over the slots whose back loads the box: a slot with a sealed
+//!   chamber of its own (a tweeter) neither sees `p_b` nor adds to it;
 //! - port: `p_b = (Zp + Za_pp) U_p + Σ Za_pl Sd_l u_l`.
 //!
 //! `s_k = ±1` is the polarity: it reverses the coil–cone coupling, so it
@@ -22,12 +24,13 @@
 //! one drawn from the amplifier, so the input impedance is `V / Σ i_k`.
 //! A low-pass is an ideal voltage transfer; counting the driver current
 //! as its branch's amplifier current is a convention (a passive filter
-//! would draw a different current). Positive volume velocities point out
+//! would draw a different current). An active filter (high-pass, low-pass,
+//! gain, delay) is the same: an ideal DSP channel ahead of the amplifier. Positive volume velocities point out
 //! of the cabinet.
 
 use std::f64::consts::PI;
 
-use horn_geometry::enclosure::design::{BoxType, DriverFilter, EnclosureDesign, Polarity, PortShape, Space, Wiring, MAX_DRIVERS};
+use horn_geometry::enclosure::design::{Alignment, BoxType, Chamber, DriverFilter, EnclosureDesign, FilterSection, Polarity, PortShape, Space, Wiring, MAX_DRIVERS};
 use num_complex::Complex64;
 use serde::Serialize;
 
@@ -83,15 +86,14 @@ pub struct Slot {
     /// Polarity sign `s_k` (+1 normal, −1 inverted).
     pub sign: f64,
     pub filter: DriverFilter,
+    /// The back of the diaphragm loads the box (false: a sealed chamber of its own).
+    pub in_box: bool,
 }
 
 impl Slot {
-    /// Low-pass voltage transfer H(jω) (1 without a low-pass).
+    /// Voltage transfer H(jω) of the slot's filter (1 without one).
     pub fn transfer(&self, w: f64) -> Complex64 {
-        match self.filter {
-            DriverFilter::Lowpass { fc, order } => butterworth_lowpass(w / (2.0 * PI * fc), order),
-            _ => Complex64::new(1.0, 0.0),
-        }
+        filter_transfer(&self.filter, w)
     }
 
     /// Series filter impedance jωL + R (0 without a series inductor).
@@ -116,6 +118,40 @@ impl Slot {
     pub fn r_dc(&self) -> f64 {
         self.drv.re + if let DriverFilter::SeriesInductor { r_ohm, .. } = self.filter { r_ohm } else { 0.0 }
     }
+}
+
+/// Voltage transfer of a slot filter at ω (1 for none or a series inductor).
+pub fn filter_transfer(f: &DriverFilter, w: f64) -> Complex64 {
+    match *f {
+        DriverFilter::Lowpass { fc, order } => butterworth_lowpass(w / (2.0 * PI * fc), order),
+        DriverFilter::Active { hp, lp, gain_db, delay_ms } => {
+            let sec = |s: Option<FilterSection>, high: bool| s.map_or(Complex64::new(1.0, 0.0), |s| section(w / (2.0 * PI * s.fc), s.order, s.alignment, high));
+            sec(hp, true) * sec(lp, false) * 10f64.powf(gain_db / 20.0) * Complex64::from_polar(1.0, -w * delay_ms * 1e-3)
+        }
+        _ => Complex64::new(1.0, 0.0),
+    }
+}
+
+/// One active section at `x = ω/ωc`: Butterworth of the order, or
+/// Linkwitz–Riley (the Butterworth of half the order, squared).
+pub fn section(x: f64, order: u32, alignment: Alignment, high: bool) -> Complex64 {
+    let bw = |n: u32| if high { butterworth_highpass(x, n) } else { butterworth_lowpass(x, n) };
+    match alignment {
+        Alignment::Butterworth => bw(order),
+        Alignment::LinkwitzRiley => {
+            let h = bw((order / 2).max(1));
+            h * h
+        }
+    }
+}
+
+/// Butterworth high-pass of order `n` at `x = ω/ωc`: the low-pass with
+/// s → 1/s, `1 / Π (1/(jx) − p_k)`.
+pub fn butterworth_highpass(x: f64, n: u32) -> Complex64 {
+    let s_inv = 1.0 / Complex64::new(0.0, x);
+    let nf = n as f64;
+    let den = (1..=n).fold(Complex64::new(1.0, 0.0), |acc, k| acc * (s_inv - Complex64::from_polar(1.0, PI * (2.0 * k as f64 + nf - 1.0) / (2.0 * nf))));
+    1.0 / den
 }
 
 /// Butterworth low-pass of order `n` at normalised frequency `x = ω/ωc`:
@@ -199,13 +235,16 @@ impl Network {
             let (drv, slot_notes) = DriverSi::from_driver(&s.driver).map_err(|e| if n > 1 { format!("drivers.{k}: {e}") } else { e })?;
             notes.extend(slot_notes.into_iter().map(|m| if n > 1 { format!("drivers.{k}: {m}") } else { m }));
             let sign = if s.polarity == Polarity::Inverted { -1.0 } else { 1.0 };
-            slots.push(Slot { drv, sign, filter: s.filter });
+            slots.push(Slot { drv, sign, filter: s.filter, in_box: s.chamber == Chamber::Box });
         }
         if d.wiring == Wiring::Series && slots.iter().any(|s| s.filter != DriverFilter::None) {
             return Err("series wiring does not take per-driver filters".into());
         }
         let drv = slots[0].drv;
-        let vas_total: f64 = slots.iter().map(|s| s.drv.vas).sum();
+        if !slots.iter().any(|s| s.in_box) && d.box_.box_type != BoxType::InfiniteBaffle {
+            notes.push("every driver has a sealed chamber of its own: the box and port do nothing".into());
+        }
+        let vas_total: f64 = slots.iter().filter(|s| s.in_box).map(|s| s.drv.vas).sum();
         let b = &d.box_;
         let ws = 2.0 * PI * drv.fs;
         let vb_eff = (b.vb * 1e-3 * b.fill.factor()).max(0.0);
@@ -273,7 +312,7 @@ impl Network {
                     notes.push(format!("port length {:.0} mm exceeds the inside depth of the cabinet ({:.0} mm); fold it or use a slot", lp * 1e3, port_depth_m * 1e3));
                 }
                 if let PortShape::Round { diameter } = b.port.shape {
-                    let displacement: f64 = slots.iter().map(|s| s.drv.sd * s.drv.xmax).sum();
+                    let displacement: f64 = slots.iter().filter(|s| s.in_box).map(|s| s.drv.sd * s.drv.xmax).sum();
                     let min_d = displacement.sqrt() * 1e3 * 2.0;
                     if diameter < 0.5 * min_d {
                         let whose = if n > 1 { "the drivers'" } else { "this driver's" };
@@ -485,10 +524,13 @@ impl Network {
             let row = &mut a[iu + k];
             row[iu + k] += Complex64::new(d.rms, 0.0) + jw * self.moving_mass_of(k) + 1.0 / (jw * d.cms);
             row[ii + k] = Complex64::new(-s.sign * d.bl, 0.0);
+            // The box pressure acts on, and comes from, the box slots only.
+            let zb_k = if s.in_box { zb } else { zero };
             for (l, t) in self.slots.iter().enumerate() {
-                row[iu + l] += d.sd * (za[k][l] + zb) * t.drv.sd;
+                let zb_kl = if t.in_box { zb_k } else { zero };
+                row[iu + l] += d.sd * (za[k][l] + zb_kl) * t.drv.sd;
             }
-            row[ip] = d.sd * (za[k][n] + zb);
+            row[ip] = d.sd * (za[k][n] + zb_k);
         }
         match self.wiring {
             Wiring::Parallel => {
@@ -522,7 +564,7 @@ impl Network {
             // Port: (Σ Ud + U_p)/Y + (Zp + Za_pp) U_p + Σ Za_pl Ud_l = 0.
             Some(zpt) if self.bx.box_type != BoxType::InfiniteBaffle => {
                 for (l, t) in self.slots.iter().enumerate() {
-                    a[ip][iu + l] = (zb + za[n][l]) * t.drv.sd;
+                    a[ip][iu + l] = (if t.in_box { zb } else { zero } + za[n][l]) * t.drv.sd;
                 }
                 a[ip][ip] = zb + zpt;
             }
@@ -533,18 +575,22 @@ impl Network {
         let v = x[iv];
         let mut slots = Vec::with_capacity(n);
         let mut ud = zero;
+        let mut ud_box = zero;
         for (k, s) in self.slots.iter().enumerate() {
             let (u, i) = (x[iu + k], x[ii + k]);
             let udk = u * s.drv.sd;
             let vk = s.coil(w) * i + s.sign * s.drv.bl * u;
             ud += udk;
+            if s.in_box {
+                ud_box += udk;
+            }
             slots.push(SlotPoint { u, ud: udk, i, v: vk, power: (vk * i.conj()).re, p: self.monopole(w, udk) });
         }
         let i = match self.wiring {
             Wiring::Parallel => slots.iter().map(|s| s.i).sum(),
             Wiring::Series => slots[0].i,
         };
-        let pb = -(ud + up) * zb;
+        let pb = -(ud_box + up) * zb;
         let ul = ral.map(|r| pb / r).unwrap_or(zero);
         let p_cone = self.monopole(w, ud);
         let p_port = self.monopole(w, up + ul);
