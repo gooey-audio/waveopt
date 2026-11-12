@@ -6,6 +6,13 @@ For smaller beds the same mould comes in quadrants (split=4): the shell and
 the core are cut on both x = 0 and y = 0 into four bolted quadrants and four
 keyed core quarters (see _quad_frame).
 
+A rolled lip (faceplate.style = "roundover") has no flat front to part on:
+the halves part at the lip's widest point instead (see _parting_z), and the
+core's slab, thicker by the lip in front of that, moulds the lip's front.
+
+A cradle stand (print.base.kind = "stand") comes with its own one-piece cup
+(see _part_cup): the stand is cast upside down, its floor face the open top.
+
 Cast mouth-down. The core is a base slab under the faceplate front plus a plug
 that fills the flare and bore; it pulls out of the cast along +z (out of the
 mouth). The halves wrap the outer body, split on x = 0 or y = 0 (whichever
@@ -42,11 +49,19 @@ MOULD = {
 }
 
 TPU_G_CM3 = 1.21
-TPU_FILL = 0.3  # 2-3 walls + 10-15% gyroid, roughly
+TPU_FILL = 0.3  # ~1.2 mm walls + 10-15% gyroid, roughly
 CONCRETE_G_CM3 = 2.3
 G = 9.81
 LOCKED_MM3 = 50.0  # release overlap above this means the piece is stuck
 CEILING_NUP = 0.7  # mould faces within ~45 degrees of facing straight down
+
+# The cup for a separate part (the cradle stand).
+CUP = {
+    "wall": 6.0,  # TPU around the part's outline
+    "floor": 5.0,  # TPU under the deepest point of the cavity
+}
+CONCRETE_MIN_MM = 10.0  # thinner concrete sections chip and crack
+
 
 # Design -> frame: the y seam builds in a frame turned -90 degrees about z
 # (design y -> frame x), so the halves always split on frame x = 0.
@@ -134,6 +149,26 @@ def _pour_loads(cast, z_rear: float) -> dict:
     return {"ceiling_area_cm2": float(ceiling / 100), "uplift_N": float(uplift), "hold_down_kg": float(uplift / G)}
 
 
+def _parting_z(body, rolled: bool) -> float:
+    """Height of the plane where the shell meets the core. A flat faceplate
+    front parts on itself. A rolled lip parts at its widest point, the top of
+    the highest face that looks back (design -z): everything in front of it
+    faces the mouth and comes away with the core, everything behind it with
+    the shell."""
+    lo, hi = _bbox(body)
+    if not rolled:
+        return float(hi[2])
+    mesh = body.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3].astype(float)
+    t = np.asarray(mesh.tri_verts, dtype=np.int64)
+    a, b, c = v[t[:, 0]], v[t[:, 1]], v[t[:, 2]]
+    cross = np.cross(b - a, c - a)
+    length = np.linalg.norm(cross, axis=1)
+    back = (length > 1e-12) & (cross[:, 2] < -1e-3 * np.maximum(length, 1e-12))
+    z = float(np.max(np.maximum(np.maximum(a[back, 2], b[back, 2]), c[back, 2]))) if back.any() else float(lo[2])
+    return min(max(z, float(lo[2]) + 1), float(hi[2]) - 1)
+
+
 def _inside(polys, x: float, y: float) -> bool:
     hit = False
     for ring in polys:
@@ -190,9 +225,10 @@ def _vents(body, z_rear: float) -> list:
     return out
 
 
-def _frame(body, cast) -> dict:
+def _frame(body, cast, z_part: float) -> dict:
     """The mould in a frame whose seam is x = 0: halves slide off along +-x,
-    the core along +z. `cast` is the body less the cast-in pins."""
+    the core along +z. `cast` is the body less the cast-in pins. The shell
+    meets the core's slab at `z_part` (see _parting_z)."""
     k = MOULD
     wall, base, ear, flange, bolt, pocket = k["wall"], k["base"], k["ear"], k["flange"], k["bolt"], k["pocket"]
     lo, hi = _bbox(body)
@@ -200,16 +236,17 @@ def _frame(body, cast) -> dict:
     xb = max(-lo[0], hi[0]) + wall
     yb = max(-lo[1], hi[1]) + wall
     ye = yb + ear
+    z_base = z_front + base  # the slab's underside
 
     # Envelope: block, seam ears, bottom lips, slab. The halves are what the
     # block (no slab) leaves outside the body; the core is the rest, taken by
     # subtraction (a split at the faceplate plane leaves a zero-thickness skin
     # joining plug and halves, and touching solids do not fuse in a union).
-    upper = [_box(-xb, xb, -yb, yb, z_rear, z_front)]
-    upper += [_seam_ear(sx, sy, yb, xb, z_rear, z_front) for sx in (1, -1) for sy in (1, -1)]
-    upper += [_box(-xb, xb, yb if sy > 0 else -ye, ye if sy > 0 else -yb, z_front - flange, z_front) for sy in (1, -1)]
+    upper = [_box(-xb, xb, -yb, yb, z_rear, z_part)]
+    upper += [_seam_ear(sx, sy, yb, xb, z_rear, z_part) for sx in (1, -1) for sy in (1, -1)]
+    upper += [_box(-xb, xb, yb if sy > 0 else -ye, ye if sy > 0 else -yb, z_part - flange, z_part) for sy in (1, -1)]
     upper = _union(upper)
-    envelope = upper + _box(-xb, xb, -ye, ye, z_front, z_front + base)
+    envelope = upper + _box(-xb, xb, -ye, ye, z_part, z_base)
 
     exterior = [c for c in (upper - body).decompose() if max(-_bbox(c)[0][0], _bbox(c)[1][0]) >= xb - 1e-3]
     if not exterior:
@@ -218,10 +255,11 @@ def _frame(body, cast) -> dict:
     core = (envelope - cast) - shell
 
     # Clamp bolts across the seam flanges, clear of the bottom lip; bolts down
-    # through the lip and slab, midway between the gusset and the block end.
+    # through the lip and slab, midway between the gusset and the block end,
+    # heads in pockets that leave base / 2 of slab under the lip.
     y_bolt = yb + ear / 2
     z_top = z_rear + pocket / 2 + 2
-    z_bot = z_front - flange - pocket / 2 - 2
+    z_bot = z_part - flange - pocket / 2 - 2
     nx = max(2, math.ceil((z_bot - z_top) / k["bolt_spacing"]) + 1) if z_bot > z_top else 1
     bolt_z = _linspace(z_top, max(z_top, z_bot), nx)
     xz = min((flange + ear + xb) / 2, xb - pocket / 2 - 1)
@@ -233,13 +271,13 @@ def _frame(body, cast) -> dict:
             cutters.append(_rod("x", (flange, sy * y_bolt, z), x_len, pocket))
             cutters.append(_rod("x", (-flange - x_len, sy * y_bolt, z), x_len, pocket))
         for sx in (1, -1):
-            cutters.append(_rod("z", (sx * xz, sy * y_bolt, z_front - flange - 1), flange + base + 2, bolt))
-            cutters.append(_rod("z", (sx * xz, sy * y_bolt, z_front + base / 2), base / 2 + 1, pocket))
+            cutters.append(_rod("z", (sx * xz, sy * y_bolt, z_part - flange - 1), z_base - z_part + flange + 2, bolt))
+            cutters.append(_rod("z", (sx * xz, sy * y_bolt, z_part + base / 2), z_base - z_part - base / 2 + 1, pocket))
     cutter = _union(cutters)
     vents = _vents(body, z_rear)
 
     # Registration: a bump on R that sits in a socket on L, mid-flange.
-    z_key = (bolt_z[0] + bolt_z[1]) / 2 if nx >= 2 else (z_rear + z_front - flange) / 2
+    z_key = (bolt_z[0] + bolt_z[1]) / 2 if nx >= 2 else (z_rear + z_part - flange) / 2
     m3d = _m3d()
 
     def key_at(sy, r):
@@ -298,7 +336,7 @@ def _add_keys(parts: list, sites) -> list:
     return parts
 
 
-def _quad_frame(body, cast) -> dict:
+def _quad_frame(body, cast, z_part: float) -> dict:
     """The mould cut into quadrants on x = 0 and y = 0, in design coordinates:
     four core quarters that pull along +z and four shell quadrants bolted
     together on both seams. Each quadrant is bolted twice through its lip to
@@ -310,17 +348,18 @@ def _quad_frame(body, cast) -> dict:
     xb = max(-lo[0], hi[0]) + wall
     yb = max(-lo[1], hi[1]) + wall
     xe, ye = xb + ear, yb + ear
-    z_lip = z_front - flange
+    z_lip = z_part - flange
+    z_base = z_front + base
     drop = min(ear, z_lip - z_rear)
 
     # Envelope: block, seam ears on both seams, the lip collar and the slab.
     # Shell and core as in _frame.
-    upper = [_box(-xb, xb, -yb, yb, z_rear, z_front)]
-    upper += [_seam_ear(sx, sy, yb, xb, z_rear, z_front) for sx in (1, -1) for sy in (1, -1)]
-    upper += [_seam_ear(sx, sy, xb, yb, z_rear, z_front, swap=True) for sx in (1, -1) for sy in (1, -1)]
-    upper.append(_lip_collar(xb, yb, xe, ye, z_lip - drop, z_lip, z_front))
+    upper = [_box(-xb, xb, -yb, yb, z_rear, z_part)]
+    upper += [_seam_ear(sx, sy, yb, xb, z_rear, z_part) for sx in (1, -1) for sy in (1, -1)]
+    upper += [_seam_ear(sx, sy, xb, yb, z_rear, z_part, swap=True) for sx in (1, -1) for sy in (1, -1)]
+    upper.append(_lip_collar(xb, yb, xe, ye, z_lip - drop, z_lip, z_part))
     upper = _union(upper)
-    envelope = upper + _box(-xe, xe, -ye, ye, z_front, z_front + base)
+    envelope = upper + _box(-xe, xe, -ye, ye, z_part, z_base)
 
     exterior = [c for c in (upper - body).decompose() if max(-_bbox(c)[0][0], _bbox(c)[1][0]) >= xb - 1e-3]
     if not exterior:
@@ -351,8 +390,8 @@ def _quad_frame(body, cast) -> dict:
     for sx, sy in _QUAD_SIGNS:
         sites += [(sx * xz, sy * y_bolt), (sx * x_bolt, sy * yz)]
     for x, y in sites:
-        cutters.append(_rod("z", (x, y, z_lip - 1), flange + base + 2, bolt))
-        cutters.append(_rod("z", (x, y, z_front + base / 2), base / 2 + 1, pocket))
+        cutters.append(_rod("z", (x, y, z_lip - 1), z_base - z_lip + 2, bolt))
+        cutters.append(_rod("z", (x, y, z_part + base / 2), z_base - z_part - base / 2 + 1, pocket))
         cutters.append(_rod("z", (x, y, z_lip - drop - 1), drop + 1, pocket))
     cutter = _union(cutters)
     vents = _vents(body, z_rear)
@@ -408,6 +447,70 @@ def _quad_release(parts, cast) -> dict:
     return release
 
 
+def _outline(m):
+    """The part's shadow on the xy plane, holes filled in."""
+    m3d = _m3d()
+    rings = []
+    for ring in m.project().to_polygons():
+        r = np.asarray(ring, float)
+        if np.sum(r[:, 0] * np.roll(r[:, 1], -1) - np.roll(r[:, 0], -1) * r[:, 1]) > 0:  # outer rings run CCW
+            rings.append(r)
+    return m3d.CrossSection(rings, m3d.FillRule.Positive)
+
+
+def _part_cup(part: dict) -> dict:
+    """A one-piece TPU cup for a separate part built floor-down (the cradle
+    stand). The stand is a heightfield over its floor with vertical holes, so
+    it casts upside down: the floor face is the open top (fill to the brim and
+    screed), every cavity face is under the concrete (no air traps, no
+    uplift), and the cast lifts straight out. The screw holes come out of the
+    cut as TPU pins standing up from the cup floor. The cup has a flat bottom
+    and its cavity faces up, so it prints as it is used, without supports.
+    Cup and cast are returned in that (print) position."""
+    from .export import build_part
+
+    m3d = _m3d()
+    upright = build_part(part)
+    lo, hi = _bbox(upright)
+    height = float(hi[2] - lo[2])
+    top = CUP["floor"] + height
+    cast = upright.rotate((180.0, 0.0, 0.0))
+    clo, chi = _bbox(cast)
+    cast = cast.translate((-(clo[0] + chi[0]) / 2, -(clo[1] + chi[1]) / 2, top - chi[2]))
+    outer = _outline(cast).offset(CUP["wall"], m3d.JoinType.Round).extrude(top)
+    cup = _solid(outer - cast)
+
+    # Thinnest concrete: the lowest face that looks up when the stand stands
+    # on its floor (the saddle bottom, the arm, the feet, the pad).
+    up, _, _ = _triangles(upright)
+    mesh = upright.to_mesh()
+    v = np.asarray(mesh.vert_properties)[:, :3]
+    t = np.asarray(mesh.tri_verts, dtype=np.int64)
+    flat = up < -0.75  # _triangles measures "up" along -z; skips 45 degree countersinks
+    thinnest = float(v[t[flat]][:, :, 2].min() - lo[2]) if flat.any() else height
+
+    at1, at5 = _overlap(cup, cast, (0.0, 0.0, -1.0), 1.0), _overlap(cup, cast, (0.0, 0.0, -1.0), 5.0)
+    cast_cm3, tpu_cm3 = cast.volume() / 1000, cup.volume() / 1000
+    report = {
+        "cup": {"wall_mm": CUP["wall"], "floor_mm": CUP["floor"]},
+        "fill_height_mm": height,
+        "concrete": {"volume_cm3": cast_cm3, "kg": cast_cm3 * CONCRETE_G_CM3 / 1000},
+        "tpu": {"solid_cm3": tpu_cm3, "est_grams": tpu_cm3 * TPU_G_CM3 * TPU_FILL},
+        "release": {
+            "undercut_cm3_per_mm": at1 / 1000,
+            "overlap_5mm_cm3": at5 / 1000,
+            "locked": bool(at5 > LOCKED_MM3),
+            "pull": [0.0, 0.0, 1.0],  # the cast lifts out of the cup
+        },
+        "pieces": len(cup.decompose()),
+        "holes_cast": int(upright.genus()),
+        "thinnest_mm": thinnest,
+        "thin": bool(thinnest < CONCRETE_MIN_MM),
+        "notes": list(part.get("notes") or []),
+    }
+    return {"cup": cup, "cast": cast, "report": report}
+
+
 def _design_pull(seam: str, v) -> list[float]:
     return list(v) if seam == "x" else [-v[1], v[0], v[2]]
 
@@ -418,14 +521,12 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     report. split=2: core and two halves; split=4: four core quarters and four
     shell quadrants."""
     from .export import _hole_solid, build_body
-    from .geometry import GeometryError
 
-    if (design.get("faceplate") or {}).get("style") == "roundover":
-        # The mould parts on the flat faceplate front; a rolled lip has none.
-        raise GeometryError("The TPU mould needs a flat faceplate front. Set Faceplate > Front to Flat flange.")
+    rolled = (design.get("faceplate") or {}).get("style") == "roundover"
     body, pb = build_body(design, tier)
     lo, hi = _bbox(body)
     z_rear, z_front = float(lo[2]), float(hi[2])
+    z_part = _parting_z(body, rolled)
 
     # Cast-in holes: the part of each hole that opens on the faceplate front
     # becomes a pin on the core. Anything else is drilled after casting.
@@ -439,7 +540,7 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     cast = body - _union(pins) if pins else body
     if split == 4:
         # Quadrants use both seams: no seam to choose.
-        seam, frame = "xy", _quad_frame(body, cast)
+        seam, frame = "xy", _quad_frame(body, cast, z_part)
         parts, envelope = frame["parts"], frame["envelope"]
         release = _quad_release(parts, cast)
     else:
@@ -447,7 +548,7 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
         best = None
         for seam in seams:
             b, c = _turn(body, _TURN[seam]), _turn(cast, _TURN[seam])
-            frame = _frame(b, c)
+            frame = _frame(b, c, z_part)
             release, score = {}, 0.0
             for name, m in frame["parts"]:
                 at1, at5 = _overlap(m, c, _PULLS[name], 1.0), _overlap(m, c, _PULLS[name], 5.0)
@@ -476,6 +577,7 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
         "mould": True,
         "split": split,
         "seam": seam,
+        "parting": {"rolled_lip": rolled, "z_mm": z_part, "below_front_mm": z_front - z_part},
         "parts": {},
         "pieces": {n: len(m.decompose()) for n, m in parts},
         "release": release,
@@ -500,7 +602,17 @@ def build_mould(design: dict, tier: str = "preview", seams=("x", "y"), split: in
     })
     if split == 4:
         report["keys"] = {"shell": 4, "core": 8, "radius_mm": MOULD["key"], "fit_mm": MOULD["key_fit"]}
-    return {"parts": parts, "cast": cast, "envelope": envelope, "seam": seam, "report": report}
+    return {"parts": parts, "cast": cast, "envelope": envelope, "seam": seam, "report": report, "extras": _cups(pb, report)}
+
+
+def _cups(pb: dict, report: dict) -> list:
+    """Separate parts (the cradle stand) each get a cup of their own: (name, cup, cast)."""
+    extras = []
+    for part in pb.get("parts") or []:
+        cup = _part_cup(part)
+        extras.append((part["name"], cup["cup"], cup["cast"]))
+        report.setdefault("extras", {})[part["name"]] = cup["report"]
+    return extras
 
 
 def _print_pose(name: str, m, seam: str):
@@ -568,8 +680,12 @@ def readme(stem: str, rep: dict) -> str:
         "Parts (STLs are already in print orientation):",
         *parts,
         "",
-        "Print: TPU 95A (85A demoulds easier but prints harder), 2-3 walls, 10-15% gyroid,",
-        f"about {rep['tpu']['est_grams']:.0f} g of TPU in total.",
+        f"Print: TPU 95A (85A demoulds easier but prints harder), about {rep['tpu']['est_grams']:.0f} g of TPU in total.",
+        "  Dry the spool (about 70 °C for 8 h) and print from a dry box; an AMS lite cannot feed TPU.",
+        "  0.4 mm nozzle: 0.20 mm layers (0.16 mm for the core: it moulds the flare), 3 walls, 5 top / 4 bottom layers.",
+        "  0.6 mm nozzle, about half the time: 0.28 mm layers, 2 walls, 4 top / 3 bottom layers.",
+        "  10-15% gyroid, 20-25% infill/wall overlap, monotonic top surfaces, seam aligned. No supports, no brim.",
+        "  Keep about 1.2 mm of wall on the cavity faces: thinner walls weep cement water and pit the cast.",
         "",
         "Hardware:",
         *hardware,
@@ -601,6 +717,12 @@ def readme(stem: str, rep: dict) -> str:
         ]
     else:
         lines.append(f"Halves split on the {rep['seam']} = 0 plane.")
+    if (rep.get("parting") or {}).get("rolled_lip"):
+        lines += [
+            f"Rolled lip: the {'quadrants' if quads else 'halves'} meet the core {rep['parting']['below_front_mm']:.0f} mm "
+            "behind the lip's front, at its widest point;",
+            "the core's slab moulds the front of the lip. Sand off the fin the seam leaves round the lip.",
+        ]
     for n in locked:
         lines.append(
             f"Undercut: {n} does not slide straight off ({rep['release'][n]['undercut_cm3_per_mm']:.2f} cm³ in the way per mm of pull). "
@@ -615,7 +737,34 @@ def readme(stem: str, rep: dict) -> str:
             lines.append(
                 f"  {h['kind']} Ø{h['diameter']:.1f} at ({h['center'][0]:.1f}, {h['center'][1]:.1f}), z {h['from_z']:.1f}..{h['to_z']:.1f}"
             )
+    for name, r in (rep.get("extras") or {}).items():
+        lines += ["", *_cup_readme(stem, name, r)]
     return "\n".join(lines) + "\n"
+
+
+def _cup_readme(stem: str, name: str, r: dict) -> list[str]:
+    label = "cradle stand" if name == "stand" else name
+    lines = [
+        f"{label.capitalize()} mould: one piece, cast upside down",
+        f"  {stem}-mould-{name}.stl  flat bottom on the bed, cavity up; no supports needed",
+        f"  About {r['tpu']['est_grams']:.0f} g of TPU, same settings as above. No bolts.",
+        "  1. Coat the cavity and the pins with release; stand the cup on a level surface.",
+        f"  2. Pour {r['concrete']['kg']:.2f} kg of fine concrete to the brim, {r['fill_height_mm']:.0f} mm deep at the deepest.",
+        "     Tap/vibrate, then screed the top flat: it becomes the face that sits on the cabinet.",
+        "  3. Cure 24-48 h, keeping it damp. Flex the walls out and lift the cast straight up.",
+        f"  Screw holes cast in (TPU pins): {r['holes_cast']}.",
+    ]
+    if r["release"]["locked"]:
+        lines.append(
+            f"  Undercut: the cast does not lift straight out ({r['release']['undercut_cm3_per_mm']:.2f} cm³ in the way per mm); flex the cup off it."
+        )
+    if r["thin"]:
+        lines.append(
+            f"  Thin concrete: the thinnest section is {r['thinnest_mm']:.1f} mm (below {CONCRETE_MIN_MM:g} mm chips and cracks). "
+            "Raise Foot thickness, Arm height or Base below plate."
+        )
+    lines += [f"  {n}" for n in r["notes"]]
+    return lines
 
 
 def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", split: int = 2) -> tuple[bytes, dict]:
@@ -625,6 +774,7 @@ def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", s
 
     built = build_mould(design, tier, split=split)
     report, seam = built["report"], built["seam"]
+    report["tier"] = tier
     bed = (design.get("print") or {}).get("bed") or report.get("bed") or [256, 256, 256]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
@@ -632,5 +782,8 @@ def export_mould(design: dict, tier: str = "preview", stem: str = "waveguide", s
             posed = _print_pose(name, m, seam)
             zf.writestr(f"{stem}-mould-{name}.stl", stl_bytes(posed))
             report["parts"][name] = part_report(posed, bed)
+        for name, cup, _ in built["extras"]:
+            zf.writestr(f"{stem}-mould-{name}.stl", stl_bytes(cup))  # already in print position
+            report["parts"][name] = part_report(cup, bed)
         zf.writestr(f"{stem}-mould-README.txt", readme(stem, report))
     return buf.getvalue(), report

@@ -1,0 +1,87 @@
+{
+ "box": {
+  "displacement": 0.0,
+  "fb": null,
+  "fill": "light",
+  "port": {
+   "count": 1,
+   "ends": "one_flanged",
+   "length": null,
+   "position": "rear",
+   "shape": {
+    "diameter": 50.0,
+    "kind": "round"
+   }
+  },
+  "pr": {
+   "cmp": 0.33,
+   "count": 1,
+   "fp": null,
+   "mmp": 200.0,
+   "qmp": 4.92,
+   "rmp": null,
+   "sp": 356.3,
+   "vap": null,
+   "xmax": 24.0
+  },
+  "qa": 30.0,
+  "ql": 0.0,
+  "qp": 100.0,
+  "type": "passive_radiator",
+  "vb": 40.157184
+ },
+ "cabinet": {
+  "depth": 340.0,
+  "driver_x": 0.0,
+  "driver_y": 0.0,
+  "edge_radius": 15.0,
+  "height": 420.0,
+  "inner_volume": null,
+  "port_x": 0.0,
+  "port_y": 0.0,
+  "radiators": [],
+  "source": "parametric",
+  "upload": null,
+  "wall": 18.0,
+  "width": 380.0
+ },
+ "driver": {
+  "bl": null,
+  "cms": null,
+  "fs": 25.6,
+  "le": 0.96,
+  "mmd": null,
+  "mms": null,
+  "pe": 350.0,
+  "preset": "Dayton Audio RSS265HF-4",
+  "qes": 0.53,
+  "qms": 3.06,
+  "re": 3.5,
+  "rms": null,
+  "sd": 356.3,
+  "semi_inductance": null,
+  "use_lumped": false,
+  "vas": 54.0,
+  "xmax": 12.3
+ },
+ "kind": "enclosure",
+ "name": "PR sub",
+ "sim": {
+  "distance": 1.0,
+  "f_hi": 1000.0,
+  "f_lo": 10.0,
+  "n": 200,
+  "rg": 0.0,
+  "space": "half",
+  "voltage": 2.83
+ },
+ "structure": {
+  "divisions": 6,
+  "modes": 32,
+  "n_freqs": 16,
+  "f_max": 800,
+  "pressure": "coupled",
+  "support": "clamped",
+  "braces": []
+ }
+}

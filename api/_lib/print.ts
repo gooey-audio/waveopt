@@ -24,6 +24,8 @@ export interface Hole {
   z1: number;
   diameter: number;
   countersink?: [number, number];
+  /** Printed internal thread (major diameter, pitch); `diameter` is the minor. */
+  thread?: [number, number];
 }
 
 /** A closed triangle mesh (mm): the channel between the legs. */
@@ -60,8 +62,12 @@ export interface PrintInfo {
 }
 
 interface HornWasm {
-  print_mesh(designJson: string, detail: number): MeshBuffers;
+  print_mesh(designJson: string, detail: number, tier?: string): MeshBuffers;
 }
+
+/** Surface mesh: "preview" = the 3D-view mesh; "print" = ~0.01 mm facets for printing and mould masters. */
+export type Tier = "preview" | "print";
+export const TIERS: readonly Tier[] = ["preview", "print"];
 
 /** A design the geometry engine refuses to build (validation, bad profiles). */
 export class GeometryError extends Error {}
@@ -86,10 +92,55 @@ export function manifold(): Promise<M3D> {
   return manifoldPromise;
 }
 
-/** One mounting hole as a solid: the bore plus the countersink cone. */
+/** Points around a printed thread's cross-section. */
+const THREAD_SEGMENTS = 48;
+/** Twist slices per turn of the thread. */
+const THREAD_DIVISIONS = 24;
+
+/**
+ * Radius of a thread cutter (the bolt's ISO 60° profile, clearance included)
+ * at axial phase u (mm, mod pitch): 1/8 P flat at the major radius, 1/4 P flat
+ * at the minor radius and straight flanks between (ISO 68-1).
+ */
+export function threadRadius(u: number, minor: number, major: number, pitch: number): number {
+  const t = (((u / pitch) % 1) + 1) % 1;
+  const [rMin, rMaj] = [minor / 2, major / 2];
+  const flank = 5 / 16;
+  if (t < 1 / 16) return rMaj;
+  if (t < 1 / 16 + flank) return rMaj - ((t - 1 / 16) / flank) * (rMaj - rMin);
+  if (t < 1 / 16 + flank + 1 / 4) return rMin;
+  if (t < 1 - 1 / 16) return rMin + ((t - 1 / 16 - flank - 1 / 4) / flank) * (rMaj - rMin);
+  return rMaj;
+}
+
+/**
+ * A right-hand internal thread cutter along +z from z = 0: the cross-section
+ * at height z is the one at z = 0 turned by +360° z / pitch, so a bolt entering
+ * from below advances when turned clockwise seen from its head.
+ */
+export function threadSolid(M: M3D, minor: number, major: number, pitch: number, height: number): Manifold {
+  const pts: [number, number][] = [];
+  for (let i = 0; i < THREAD_SEGMENTS; i++) {
+    const a = (2 * Math.PI * i) / THREAD_SEGMENTS;
+    const r = threadRadius((-pitch * a) / (2 * Math.PI), minor, major, pitch);
+    pts.push([r * Math.cos(a), r * Math.sin(a)]);
+  }
+  const turns = height / pitch;
+  return M.Manifold.extrude([pts], height, Math.ceil(turns * THREAD_DIVISIONS), 360 * turns);
+}
+
+/** One mounting hole as a solid: the bore (or printed thread) plus the countersink cone. */
 export function holeSolid(M: M3D, h: Hole): Manifold {
   const r = h.diameter / 2;
   const height = h.z1 - h.z0;
+  if (h.thread) {
+    // A 45° lead-in at the entry face (1 mm above z0), so the first turn starts
+    // cleanly and elephant's foot does not close it.
+    const [major, pitch] = h.thread;
+    const thread = threadSolid(M, h.diameter, major, pitch, height).translate(h.center[0], h.center[1], h.z0);
+    const lead = M.Manifold.cylinder(1.5, major / 2 + 1.5, major / 2, HOLE_SEGMENTS).translate(h.center[0], h.center[1], h.z0);
+    return thread.add(lead);
+  }
   let solid = M.Manifold.cylinder(height, r, r, HOLE_SEGMENTS).translate(h.center[0], h.center[1], h.z0);
   if (h.countersink) {
     const [top, depth] = h.countersink;
@@ -101,10 +152,10 @@ export function holeSolid(M: M3D, h: Hole): Manifold {
 }
 
 /** The print body as built by horn-wasm, before any holes are cut. */
-export function buildBody(M: M3D, design: unknown): { body: Manifold; info: PrintInfo } {
+export function buildBody(M: M3D, design: unknown, tier: Tier = "preview"): { body: Manifold; info: PrintInfo } {
   let buffers: MeshBuffers;
   try {
-    buffers = horn().print_mesh(JSON.stringify(design), 1);
+    buffers = horn().print_mesh(JSON.stringify(design), 1, tier);
   } catch (e: any) {
     // The wasm throws a plain string on validation errors, like horn-cli's stderr.
     throw new GeometryError(typeof e === "string" ? e : String(e?.message ?? e));
@@ -135,8 +186,8 @@ export function solidFromMesh(M: M3D, m: SolidMesh): Manifold {
 }
 
 /** The printable body: horn surface plus rear/plate (and any base), mounting holes and the leg channel cut. */
-export function buildSolid(M: M3D, design: unknown): { solid: Manifold; info: PrintInfo } {
-  const { body, info } = buildBody(M, design);
+export function buildSolid(M: M3D, design: unknown, tier: Tier = "preview"): { solid: Manifold; info: PrintInfo } {
+  const { body, info } = buildBody(M, design, tier);
   const cutters = [...(info.holes ?? []).map((h) => holeSolid(M, h)), ...(info.cuts ?? []).map((c) => solidFromMesh(M, c))];
   if (!cutters.length) return { solid: body, info };
 

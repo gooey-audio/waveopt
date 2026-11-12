@@ -122,8 +122,8 @@ await page.screenshot({ path: `${out}/box-02-narrow.png` });
 await page.setViewportSize({ width: 1680, height: 1000 });
 await page.waitForTimeout(300);
 
-// Drag the driver in the sketch.
-const y0 = await page.evaluate(() => window.__studio.design.cabinet.driver_y);
+// Drag the driver (slot 0) in the sketch; sync mirrors it into cabinet.driver_y.
+const y0 = await page.evaluate(() => window.__studio.design.drivers[0].y);
 const cone = page.locator(".box-sketch circle.handle").first();
 const cb = await cone.boundingBox();
 await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2);
@@ -131,8 +131,9 @@ await page.mouse.down();
 for (let i = 1; i <= 6; i++) await page.mouse.move(cb.x + cb.width / 2, cb.y + cb.height / 2 - i * 4);
 await page.mouse.up();
 await page.waitForTimeout(400);
-const y1 = await page.evaluate(() => window.__studio.design.cabinet.driver_y);
+const [y1, mirror] = await page.evaluate(() => [window.__studio.design.drivers[0].y, window.__studio.design.cabinet.driver_y]);
 check(y1 > y0, `sketch drag moved the driver up (${y0} → ${y1} mm)`);
+check(mirror === y1, `cabinet.driver_y mirrors slot 0 (${mirror} vs ${y1} mm)`);
 
 if (server) {
   await page.click('#view-mode button[data-mode="bem"]');

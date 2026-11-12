@@ -75,6 +75,9 @@ const isRoundover = (d: Design) => d.faceplate?.style === "roundover";
 const isFlange = (d: Design) => !isRoundover(d);
 const isDome = (d: Design) => d.print?.driver?.kind === "dome_tweeter";
 const isCompression = (d: Design) => !isDome(d);
+const isThread = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "thread";
+const isThrough = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "through";
+const isInsert = (d: Design) => isCompression(d) && !isThread(d) && !isThrough(d);
 const hasOrganic = (d: Design) => !!d.organic?.enabled;
 const seamKey = (d: Design) => d.print?.seam?.key ?? "pegs";
 const isPinKey = (d: Design) => seamKey(d) !== "rail";
@@ -88,19 +91,34 @@ const isBox = (d: Design) => baseKind(d) === "box";
 const isBrackets = (d: Design) => baseKind(d) === "brackets";
 const holdsDriver = (d: Design) => isStand(d) || isBrackets(d);
 const isStandArm = (d: Design) => isStand(d) && d.print?.base?.stand?.arm !== false;
+const hasLens = (d: Design) => !!d.lens?.enabled;
+const isSlant = (d: Design) => hasLens(d) && (d.lens?.kind ?? "slant_plate") === "slant_plate";
+const isSerpentine = (d: Design) => hasLens(d) && d.lens?.kind === "serpentine";
 
-/** Common compression-driver bolt patterns (UI only: writes print.driver). */
-const DRIVER_PATTERNS: Record<string, { bolt_count: number; bolt_circle: number; hole_diameter: number; angle_deg: number }> = {
-  "4x76": { bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8, angle_deg: 45 },
-  "2x76": { bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8, angle_deg: 45 },
-  "3x57": { bolt_count: 3, bolt_circle: 57, hole_diameter: 5.6, angle_deg: 90 },
-  "4x101": { bolt_count: 4, bolt_circle: 101.6, hole_diameter: 8, angle_deg: 45 },
+/** Lens geometry from Rust (horn-wasm `lens_json`, registered by main.ts so
+ * this module stays wasm-free): a sized default lens for a design, and the
+ * derived index, focus, depths and gaps. */
+export const lensWasm: { defaults: (d: Design) => any; info: (d: Design) => any } = { defaults: () => null, info: () => null };
+let lensMemo: { key: string; info: any } = { key: "", info: null };
+function lensInfo(d: Design): any {
+  const key = JSON.stringify(d);
+  if (key !== lensMemo.key) lensMemo = { key, info: hasLens(d) ? lensWasm.info(d) : null };
+  return lensMemo.info;
+}
+
+/** Common compression-driver bolt patterns (UI only: writes print.driver).
+ * Each sets the insert hole and the printed thread for its bolts. */
+const DRIVER_PATTERNS: Record<string, { bolt_count: number; bolt_circle: number; hole_diameter: number; thread_diameter: number; angle_deg: number }> = {
+  "4x76": { bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8, thread_diameter: 6, angle_deg: 45 },
+  "2x76": { bolt_count: 2, bolt_circle: 76.2, hole_diameter: 8, thread_diameter: 6, angle_deg: 45 },
+  "3x57": { bolt_count: 3, bolt_circle: 57, hole_diameter: 5.6, thread_diameter: 4, angle_deg: 90 },
+  "4x101": { bolt_count: 4, bolt_circle: 101.6, hole_diameter: 8, thread_diameter: 6, angle_deg: 45 },
 };
 
 function driverPattern(d: Design): string {
   const drv = d.print?.driver ?? {};
   const hit = Object.entries(DRIVER_PATTERNS).find(
-    ([, p]) => drv.bolt_count === p.bolt_count && Math.abs(drv.bolt_circle - p.bolt_circle) < 0.05 && Math.abs(drv.hole_diameter - p.hole_diameter) < 0.05 && Math.abs(drv.angle_deg - p.angle_deg) < 0.5,
+    ([, p]) => drv.bolt_count === p.bolt_count && Math.abs(drv.bolt_circle - p.bolt_circle) < 0.05 && Math.abs(drv.angle_deg - p.angle_deg) < 0.5,
   );
   return hit ? hit[0] : "";
 }
@@ -117,6 +135,7 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "rim.height", label: "Height", min: 60, max: 420, step: 1, unit: "mm", hint: "Mouth height. Sets how low the vertical pattern is controlled." },
       { kind: "range", path: "rim.corner_radius", label: "Corner radius", min: 0, max: 100, step: 0.5, unit: "mm", hint: "Rounding of the rectangle corners.", when: isRect },
       { kind: "range", path: "rim.exponent", label: "Squareness", min: 2, max: 12, step: 0.1, hint: "Superellipse exponent: 2 = ellipse, higher = squarer.", when: isSuper },
+      { kind: "range", path: "rim.offset_y", label: "Mouth offset Y", min: -100, max: 100, step: 1, unit: "mm", hint: "Moves the mouth centre above (+) or below (−) the throat axis, which steers the beam towards the longer wall, as in Keele's defined-coverage horn (JBL 4660). Any offset breaks the top/bottom mirror: the BEM runs a half model, about 8× slower than a quarter model.", get: (d) => d.rim?.offset_y ?? 0 },
       { kind: "range", path: "depth", label: "Depth", min: 20, max: 220, step: 0.5, unit: "mm", hint: "Throat-to-baffle depth. Deeper horns load the driver lower and allow gentler curvature; shallow ones are easier to fit and print." },
     ],
   },
@@ -129,6 +148,44 @@ export const GROUPS: Group[] = [
       { kind: "select", path: "print.driver.kind", label: "Driver", options: [["compression", "Compression driver (bolt flange)"], ["dome_tweeter", "Dome tweeter (faceplate pocket)"]], hint: "Compression driver: flat rear plate with blind holes for the driver bolts. Dome tweeter: the round tweeter faceplate nests in a pocket in the back (self-centring) and is screwed on through its own faceplate holes, like the SB Acoustics and Soma Sonus guides. The simulation then drives a recessed dome instead of a flat throat piston." },
       { kind: "range", path: "throat.diameter", label: "Diameter", min: 12, max: 60, step: 0.1, unit: "mm", hint: "Driver exit diameter: 25.4 (1\"), 35.5 (1.4\"), 50.8 (2\"). For a dome tweeter, match the faceplate opening (about 30–36 mm for a 1\" dome)." },
       { kind: "range", path: "throat.angle_deg", label: "Exit angle", min: 0, max: 20, step: 0.5, unit: "°", hint: "Initial wall angle. Match your compression driver's exit angle to avoid a step in the wavefront." },
+      {
+        kind: "select",
+        path: "print.driver.pattern",
+        label: "Driver pattern",
+        options: [
+          ["", "Custom"],
+          ["4x76", "1\" 4-bolt 76.2 mm (ES-800 / standard)"],
+          ["2x76", "1\" 2-bolt 76.2 mm (DE250 two-bolt)"],
+          ["3x57", "1\" 3-bolt 57 mm (B&C small pattern)"],
+          ["4x101", "1.4\"/2\" 4-bolt 101.6 mm (M6/M8)"],
+        ],
+        hint: "Fill in the bolt count, circle, hole size and rotation for a common driver flange. Bolts at 45° stay off the quarter seams; a two-bolt driver also fits two of the four holes of the 4-bolt pattern. Check your driver's datasheet.",
+        get: driverPattern,
+        set: (d, v) => {
+          const p = DRIVER_PATTERNS[v];
+          if (p) Object.assign(d.print.driver, p);
+        },
+        when: isCompression,
+      },
+      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes, blind from the rear face. The standard 1\" pattern is 4 × M6 on a 76.2 mm circle; some drivers use 2 or 3 bolts.", when: isCompression },
+      { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange.", when: isCompression },
+      {
+        kind: "select",
+        path: "print.driver.hole_style",
+        label: "Bolt holes",
+        options: [["insert", "Heat-set inserts"], ["thread", "Printed thread"], ["through", "Through-bolt + nut"]],
+        hint: "Heat-set inserts: plain holes you melt brass inserts into (strongest). Printed thread: an ISO metric thread modelled into each hole, so the driver bolts screw straight into the part. Through-bolt: clearance holes through a flat flange around the throat, for studs or bolts fixed in the driver, with a washer and nut on the horn side (the body above must be slim enough to reach them; see Max overhang and Lip taper). Either way the hole is part of the model, so the slicer wraps it in solid perimeters instead of sparse infill.",
+        get: (d) => d.print?.driver?.hole_style ?? "insert",
+        when: isCompression,
+      },
+      { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4.", when: isInsert },
+      { kind: "select", path: "print.driver.thread_diameter", label: "Thread", numeric: true, options: [["3", "M3"], ["4", "M4"], ["5", "M5"], ["6", "M6"], ["8", "M8"]], hint: "Metric thread for the driver bolts (ISO coarse pitch). 1\" drivers usually take M6; use M4 or larger, as finer printed threads strip easily.", get: (d) => d.print?.driver?.thread_diameter ?? 6, when: isThread },
+      { kind: "select", path: "print.driver.thread_diameter", label: "Bolt size", numeric: true, options: [["3", "M3"], ["4", "M4"], ["5", "M5"], ["6", "M6"], ["8", "M8"]], hint: "Metric size of the driver's studs or bolts (1\" drivers usually take M6). Sets the clearance hole (1.1 × size) and the flat nut seat (2 × size + 5 mm).", get: (d) => d.print?.driver?.thread_diameter ?? 6, when: isThrough },
+      { kind: "range", path: "print.driver.thread_clearance", label: "Thread clearance", min: 0, max: 0.8, step: 0.05, unit: "mm", hint: "Extra diameter on the printed thread. 0.2–0.4 mm suits most FDM printers; print a test hole to tune it. Print with at least 4 perimeters so the threads are solid.", get: (d) => d.print?.driver?.thread_clearance ?? 0.3, when: isThread },
+      { kind: "range", path: "print.driver.thread_clearance", label: "Hole clearance", min: 0, max: 0.8, step: 0.05, unit: "mm", hint: "Extra diameter on the through holes, on top of the standard 1.1 × size clearance, for FDM shrinkage.", get: (d) => d.print?.driver?.thread_clearance ?? 0.3, when: isThrough },
+      { kind: "range", path: "print.driver.hole_depth", label: "Hole depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth into the rear plate and driver boss. For printed threads, at least 1.5 × the bolt diameter.", when: (d) => isCompression(d) && !isThrough(d) },
+      { kind: "range", path: "print.driver.hole_depth", label: "Flange thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Thickness of the flat flange the bolts pass through, from the rear face. The studs must stand this much plus about 1.1 × size + 1.5 mm (washer and nut) proud of the driver. Keep it under the rear thickness so the throat column stays slim above it.", when: isThrough },
+      { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
     ],
   },
   {
@@ -140,6 +197,8 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "profile.guide_fraction", label: "Rim reach", min: 0.4, max: 1.0, step: 0.01, hint: "Auto mode: fraction of the rim radius the pure OS-SE profile reaches at the mouth. The morph closes the rest; lower values give more morph shaping.", when: isAuto },
       { kind: "range", path: "profile.coverage_h_deg", label: "Coverage H", min: 30, max: 160, step: 0.5, unit: "°", hint: "Full horizontal coverage angle (twice the OS asymptote angle).", when: isManual },
       { kind: "range", path: "profile.coverage_v_deg", label: "Coverage V", min: 30, max: 160, step: 0.5, unit: "°", hint: "Full vertical coverage angle.", when: isManual },
+      { kind: "range", path: "profile.v_skew_deg", label: "V aim (skew)", min: -60, max: 60, step: 0.5, unit: "°", hint: "Tilts the vertical pattern: the down half-angle becomes V/2 + skew/2 and the up half-angle V/2 − skew/2, so positive aims the beam down (Keele's defined-coverage horn, for a speaker mounted high and aimed at a floor area). Breaks the top/bottom mirror: half-model BEM, about 8× slower.", get: (d) => d.profile?.v_skew_deg ?? 0, when: isManual },
+      { kind: "range", path: "profile.h_taper_deg", label: "H taper (bottom − top)", min: -80, max: 80, step: 0.5, unit: "°", hint: "Keele taper: horizontal coverage is wider by taper/2 at the bottom of the pattern (near rows) and narrower by taper/2 at the top (far rows), so the far rows get the same level as the near ones. JBL 4660: 110° bottom → 38° top. Breaks the top/bottom mirror: half-model BEM, about 8× slower.", get: (d) => d.profile?.h_taper_deg ?? 0, when: isManual },
       { kind: "range", path: "profile.os_k", label: "Throat rounding k", min: 0.3, max: 5, step: 0.05, hint: "OS expansion factor: larger values round off the throat region and delay the flare." },
       { kind: "range", path: "profile.term_s", label: "Termination s", min: 0, max: 1.6, step: 0.01, hint: "Mouth flare strength. More flare turns the wall towards the baffle, so it meets the baffle tangentially with less diffraction." },
       { kind: "range", path: "profile.term_s_hv", label: "s: H − V", min: -0.6, max: 0.6, step: 0.01, hint: "Extra termination on the horizontal sides: s(θ) = s + Δs·cos²θ (Tritonia uses 0.2)." },
@@ -215,7 +274,8 @@ export const GROUPS: Group[] = [
           if (v === "roundover") setPath(d, "mount.mode", "free");
         },
       },
-      { kind: "range", path: "faceplate.lip_radius", label: "Lip radius", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Radius of the rolled lip. It starts tangent to the wall at the rim and rolls round to a 45° underside, then a 45° taper into the body, so it prints mouth-up without supports. It stands R(1 − sin β) in front of the rim where the wall meets the rim at β from the axis. At least the min wall, at most half the depth.", when: isRoundover },
+      { kind: "range", path: "faceplate.lip_radius", label: "Lip radius", min: 3, max: 40, step: 0.5, unit: "mm", hint: "Radius of the rolled lip. It starts tangent to the wall at the rim and rolls round to a 45° underside, then a taper into the body (45° by default, so it prints mouth-up without supports). It stands R(1 − sin β) in front of the rim where the wall meets the rim at β from the axis. At least the min wall, at most half the depth.", when: isRoundover },
+      { kind: "range", path: "faceplate.lip_taper_deg", label: "Lip taper", min: 45, max: 90, step: 1, unit: "°", hint: "Slope of the taper under the lip, from vertical. 45° prints support-free but fills the body out to a cone down to the rear face. Steeper lets the body follow Max overhang instead (needs supports under the lip and shell), leaving room around the throat, for example for through-bolt nuts.", get: (d) => d.faceplate?.lip_taper_deg ?? 45, when: isRoundover },
       { kind: "range", path: "faceplate.margin", label: "Flange width", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Flat flange around the rim. The front face sits flush with the baffle.", when: isFlange },
       { kind: "range", path: "faceplate.thickness", label: "Thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Faceplate thickness, which is also the depth of the baffle rebate for flush mounting.", when: isFlange },
       { kind: "range", path: "faceplate.corner_radius", label: "Plate corner", min: 0, max: 80, step: 0.5, unit: "mm", hint: "Outer corner radius of a rectangular plate.", when: (d) => isRect(d) && isFlange(d) },
@@ -239,38 +299,49 @@ export const GROUPS: Group[] = [
     ],
   },
   {
+    id: "lens",
+    title: "Acoustic lens",
+    hint: "path-length plates · BEM",
+    fields: [
+      {
+        kind: "toggle",
+        path: "lens.enabled",
+        label: "Enable lens",
+        hint: "Stack of thin plates in front of the mouth (JBL HL89 / HL91 / 537-500 style). The sound travels between the plates on a longer path, and a lens deeper at its ends than in the middle delays the edges and spreads the beam horizontally. Plates are simulated as thin closed slabs; the lens forces a half model and uses the lens tiers (to 5 or 8 kHz).",
+        set: (d, v) => {
+          if (v && !d.lens) d.lens = lensWasm.defaults(d) ?? { enabled: true };
+          else setPath(d, "lens.enabled", !!v);
+        },
+      },
+      { kind: "select", path: "lens.kind", label: "Plates", options: [["slant_plate", "Slant plates (Kock)"], ["serpentine", "Serpentine (HL89)"]], hint: "Slant: flat plates tilted from the axis. Serpentine: plates bent into a zigzag, the same path index in a shorter stack.", when: hasLens },
+      { kind: "range", path: "lens.width", label: "Width", min: 60, max: 1200, step: 1, unit: "mm", hint: "Plate length across the mouth. Wider than the mouth, or sound passes round the ends.", when: hasLens },
+      { kind: "range", path: "lens.height", label: "Stack height", min: 20, max: 800, step: 1, unit: "mm", hint: "Height of the plate stack at its rear edge (outer faces). At least the mouth height.", when: hasLens },
+      { kind: "range", path: "lens.plate_count", label: "Plates", min: 2, max: 40, step: 1, int: true, hint: "Number of plates. More plates means narrower channels (a higher cutoff) and more BEM unknowns.", when: hasLens },
+      { kind: "range", path: "lens.thickness", label: "Plate thickness", min: 0.8, max: 6, step: 0.1, unit: "mm", hint: "Plate thickness. Thin plates are accurate but need fine quadrature; 1.5–3 mm is a good range.", when: hasLens },
+      { kind: "range", path: "lens.center_depth", label: "Depth on axis", min: 0, max: 120, step: 0.5, unit: "mm", hint: "Lens depth in the middle (T0). The ends grow deeper along a hyperbola.", when: hasLens },
+      { kind: "range", path: "lens.spread_deg", label: "Target spread", min: 10, max: 160, step: 1, unit: "°", hint: "Full horizontal angle the lens aims for; sets the virtual focus F = (W/2)/tan(spread/2).", when: hasLens },
+      { kind: "range", path: "lens.wavefront_radius", label: "Wavefront radius", min: 0, max: 2000, step: 5, unit: "mm", hint: "Radius of the wavefront arriving from the horn (0 = plane). A horn's wavefront already diverges, so the lens adds less delay; roughly the distance back to the horn's apex.", when: hasLens },
+      { kind: "range", path: "lens.slant_deg", label: "Slant angle", min: 15, max: 60, step: 0.5, unit: "°", hint: "Plate tilt from the axis. Path index n = 1/cos(angle): steeper plates make a shallower lens but a taller stack rise.", when: isSlant },
+      { kind: "range", path: "lens.zigzag_deg", label: "Zigzag angle", min: 20, max: 60, step: 0.5, unit: "°", hint: "Angle of the zigzag segments from the axis (HL89: 45°). Path index ≈ 1/cos(angle).", when: isSerpentine },
+      { kind: "range", path: "lens.zigzag_period", label: "Zigzag period", min: 4, max: 200, step: 0.5, unit: "mm", hint: "Axial length of one zigzag wave.", when: isSerpentine },
+      { kind: "range", path: "lens.corner_radius", label: "Corner radius", min: 0, max: 50, step: 0.5, unit: "mm", hint: "Fillet radius of the zigzag corners (at least the plate thickness).", when: isSerpentine },
+      { kind: "range", path: "lens.standoff", label: "Standoff", min: 1, max: 60, step: 0.5, unit: "mm", hint: "Air gap between the mouth's front face and the plates (the plates never touch the horn in the simulation).", when: hasLens },
+      { kind: "readout", path: "lens.index", label: "Path index", digits: 3, hint: "Path length between the plates per unit of lens depth.", when: hasLens, get: (d) => lensInfo(d)?.index },
+      { kind: "readout", path: "lens.focus", label: "Focus behind lens", unit: "mm", digits: 0, hint: "Virtual source distance behind the lens for the target spread.", when: hasLens, get: (d) => lensInfo(d)?.focus },
+      { kind: "readout", path: "lens.edge_depth", label: "Depth at ends", unit: "mm", digits: 1, hint: "Lens depth at the plate ends.", when: hasLens, get: (d) => lensInfo(d)?.edge_depth },
+      { kind: "readout", path: "lens.gap", label: "Plate gap", unit: "mm", digits: 1, hint: "Perpendicular air gap between neighbouring plates.", when: hasLens, get: (d) => lensInfo(d)?.gap },
+      { kind: "readout", path: "lens.gap_cutoff_khz", label: "Channel cutoff", unit: "kHz", digits: 1, fixedUnit: true, hint: "Above c / 2·gap the channels carry cross modes and stop acting as a lens.", when: hasLens, get: (d) => (lensInfo(d)?.gap_cutoff_hz ?? NaN) / 1000 },
+    ],
+  },
+  {
     id: "print",
     title: "Printing",
     hint: "mouth-up, or quarters on a cut face",
     fields: [
       { kind: "range", path: "print.wall", label: "Min wall", min: 1.2, max: 12, step: 0.1, unit: "mm", hint: "Minimum material around the horn cavity, measured along the wall (so it holds where the flare turns flat)." },
       { kind: "range", path: "print.max_overhang_deg", label: "Max overhang", min: 45, max: 90, step: 1, unit: "°", hint: "How steeply the outer body may step out when printed mouth-up. 90° is a slim shell that follows the horn: the back is just the driver boss, but a whole-body print needs supports on the outer (non-acoustic) surface, or print halves/quarters on a cut face. 45° grows the body outward to the faceplate so it prints without supports, at the cost of a much wider back." },
-      { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver: must exceed the insert hole depth.", when: isCompression },
+      { kind: "range", path: "print.rear_thickness", label: "Rear plate", min: 5, max: 30, step: 0.5, unit: "mm", hint: "Rear plate carrying the driver. The boss under the bolt circle always extends past the hole depth by the min wall.", when: isCompression },
       { kind: "select", path: "print.ledge", label: "Flange underside", options: [["flat", "Flat ledge"], ["chamfer", "45° chamfer"]], hint: "Flat: classic flush mount; the ledge needs supports, but only on a non-acoustic surface. Chamfer: a 45° chamfer under the flange that prints without supports, but needs a chamfered baffle cutout.", when: isFlange },
-      {
-        kind: "select",
-        path: "print.driver.pattern",
-        label: "Driver pattern",
-        options: [
-          ["", "Custom"],
-          ["4x76", "1\" 4-bolt 76.2 mm (ES-800 / standard)"],
-          ["2x76", "1\" 2-bolt 76.2 mm (DE250 two-bolt)"],
-          ["3x57", "1\" 3-bolt 57 mm (B&C small pattern)"],
-          ["4x101", "1.4\"/2\" 4-bolt 101.6 mm (M6/M8)"],
-        ],
-        hint: "Fill in the bolt count, circle, insert hole and rotation for a common driver flange. Bolts at 45° stay off the quarter seams; a two-bolt driver also fits two of the four holes of the 4-bolt pattern. Check your driver's datasheet.",
-        get: driverPattern,
-        set: (d, v) => {
-          const p = DRIVER_PATTERNS[v];
-          if (p) Object.assign(d.print.driver, p);
-        },
-        when: isCompression,
-      },
-      { kind: "range", path: "print.driver.bolt_count", label: "Driver bolts", min: 0, max: 6, step: 1, int: true, hint: "Driver mounting holes (blind, for heat-set inserts). The standard 1\" pattern is 4 × M6 on a 76.2 mm circle; some drivers use 2 or 3 bolts.", when: isCompression },
-      { kind: "range", path: "print.driver.bolt_circle", label: "Bolt circle", min: 30, max: 160, step: 0.1, unit: "mm", hint: "Bolt circle diameter of the driver flange.", when: isCompression },
-      { kind: "range", path: "print.driver.hole_diameter", label: "Insert hole Ø", min: 2.5, max: 12, step: 0.1, unit: "mm", hint: "Hole diameter: 8 mm suits M6 heat-set inserts, 5.6 mm suits M4.", when: isCompression },
-      { kind: "range", path: "print.driver.hole_depth", label: "Insert depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth.", when: isCompression },
-      { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
       { kind: "range", path: "print.tweeter.faceplate_diameter", label: "Tweeter faceplate Ø", min: 40, max: 160, step: 0.1, unit: "mm", hint: "Outside diameter of the tweeter's round faceplate. Measure your tweeter: 1\" domes are often around 100–104 mm.", when: isDome },
       { kind: "range", path: "print.tweeter.pocket_depth", label: "Pocket depth", min: 1, max: 12, step: 0.1, unit: "mm", hint: "Tweeter faceplate thickness: the pocket in the back of the guide that the faceplate nests in.", when: isDome },
       { kind: "range", path: "print.tweeter.clearance", label: "Fit clearance", min: 0, max: 1.5, step: 0.05, unit: "mm", hint: "Radial clearance added to the pocket. 0.2–0.4 mm suits most FDM printers.", when: isDome },

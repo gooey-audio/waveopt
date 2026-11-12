@@ -32,6 +32,10 @@ pub struct WaveguideDesign {
     pub faceplate: Faceplate,
     pub mount: Mount,
     pub print: Print,
+    /// Optional path-length lens in front of the mouth. Omitted from JSON
+    /// while untouched, so designs without one serialise as before.
+    #[serde(skip_serializing_if = "super::lens::Lens::is_unset")]
+    pub lens: super::lens::Lens,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +70,10 @@ pub struct Rim {
     pub corner_radius: f64,
     /// Exponent for `Superellipse` (2 = ellipse, large = rectangle).
     pub exponent: f64,
+    /// Mouth centre above the throat axis (mm; negative = below). Off-axis
+    /// mouths steer the beam (Keele's defined-coverage horn) and break the
+    /// vertical mirror symmetry (half model instead of quarter).
+    pub offset_y: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -99,6 +107,12 @@ pub struct Profile {
     pub term_n: f64,
     /// Termination truncation q (0 < q <= 1).
     pub term_q: f64,
+    /// Vertical aim, manual mode (deg): the down half-angle is V/2 + skew/2
+    /// and the up half-angle V/2 − skew/2, so positive aims the beam down.
+    pub v_skew_deg: f64,
+    /// Keele taper, manual mode (deg): horizontal coverage is wider by
+    /// taper/2 at the bottom of the pattern and narrower by taper/2 at the top.
+    pub h_taper_deg: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -171,6 +185,12 @@ pub struct Faceplate {
     pub style: FaceplateStyle,
     /// Radius of the rolled lip (mm), `Roundover` only.
     pub lip_radius: f64,
+    /// Slope of the taper from the lip's 45° underside down into the body,
+    /// in degrees from vertical (45..90), `Roundover` only. 45° prints
+    /// support-free but fills the body out to a cone; steeper lets the body
+    /// follow `print.max_overhang_deg` (the lip and shell then need
+    /// supports), leaving room around the throat for driver nuts.
+    pub lip_taper_deg: f64,
     /// Flange width beyond the rim (mm).
     pub margin: f64,
     pub thickness: f64,
@@ -226,16 +246,41 @@ pub enum DriverKind {
     DomeTweeter,
 }
 
+/// How the driver bolt holes take the bolts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HoleStyle {
+    /// Plain holes of `hole_diameter` for heat-set inserts.
+    #[default]
+    Insert,
+    /// An ISO metric thread printed into the hole (`thread_diameter`): the
+    /// driver bolts screw straight into the part.
+    Thread,
+    /// Clearance holes through a flange `hole_depth` thick around the
+    /// throat column, for bolts or studs fixed in the driver: each takes a
+    /// washer and nut on a flat seat on the horn side, so the horn comes off
+    /// without tools inside it. `thread_diameter` is the bolt size.
+    Through,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DriverMount {
     pub kind: DriverKind,
     pub bolt_count: u32,
     pub bolt_circle: f64,
-    /// Hole diameter (sized for heat-set inserts by default).
+    /// Hole diameter for heat-set inserts (`HoleStyle::Insert`).
     pub hole_diameter: f64,
     pub hole_depth: f64,
     pub angle_deg: f64,
+    pub hole_style: HoleStyle,
+    /// Nominal metric size (mm) for `HoleStyle::Thread` and
+    /// `HoleStyle::Through`: 6 = M6.
+    pub thread_diameter: f64,
+    /// Thread pitch (mm); 0 = ISO coarse for the size.
+    pub thread_pitch: f64,
+    /// Diametral clearance added to the printed thread or the through hole (mm).
+    pub thread_clearance: f64,
     /// Driver body (magnet) outside diameter (mm): sizes the cradle stand
     /// and the clearance under steel brackets.
     pub body_diameter: f64,
@@ -456,7 +501,7 @@ impl Default for Throat {
 
 impl Default for Rim {
     fn default() -> Self {
-        Self { shape: RimShape::Rectangle, width: 180.0, height: 156.0, corner_radius: 16.0, exponent: 4.0 }
+        Self { shape: RimShape::Rectangle, width: 180.0, height: 156.0, corner_radius: 16.0, exponent: 4.0, offset_y: 0.0 }
     }
 }
 
@@ -472,6 +517,8 @@ impl Default for Profile {
             term_s_hv: 0.2,
             term_n: 3.7,
             term_q: 0.995,
+            v_skew_deg: 0.0,
+            h_taper_deg: 0.0,
         }
     }
 }
@@ -499,6 +546,7 @@ impl Default for Faceplate {
         Self {
             style: FaceplateStyle::Flange,
             lip_radius: 12.0,
+            lip_taper_deg: 45.0,
             margin: 14.0,
             thickness: 8.0,
             corner_radius: 10.0,
@@ -528,7 +576,79 @@ impl Default for DriverMount {
         // The standard 1" pattern: 4 × M6 on a 76.2 mm circle (ES-800 style),
         // here as 8 mm holes for M6 heat-set inserts. At 45° the bolts stay
         // off the quarter seams, and a two-bolt driver uses two of the four.
-        Self { kind: DriverKind::Compression, bolt_count: 4, bolt_circle: 76.2, hole_diameter: 8.0, hole_depth: 12.0, angle_deg: 45.0, body_diameter: 110.0, body_length: 50.0 }
+        Self {
+            kind: DriverKind::Compression,
+            bolt_count: 4,
+            bolt_circle: 76.2,
+            hole_diameter: 8.0,
+            hole_depth: 12.0,
+            angle_deg: 45.0,
+            hole_style: HoleStyle::Insert,
+            thread_diameter: 6.0,
+            thread_pitch: 0.0,
+            thread_clearance: 0.3,
+            body_diameter: 110.0,
+            body_length: 50.0,
+        }
+    }
+}
+
+/// ISO coarse pitch for a nominal metric size (mm).
+pub fn iso_coarse_pitch(d: f64) -> f64 {
+    const TABLE: [(f64, f64); 9] = [(2.0, 0.4), (2.5, 0.45), (3.0, 0.5), (4.0, 0.7), (5.0, 0.8), (6.0, 1.0), (8.0, 1.25), (10.0, 1.5), (12.0, 1.75)];
+    TABLE.iter().find(|&&(n, _)| d <= n + 0.25).map_or(1.75, |&(_, p)| p)
+}
+
+impl DriverMount {
+    pub fn is_thread(&self) -> bool {
+        self.hole_style == HoleStyle::Thread
+    }
+
+    /// Thread pitch: `thread_pitch`, or ISO coarse for the size.
+    pub fn pitch(&self) -> f64 {
+        if self.thread_pitch > 0.0 { self.thread_pitch } else { iso_coarse_pitch(self.thread_diameter) }
+    }
+
+    /// Printed thread major (outer) diameter, clearance included.
+    pub fn thread_major(&self) -> f64 {
+        self.thread_diameter + self.thread_clearance
+    }
+
+    /// Printed thread minor (core) diameter: the internal thread's minor
+    /// diameter D − 1.0825·P (ISO 68-1), clearance included.
+    pub fn thread_minor(&self) -> f64 {
+        self.thread_diameter - 1.0825 * self.pitch() + self.thread_clearance
+    }
+
+    pub fn is_through(&self) -> bool {
+        self.hole_style == HoleStyle::Through
+    }
+
+    /// Through-hole diameter: ISO 273 medium clearance (about 1.1 d) plus
+    /// `thread_clearance` for FDM shrinkage, 6.9 mm for M6.
+    pub fn clearance_diameter(&self) -> f64 {
+        1.1 * self.thread_diameter + self.thread_clearance
+    }
+
+    /// Flat nut seat diameter on the horn side of a through hole: a washer
+    /// (2 d) and room for a socket around the nut, 17 mm for M6.
+    pub fn seat_diameter(&self) -> f64 {
+        2.0 * self.thread_diameter + 5.0
+    }
+
+    /// Widest diameter the hole cuts: the insert hole, the thread's major or
+    /// a through hole's nut seat.
+    pub fn hole_outer_diameter(&self) -> f64 {
+        match self.hole_style {
+            HoleStyle::Insert => self.hole_diameter,
+            HoleStyle::Thread => self.thread_major(),
+            HoleStyle::Through => self.seat_diameter(),
+        }
+    }
+
+    /// Whether the driver has bolt holes at all.
+    pub fn has_holes(&self) -> bool {
+        self.bolt_count > 0 && self.hole_outer_diameter() > 0.0
     }
 }
 
@@ -698,6 +818,15 @@ impl WaveguideDesign {
         {
             errs.push("coverage angles must be within 4..170 deg".into());
         }
+        if p.coverage_mode == CoverageMode::Manual {
+            let (h, v, taper, skew) = (p.coverage_h_deg, p.coverage_v_deg, p.h_taper_deg, p.v_skew_deg);
+            if !(taper.is_finite() && skew.is_finite()) || ![h + 0.5 * taper, h - 0.5 * taper, v + skew, v - skew].iter().all(|a| (4.0..=170.0).contains(a)) {
+                errs.push("with skew and taper, every coverage angle (H ± taper/2, 2 × (V/2 ± skew/2)) must stay within 4..170 deg".into());
+            }
+        }
+        if !self.rim.offset_y.is_finite() || self.rim.offset_y.abs() + r0 >= 0.5 * self.rim.height {
+            errs.push("rim.offset_y plus the throat radius must stay inside half the rim height".into());
+        }
         for (i, c) in self.creases.iter().enumerate() {
             if c.sharpness <= 0.0 {
                 errs.push(format!("creases[{i}].sharpness must be positive"));
@@ -714,6 +843,7 @@ impl WaveguideDesign {
         }
         let f = &self.flutes;
         errs.extend(self.organic.validation_errors());
+        errs.extend(self.lens.validation_errors(self));
         if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
             errs.push("flutes window must satisfy 0 <= start < end <= 1".into());
         }
@@ -724,6 +854,9 @@ impl WaveguideDesign {
             }
             if rho > 0.5 * self.depth {
                 errs.push("faceplate.lip_radius must be at most half the depth".into());
+            }
+            if !(45.0..=90.0).contains(&self.faceplate.lip_taper_deg) {
+                errs.push("faceplate.lip_taper_deg must be within 45..90".into());
             }
             if self.print.base.kind == BaseKind::Box {
                 errs.push("a rolled lip cannot sit in a box mount (the box has its own flat front)".into());
@@ -744,6 +877,21 @@ impl WaveguideDesign {
         }
         if !(45.0..=90.0).contains(&self.print.max_overhang_deg) {
             errs.push("print.max_overhang_deg must be within 45..90".into());
+        }
+        let drv = &self.print.driver;
+        if !self.is_dome() && drv.bolt_count > 0 && (drv.is_thread() || drv.is_through()) {
+            for (name, v, lo, hi) in [
+                ("print.driver.thread_diameter", drv.thread_diameter, 2.0, 12.0),
+                ("print.driver.thread_pitch", drv.thread_pitch, 0.0, 3.0),
+                ("print.driver.thread_clearance", drv.thread_clearance, 0.0, 1.0),
+            ] {
+                if !(lo..=hi).contains(&v) {
+                    errs.push(format!("{name} must be within {lo}..{hi}"));
+                }
+            }
+            if drv.is_thread() && drv.thread_minor() <= 0.0 {
+                errs.push("print.driver.thread_pitch is too coarse for the thread diameter".into());
+            }
         }
         let sm = &self.print.seam;
         for (name, v, lo, hi) in [
@@ -877,5 +1025,44 @@ impl WaveguideDesign {
         } else {
             Err(errs)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::waveguide::{presets, HornSurface};
+
+    #[test]
+    fn json_without_defined_coverage_fields_is_unchanged() {
+        for d in presets::all().into_iter().filter(|d| d.rim.offset_y == 0.0 && d.profile.v_skew_deg == 0.0) {
+            let mut json = serde_json::to_value(&d).unwrap();
+            json["profile"].as_object_mut().unwrap().remove("v_skew_deg");
+            json["profile"].as_object_mut().unwrap().remove("h_taper_deg");
+            json["rim"].as_object_mut().unwrap().remove("offset_y");
+            let old: WaveguideDesign = serde_json::from_value(json).unwrap();
+            assert_eq!(old, d);
+            let (a, b) = (HornSurface::new(&old), HornSurface::new(&d));
+            for i in 0..=10 {
+                for j in 0..36 {
+                    let (z, th) = (d.depth * i as f64 / 10.0, j as f64 * std::f64::consts::PI / 18.0);
+                    assert_eq!(a.radius(z, th), b.radius(z, th), "{}", d.name);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn defined_coverage_limits() {
+        let mut d = presets::keele_defined_coverage();
+        assert!(d.validate().is_ok(), "{:?}", d.validate());
+        d.profile.h_taper_deg = 150.0; // top H coverage below 4°
+        assert!(d.validate().is_err());
+        let mut d = presets::keele_defined_coverage();
+        d.profile.v_skew_deg = 70.0; // up half-angle below 2°
+        assert!(d.validate().is_err());
+        let mut d = presets::keele_defined_coverage();
+        d.rim.offset_y = -0.5 * d.rim.height + d.throat_radius(); // throat on the rim edge
+        assert!(d.validate().is_err());
     }
 }

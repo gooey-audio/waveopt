@@ -2,7 +2,7 @@
 
 Silicone mould rubber costs about $250 a gallon. You can skip it by printing the **negative** straight in flexible TPU, bolting it together and pouring concrete into it. TPU is cheap and tough, and it peels off a cast. The mould is ready for the next pour as soon as the cast is out.
 
-In the Studio, open **Export…** and pick **TPU mould – halves** or **TPU mould – quadrants**. The mould parts on the flat faceplate front, so it needs **Faceplate → Front** set to *Flat flange*; a rolled lip has no such face, and the export refuses it. The download is a zip of print-ready STLs (3 for halves, 8 for quadrants) and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
+In the Studio, open **Export…** and pick **TPU mould – halves** or **TPU mould – quadrants**. The mould parts on the flat faceplate front; a rolled lip parts at its widest point instead (see [Rolled lip](#rolled-lip)). The download is a zip of print-ready STLs (3 for halves, 8 for quadrants) and a `README.txt` for that design. The README lists bolts, the concrete weight, vents, holes to drill and the release check. The hosted build makes the mould with `api/_lib/mould.ts`; the local server uses `python/waveopt_studio/mould.py`.
 
 ## The parts
 
@@ -56,10 +56,45 @@ Quarters are numbered counter-clockwise from +x +y, seen from the mouth. `core-N
 - Holes that open on the faceplate front are cast in.
 - Holes in the rear face (driver inserts) are listed with positions for drilling after casting.
 
+## Rolled lip
+
+A rolled lip (**Faceplate → Front** set to *Rolled lip*) has no flat front to part on. Instead, the shell parts at the lip's widest point, where the roll turns from facing the mouth to facing the rear:
+
+- The shell (halves or quadrants) and its bottom lips stop at that plane. They mould the lip's underside, the taper and the outer body, and slide off sideways as usual.
+- The core's slab grows by the lip's height in front of that plane (up to the lip radius). It moulds the front of the roll and pulls out of the mouth along with the plug. The overall height doesn't change.
+- The hold-down bolts' counterbores run deeper into the thicker slab, so the grip and the M5 × 20 bolts stay the same.
+- The seam leaves a fin round the widest point of the lip. Sand it off after demoulding.
+
+The plane is the top of the highest face that looks back (`parting` in the report gives `z_mm` and `below_front_mm`). Everything in front of it faces the mouth, so the core releases. Everything behind it releases with the shell.
+
 ## Print
 
-- **Filament:** TPU 95A. 85A comes off the cast more easily but is harder to print.
-- **Settings:** 2–3 walls and 10–15% gyroid infill. Concrete is far less demanding than resin.
+The mould doesn't need to be strong. A 150 mm pour puts only about 3.4 kPa (0.5 psi) on it, and the bolts carry the uplift. It does need cavity faces that hold water, flat parting faces and accurate keys, and enough flex to peel off the cast. The README in the zip repeats these settings.
+
+- **Filament:** TPU 95A (Bambu's TPU 95A HF profile is a good start). 85A comes off the cast more easily but is harder to print.
+- **Dry it:** about 70 °C for 8 h, then print from a dry box. Some parts run for days, and wet TPU strings and leaves gaps. On a Bambu Lab A1, feed it from the external spool holder: the AMS lite can't feed TPU.
+- **Plate:** textured PEI at about 35 °C. On smooth PEI, use glue stick as a release layer.
+
+| Setting | 0.4 mm nozzle | 0.6 mm nozzle (about half the time) |
+|---|---|---|
+| Layer height | 0.20 mm; 0.16 mm for the core | 0.28 mm |
+| Walls | 3 (about 1.2 mm) | 2 (about 1.25 mm) |
+| Top / bottom layers | 5 / 4 | 4 / 3 |
+| Infill | 10–15% gyroid | 10% gyroid |
+| Infill/wall overlap | 20–25% | 20–25% |
+| Top surfaces | Monotonic | Monotonic |
+| Seam | Aligned or back | Aligned or back |
+| Supports, brim | None | None |
+| Ironing, fuzzy skin, one wall on top | Off | Off |
+
+The reasons:
+
+- **Keep about 1.2 mm of wall on the cavity faces.** Thinner walls weep cement water, and the cast comes out pitted. Save material on infill, not walls.
+- **Gyroid** at 10–15% is plenty at this load. It flexes evenly in every direction, so the parts peel off. More infill only adds hours and makes the mould harder to strip.
+- **The concrete copies every layer line.** The core moulds the flare, so give it the finer layers. 0.2–0.28 mm is fine for the shell, which moulds the outer body.
+- **Parting faces print as top surfaces** (the halves print parting face up). 4–5 monotonic top layers keep them flat, so a film of Vaseline seals the seam.
+- **The seam leaves a ridge on the cast.** *Aligned* puts it in one line you can sand off. *Random* scatters blobs over the cast.
+- **Bolt the flanges snug, with washers.** TPU creeps under load, and overtightened bolts bow the parting faces.
 
 ## Cast
 
@@ -80,6 +115,16 @@ The export slides each part 1 mm and 5 mm along its pull direction and measures 
 - `pulls_tried` (quadrants): the 5 mm overlap for a diagonal pull and for each seam axis. The diagonal wins unless an axis is clearly better, because only the diagonal moves away from both neighbours.
 
 TPU flexes past shallow undercuts, such as the ~0.6 cm³/mm on the halves of some rectangular horns. A few cm³/mm or more will trap the part. A dome tweeter's pocket is wider than the bore, so it traps the core.
+
+## Cradle stand
+
+With **Base** set to *Cradle stand*, both mould zips (halves and quadrants) also contain `<name>-mould-stand.stl`. This is a one-piece cup for casting the stand in concrete, so it has no bolts and no seams.
+
+- The stand is cast upside down. Its floor face is the open top: fill to the brim and screed, and that face sits on the cabinet. Every cavity face is under the concrete, so there are no air traps and no uplift.
+- The cup follows the stand's outline with 6 mm walls and has at least 5 mm under the deepest point. It prints flat-bottom down with the cavity up, so it needs no supports.
+- The screw holes and countersinks are cast in, as TPU pins standing from the cup floor.
+- The walls have no draft. The release check (`extras.stand.release`) confirms that the cast lifts straight out. Oil the cup well, then flex the walls out to free the cast.
+- The report gives `extras.stand.thinnest_mm`, the thinnest concrete section (usually the feet, the arm or the saddle bottom). Below 10 mm (`thin`), the README warns: concrete that thin chips and cracks. Raise **Foot thickness**, **Arm height** or **Base below plate**.
 
 ## Sources
 

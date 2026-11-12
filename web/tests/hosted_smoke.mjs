@@ -1,9 +1,11 @@
 // Headless smoke test of the hosted (Vercel) shape without Vercel: serves
 // web/dist with a stand-in for the hosted /api (health + in-memory saved
-// designs, the contract of api/), then runs a Quick simulation and a few
-// "Suggest tweaks" steps on the in-browser solver and saves / loads / deletes
-// a design.
-//   npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore] [--out dir]
+// designs, /api/me, the contract of api/), then runs a Quick simulation and a
+// few "Suggest tweaks" steps on the in-browser solver and saves / loads /
+// deletes a design (signed in), or checks that saving asks you to sign in
+// (--signed-out). Enclosure modelling stays hidden unless the account has the
+// enclosure flag (--enclosure).
+//   npm run build && node tests/hosted_smoke.mjs [--no-designs] [--signed-out] [--enclosure] [--full-explore] [--out dir]
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import http from "node:http";
@@ -12,6 +14,9 @@ import path from "node:path";
 const args = process.argv.slice(2);
 const withDesigns = !args.includes("--no-designs");
 const fullExplore = args.includes("--full-explore");
+const signedIn = !args.includes("--signed-out");
+const enclosure = signedIn && args.includes("--enclosure");
+const USER = { email: "smoke@example.com", name: "Smoke Test", picture: null };
 const outIdx = args.indexOf("--out");
 const out = outIdx >= 0 ? args[outIdx + 1] : "../.context/shots-hosted";
 fs.mkdirSync(out, { recursive: true });
@@ -29,10 +34,11 @@ const server = http.createServer(async (req, res) => {
     return json(
       res,
       withDesigns
-        ? { ok: true, hosted: true, features: ["export", "designs"] }
-        : { ok: true, hosted: true, features: ["export"], notes: { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" } },
+        ? { ok: true, hosted: true, features: ["export", "accounts", "designs"] }
+        : { ok: true, hosted: true, features: ["export", "accounts"], notes: { designs: "no Blob store connected to this deployment (BLOB_READ_WRITE_TOKEN is not set)" } },
     );
   }
+  if (url.pathname === "/api/me") return json(res, signedIn ? { user: USER, flags: enclosure ? ["enclosure"] : [] } : { user: null, flags: [] });
   // Stand-in for api/export/stl.ts. Whole-body returns an STL; splits return a
   // small PK-prefixed body (the UI only downloads it, it never unzips) with a
   // report shaped like the real one, so the zip branch can be exercised.
@@ -77,6 +83,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(200, { "content-type": "application/zip", "x-print-report": JSON.stringify(report) });
     return res.end(Buffer.concat([Buffer.from("PK\x03\x04", "latin1"), stl]));
   }
+  if (url.pathname.startsWith("/api/designs") && !signedIn) return json(res, { detail: "sign in to save designs" }, 401);
   if (url.pathname === "/api/designs" && withDesigns) return json(res, [...saved].sort().map(([name, design]) => ({ name, design })));
   const m = url.pathname.match(/^\/api\/designs\/(.+)$/);
   if (m && withDesigns) {
@@ -114,6 +121,9 @@ const check = (ok, msg) => ok || errors.push(msg);
 await page.goto(`${base}/studio`);
 await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
 console.log("server note:", await page.textContent("#server-note"));
+const account = (await page.textContent("#account")) ?? "";
+console.log("account:", account);
+check(signedIn ? /Sign out/.test(account) : /Sign in/.test(account), `account control: ${account}`);
 const backends = await page.$$eval(".run-row select:nth-of-type(2) option", (os) => os.map((o) => o.value));
 check(backends.join() === "browser", `backends: ${backends}`);
 
@@ -145,7 +155,7 @@ console.log("export toast:", await page.textContent("#toast"));
 const halfZip = page.waitForEvent("download", { timeout: 30000 });
 await exportAs("2");
 console.log("split download:", (await halfZip).suggestedFilename());
-await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("parts ready (zip)"), null, { timeout: 30000 });
+await page.waitForFunction(() => document.querySelector("#toast")?.textContent?.includes("parts ready (zip"), null, { timeout: 30000 });
 console.log("split toast:", await page.textContent("#toast"));
 const mouldZip = page.waitForEvent("download", { timeout: 30000 });
 await exportAs("mould");
@@ -191,7 +201,30 @@ await page.click("#save");
 await page.waitForTimeout(500);
 const toast = await page.textContent("#toast");
 console.log("save toast:", toast);
-if (withDesigns) {
+if (!signedIn) {
+  // Save explains that it needs an account and offers sign-in.
+  check(await page.isVisible("#signin-dialog"), "Save did not open the sign-in dialog");
+  const why = (await page.textContent("#signin-dialog")) ?? "";
+  check(/Smoke test horn.*has not been saved/.test(why) && /Sign in with Google/.test(why), `sign-in dialog: ${why}`);
+  await page.screenshot({ path: `${out}/03-signin-dialog.png` });
+  await page.click('#signin-dialog button[value="cancel"]');
+  check(!(await page.isVisible("#signin-dialog")), "sign-in dialog stayed open after Not now");
+  check(saved.size === 0, "saved while signed out");
+  // Load and Delete give way to one "Log in to save" button.
+  check(!(await page.isVisible("#load")) && !(await page.isVisible("#delete-design")), "Load/Delete shown while signed out");
+  check(await page.isVisible("#signin-designs"), "no Log in to save button");
+  await page.click("#signin-designs");
+  check(await page.isVisible("#signin-dialog"), "Log in to save did not open the sign-in dialog");
+  const nav = page.waitForRequest((r) => r.url().includes("/api/auth/google?next="));
+  await page.click("#signin-go");
+  const next = decodeURIComponent(new URL((await nav).url()).searchParams.get("next") ?? "");
+  check(/^\/studio\?mode=waveguide#d=/.test(next), `sign-in next: ${next}`);
+  await page.goto(`${base}/studio`);
+  await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
+} else {
+  check(!(await page.isVisible("#signin-designs")), "Log in to save shown while signed in");
+}
+if (signedIn && withDesigns) {
   check(saved.has("Smoke test horn"), "design not saved");
   const opts = await page.$$eval("#load option", (os) => os.map((o) => o.textContent));
   check(opts.includes("Smoke test horn"), `load options: ${opts}`);
@@ -204,17 +237,38 @@ if (withDesigns) {
   await page.click("#delete-design");
   await page.waitForTimeout(500);
   check(!saved.has("Smoke test horn"), "design not deleted");
-} else {
+} else if (signedIn) {
   check(/unavailable/.test(toast) && /BLOB_READ_WRITE_TOKEN/.test(toast), `no-designs toast: ${toast}`);
 }
 await page.screenshot({ path: `${out}/03-saved.png` });
 
-// Enclosure: cabinet BEM explains itself instead of failing.
-await page.click('#kind-mode button[data-kind="enclosure"]');
-await page.waitForTimeout(800);
-console.log("box run note:", await page.evaluate(() => document.querySelector("#box-results .muted")?.textContent));
-await page.screenshot({ path: `${out}/04-enclosure.png` });
-check(await page.isDisabled("#export"), "export left enabled for an enclosure design");
+if (enclosure) {
+  // Enclosure: cabinet BEM explains itself instead of failing.
+  check(await page.isVisible("#kind-mode"), "design-family switch hidden with the enclosure flag");
+  await page.click('#kind-mode button[data-kind="enclosure"]');
+  await page.waitForTimeout(800);
+  console.log("box run note:", await page.evaluate(() => document.querySelector("#box-results .muted")?.textContent));
+  await page.screenshot({ path: `${out}/04-enclosure.png` });
+  check(await page.isDisabled("#export"), "export left enabled for an enclosure design");
+} else {
+  // Without the flag no way in: the switch is hidden, and ?mode= and design
+  // links fall back to the waveguide modeller.
+  check(!(await page.isVisible("#kind-mode")), "design-family switch shown without the enclosure flag");
+  const box = await page.evaluate(() => btoa(JSON.stringify({ kind: "enclosure", name: "box" })));
+  for (const url of [`${base}/studio?mode=enclosure`, `${base}/studio?mode=enclosure#d=${box}`]) {
+    await page.goto(url);
+    await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
+    check((await page.getAttribute("body", "data-kind")) === "waveguide", `${url} opened ${await page.getAttribute("body", "data-kind")}`);
+    check(/isn't available yet/.test((await page.textContent("#toast")) ?? ""), `no fallback toast for ${url}`);
+  }
+  await page.screenshot({ path: `${out}/04-enclosure-off.png` });
+}
+
+// Landing page: the enclosure card only with the flag.
+await page.goto(base);
+await page.waitForFunction(() => !document.getElementById("account")?.hidden, null, { timeout: 10000 });
+check((await page.isVisible("#enclosure-card")) === enclosure, `enclosure card visible: ${await page.isVisible("#enclosure-card")}`);
+await page.screenshot({ path: `${out}/05-landing.png` });
 
 console.log("errors:", errors.length ? errors : "none");
 await browser.close();

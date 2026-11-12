@@ -140,7 +140,104 @@ def test_export_quadrant_mould_zip():
         assert rep["parts"][n]["valid"] and rep["parts"][n]["fits_bed"], n
 
 
-def test_rolled_lip_has_no_mould():
-    # The mould parts on the flat faceplate front.
-    with pytest.raises(geometry.GeometryError, match="flat faceplate"):
-        mould.build_mould(_preset("Free-standing round"))
+@pytest.mark.parametrize("split", [2, 4])
+def test_rolled_lip_parts_at_its_widest_point(split):
+    # No flat front to part on: the shell meets the core at the lip's widest
+    # point and the core's slab moulds the lip's front.
+    built = mould.build_mould(_preset("Free-standing round"), split=split)
+    parts, cast, envelope, rep = built["parts"], built["cast"], built["envelope"], built["report"]
+    assert len(parts) == (3 if split == 2 else 8)
+    for name, m in parts:
+        assert rep["pieces"][name] == 1, name
+        assert not rep["release"][name]["locked"], name
+    z_front = mould._bbox(cast)[1][2]
+    lip = rep["parting"]
+    assert lip["rolled_lip"] and 1 < lip["below_front_mm"] < 45
+    for name, m in parts:
+        if not name.startswith("core"):
+            assert mould._bbox(m)[1][2] <= lip["z_mm"] + 1e-3, name
+    assert abs(lip["z_mm"] + lip["below_front_mm"] - z_front) < 1e-6
+
+    solids = [m for _, m in parts] + [cast]
+    for i, a in enumerate(solids):
+        for b in solids[i + 1 :]:
+            assert (a ^ b).volume() < 1
+    filled = solids[0]
+    for m in solids[1:]:
+        filled = filled + m
+    # Bolt holes, nut pockets and the counterbores, deeper through the thick
+    # slab, on a small mould.
+    assert 0 < envelope.volume() - filled.volume() < 0.02 * envelope.volume()
+    assert "widest point" in mould.readme("s", rep)
+
+
+def test_cradle_stand_gets_a_one_piece_cup():
+    # The stand casts upside down in one TPU cup: cup and cast fill the cup's
+    # outline to the brim, the cast lifts straight out and the screw holes are
+    # cast in. Halves and quadrants both carry it.
+    import numpy as np
+
+    from waveopt_studio import export
+
+    design = _preset("Round deep · cradle stand")
+    built = mould.build_mould(design)
+    assert [n for n, _, _ in built["extras"]] == ["stand"]
+    _, cup, cast = built["extras"][0]
+    r = built["report"]["extras"]["stand"]
+    assert "NoError" in str(cup.status())
+    assert r["pieces"] == 1 and not r["release"]["locked"]
+    assert r["release"]["overlap_5mm_cm3"] < 1e-3
+    assert (cup ^ cast).volume() < 1
+
+    # Nothing but cup and cast inside the cup's outline, up to the brim.
+    lo, hi = np.asarray(cup.bounding_box()[:3]), np.asarray(cup.bounding_box()[3:])
+    assert lo[2] == pytest.approx(0.0, abs=1e-6)
+    assert np.asarray(cast.bounding_box())[5] == pytest.approx(hi[2], abs=1e-6)
+    assert np.asarray(cast.bounding_box())[2] == pytest.approx(mould.CUP["floor"], abs=1e-6)
+    outer = mould._outline(cast).offset(mould.CUP["wall"], mould._m3d().JoinType.Round).extrude(hi[2])
+    assert abs(outer.volume() - (cup + cast).volume()) < 1
+
+    upright = export.build_part(geometry.print_body(design, "preview")["parts"][0])
+    assert cast.volume() == pytest.approx(upright.volume(), rel=1e-6)
+    screws = design["print"]["base"].get("stand", {}).get("screw_count", 2)
+    assert r["holes_cast"] == screws
+    assert r["concrete"]["kg"] == pytest.approx(cast.volume() / 1000 * mould.CONCRETE_G_CM3 / 1000)
+    assert r["thinnest_mm"] <= r["fill_height_mm"]
+
+    for split, n in ((2, 3), (4, 8)):
+        data, rep = mould.export_mould(design, stem="s", split=split)
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            assert "s-mould-stand.stl" in zf.namelist()
+            assert len(zf.namelist()) == n + 2
+            text = zf.read("s-mould-README.txt").decode()
+        assert "Cradle stand mould" in text and "s-mould-stand.stl" in text
+        assert rep["parts"]["stand"]["valid"] and rep["parts"]["stand"]["fits_bed"]
+        assert rep["parts"]["stand"]["genus"] == 0  # pins, no through holes
+
+
+def test_thin_stand_is_flagged_and_bodies_without_a_stand_have_no_cup():
+    import copy
+
+    design = copy.deepcopy(_preset("Round deep · cradle stand"))
+    design["print"]["base"].setdefault("stand", {})["foot_thickness"] = 6.0
+    r = mould.build_mould(design)["report"]["extras"]["stand"]
+    assert r["thin"] and r["thinnest_mm"] == pytest.approx(6.0, abs=0.01)
+    assert "Thin concrete" in mould.readme("s", mould.build_mould(design)["report"])
+
+    built = mould.build_mould(_preset("Compact XS"))
+    assert built["extras"] == [] and "extras" not in built["report"]
+
+
+def test_rolled_lip_with_a_stand_exports_the_body_mould_and_the_stand_cup():
+    import copy
+
+    design = copy.deepcopy(_preset("Round deep · cradle stand"))
+    design["faceplate"]["style"] = "roundover"
+    data, rep = mould.export_mould(design, stem="s", split=2)
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        names = sorted(zf.namelist())
+        text = zf.read("s-mould-README.txt").decode()
+    assert names == sorted(f"s-mould-{n}" for n in ("core.stl", "half-R.stl", "half-L.stl", "stand.stl", "README.txt"))
+    assert "widest point" in text and "Cradle stand mould" in text
+    assert all(p["valid"] for p in rep["parts"].values())
+    assert not any(r["locked"] for r in rep["release"].values())

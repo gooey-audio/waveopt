@@ -11,6 +11,8 @@ import init, {
   lem_solve,
   lem_solve_with_load,
   lem_validate_json,
+  lens_defaults_json,
+  lens_json,
   normalize_json,
   port_length_for_fb,
   presets_json,
@@ -21,14 +23,15 @@ import init, {
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { featureNote, hasFeature, isHosted, isServerAvailable, probeServer } from "./server";
-import { boxGroups, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
+import { FLAGS, featureNote, hasFeature, hasFlag, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
+import { mountAccount, signIn } from "./account";
+import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
 import { BoxSketch } from "./box_sketch";
 import { CabinetUpload } from "./cabinet_upload";
 import { setupMeshImport } from "./mesh_import";
 import type { LemResponse } from "./lem";
-import { CREASE_FIELDS, GROUPS, getField, setField, setPath, type Design, type Field, type Group } from "./params";
+import { CREASE_FIELDS, GROUPS, getField, lensWasm, setField, setPath, type Design, type Field, type Group } from "./params";
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { ResultsPanel } from "./results";
@@ -36,7 +39,7 @@ import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onU
 import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
 import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "./bem/setup";
-import { MATRIX_BUDGET } from "./bem/pool";
+import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
 
 type Kind = "waveguide" | "enclosure";
 
@@ -52,11 +55,15 @@ let builtKind: Kind | null = null;
 const lastByKind: Partial<Record<Kind, Design>> = {};
 const kindOf = (d: Design | undefined): Kind => (d?.kind === "enclosure" ? "enclosure" : "waveguide");
 const kind = () => kindOf(design);
+/** Enclosure modelling is unfinished: behind a per-account flag on the hosted build. */
+const enclosureOn = () => hasFlag(FLAGS.enclosure);
+const ENCLOSURE_OFF = "Enclosure modelling isn't available yet; opened the waveguide modeller instead.";
 const undoStack: string[] = [];
 const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
 const SPLIT_KEY = "waveopt.exportSplit";
+const TIER_KEY = "waveopt.exportTier";
 const EXPORT_LABEL = "Export…";
 const EXPORT_TITLE = "Download printable STLs: whole body, halves, quarters or a TPU casting mould";
 let fineTimer = 0;
@@ -65,15 +72,22 @@ let dragging = false;
 
 function kindFromUrl(): Kind | null {
   const m = new URLSearchParams(location.search).get("mode");
-  return m === "enclosure" || m === "waveguide" ? m : null;
+  if (m === "enclosure") return enclosureOn() ? m : null;
+  return m === "waveguide" ? m : null;
 }
 
-function toast(msg: string, ms = 3500) {
+/**
+ * A message at the bottom of the window. `busy` stays up with a spinner until
+ * the next toast replaces it; `error` stays up until clicked away.
+ */
+function toast(msg: string, ms = 3500, kind: "info" | "busy" | "error" = "info") {
   const t = $("toast");
   t.textContent = msg;
+  t.className = `toast ${kind}`;
+  t.title = kind === "error" ? "Click to dismiss" : "";
   t.hidden = false;
   clearTimeout((t as any)._timer);
-  (t as any)._timer = setTimeout(() => (t.hidden = true), ms);
+  if (kind === "info") (t as any)._timer = setTimeout(() => (t.hidden = true), ms);
 }
 
 // ------------------------------------------------------------ design state
@@ -106,12 +120,15 @@ function updateUndoButtons() {
 }
 
 let hashTimer = 0;
+/** This page with the current design in the hash. */
+function designPath(): string {
+  const enc = btoa(unescape(encodeURIComponent(JSON.stringify(design))));
+  return `${location.pathname}?mode=${kind()}#d=${enc}`;
+}
+
 function scheduleHash() {
   clearTimeout(hashTimer);
-  hashTimer = window.setTimeout(() => {
-    const enc = btoa(unescape(encodeURIComponent(JSON.stringify(design))));
-    history.replaceState(null, "", `${location.pathname}?mode=${kind()}#d=${enc}`);
-  }, 400);
+  hashTimer = window.setTimeout(() => history.replaceState(null, "", designPath()), 400);
 }
 
 function designFromHash(): Design | null {
@@ -264,11 +281,11 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
   setField(design, field, v, path);
   if (kind() === "enclosure") {
     // Editing a datasheet value turns the driver into a custom one.
-    if (path.startsWith("driver.") && path !== "driver.preset" && path !== "driver.use_lumped") design.driver.preset = null;
+    if (path.startsWith("drivers.0.driver.") && path !== "drivers.0.driver.preset" && path !== "drivers.0.driver.use_lumped") design.drivers[0].driver.preset = null;
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path.startsWith("lens.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -392,7 +409,11 @@ function updateServerUi() {
   note.textContent = isHosted() ? "Hosted" : "Preview only";
   note.title = [
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
-    hasFeature("designs") ? "Saved designs are stored in the shared Blob store." : `Saved designs: ${featureNote("designs")}.`,
+    !hasFeature("designs")
+      ? `Saved designs: ${featureNote("designs")}.`
+      : isHosted()
+        ? "Saved designs are stored in your account (sign in with Google)."
+        : "Saved designs are stored in the shared Blob store.",
     canExportStl() ? "STL export (whole body, halves, quarters and the TPU casting mould) runs on this deployment." : `STL export: ${featureNote("export")}.`,
     "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
@@ -409,7 +430,7 @@ function updateServerUi() {
 }
 
 function switchKind(k: Kind) {
-  if (k === kind()) return;
+  if (k === kind() || (k === "enclosure" && !enclosureOn())) return;
   lastByKind[kind()] = design;
   design = lastByKind[k] ?? structuredClone(k === "enclosure" ? boxPresets[0] : presets[0]);
   ensureKindUi();
@@ -628,7 +649,7 @@ let boxMeshSeq = 0;
 async function renderBoxBem(json: string) {
   const seq = ++boxMeshSeq;
   const errBox = $("view-error");
-  const key = JSON.stringify([design.cabinet, design.driver.sd, design.box.type, design.box.port, design.box.pr]);
+  const key = JSON.stringify([design.cabinet, slotKey(design), design.box.type, design.box.port, design.box.pr]);
   if (!hasFeature("cabinet-bem")) {
     errBox.hidden = false;
     errBox.textContent = `Cabinet BEM mesh: ${featureNote("cabinet-bem")}. The Cabinet view and the lumped model work here.`;
@@ -776,6 +797,7 @@ function render(fine: boolean, redraw = false) {
       let mesh: MeshData = withExtras({ positions: m.positions, indices: m.indices, tags: m.tags }, info.cuts ?? [], 8);
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.solids, 9);
       if (info.brackets) mesh = withExtras(mesh, info.brackets.preview, 30);
+      mesh = withExtras(mesh, info.lens ?? [], 31);
       // Stand screw holes are vertical solids: draw them like the other cuts.
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
       if (($("driver") as HTMLInputElement).checked) {
@@ -800,8 +822,13 @@ function render(fine: boolean, redraw = false) {
       viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, [], info.summary.symmetry);
       const n = info.summary.triangles;
       const model = info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full";
-      // Dense f32 complex matrix per frequency; time grows ~1/scale⁶.
-      const cost = scale < 1 ? ` · ~${Math.round(scale ** -6)}× solve time · ${Math.round((8 * n * n) / 1e6)} MB matrix${8 * n * n * 1.25 > MATRIX_BUDGET ? " ⚠ over the browser memory budget (one worker, may fail)" : ""}` : "";
+      // Dense f32 complex matrix per frequency; unknowns ~1/scale², time ~1/scale⁶.
+      const bytes = 8 * n * n;
+      const size = bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
+      const fit = bytes > WORKER_MATRIX_LIMIT
+        ? " ✕ too large for the browser solver (server backends only)"
+        : bytes * 1.25 > MATRIX_BUDGET ? " ⚠ over the browser memory budget (one worker)" : "";
+      const cost = scale < 1 ? ` · ~${Math.round(scale ** -2)}× tris · ~${Math.round(scale ** -6).toLocaleString()}× solve time · ${size} matrix${fit}` : "";
       $("mesh-info").textContent = `${tier} BEM${scale < 1 ? ` × ${scale}` : ""}: ${n.toLocaleString()} tris (${model} model) · source in orange${cost}`;
       m.free();
       renderBemSetup(info, tier, scale);
@@ -911,7 +938,12 @@ async function loadSavedList() {
     o0.textContent = text;
     return o0;
   };
-  if (!hasFeature("designs")) {
+  // Signed out on the hosted build: one "Log in to save" button stands in for Load and Delete.
+  const out = needsSignIn();
+  sel.hidden = out;
+  $("delete-design").hidden = out;
+  $("signin-designs").hidden = !out;
+  if (!hasFeature("designs") || out) {
     sel.replaceChildren(head("Load…"));
     sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
     savedNames = new Set();
@@ -923,6 +955,7 @@ async function loadSavedList() {
     sel.replaceChildren(head(list.length ? "Load…" : "No saved designs"));
     sel.title = "Load a saved design";
     for (const it of list) {
+      if (kindOf(it.design) === "enclosure" && !enclosureOn()) continue;
       const o = document.createElement("option");
       o.value = it.name;
       o.textContent = it.name;
@@ -938,24 +971,40 @@ async function loadSavedList() {
   updateDeleteBtn();
 }
 
+/** Explain that saving needs an account and offer Google sign-in. */
+function askToSignIn(why: string) {
+  $("signin-dialog-why").textContent = why;
+  ($("signin-dialog") as HTMLDialogElement).showModal();
+}
+
 /** Saved-design name for the current design (the server's naming rule). */
 const savedName = () => (design.name || "untitled").replace(/[^A-Za-z0-9 _.-]+/g, "").trim();
 
 function updateDeleteBtn() {
   const btn = $("delete-design") as HTMLButtonElement;
   const name = savedName();
-  btn.disabled = !hasFeature("designs") || !savedNames.has(name);
+  btn.disabled = !hasFeature("designs") || needsSignIn() || !savedNames.has(name);
   btn.title = btn.disabled ? "Delete the saved design with this name (none saved)" : `Delete the saved design “${name}”`;
 }
 
 async function main() {
   await init();
+  lensWasm.defaults = (d) => JSON.parse(lens_defaults_json(JSON.stringify(d)));
+  lensWasm.info = (d) => JSON.parse(lens_json(JSON.stringify(d)));
   presets = JSON.parse(presets_json());
   boxPresets = JSON.parse(enclosure_presets_json());
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));
   await probeServer();
-  const fromHash = designFromHash();
+  mountAccount($("account"));
+  let fromHash = designFromHash();
   const wantKind = kindFromUrl();
+  if (kindOf(fromHash ?? undefined) === "enclosure" && !enclosureOn()) {
+    fromHash = null;
+    toast(ENCLOSURE_OFF, 6000);
+  } else if (new URLSearchParams(location.search).get("mode") === "enclosure" && !enclosureOn()) {
+    toast(ENCLOSURE_OFF, 6000);
+  }
+  ($("kind-mode") as HTMLElement).hidden = !enclosureOn();
   design = fromHash
     ? normalized(fromHash)
     : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);
@@ -991,7 +1040,7 @@ async function main() {
     },
     viewer: () => viewer,
     toast,
-    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((design.driver.sd * 100) / Math.PI)),
+    driverDiameter: () => (lem ? 2000 * lem.driver_si.a : 2 * Math.sqrt((slot0Driver(design)!.sd * 100) / Math.PI)),
   });
   profile = new ProfileEditor($("profile"), (path, v, fin) => {
     setPath(design, path, v);
@@ -1069,7 +1118,19 @@ async function main() {
       $(e.shiftKey ? "redo" : "undo").click();
     }
   });
+  const signinDialog = $("signin-dialog") as HTMLDialogElement;
+  signinDialog.addEventListener("close", () => {
+    if (signinDialog.returnValue === "signin") signIn(designPath());
+  });
+  $("signin-designs").addEventListener("click", () =>
+    askToSignIn("Saving designs, and loading the ones you saved, needs a WaveOpt account."),
+  );
+  if (needsSignIn()) ($("save") as HTMLButtonElement).title = "Saving needs an account: sign in with Google";
   $("save").addEventListener("click", async () => {
+    if (needsSignIn()) {
+      askToSignIn(`“${design.name || "untitled"}” has not been saved: saving needs a WaveOpt account.`);
+      return;
+    }
     if (!hasFeature("designs")) {
       toast(`Saving designs is unavailable: ${featureNote("designs")}. Use Copy link instead.`, 6000);
       return;
@@ -1079,7 +1140,8 @@ async function main() {
       toast(`Saved “${r.name}”`);
       loadSavedList();
     } catch (e: any) {
-      toast(`Save failed: ${e.message}`, 6000);
+      if (/sign in/i.test(e.message)) askToSignIn(`“${design.name || "untitled"}” has not been saved: your session has ended.`);
+      else toast(`Save failed: ${e.message}`, 6000, "error");
     }
   });
   $("delete-design").addEventListener("click", async () => {
@@ -1144,48 +1206,66 @@ async function main() {
   // Export opens a dialog to pick the type; the last choice is remembered.
   const exportDialog = $("export-dialog") as HTMLDialogElement;
   const kinds = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-kind"]'));
+  const tiers = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-tier"]'));
   $("export").addEventListener("click", () => {
     if (!canExportStl()) {
       toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
       return;
     }
     let last = "1";
+    let tier = "print";
     try {
       last = localStorage.getItem(SPLIT_KEY) ?? "1";
+      tier = localStorage.getItem(TIER_KEY) ?? "print";
     } catch {
       /* storage disabled */
     }
-    // The TPU mould parts on a flat faceplate front, which a rolled lip lacks.
-    const noMould = design.faceplate?.style === "roundover";
-    for (const r of kinds()) {
-      const off = noMould && r.value === "mould";
-      r.disabled = off;
-      r.closest("label")!.title = off ? "The TPU mould needs a flat faceplate front (Faceplate > Front: Flat flange)" : "";
-    }
-    const pick = kinds().find((r) => r.value === last && !r.disabled) ?? kinds()[0];
+    const pick = kinds().find((r) => r.value === last) ?? kinds()[0];
     pick.checked = true;
+    (tiers().find((r) => r.value === tier) ?? tiers()[0]).checked = true;
     exportDialog.showModal();
     pick.focus();
+  });
+  $("toast").addEventListener("click", () => {
+    if ($("toast").classList.contains("error")) $("toast").hidden = true;
   });
   exportDialog.addEventListener("close", () => {
     if (exportDialog.returnValue !== "export") return;
     const split = kinds().find((r) => r.checked)?.value ?? "1";
+    const tier = tiers().find((r) => r.checked)?.value ?? "print";
     try {
       localStorage.setItem(SPLIT_KEY, split);
+      localStorage.setItem(TIER_KEY, tier);
     } catch {
       /* storage disabled */
     }
-    void exportStl(split);
+    void exportStl(split, tier);
   });
-  // Double-clicking an option downloads it straight away.
+  // Double-clicking an option downloads it straight away (at the selected surface).
   for (const r of kinds()) r.closest("label")!.addEventListener("dblclick", () => exportDialog.close("export"));
-  async function exportStl(split: string) {
+  const EXPORT_NAMES: Record<string, string> = { "1": "whole body", "2": "halves", "4": "quarters", mould: "TPU mould – halves", mould4: "TPU mould – quadrants" };
+  async function exportStl(split: string, tier: string) {
     const btn = $("export") as HTMLButtonElement;
     btn.disabled = true;
     btn.textContent = "Exporting…";
+    const surface = tier === "print" ? "smoothest" : "standard";
+    const what = `${EXPORT_NAMES[split] ?? "STL"} (${surface})`;
+    const started = performance.now();
+    const busy = () => toast(`Exporting ${what}… ${Math.round((performance.now() - started) / 1000)} s`, 0, "busy");
+    busy();
+    const ticker = setInterval(busy, 1000);
     try {
-      const r = await fetch(`/api/export/stl?split=${split}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
-      if (!r.ok) throw new Error((await r.json()).detail ?? r.statusText);
+      const r = await fetch(`/api/export/stl?split=${split}&tier=${tier}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(design) });
+      if (!r.ok) {
+        const body = await r.text();
+        let detail = "";
+        try {
+          detail = JSON.parse(body).detail ?? "";
+        } catch {
+          detail = body.slice(0, 200);
+        }
+        throw new Error(detail || `${r.status} ${r.statusText}`.trim());
+      }
       const rep = JSON.parse(r.headers.get("X-Print-Report") ?? "{}");
       const blob = await r.blob();
       const stem = (design.name || "waveguide").replace(/[^A-Za-z0-9_-]+/g, "-");
@@ -1201,9 +1281,11 @@ async function main() {
         rep.extras?.stand ? ` · + stand ${size(rep.extras.stand.size_mm)}` : "",
         rep.extras?.brackets ? ` · + ${rep.extras.brackets.patterns.length} steel bracket drawings (SVG, DXF)` : "",
       ].join("");
+      clearInterval(ticker);
       if (split === "1") {
         const fit = rep.fits_bed === false ? " · too big for the bed: try Halves or Quarters" : "";
-        toast(`${extras ? "Kit (zip)" : "STL"} ready: ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
+        const tris = rep.triangles ? `, ${Math.round(rep.triangles / 1000)}k triangles` : "";
+        toast(`${extras ? "Kit (zip)" : "STL"} ready (${surface}${tris}): ${size(rep.size_mm)} · ${rep.holes} holes · ~${rep.est_grams?.toFixed(0)} g${fit}${extras}`, extras ? 8000 : 6000);
       } else if (split === "mould" || split === "mould4") {
         const quads = split === "mould4";
         const bolts = (rep.bolts?.seam?.count ?? 0) + (rep.bolts?.base?.count ?? 0);
@@ -1213,8 +1295,12 @@ async function main() {
         const fits = Object.values(rep.parts ?? {}).every((p: any) => p.fits_bed !== false);
         const fit = fits ? "" : ` · some parts are too big for the bed${quads ? "" : ": try TPU mould – quadrants"}`;
         const warn = stuck.length ? ` · undercut (must flex): ${stuck.join(", ")}` : " · all parts slide straight off";
+        const cup = rep.extras?.stand;
+        const stand = cup
+          ? ` · + stand cup (~${cup.concrete.kg.toFixed(2)} kg concrete)${cup.thin ? `: thinnest concrete ${cup.thinnest_mm.toFixed(0)} mm, see README` : ""}`
+          : "";
         toast(
-          `TPU mould ready (zip): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${fit}`,
+          `TPU mould ready (zip, ${surface}): ${quads ? "4 core quarters + 4 quadrants" : "core + 2 halves"} · ${bolts}× M5 bolts · ~${rep.concrete?.kg?.toFixed(2)} kg concrete · ~${(rep.tpu?.est_grams / 1000).toFixed(1)} kg TPU${warn}${stand}${fit}`,
           9000,
         );
       } else {
@@ -1224,11 +1310,13 @@ async function main() {
         const same = rep.c4 ? " · identical quarters" : "";
         const n = rep.pins?.count ?? 0;
         const keys = rep.pins?.key === "rail" ? `${rep.rails ?? 0} rails${n ? ` + ${n} pegs` : ""}` : `${n} ${rep.pins?.key === "dowels" ? "dowel sockets" : "pegs"}`;
-        toast(`${parts.length} parts ready (zip): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
+        toast(`${parts.length} parts ready (zip, ${surface}): largest ${size(largest.size_mm)} · ${keys} · ${fit}${same}${extras}`, 7000);
       }
     } catch (e: any) {
-      toast(`Export failed: ${e.message}`);
+      clearInterval(ticker);
+      toast(`Export (${what}) failed: ${e.message}`, 0, "error");
     } finally {
+      clearInterval(ticker);
       btn.disabled = false;
       btn.textContent = EXPORT_LABEL;
     }

@@ -1,5 +1,5 @@
 //! Preview mesh of a loudspeaker cabinet: a rounded box with the driver
-//! cone and the ports (or passive radiators) drawn as flat disks just in
+//! cones (one per slot) and the ports (or passive radiators) drawn as flat disks just in
 //! front of the walls. Preview only: the disks do not conform to the box
 //! (the BEM mesh is built on the server with real imprints). Inside the
 //! shell sit the inner wall surface and the port tubes, seen in the
@@ -136,17 +136,19 @@ fn patch(m: &mut LoftMesh, spot: &RadiatorSpot, tag: u32, h: f64) {
     }
 }
 
-/// Radiators of a parametric design: cone, then ports or passive radiators.
+/// Radiators of a parametric design: one cone per driver slot, then ports
+/// or passive radiators.
 pub fn radiator_spots(d: &EnclosureDesign) -> Vec<RadiatorSpot> {
     let c = &d.cabinet;
     let lift = 0.4;
-    let mut out = vec![RadiatorSpot {
-        role: "cone",
-        centre: [c.driver_x, c.driver_y, lift],
-        normal: [0.0, 0.0, 1.0],
-        size: [2.0 * d.driver.radius_mm(), 2.0 * d.driver.radius_mm()],
-        round: true,
-    }];
+    let mut out: Vec<RadiatorSpot> = d
+        .drivers
+        .iter()
+        .map(|s| {
+            let dia = 2.0 * s.driver.radius_mm();
+            RadiatorSpot { role: "cone", centre: [s.x, s.y, lift], normal: [0.0, 0.0, 1.0], size: [dia, dia], round: true }
+        })
+        .collect();
     let rear = d.box_.port.position == PortPosition::Rear;
     let (z, nz) = if rear { (-c.depth - lift, -1.0) } else { (lift, 1.0) };
     for s in d.port_spots() {
@@ -245,6 +247,29 @@ mod tests {
         assert_eq!(p.radiators.len(), 2);
         let ib = cabinet_preview(&presets::infinite_baffle(), 1.0);
         assert!(!ib.mesh.tags.contains(&TAG_PORT));
+    }
+
+    #[test]
+    fn preview_has_one_cone_per_driver_slot() {
+        use horn_geometry::enclosure::DriverSlot;
+        for p in presets::all() {
+            let spots = radiator_spots(&p);
+            assert_eq!(spots.len(), p.drivers.len() + p.port_spots().len(), "{}", p.name);
+        }
+        let mut d = presets::vented_20l();
+        let drv = d.drivers[0].driver.clone();
+        d.drivers = vec![DriverSlot { driver: drv.clone(), x: 0.0, y: 100.0, ..DriverSlot::default() }, DriverSlot { driver: drv, x: 0.0, y: -45.0, ..DriverSlot::default() }];
+        d.cabinet.height = 520.0;
+        d.cabinet.port_y = -200.0;
+        d.sync();
+        assert!(d.validate().is_ok(), "{:?}", d.validate());
+        let p = cabinet_preview(&d, 1.0);
+        let cones: Vec<_> = p.radiators.iter().filter(|r| r.role == "cone").collect();
+        assert_eq!(cones.len(), 2);
+        assert_eq!(p.radiators.len(), 2 + d.port_spots().len());
+        assert!((cones[0].centre[1] - 100.0).abs() < 1e-9 && (cones[1].centre[1] + 45.0).abs() < 1e-9);
+        let r = d.drivers[0].driver.radius_mm();
+        assert!((cones[1].size[0] - 2.0 * r).abs() < 1e-9);
     }
 
     #[test]

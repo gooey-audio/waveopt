@@ -172,6 +172,16 @@ def _wrap(fig, x, y, text, width=60, size=9, color=INK2, line=0.024):
     return y
 
 
+def _driver_holes(drv: dict) -> str:
+    """What the driver bolts go into: printed threads, heat-set inserts or
+    through holes with nuts."""
+    if drv.get("hole_style") == "thread":
+        return f"M{drv.get('thread_diameter', 6):g} printed threads"
+    if drv.get("hole_style") == "through":
+        return f"M{drv.get('thread_diameter', 6):g} through-bolts with nuts"
+    return "M6 heat-set inserts"
+
+
 def _table(fig, x, y, rows, col2=0.2, size=9, line=0.026, key_color=INK2, val_color=INK):
     for k, v in rows:
         fig.text(x, y, k, fontsize=size, color=key_color, va="top")
@@ -268,7 +278,7 @@ def build(
         y2 -= 0.035
         drv_rows = [
             ("Driver", driver or "1\" exit compression driver"),
-            ("Mount", f"{drv['bolt_count']} × M6 heat-set inserts on Ø{drv['bolt_circle']:g} mm, at {drv['angle_deg']:g}°"),
+            ("Mount", f"{drv['bolt_count']} × {_driver_holes(drv)} on Ø{drv['bolt_circle']:g} mm, at {drv['angle_deg']:g}°"),
         ]
         y2 = _table(fig, x2, y2, drv_rows, col2=0.14, size=8.5, line=0.025)
         y2 = _wrap(fig, x2, y2 - 0.005, xo_why, width=66, size=8.5, line=0.022)
@@ -583,7 +593,13 @@ def build(
             keys = f"No pins needed: printed tongue-and-groove rails ({len(kit.get('rails', []))} in all, {seam_kit.get('rail_width', 6):g} mm wide) lock each seam in every direction{f', plus {len(pins)} pegs where a seam was too short for a rail' if pins else ''}."
         hw = [
             keys,
-            f"{drv['bolt_count']} × M6 heat-set inserts (Ø{drv['hole_diameter']:g} mm holes, {drv['hole_depth']:g} mm deep) and M6 bolts for the driver. Install them after gluing.",
+            (
+                f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} bolts for the driver, straight into the printed threads ({drv['hole_depth']:g} mm deep). Run a bolt in to clean each thread after gluing."
+                if drv.get("hole_style") == "thread"
+                else f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} studs or bolts in the driver, through the {drv['hole_depth']:g} mm flange, each with a washer and nut on the horn side."
+                if drv.get("hole_style") == "through"
+                else f"{drv['bolt_count']} × M6 heat-set inserts (Ø{drv['hole_diameter']:g} mm holes, {drv['hole_depth']:g} mm deep) and M6 bolts for the driver. Install them after gluing."
+            ),
             *([] if lip or not fp.get("hole_count") else [f"{fp['hole_count']} × M4 or #8 countersunk screws through the faceplate into the baffle."]),
             "Glue: 5-minute or 30-minute epoxy (PLA or PETG), or medium CA for PLA.",
         ]

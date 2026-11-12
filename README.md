@@ -26,10 +26,21 @@ Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cab
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
+**Search findings** (`/findings` on the hosted build) lists every waveguide search with the constraints it was
+given and what limited it, and keeps a library of every simulated design with a small 3D thumbnail. Each search
+shows the coverage-versus-score trade-off and the shortlisted castings, with one click into the modeller.
+`scripts/search/waveguide_search.py` runs the searches from a spec in `scripts/search/specs/`; see
+[docs/waveguide-search.md](docs/waveguide-search.md) for the method, results and learnings.
+
 The **Enclosure** mode models a driver in a closed, vented or passive-radiator box.
 A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
 instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds
 the baffle step and the low-frequency directivity. See [docs/enclosure.md](docs/enclosure.md).
+[docs/enclosure-search-plan.md](docs/enclosure-search-plan.md) plans an enclosure search in the style of
+the waveguide search: several drivers, scorers, distortion, bracing and published findings.
+[docs/enclosure-headless-plan.md](docs/enclosure-headless-plan.md) narrows it to a headless, Rust-only
+cabinet BEM, scoring and search pipeline that runs on any server. `horn-cli box bem` already meshes,
+solves and scores a cabinet headless: see [docs/enclosure-headless.md](docs/enclosure-headless.md).
 
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.

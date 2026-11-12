@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 from functools import lru_cache
 
@@ -66,6 +67,15 @@ def lem_solve(design: dict, load: dict | None = None) -> dict:
     return _run(["solve", "-", "--radiation-load", "-"], {"design": design, "load": load}, family="box")  # type: ignore[return-value]
 
 
+def enclosure_sync(design: dict) -> dict:
+    """Derived values brought in line with the cabinet (`horn-cli box sync`):
+    net volume, port length from a target Fb, drivers and ports kept on
+    their panels, slot 0 mirrored into the legacy `driver` and
+    `cabinet.driver_x/y`. Keys outside the enclosure schema (e.g.
+    `structure`) are kept, as the studio's `enclosure_sync_json` does."""
+    return {**design, **_run(["sync", "-"], design, family="box")}  # type: ignore[dict-item]
+
+
 def enclosure_check(design: dict) -> list[str]:
     return _run(["check", "-"], design, family="box")  # type: ignore[return-value]
 
@@ -81,7 +91,7 @@ def check(design: dict) -> dict:
 
 
 #: Smallest BEM mesh scale (horn-mesh `MIN_BEM_SCALE`).
-MIN_MESH_SCALE = 0.4
+MIN_MESH_SCALE = 0.1
 
 
 def check_mesh_scale(design: dict, scale: float) -> float:
@@ -94,6 +104,28 @@ def check_mesh_scale(design: dict, scale: float) -> float:
     if scale != 1.0 and (is_enclosure(design) or references.is_reference(design)):
         raise ValueError("mesh scale applies to parametric waveguides only")
     return scale
+
+
+def max_matrix_bytes() -> float:
+    """Largest dense BEM matrix a server solve may build: `WAVEOPT_MAX_MATRIX_GB`, else half the RAM."""
+    gb = os.environ.get("WAVEOPT_MAX_MATRIX_GB")
+    if gb:
+        return float(gb) * 1e9
+    try:
+        return 0.5 * os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (ValueError, OSError, AttributeError):  # pragma: no cover - non-POSIX
+        return 8e9
+
+
+def matrix_too_large(triangles: int, scale: float = 1.0) -> str | None:
+    """Why a mesh is too big to solve here (f32 complex dense matrix), or None."""
+    need, limit = 8.0 * triangles * triangles, max_matrix_bytes()
+    if need <= limit:
+        return None
+    return (
+        f"mesh × {scale:g}: {triangles:,} triangles needs a {need / 1e9:.1f} GB matrix; "
+        f"limit {limit / 1e9:.1f} GB (set WAVEOPT_MAX_MATRIX_GB to raise it)"
+    )
 
 
 def bem_mesh(design: dict, tier: str = "quick", sizes: list[float] | None = None, scale: float = 1.0) -> dict:

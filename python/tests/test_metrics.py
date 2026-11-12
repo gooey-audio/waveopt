@@ -1,6 +1,6 @@
 import numpy as np
 
-from waveopt_studio.metrics import Polars, analyze, beamwidth, control_band, rebound_db, sound_power_weights
+from waveopt_studio.metrics import Polars, analyze, beam_edges, beamwidth, control_band, rebound_db, sound_power_weights
 
 
 ANG = np.arange(-180.0, 180.1, 5.0)
@@ -66,3 +66,25 @@ def test_rebound_detects_lobe():
 def test_sound_power_weights_sum_to_two():
     th = np.arange(0, 181, 10.0)
     assert abs(sound_power_weights(th, 10.0).sum() - 2.0) < 1e-9
+
+
+def test_beam_edges_find_an_aimed_beam():
+    from waveopt_studio.metrics import normalized, spl
+
+    # A 70° beam aimed 15° down (negative angles on the vertical arc).
+    aimed = np.array([gaussian_polar(70)[np.argmin(np.abs(ANG - (a + 15)))] if abs(a + 15) <= 180 else 1e-3 for a in ANG])
+    row = normalized(spl(aimed[None, :]), ANG)[0]
+    down, up = beam_edges(row, ANG)
+    assert down < 0 < up
+    assert abs(0.5 * (down + up) + 15) < 2.5
+    assert abs((up - down) - beamwidth(row, ANG)) < 1e-9
+    sym = normalized(spl(gaussian_polar(60)[None, :]), ANG)[0]
+    d0, u0 = beam_edges(sym, ANG)
+    assert abs(d0 + u0) < 1e-9
+
+
+def test_analyze_reports_vertical_edges():
+    res = analyze(make(lambda f: 90, lambda f: 60))
+    down, up = res["median_beam_edges_v"]
+    assert abs(down + 30) < 2 and abs(up - 30) < 2
+    assert len(res["beam_edges_v"]) == len(FREQS)

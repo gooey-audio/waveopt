@@ -9,6 +9,9 @@ members = [
     "crates/horn-wasm",
     "crates/horn-bem-wasm",
     "crates/horn-lem",
+    "crates/horn-fem",
+    "crates/horn-fem-wasm",
+    "crates/horn-score",
 ]
 
 [workspace.package]

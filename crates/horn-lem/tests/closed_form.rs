@@ -14,7 +14,7 @@ use horn_lem::{solve, Load, C, RHO};
 fn ideal(box_type: BoxType, vb: f64, qts: f64) -> EnclosureDesign {
     let mut d = presets::closed_10l();
     // Qms = 1e4 (nearly lossless suspension); Qes chosen for the target Qts.
-    d.driver = Driver { fs: Some(30.0), qes: Some(qts * 1e4 / (1e4 - qts)), qms: Some(1e4), vas: Some(40.0), re: 6.0, le: 0.0, sd: 130.0, xmax: 6.0, pe: 60.0, ..Driver::default() };
+    d.drivers[0].driver = Driver { fs: Some(30.0), qes: Some(qts * 1e4 / (1e4 - qts)), qms: Some(1e4), vas: Some(40.0), re: 6.0, le: 0.0, sd: 130.0, xmax: 6.0, pe: 60.0, ..Driver::default() };
     d.box_ = BoxSpec { box_type, vb, fill: Fill::None, qa: 1e12, ql: 0.0, qp: 1e12, fb: None, ..BoxSpec::default() };
     d.sim = SimSpec { f_lo: 2.0, f_hi: 2000.0, n: 800, ..SimSpec::default() };
     d
@@ -36,16 +36,16 @@ fn set_b_wins_and_reports_discrepancy() {
     let r = solve(&d, Load::Lumped).unwrap();
     let si = r.driver_si;
     // Same driver given as set B only gives the same response.
-    d.driver.bl = Some(si.bl);
-    d.driver.mms = Some(si.mms * 1e3);
-    d.driver.cms = Some(si.cms * 1e3);
-    d.driver.rms = Some(si.rms);
+    d.drivers[0].driver.bl = Some(si.bl);
+    d.drivers[0].driver.mms = Some(si.mms * 1e3);
+    d.drivers[0].driver.cms = Some(si.cms * 1e3);
+    d.drivers[0].driver.rms = Some(si.rms);
     let r2 = solve(&d, Load::Lumped).unwrap();
     for (a, b) in r.spl.iter().zip(&r2.spl) {
         assert!((a - b).abs() < 1e-9);
     }
     assert!(r2.notes.is_empty(), "{:?}", r2.notes);
-    d.driver.bl = Some(si.bl * 1.2);
+    d.drivers[0].driver.bl = Some(si.bl * 1.2);
     let r3 = solve(&d, Load::Lumped).unwrap();
     assert!(r3.notes.iter().any(|n| n.contains("Qes")), "{:?}", r3.notes);
 }
@@ -205,7 +205,7 @@ fn tabulated_piston_equals_piston_mode() {
             [p.re, p.im]
         })
         .collect();
-    let table = RadiationTable { frequencies: freqs, za: ZaTable { cone: za, port: None, cone_port: None }, h_axis: HTable { cone: h, port: None }, distance_m: r };
+    let table = RadiationTable { frequencies: freqs, za: ZaTable { cone: za, port: None, cone_port: None }, h_axis: HTable { cone: h, port: None }, distance_m: r, matrix: None };
     let got = solve(&d, Load::Tabulated(table)).unwrap();
     for (i, s) in reference.spl.iter().enumerate() {
         assert!((got.spl[i] - s).abs() < 1e-6, "{} vs {s}", got.spl[i]);
@@ -233,4 +233,19 @@ fn vented_fb_too_high_for_port_is_an_error() {
     d.box_.port.shape = PortShape::Round { diameter: 120.0 };
     d.cabinet.port_y = -100.0;
     assert!(solve(&d, Load::Lumped).unwrap_err().contains("port too short"));
+}
+
+#[test]
+fn inverting_the_only_driver_flips_the_phase() {
+    let base = solve(&presets::vented_20l(), Load::Lumped).unwrap();
+    let mut d = presets::vented_20l();
+    d.drivers[0].polarity = Polarity::Inverted;
+    let r = solve(&d, Load::Lumped).unwrap();
+    for k in 0..r.freqs.len() {
+        assert!((r.spl[k] - base.spl[k]).abs() < 1e-9);
+        assert!((r.z_mag[k] / base.z_mag[k] - 1.0).abs() < 1e-9);
+        let (a, b) = (r.p_complex[k], base.p_complex[k]);
+        assert!((a[0] + b[0]).hypot(a[1] + b[1]) <= 1e-9 * b[0].hypot(b[1]), "p is negated");
+    }
+    assert!(r.notes.is_empty(), "{:?}", r.notes);
 }

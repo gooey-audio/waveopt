@@ -1,6 +1,7 @@
 //! Built-in starting designs: proven acoustic shapes plus sculptural ones.
 
 use super::design::*;
+use super::lens::{Lens, LensKind};
 
 /// All presets, in UI order.
 pub fn all() -> Vec<WaveguideDesign> {
@@ -9,6 +10,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         tritonia_like(),
         round_os(),
         rect_90x60(),
+        keele_defined_coverage(),
         crease_rect(),
         flower_oval(),
         fluted_superellipse(),
@@ -30,6 +32,9 @@ pub fn all() -> Vec<WaveguideDesign> {
         cross_ribs_c4(),
         cross_ribs_mini(),
         de250_validation(),
+        jbl_hl91_slant(),
+        jbl_hl89_serpentine(),
+        lens_demo(),
     ]
 }
 
@@ -42,7 +47,7 @@ pub fn by_name(name: &str) -> Option<WaveguideDesign> {
 pub fn fit_baffle(d: &mut WaveguideDesign, side: f64, top_bottom: f64) {
     let (w, h) = super::shapes::plate_size(d);
     d.mount.baffle_width = (w + 2.0 * side).round();
-    d.mount.baffle_height = (h + 2.0 * top_bottom + 2.0 * d.mount.axis_offset_y.abs()).round();
+    d.mount.baffle_height = (h + 2.0 * top_bottom + 2.0 * d.mount.axis_offset_y.abs() + 2.0 * d.rim.offset_y.abs()).round();
     d.mount.box_depth = d.mount.box_depth.max(d.depth + 2.0 * d.mount.edge_radius + 60.0);
 }
 
@@ -58,7 +63,7 @@ pub fn tritonia_like() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Tritonia formula (Ath) 180×156".into(),
         throat: Throat { diameter: 25.4, angle_deg: 0.0 },
-        rim: Rim { shape: RimShape::Rectangle, width: 180.0, height: 156.0, corner_radius: 16.0, exponent: 4.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 180.0, height: 156.0, corner_radius: 16.0, exponent: 4.0, offset_y: 0.0 },
         depth: 62.0,
         profile: Profile {
             coverage_mode: CoverageMode::Manual,
@@ -70,6 +75,7 @@ pub fn tritonia_like() -> WaveguideDesign {
             term_s_hv: 0.2,
             term_n: 3.7,
             term_q: 0.995,
+            ..Profile::default()
         },
         creases: vec![
             CreaseLayer { kind: CreaseKind::Signed, harmonic: 2, amplitude_deg: -7.0, sharpness: 5.0, phase_deg: 0.0 },
@@ -82,6 +88,7 @@ pub fn tritonia_like() -> WaveguideDesign {
         faceplate: Faceplate::default(),
         mount: Mount::default(),
         print: Print::default(),
+        lens: Default::default(),
     })
 }
 
@@ -101,7 +108,7 @@ pub fn tritonia_tuned() -> WaveguideDesign {
 pub fn round_os() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Round OS".into(),
-        rim: Rim { shape: RimShape::Oval, width: 170.0, height: 170.0, corner_radius: 0.0, exponent: 2.0 },
+        rim: Rim { shape: RimShape::Oval, width: 170.0, height: 170.0, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
         depth: 62.0,
         profile: Profile {
             coverage_mode: CoverageMode::Manual,
@@ -124,7 +131,7 @@ pub fn round_os() -> WaveguideDesign {
 pub fn rect_90x60() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Rectangle 240×150".into(),
-        rim: Rim { shape: RimShape::Rectangle, width: 240.0, height: 150.0, corner_radius: 12.0, exponent: 4.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 240.0, height: 150.0, corner_radius: 12.0, exponent: 4.0, offset_y: 0.0 },
         depth: 85.0,
         profile: Profile {
             coverage_mode: CoverageMode::Manual,
@@ -142,11 +149,39 @@ pub fn rect_90x60() -> WaveguideDesign {
     })
 }
 
+/// D. B. Keele's defined-coverage horn (AES preprint 2052, 1983; US 4,580,655;
+/// JBL 4660): aimed down at a rectangular audience from above, so the
+/// vertical pattern is skewed (20° up, 50° down) and the horizontal coverage
+/// narrows from 110° at the bottom (near rows) to 38° at the top (far rows).
+/// The mouth sits below the throat axis. Half model (left/right mirror only).
+pub fn keele_defined_coverage() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Defined coverage · Keele-like 110°→38°".into(),
+        rim: Rim { shape: RimShape::Rectangle, width: 260.0, height: 160.0, corner_radius: 14.0, exponent: 4.0, offset_y: -20.0 },
+        depth: 100.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Manual,
+            coverage_h_deg: 74.0,
+            coverage_v_deg: 70.0,
+            v_skew_deg: 30.0,
+            h_taper_deg: 72.0,
+            term_s: 0.6,
+            term_s_hv: 0.0,
+            term_n: 4.0,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.2, rate: 3.0 },
+        ..base()
+    })
+}
+
 /// Auto-fit to a rectangular rim with four sharp diagonal creases.
 pub fn crease_rect() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Auto rectangle · 4 creases".into(),
-        rim: Rim { shape: RimShape::Rectangle, width: 200.0, height: 160.0, corner_radius: 14.0, exponent: 4.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 200.0, height: 160.0, corner_radius: 14.0, exponent: 4.0, offset_y: 0.0 },
         depth: 70.0,
         profile: Profile { coverage_mode: CoverageMode::Auto, guide_fraction: 0.92, os_k: 0.3, term_s: 0.55, term_n: 4.7, ..Profile::default() },
         creases: vec![CreaseLayer { kind: CreaseKind::Peaks, harmonic: 2, amplitude_deg: 6.0, sharpness: 8.0, phase_deg: 45.0 }],
@@ -159,7 +194,7 @@ pub fn crease_rect() -> WaveguideDesign {
 pub fn flower_oval() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Six-petal flower".into(),
-        rim: Rim { shape: RimShape::Oval, width: 190.0, height: 190.0, corner_radius: 0.0, exponent: 2.0 },
+        rim: Rim { shape: RimShape::Oval, width: 190.0, height: 190.0, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
         depth: 68.0,
         profile: Profile { coverage_mode: CoverageMode::Auto, guide_fraction: 0.84, os_k: 0.3, term_s: 0.55, term_n: 4.7, term_s_hv: 0.0, ..Profile::default() },
         creases: vec![CreaseLayer { kind: CreaseKind::Signed, harmonic: 6, amplitude_deg: -3.5, sharpness: 1.5, phase_deg: 0.0 }],
@@ -172,7 +207,7 @@ pub fn flower_oval() -> WaveguideDesign {
 pub fn fluted_superellipse() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Fluted superellipse".into(),
-        rim: Rim { shape: RimShape::Superellipse, width: 200.0, height: 170.0, corner_radius: 0.0, exponent: 3.5 },
+        rim: Rim { shape: RimShape::Superellipse, width: 200.0, height: 170.0, corner_radius: 0.0, exponent: 3.5, offset_y: 0.0 },
         depth: 70.0,
         profile: Profile { coverage_mode: CoverageMode::Auto, guide_fraction: 0.92, os_k: 0.3, term_s: 0.4, term_n: 4.7, ..Profile::default() },
         creases: vec![],
@@ -187,7 +222,7 @@ pub fn fluted_superellipse() -> WaveguideDesign {
 pub fn vortex() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Vortex (twisted creases)".into(),
-        rim: Rim { shape: RimShape::Oval, width: 190.0, height: 190.0, corner_radius: 0.0, exponent: 2.0 },
+        rim: Rim { shape: RimShape::Oval, width: 190.0, height: 190.0, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
         depth: 70.0,
         profile: Profile { coverage_mode: CoverageMode::Auto, guide_fraction: 0.86, os_k: 0.3, term_s: 0.55, term_n: 4.7, term_s_hv: 0.0, ..Profile::default() },
         creases: vec![CreaseLayer { kind: CreaseKind::Peaks, harmonic: 3, amplitude_deg: -7.8, sharpness: 6.0, phase_deg: 0.0 }],
@@ -201,7 +236,7 @@ pub fn vortex() -> WaveguideDesign {
 pub fn compact_xs() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Compact XS 128×110".into(),
-        rim: Rim { shape: RimShape::Rectangle, width: 128.0, height: 110.0, corner_radius: 12.0, exponent: 4.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 128.0, height: 110.0, corner_radius: 12.0, exponent: 4.0, offset_y: 0.0 },
         depth: 42.0,
         faceplate: Faceplate { margin: 10.0, thickness: 6.0, hole_count: 4, hole_diameter: 3.5, hole_inset: 5.0, ..Faceplate::default() },
         profile: Profile { os_k: 0.6, coverage_h_deg: 103.0, ..tritonia_like().profile },
@@ -220,7 +255,7 @@ pub fn dome_tweeter_round() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Dome tweeter round 150".into(),
         throat: Throat { diameter: 32.0, angle_deg: 0.0 },
-        rim: Rim { shape: RimShape::Oval, width: 150.0, height: 150.0, corner_radius: 0.0, exponent: 2.0 },
+        rim: Rim { shape: RimShape::Oval, width: 150.0, height: 150.0, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
         depth: 30.0,
         profile: Profile {
             coverage_mode: CoverageMode::Auto,
@@ -250,7 +285,7 @@ pub fn es800_approx() -> WaveguideDesign {
     WaveguideDesign {
         name: "ES-800-like (parametric)".into(),
         throat: Throat { diameter: 25.4, angle_deg: 0.0 },
-        rim: Rim { shape: RimShape::Superellipse, width: 264.0, height: 116.0, corner_radius: 0.0, exponent: 3.0 },
+        rim: Rim { shape: RimShape::Superellipse, width: 264.0, height: 116.0, corner_radius: 0.0, exponent: 3.0, offset_y: 0.0 },
         depth: 120.0,
         profile: Profile {
             coverage_mode: CoverageMode::Auto,
@@ -273,6 +308,7 @@ pub fn es800_approx() -> WaveguideDesign {
             bed: [320.0, 320.0, 320.0],
             ..Print::default()
         },
+        lens: Default::default(),
     }
 }
 
@@ -318,7 +354,7 @@ pub fn round_on_stand() -> WaveguideDesign {
 pub fn round_deep() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Round deep · JMLC-like".into(),
-        rim: Rim { shape: RimShape::Oval, width: 220.0, height: 220.0, corner_radius: 0.0, exponent: 2.0 },
+        rim: Rim { shape: RimShape::Oval, width: 220.0, height: 220.0, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
         depth: 110.0,
         profile: Profile {
             coverage_mode: CoverageMode::Manual,
@@ -353,7 +389,7 @@ pub fn free_round_lip() -> WaveguideDesign {
 pub fn elliptical_shallow() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Elliptical shallow · SEOS-like".into(),
-        rim: Rim { shape: RimShape::Superellipse, width: 300.0, height: 230.0, corner_radius: 0.0, exponent: 2.4 },
+        rim: Rim { shape: RimShape::Superellipse, width: 300.0, height: 230.0, corner_radius: 0.0, exponent: 2.4, offset_y: 0.0 },
         depth: 70.0,
         profile: Profile {
             coverage_mode: CoverageMode::Manual,
@@ -374,7 +410,7 @@ pub fn elliptical_shallow() -> WaveguideDesign {
 pub fn narrow_pa() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "Narrow PA 60°×40°".into(),
-        rim: Rim { shape: RimShape::Rectangle, width: 200.0, height: 130.0, corner_radius: 10.0, exponent: 4.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 200.0, height: 130.0, corner_radius: 10.0, exponent: 4.0, offset_y: 0.0 },
         depth: 120.0,
         profile: Profile {
             coverage_mode: CoverageMode::Manual,
@@ -407,7 +443,7 @@ fn c4_print(wall: f64) -> Print {
 pub fn square_twister_c4() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "C4 · Square Twister".into(),
-        rim: Rim { shape: RimShape::Superellipse, width: 211.01, height: 211.01, corner_radius: 0.0, exponent: 12.0 },
+        rim: Rim { shape: RimShape::Superellipse, width: 211.01, height: 211.01, corner_radius: 0.0, exponent: 12.0, offset_y: 0.0 },
         depth: 66.637,
         profile: Profile {
             coverage_mode: CoverageMode::Auto,
@@ -419,6 +455,7 @@ pub fn square_twister_c4() -> WaveguideDesign {
             term_s_hv: 0.0,
             term_n: 5.994,
             term_q: 0.995,
+            ..Profile::default()
         },
         creases: vec![CreaseLayer { kind: CreaseKind::Signed, harmonic: 4, amplitude_deg: -3.01, sharpness: 8.032, phase_deg: 21.0 }],
         crease_twist_deg: 47.98,
@@ -435,7 +472,7 @@ pub fn square_twister_c4() -> WaveguideDesign {
 pub fn cross_ribs_c4() -> WaveguideDesign {
     with_baffle(WaveguideDesign {
         name: "C4 · Cross Ribs".into(),
-        rim: Rim { shape: RimShape::Rectangle, width: 230.629, height: 230.629, corner_radius: 9.684, exponent: 12.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 230.629, height: 230.629, corner_radius: 9.684, exponent: 12.0, offset_y: 0.0 },
         depth: 91.267,
         profile: Profile {
             coverage_mode: CoverageMode::Auto,
@@ -447,6 +484,7 @@ pub fn cross_ribs_c4() -> WaveguideDesign {
             term_s_hv: 0.0,
             term_n: 2.936,
             term_q: 0.995,
+            ..Profile::default()
         },
         creases: vec![CreaseLayer { kind: CreaseKind::Peaks, harmonic: 4, amplitude_deg: -5.468, sharpness: 6.337, phase_deg: 0.0 }],
         crease_twist_deg: 0.0,
@@ -538,6 +576,89 @@ pub fn shell() -> WaveguideDesign {
     d
 }
 
+/// Narrow horn feeding a lens: the lens, not the horn, sets the horizontal
+/// spread. Baffle sized to the lens with `side` / `top_bottom` margins.
+fn lens_horn(name: &str, throat: f64, rim: (f64, f64), depth: f64, lens: Lens, side: f64, top_bottom: f64) -> WaveguideDesign {
+    let mut d = WaveguideDesign {
+        name: name.into(),
+        throat: Throat { diameter: throat, angle_deg: 0.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: rim.0, height: rim.1, corner_radius: (0.12 * rim.0.min(rim.1)).round(), exponent: 4.0, offset_y: 0.0 },
+        depth,
+        // Coverage solved to the rim: a long, narrow horn like the
+        // exponential horns these lenses sat on.
+        profile: Profile { coverage_mode: CoverageMode::Auto, guide_fraction: 0.8, os_k: 1.0, term_s: 0.2, term_s_hv: 0.0, term_n: 4.0, ..Profile::default() },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 1.0 },
+        lens,
+        ..base()
+    };
+    d.mount.baffle_width = (d.lens.width + 2.0 * side).round();
+    d.mount.baffle_height = (d.lens.height + 2.0 * top_bottom).round();
+    d.mount.box_depth = (d.depth + 2.0 * d.mount.edge_radius + 120.0).round();
+    d
+}
+
+/// JBL HL91-style: a 1" horn behind a slant-plate lens of ten plates at
+/// 45°, 250 × 150 × ~60 mm, for 90° horizontal.
+pub fn jbl_hl91_slant() -> WaveguideDesign {
+    let lens = Lens {
+        enabled: true,
+        kind: LensKind::SlantPlate,
+        width: 250.0,
+        height: 150.0,
+        plate_count: 10,
+        thickness: 2.0,
+        center_depth: 6.0,
+        spread_deg: 90.0,
+        wavefront_radius: 260.0,
+        slant_deg: 45.0,
+        standoff: 3.0,
+        ..Lens::default()
+    };
+    lens_horn("JBL HL91-style · slant-plate lens", 25.4, (150.0, 150.0), 216.0, lens, 45.0, 135.0)
+}
+
+/// JBL HL89-style "Gold Wing": a 2" horn behind serpentine plates bent
+/// into a 45° waveform, 505 × 178 × ~118 mm, for 100° horizontal.
+pub fn jbl_hl89_serpentine() -> WaveguideDesign {
+    let lens = Lens {
+        enabled: true,
+        kind: LensKind::Serpentine,
+        width: 505.0,
+        height: 178.0,
+        plate_count: 10,
+        thickness: 2.0,
+        center_depth: 4.0,
+        spread_deg: 100.0,
+        wavefront_radius: 375.0,
+        zigzag_deg: 45.0,
+        zigzag_period: 40.0,
+        corner_radius: 3.0,
+        standoff: 3.0,
+        ..Lens::default()
+    };
+    lens_horn("JBL HL89-style · serpentine lens", 50.8, (178.0, 178.0), 305.0, lens, 45.0, 120.0)
+}
+
+/// Small slant-plate lens on a short horn: quick to solve.
+pub fn lens_demo() -> WaveguideDesign {
+    let lens = Lens {
+        enabled: true,
+        kind: LensKind::SlantPlate,
+        width: 180.0,
+        height: 96.0,
+        plate_count: 6,
+        thickness: 2.0,
+        center_depth: 5.0,
+        spread_deg: 100.0,
+        wavefront_radius: 150.0,
+        slant_deg: 45.0,
+        standoff: 3.0,
+        ..Lens::default()
+    };
+    lens_horn("Lens demo · compact slant", 25.4, (140.0, 90.0), 90.0, lens, 30.0, 70.0)
+}
+
 fn base() -> WaveguideDesign {
     let mut d = tritonia_like();
     d.creases.clear();
@@ -559,6 +680,29 @@ mod tests {
     }
 
     #[test]
+    fn lens_presets_match_the_published_depths() {
+        use crate::waveguide::lens::LensGeom;
+        for (d, depth) in [(jbl_hl91_slant(), 60.0), (jbl_hl89_serpentine(), 118.0)] {
+            let g = LensGeom::new(&d);
+            assert!((g.edge_depth - depth).abs() < 5.0, "{}: {:.1} mm deep at the ends", d.name, g.edge_depth);
+            assert!(g.gap_cutoff_hz > 14_000.0, "{}", d.name);
+        }
+    }
+
+    #[test]
+    fn thread_pitch_is_iso_coarse_unless_set() {
+        use crate::waveguide::design::{iso_coarse_pitch, DriverMount};
+        for (d, p) in [(3.0, 0.5), (4.0, 0.7), (5.0, 0.8), (6.0, 1.0), (8.0, 1.25)] {
+            assert_eq!(iso_coarse_pitch(d), p);
+        }
+        let mut m = DriverMount { thread_diameter: 4.0, ..DriverMount::default() };
+        assert_eq!(m.pitch(), 0.7);
+        m.thread_pitch = 0.5;
+        assert_eq!(m.pitch(), 0.5);
+        assert!((m.thread_minor() - (4.0 - 1.0825 * 0.5 + 0.3)).abs() < 1e-12);
+    }
+
+    #[test]
     fn partial_json_uses_defaults() {
         let d: WaveguideDesign = serde_json::from_str(r#"{"depth": 80.0, "rim": {"width": 200}}"#).unwrap();
         assert_eq!(d.depth, 80.0);
@@ -568,6 +712,8 @@ mod tests {
         let d: WaveguideDesign = serde_json::from_str(r#"{"print": {"driver": {"bolt_count": 4}}}"#).unwrap();
         assert_eq!(d.print.driver.kind, DriverKind::Compression);
         assert_eq!(d.print.driver.bolt_count, 4);
+        assert_eq!(d.print.driver.hole_style, crate::waveguide::design::HoleStyle::Insert);
+        assert_eq!(d.print.driver.hole_outer_diameter(), d.print.driver.hole_diameter);
         assert_eq!(d.print.tweeter, Tweeter::default());
         // Designs saved before the rolled lip keep their faceplate.
         let d: WaveguideDesign = serde_json::from_str(r#"{"faceplate": {"margin": 20}}"#).unwrap();

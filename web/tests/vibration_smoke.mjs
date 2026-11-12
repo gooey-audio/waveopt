@@ -21,13 +21,13 @@ try {
   assert.equal(await page.evaluate(()=>window.__studio.design.structure.braces[0].u),.4);
   await card.getByText("Analysis settings",{exact:true}).click();
   await card.getByLabel("Internal pressure",{exact:true}).selectOption("coupled");
-  await card.getByLabel("Calculate wall-only SPL with horn-bem (slower)",{exact:true}).check();
+  await card.getByLabel("Calculate wall-only SPL with horn-bem (slower, local studio server only)",{exact:true}).check();
   await card.getByLabel("Frequency samples",{exact:true}).fill("24");
   await card.getByLabel("Frequency samples",{exact:true}).press("Tab");
   await card.getByRole("button",{name:"Analyze vibration",exact:true}).click();
   await card.getByText("Panel modes",{exact:true}).waitFor({timeout:60000});
-  assert.equal(await card.locator("canvas").count(),6);
-  assert.equal(await card.locator(".chart").count(),3);
+  assert.equal(await card.locator(".vibration-mode-maps canvas").count(),6);
+  assert.equal(await card.locator(".chart").count(),4); // 3 result charts + the 3D view's panel chart
   await card.getByLabel("Vibration mode",{exact:true}).selectOption("1");
   await card.getByLabel("Cabinet variant",{exact:true}).selectOption("unbraced");
   await card.getByLabel("Cabinet variant",{exact:true}).selectOption("braced");

@@ -1,0 +1,93 @@
+{
+ "box": {
+  "displacement": 0.0,
+  "fb": null,
+  "fill": "light",
+  "port": {
+   "count": 1,
+   "ends": "one_flanged",
+   "length": null,
+   "position": "front",
+   "shape": {
+    "diameter": 50.0,
+    "kind": "round"
+   }
+  },
+  "pr": {
+   "cmp": 0.35,
+   "count": 1,
+   "fp": null,
+   "mmp": 150.0,
+   "qmp": 6.0,
+   "rmp": null,
+   "sp": 330.0,
+   "vap": null,
+   "xmax": 15.0
+  },
+  "qa": 20.0,
+  "ql": 0.0,
+  "qp": 100.0,
+  "type": "closed",
+  "vb": 9.967264
+ },
+ "cabinet": {
+  "depth": 250.0,
+  "driver_x": 0.0,
+  "driver_y": 30.0,
+  "edge_radius": 12.0,
+  "height": 320.0,
+  "inner_volume": null,
+  "port_x": 0.0,
+  "port_y": -110.0,
+  "radiators": [],
+  "source": "parametric",
+  "upload": null,
+  "wall": 18.0,
+  "width": 200.0
+ },
+ "driver": {
+  "bl": null,
+  "cms": null,
+  "fs": 36.5,
+  "le": 0.15,
+  "mmd": null,
+  "mms": null,
+  "pe": 50.0,
+  "preset": "SB Acoustics SB17NRX2C35-8",
+  "qes": 0.47,
+  "qms": 4.55,
+  "re": 5.7,
+  "rms": null,
+  "sd": 118.0,
+  "semi_inductance": null,
+  "use_lumped": false,
+  "vas": 27.0,
+  "xmax": 5.5
+ },
+ "kind": "enclosure",
+ "name": "Closed 10 L",
+ "sim": {
+  "distance": 1.0,
+  "f_hi": 2000.0,
+  "f_lo": 10.0,
+  "n": 200,
+  "rg": 0.0,
+  "space": "half",
+  "voltage": 2.83
+ },
+ "structure": {
+  "divisions": 8,
+  "modes": 32,
+  "n_freqs": 16,
+  "f_max": 800,
+  "pressure": "coupled",
+  "support": "elastic",
+  "braces": [
+   {
+    "axis": "x",
+    "u": 0.45,
+    "v": 0.5
+   }
+  ]
+ }
+}
