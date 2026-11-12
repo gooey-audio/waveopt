@@ -1,5 +1,6 @@
 //! horn-wasm: browser bindings for the waveguide geometry (live preview,
-//! instant checks, profile curves) and the enclosure lumped model. The
+//! instant checks, profile curves), the enclosure lumped model and the
+//! ocarina model (pitch, tuner, calibration, meshes, print recipe). The
 //! same Rust code generates the BEM and print meshes and solves the box on
 //! the server, so what you see is what gets simulated.
 
@@ -309,4 +310,140 @@ pub fn cabinet_preview(design_json: &str, detail: f64) -> Result<MeshBuffers, Js
     }
     let p = horn_mesh::cabinet_mesh::cabinet_preview(&d, detail);
     Ok(buffers(&p.mesh, json!({ "radiators": p.radiators })))
+}
+
+// ------------------------------------------------------------- ocarinas
+
+use horn_geometry::ocarina::{checks as oc_checks, OcarinaDesign};
+use horn_mesh::ocarina_mesh::{self, OcarinaSizing};
+
+fn parse_oc(design_json: &str) -> Result<OcarinaDesign, JsValue> {
+    serde_json::from_str(design_json).map_err(|e| JsValue::from_str(&format!("ocarina JSON: {e}")))
+}
+
+fn valid_oc(design_json: &str) -> Result<OcarinaDesign, JsValue> {
+    let d = parse_oc(design_json)?;
+    d.validate().map_err(|e| JsValue::from_str(&e.join("; ")))?;
+    Ok(d)
+}
+
+fn to_js<T: serde::Serialize>(v: &T) -> Result<String, JsValue> {
+    serde_json::to_string(v).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
+/// Built-in ocarinas, each tuned to its chart (JSON array).
+#[wasm_bindgen]
+pub fn ocarina_presets_json() -> String {
+    serde_json::to_string(&horn_ocarina::presets()).unwrap_or_else(|_| "[]".into())
+}
+
+/// The design re-serialised with defaults for missing fields (JSON).
+#[wasm_bindgen]
+pub fn ocarina_normalize_json(design_json: &str) -> Result<String, JsValue> {
+    to_js(&parse_oc(design_json)?)
+}
+
+/// Validation errors (JSON array of strings, empty when valid).
+#[wasm_bindgen]
+pub fn ocarina_validate_json(design_json: &str) -> String {
+    match parse_oc(design_json) {
+        Ok(d) => match d.validate() {
+            Ok(()) => "[]".into(),
+            Err(e) => serde_json::to_string(&e).unwrap_or_default(),
+        },
+        Err(e) => serde_json::to_string(&vec![e.as_string().unwrap_or_default()]).unwrap_or_default(),
+    }
+}
+
+/// Re-place `n` holes (`thumbs` of them on the back), keeping diameters.
+#[wasm_bindgen]
+pub fn ocarina_layout_json(design_json: &str, n: usize, thumbs: usize) -> Result<String, JsValue> {
+    let mut d = parse_oc(design_json)?;
+    d.layout_holes(n.min(16), thumbs);
+    to_js(&d)
+}
+
+/// Body for the 3D view (all holes open, mouthpiece as tag 3, holes 10+i,
+/// window 4); `info` has the printability checks and derived sizes.
+#[wasm_bindgen]
+pub fn ocarina_preview(design_json: &str, detail: f64) -> Result<MeshBuffers, JsValue> {
+    let d = valid_oc(design_json)?;
+    let g = d.geometry();
+    let m = ocarina_mesh::preview(&d, detail);
+    Ok(buffers(&m, json!({ "checks": oc_checks::report(&d, &g), "volume_cm3": g.volume / 1000.0, "size": g.size, "f_mode1": g.f_mode1 })))
+}
+
+/// 2D drawing data for the outline editor (mm, scaled body frame).
+#[wasm_bindgen]
+pub fn ocarina_sketch_json(design_json: &str) -> Result<String, JsValue> {
+    let d = valid_oc(design_json)?;
+    let g = d.geometry();
+    Ok(json!({
+        "outer": g.outer,
+        "inner": g.inner,
+        "corners": d.corners(),
+        "scale": d.body.scale,
+        "holes": g.holes,
+        "fingers": d.holes.iter().map(|h| h.finger.clone()).collect::<Vec<_>>(),
+        "voicing": g.voicing,
+        "size": g.size,
+    })
+    .to_string())
+}
+
+/// Predicted pitch per fingering plus printability checks (JSON).
+#[wasm_bindgen]
+pub fn ocarina_predict(design_json: &str) -> Result<String, JsValue> {
+    let d = valid_oc(design_json)?;
+    let g = d.geometry();
+    Ok(json!({ "prediction": horn_ocarina::predict(&d), "checks": oc_checks::report(&d, &g) }).to_string())
+}
+
+/// Auto-tune: `{ design, report }` (JSON).
+#[wasm_bindgen]
+pub fn ocarina_tune(design_json: &str) -> Result<String, JsValue> {
+    let d = valid_oc(design_json)?;
+    let (design, report) = horn_ocarina::tune(&d).map_err(|e| JsValue::from_str(&e))?;
+    Ok(json!({ "design": design, "report": report }).to_string())
+}
+
+/// Fit the model to `calibration.measurements` (`source = "played"`) or
+/// `calibration.bem` (`"bem"`); returns the calibration with the updated design.
+#[wasm_bindgen]
+pub fn ocarina_calibrate(design_json: &str, source: &str) -> Result<String, JsValue> {
+    let d = valid_oc(design_json)?;
+    let src = match source {
+        "bem" => horn_ocarina::Source::Bem,
+        _ => horn_ocarina::Source::Played,
+    };
+    to_js(&horn_ocarina::calibrate(&d, src).map_err(|e| JsValue::from_str(&e))?)
+}
+
+/// Drill sizes to fix a print whose holes are `shift` mm off (JSON array).
+#[wasm_bindgen]
+pub fn ocarina_ream_advice(design_json: &str, shift: f64) -> Result<String, JsValue> {
+    to_js(&horn_ocarina::ream_advice(&valid_oc(design_json)?, shift))
+}
+
+/// horn-bem problem for one fingering (`open_json`: hole indices) at a
+/// tier ("quick" | "full"): `{ problem, open, drive_area_mm2, summary }`.
+#[wasm_bindgen]
+pub fn ocarina_bem_problem(design_json: &str, open_json: &str, tier: &str) -> Result<String, JsValue> {
+    let d = valid_oc(design_json)?;
+    let open: Vec<usize> = serde_json::from_str(open_json).map_err(|e| JsValue::from_str(&format!("open holes: {e}")))?;
+    let sizing = OcarinaSizing::by_name(tier).ok_or_else(|| JsValue::from_str(&format!("unknown tier {tier}")))?;
+    Ok(ocarina_mesh::bem_problem(&d, &open, sizing).to_string())
+}
+
+/// Resonance from `[{f, re, im}]` drive-patch impedance samples (JSON).
+#[wasm_bindgen]
+pub fn ocarina_fit_resonance(samples_json: &str) -> Result<String, JsValue> {
+    let s: Vec<horn_ocarina::resonance::Sample> = serde_json::from_str(samples_json).map_err(|e| JsValue::from_str(&e.to_string()))?;
+    to_js(&horn_ocarina::resonance::fit(&s))
+}
+
+/// Boolean recipe for the printable solid (JSON, see `ocarina_mesh::print_recipe`).
+#[wasm_bindgen]
+pub fn ocarina_print_recipe(design_json: &str) -> Result<String, JsValue> {
+    Ok(ocarina_mesh::print_recipe(&valid_oc(design_json)?).to_string())
 }

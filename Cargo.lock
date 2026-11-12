@@ -793,6 +793,7 @@ dependencies = [
  "horn-geometry",
  "horn-lem",
  "horn-mesh",
+ "horn-ocarina",
  "horn-optimize",
  "horn-score",
  "log",
@@ -861,6 +862,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "horn-ocarina"
+version = "0.1.0"
+dependencies = [
+ "horn-bem",
+ "horn-geometry",
+ "horn-mesh",
+ "nalgebra",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "horn-optimize"
 version = "0.1.0"
 dependencies = [
@@ -897,6 +910,7 @@ dependencies = [
  "horn-geometry",
  "horn-lem",
  "horn-mesh",
+ "horn-ocarina",
  "serde",
  "serde_json",
  "wasm-bindgen",

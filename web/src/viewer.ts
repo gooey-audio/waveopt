@@ -240,11 +240,14 @@ export class Viewer {
   private clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
   private framedSize = 0;
   private framedBanana = false;
+  private framedStand = false;
   private framedMics = false;
   private bemScene: BemScene | null = null;
   private needsRender = true;
   opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; mics: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, mics: false, finish: loadFinish() };
   mode: ViewMode = "print";
+  /** Show the mesh's +z (print up) as screen up, front (−y) towards the camera. */
+  standUp = false;
   private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
   private overlays: Overlay[] = [];
   private pickCb: ((p: Pick) => void) | null = null;
@@ -464,10 +467,13 @@ export class Viewer {
       this.group.add(bemSceneGroup(this.bemScene, box, mirror, mics));
       if (mics) sphere.union(new THREE.Sphere(new THREE.Vector3(0, 0, this.bemScene.depth), 1.08 * this.bemScene.distance));
     }
+    this.group.rotation.set(this.standUp ? -Math.PI / 2 : 0, 0, 0);
+    this.group.updateMatrixWorld();
     const r = sphere.radius;
-    const center = sphere.center;
+    const center = this.group.localToWorld(sphere.center.clone());
     // Toggling the banana or the mics also re-frames, so they land in view.
-    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || mics !== this.framedMics) {
+    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || mics !== this.framedMics || this.framedStand !== this.standUp) {
+      this.framedStand = this.standUp;
       this.framedSize = r;
       this.framedBanana = this.opts.banana;
       this.framedMics = mics;

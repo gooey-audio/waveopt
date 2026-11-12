@@ -13,6 +13,8 @@ import init, {
   lens_defaults_json,
   lens_json,
   normalize_json,
+  ocarina_normalize_json,
+  ocarina_presets_json,
   port_length_for_fb,
   presets_json,
   print_mesh,
@@ -39,20 +41,25 @@ import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
 import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "./bem/setup";
 import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
+import { OcarinaMode } from "./ocarina/mode";
+import { ocarinaGroups } from "./ocarina/params";
 
-type Kind = "waveguide" | "enclosure";
+type Kind = "waveguide" | "enclosure" | "ocarina";
 
 const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getElementById(id) as T;
 
 let presets: Design[] = [];
 let boxPresets: Design[] = [];
+let ocPresets: Design[] = [];
 let drivers: DriverPreset[] = [];
 let radiators: RadiatorPreset[] = [];
 let design: Design;
 let lem: LemResponse | null = null;
 let builtKind: Kind | null = null;
 const lastByKind: Partial<Record<Kind, Design>> = {};
-const kindOf = (d: Design | undefined): Kind => (d?.kind === "enclosure" ? "enclosure" : "waveguide");
+const kindOf = (d: Design | undefined): Kind => (d?.kind === "enclosure" ? "enclosure" : d?.kind === "ocarina" ? "ocarina" : "waveguide");
+const KIND_TITLE: Record<Kind, string> = { waveguide: "Waveguide", enclosure: "Enclosure", ocarina: "Ocarina" };
+const presetsFor = (k: Kind) => (k === "enclosure" ? boxPresets : k === "ocarina" ? ocPresets : presets);
 const kind = () => kindOf(design);
 /** Enclosure modelling is unfinished: behind a per-account flag on the hosted build. */
 const enclosureOn = () => hasFlag(FLAGS.enclosure);
@@ -72,7 +79,7 @@ let dragging = false;
 function kindFromUrl(): Kind | null {
   const m = new URLSearchParams(location.search).get("mode");
   if (m === "enclosure") return enclosureOn() ? m : null;
-  return m === "waveguide" ? m : null;
+  return m === "waveguide" || m === "ocarina" ? m : null;
 }
 
 /**
@@ -145,6 +152,13 @@ function designFromHash(): Design | null {
 function normalized(d: Design): Design {
   if (typeof d.reference === "string") return d;
   if (kindOf(d) === "enclosure") return synced(d);
+  if (kindOf(d) === "ocarina") {
+    try {
+      return JSON.parse(ocarina_normalize_json(JSON.stringify(d)));
+    } catch {
+      return d;
+    }
+  }
   try {
     return JSON.parse(normalize_json(JSON.stringify(d)));
   } catch {
@@ -285,10 +299,14 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     design = synced(design);
     syncInputs();
   } else if (path.startsWith("organic.") || path.startsWith("lens.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  // The ocarina hole rows follow the hole count.
+  if (kind() === "ocarina" && (design.holes?.length ?? 0) !== builtHoles) buildParams();
+  else if (kind() === "ocarina" && (path === "body.outline" || path === "holes.thumbs")) syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
 }
+let builtHoles = -1;
 
 let creaseHost: HTMLElement | null = null;
 let cabinetHost: HTMLElement | null = null;
@@ -298,6 +316,7 @@ let freeNote: HTMLElement | null = null;
 const groupEls: { group: Group; el: HTMLElement }[] = [];
 
 function schema(): Group[] {
+  if (kind() === "ocarina") return ocarinaGroups(design);
   return kind() === "enclosure" ? boxGroups(drivers, radiators, () => lem, tuning) : GROUPS;
 }
 
@@ -310,6 +329,7 @@ function buildParams() {
   cabinetHost = null;
   fitRow = freeNote = null;
   builtKind = kind();
+  builtHoles = kind() === "ocarina" ? design.holes?.length ?? 0 : -1;
   for (const g of schema()) {
     const det = document.createElement("details");
     det.className = "group";
@@ -375,13 +395,13 @@ function ensureKindUi() {
   const k = kind();
   document.querySelectorAll<HTMLButtonElement>("#kind-mode button").forEach((b) => b.classList.toggle("on", b.dataset.kind === k));
   document.body.dataset.kind = k;
-  document.title = k === "enclosure" ? "WaveOpt Studio — Enclosure" : "WaveOpt Studio — Waveguide";
+  document.title = `WaveOpt Studio — ${KIND_TITLE[k]}`;
   const url = new URL(location.href);
   if (url.searchParams.get("mode") !== k) {
     url.searchParams.set("mode", k);
     history.replaceState(null, "", url);
   }
-  if (builtKind !== k) {
+  if (builtKind !== k || (k === "ocarina" && (design.holes?.length ?? 0) !== builtHoles)) {
     lem = null;
     buildParams();
     fillPresets();
@@ -389,8 +409,10 @@ function ensureKindUi() {
   }
   ($("results") as HTMLElement).hidden = k !== "waveguide";
   const printBtn = document.querySelector<HTMLButtonElement>('#view-mode button[data-mode="print"]')!;
-  printBtn.textContent = k === "enclosure" ? "Cabinet" : "Print part";
+  printBtn.textContent = k === "enclosure" ? "Cabinet" : k === "ocarina" ? "Ocarina" : "Print part";
   ($("overhang").parentElement as HTMLElement).hidden = k === "enclosure";
+  ($("ocarina-results") as HTMLElement).hidden = k !== "ocarina";
+  viewer.standUp = k === "ocarina";
   if (k !== "enclosure") viewer.onPick(null);
   ($("box-results") as HTMLElement).hidden = k !== "enclosure";
   updateServerUi();
@@ -398,6 +420,8 @@ function ensureKindUi() {
 
 /** Whole-body STL works on the hosted build (api/export/stl.ts); splits do not. */
 function canExportStl(): boolean {
+  // Ocarinas are built and exported in the browser (manifold-3d).
+  if (kind() === "ocarina") return true;
   return isServerAvailable() || hasFeature("export");
 }
 
@@ -424,14 +448,14 @@ function updateServerUi() {
   if (!canExportStl()) {
     btn.title = "STL export needs the local studio server (scripts/studio.sh)";
   } else {
-    btn.title = kind() === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : EXPORT_TITLE;
+    btn.title = kind() === "enclosure" ? "Export is for waveguides; enclosures are simulated only" : kind() === "ocarina" ? "Download the printable ocarina STL (built in this browser)" : EXPORT_TITLE;
   }
 }
 
 function switchKind(k: Kind) {
   if (k === kind() || (k === "enclosure" && !enclosureOn())) return;
   lastByKind[kind()] = design;
-  design = lastByKind[k] ?? structuredClone(k === "enclosure" ? boxPresets[0] : presets[0]);
+  design = lastByKind[k] ?? structuredClone(presetsFor(k)[0]);
   ensureKindUi();
   buildCreases();
   syncInputs();
@@ -559,6 +583,7 @@ let results: ResultsPanel;
 let boxResults: BoxResultsPanel;
 let sketch: BoxSketch;
 let upload: CabinetUpload;
+let ocarina: OcarinaMode;
 
 function update(fine: boolean) {
   if (frameQueued) {
@@ -758,6 +783,11 @@ function updateBemUi() {
 
 function render(fine: boolean, redraw = false) {
   updateBemUi();
+  if (kind() === "ocarina") {
+    setLocked(false);
+    ocarina.render(fine);
+    return;
+  }
   if (kind() === "enclosure") {
     renderBox(fine);
     return;
@@ -890,7 +920,7 @@ function fillPresets() {
   o0.textContent = "Presets…";
   o0.value = "";
   presetSel.appendChild(o0);
-  const list = kind() === "enclosure" ? boxPresets : presets;
+  const list = presetsFor(kind());
   list.forEach((p, i) => {
     const o = document.createElement("option");
     o.value = String(i);
@@ -980,6 +1010,7 @@ async function main() {
   lensWasm.info = (d) => JSON.parse(lens_json(JSON.stringify(d)));
   presets = JSON.parse(presets_json());
   boxPresets = JSON.parse(enclosure_presets_json());
+  ocPresets = JSON.parse(ocarina_presets_json());
   ({ drivers, radiators } = JSON.parse(driver_presets_json()));
   await probeServer();
   mountAccount($("account"));
@@ -994,7 +1025,7 @@ async function main() {
   ($("kind-mode") as HTMLElement).hidden = !enclosureOn();
   design = fromHash
     ? normalized(fromHash)
-    : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);
+    : structuredClone(presetsFor(wantKind ?? "waveguide")[0]);
   lastCommitted = JSON.stringify(design);
   loadSavedList();
   viewer = new Viewer($("viewport"));
@@ -1035,6 +1066,21 @@ async function main() {
     update(fin);
     if (fin) commit();
   });
+  ocarina = new OcarinaMode({
+    viewer,
+    design: () => design,
+    setDesign: (d, final) => {
+      design = d;
+      if ((design.holes?.length ?? 0) !== builtHoles) buildParams();
+      else syncInputs();
+      dragging = !final;
+      update(final);
+      if (final) commit();
+    },
+    viewMode: () => viewMode,
+    toast,
+    dragging: () => dragging,
+  });
   results = new ResultsPanel($("results"), () => design, (d) => {
     design = normalized(d);
     buildCreases();
@@ -1072,7 +1118,7 @@ async function main() {
       openReference(id, name);
       return;
     }
-    design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[+presetSel.value]);
+    design = structuredClone(presetsFor(kind())[+presetSel.value]);
     presetSel.value = "";
     ensureKindUi();
     buildCreases();
@@ -1195,6 +1241,10 @@ async function main() {
   const kinds = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-kind"]'));
   const tiers = () => Array.from(exportDialog.querySelectorAll<HTMLInputElement>('input[name="export-tier"]'));
   $("export").addEventListener("click", () => {
+    if (kind() === "ocarina") {
+      void ocarina.exportStl();
+      return;
+    }
     if (!canExportStl()) {
       toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
       return;
@@ -1334,7 +1384,7 @@ async function main() {
   updateUndoButtons();
   update(true);
   loadSavedList();
-  (window as any).__studio = { get design() { return design; }, get lem() { return kind() === "enclosure" ? boxResults.response ?? lem : null; }, viewer, results, boxResults, switchKind };
+  (window as any).__studio = { get design() { return design; }, get lem() { return kind() === "enclosure" ? boxResults.response ?? lem : null; }, viewer, results, boxResults, switchKind, get ocarina() { return ocarina; } };
 }
 
 function setupFinish() {
