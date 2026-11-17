@@ -1,0 +1,19 @@
+{
+ "schema": "gooey-materials/v1",
+ "about": "Finishes for waveopt renders (gooey-3d render --library). The concrete/* entries are stand-ins: gooey-render has no `concrete` texture kind yet (speakers 5808f6d added one: mottle, sand, aggregate, bugholes), so they use the blotchy `fibre` texture with the same colours and roughness as speakers' concrete finishes. Swap the textures for {\"kind\":\"concrete\",...} once gooey-render has it.",
+ "materials": {
+  "concrete/cast": { "label": "Cast concrete / smooth form face (stand-in texture)", "color": "#a3a09a", "roughness": 0.9,
+   "render": { "roughness": 0.84, "texture": { "kind": "fibre", "scale_mm": 2.5, "strength": 0.35 } } },
+  "concrete/sandblasted": { "label": "Concrete / sandblasted (stand-in texture)", "color": "#aaa69d", "roughness": 0.92,
+   "render": { "roughness": 0.9, "texture": { "kind": "fibre", "scale_mm": 1.2, "strength": 0.6 } } },
+  "concrete/polished": { "label": "Concrete / ground and sealed (stand-in texture)", "color": "#9c9891", "roughness": 0.5,
+   "render": { "roughness": 0.4, "clearcoat": 0.35, "clearcoat_roughness": 0.18, "texture": { "kind": "fibre", "scale_mm": 4, "strength": 0.2 } } },
+  "concrete/charcoal": { "label": "Cast concrete / charcoal pigment (stand-in texture)", "color": "#55534f", "roughness": 0.9,
+   "render": { "roughness": 0.82, "texture": { "kind": "fibre", "scale_mm": 2.5, "strength": 0.35 } } },
+  "concrete/white": { "label": "White cement concrete / cast (stand-in texture)", "color": "#dbd7ce", "roughness": 0.9,
+   "render": { "roughness": 0.84, "texture": { "kind": "fibre", "scale_mm": 2.5, "strength": 0.3 } } },
+  "pla/matte": { "label": "PLA / matte, 0.2 mm layers", "color": "#9a9a96", "roughness": 0.8,
+   "render": { "roughness": 0.7, "texture": { "kind": "layers", "scale_mm": 0.2, "strength": 0.25, "axis": "z" } } },
+  "plain/stone": { "label": "Plain stone grey, no texture (shape review)", "color": "#9a958c", "roughness": 0.85 }
+ }
+}

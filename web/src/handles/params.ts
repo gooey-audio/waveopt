@@ -92,6 +92,13 @@ export interface HandleParams extends RockParams {
   undercutGap: number;
   undercutHook: number;
   undercutLip: number;
+  /** Overhang: the stone's own lower edge lifted off the panel (replaces the undercling brow when on). */
+  overhang: number;
+  overhangGap: number;
+  overhangRoof: number;
+  overhangSpan: number;
+  overhangBulk: number;
+  overhangTilt: number;
   // organic
   lumps: number;
   lumpSize: number;
@@ -263,6 +270,13 @@ export const FIELDS: Field[] = [
   { key: "offsetY", label: "Offset ↕", group: "Mounting", min: -60, max: 60, step: 0.5, unit: "mm", hint: "Shift the bolt pattern up or down (from the archetype's solid spot)" },
   { key: "seat", label: "Head seat", group: "Mounting", min: 0, max: 60, step: 0.5, unit: "mm", hint: "Height above the wall where the bolt head bears (0 = automatic per bolt)", holes: ["counterbore", "countersink"], auto: true },
   { key: "antiSpinAngle", label: "Anti-spin angle", group: "Mounting", min: -180, max: 180, step: 1, unit: "°", hint: "Where the anti-spin screw sits around the first bolt" },
+  // Appended last so mutate() draws the same numbers for every older field.
+  { key: "overhang", label: "Overhang", group: "Grip", min: 0, max: 1, step: 0.01, hint: "Lift the stone's own lower edge off the panel, so its underside makes a finger pocket (0 = none; replaces the undercling brow)", mutate: true },
+  { key: "overhangGap", label: "Edge lift", group: "Grip", min: 8, max: 30, step: 0.5, unit: "mm", hint: "How far the lower edge stands off the panel at its nose", mutate: true },
+  { key: "overhangRoof", label: "Roof shape", group: "Grip", min: 0, max: 1, step: 0.01, hint: "Underside from a long wedge (0) to a flat roof that drops near the back (1): more room for the fingertips", mutate: true },
+  { key: "overhangSpan", label: "Overhang span", group: "Grip", min: 0.3, max: 1, step: 0.01, hint: "How much of the length lifts; the ends stay down on the panel", mutate: true },
+  { key: "overhangBulk", label: "Lip bulk", group: "Grip", min: 0, max: 12, step: 0.5, unit: "mm", hint: "Thicken the lifted part (concrete wants the lip 12 mm or more)", mutate: true },
+  { key: "overhangTilt", label: "Top follows", group: "Grip", min: 0, max: 1, step: 0.01, hint: "How much the top of the lifted edge rises with it: 0 keeps the top where it was (the lip thins), 1 tilts the whole edge out (a crest can form)", mutate: true },
 ];
 
 const BASE: HandleParams = {
@@ -282,6 +296,12 @@ const BASE: HandleParams = {
   undercutGap: 15,
   undercutHook: 0,
   undercutLip: 15,
+  overhang: 0,
+  overhangGap: 16,
+  overhangRoof: 0.5,
+  overhangSpan: 0.75,
+  overhangBulk: 3,
+  overhangTilt: 0.4,
   lumps: 3,
   lumpSize: 0.35,
   dimples: 0,
@@ -375,7 +395,9 @@ export function fieldVisible(f: Field, p: HandleParams): boolean {
   if (f.key === "antiSpinAngle" && !p.antiSpin) return false;
   // Companion sliders only matter once their feature is on.
   const on: Partial<Record<NumKey, NumKey>> = { jointSets: "facets", facetDepth: "facets", facetCurve: "facets", roughScale: "roughness", hurst: "roughness", ridged: "roughness", tafoniSize: "tafoni", honeySize: "honeycomb", fluteSpacing: "flutes", scallopSize: "scallops", strataSpacing: "strata", strataDip: "strata", waveSpacing: "waves", waveAngle: "waves", ringSpacing: "rings" };
-  if ((f.key === "undercutGap" || f.key === "undercutHook" || f.key === "undercutLip") && !(p.undercut > 0)) return false;
+  if ((f.key === "undercutGap" || f.key === "undercutHook" || f.key === "undercutLip") && !(p.undercut > 0 && !(p.overhang > 0))) return false;
+  if (f.key === "undercut" && p.overhang > 0) return false;
+  if (f.key !== "overhang" && f.key.startsWith("overhang") && !(p.overhang > 0)) return false;
   const parent = on[f.key];
   if (parent && !((p[parent] as number) > 0)) return false;
   return true;
@@ -411,6 +433,8 @@ export function mutate(p: HandleParams, seed: number, amount: number, locked: Re
   for (const f of FIELDS) {
     if (!f.mutate || locked.has(f.group)) continue;
     if (f.only && !f.only.includes(p.archetype)) continue;
+    // The overhang only moves on holds that already have one (and draws nothing otherwise).
+    if (f.key.startsWith("overhang") && !(p.overhang > 0)) continue;
     if (r() > 0.35 + amount * 0.5) continue;
     const span = f.max - f.min;
     const v = (p[f.key] as number) + gauss() * span * amount * 0.22;
