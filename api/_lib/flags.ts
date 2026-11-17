@@ -7,6 +7,6 @@ export const FLAGS = {
   enclosure: "enclosure",
   /** Private acoustic field preview; derived from verified identity, not user_flags. */
   acousticField: "acoustic-field",
-  /** The /design page (generative styling); also hidden server-side by middleware.ts. */
+  /** The /design page (generative styling) and /handles; also hidden server-side by middleware.ts. */
   design: "design",
 } as const;

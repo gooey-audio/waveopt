@@ -17,16 +17,17 @@ export default defineConfig({
         studio: resolve(__dirname, "studio.html"),
         findings: resolve(__dirname, "findings.html"),
         design: resolve(__dirname, "design.html"),
+        handles: resolve(__dirname, "handles.html"),
       },
     },
   },
   plugins: [
     {
-      // `/studio`, `/findings` and `/design` are the deployed URLs (Vercel cleanUrls); keep the dev server in step.
+      // `/studio`, `/findings`, `/design` and `/handles` are the deployed URLs (Vercel cleanUrls); keep the dev server in step.
       name: "studio-route",
       configureServer(server) {
         server.middlewares.use((req, _res, next) => {
-          if (req.url) req.url = req.url.replace(/^\/(studio|findings|design)(\?|$)/, "/$1.html$2");
+          if (req.url) req.url = req.url.replace(/^\/(studio|findings|design|handles)(\?|$)/, "/$1.html$2");
           next();
         });
       },
