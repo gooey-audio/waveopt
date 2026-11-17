@@ -99,6 +99,7 @@ export interface HandleParams extends RockParams {
   overhangSpan: number;
   overhangBulk: number;
   overhangTilt: number;
+  overhangArch: number;
   // organic
   lumps: number;
   lumpSize: number;
@@ -277,6 +278,7 @@ export const FIELDS: Field[] = [
   { key: "overhangSpan", label: "Overhang span", group: "Grip", min: 0.3, max: 1, step: 0.01, hint: "How much of the length lifts; the ends stay down on the panel", mutate: true },
   { key: "overhangBulk", label: "Lip bulk", group: "Grip", min: 0, max: 12, step: 0.5, unit: "mm", hint: "Thicken the lifted part (concrete wants the lip 12 mm or more)", mutate: true },
   { key: "overhangTilt", label: "Top follows", group: "Grip", min: 0, max: 1, step: 0.01, hint: "How much the top of the lifted edge rises with it: 0 keeps the top where it was (the lip thins), 1 tilts the whole edge out (a crest can form)", mutate: true },
+  { key: "overhangArch", label: "Arch shape", group: "Grip", min: 0, max: 1, step: 0.01, hint: "How the lift eases off toward the ends: 0 a round arch, highest at the centre; 1 full lift across the middle", mutate: true },
 ];
 
 const BASE: HandleParams = {
@@ -302,6 +304,7 @@ const BASE: HandleParams = {
   overhangSpan: 0.75,
   overhangBulk: 3,
   overhangTilt: 0.4,
+  overhangArch: 1,
   lumps: 3,
   lumpSize: 0.35,
   dimples: 0,

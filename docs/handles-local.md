@@ -73,7 +73,10 @@ python3 ../scripts/handles/contact_sheet.py ../runs/handles/near-favs --draft --
 `--pick` indexes are each designs file's `index`. For the `variants` and `mutate` outputs, the slug carries the
 base and a letter, e.g. `44h-sloper`. Every design also has a `link` (`/handles#h=…`) that opens it in the page.
 
-**For casting or printing:** export at 0.32 mm; the flat back lies on z = 0.
+**For casting or printing:** export at 0.32 mm; the flat back lies on z = 0. The mesh is set by `--cell` (target
+cell, mm) and `--budget` (most grid samples; past it the cell grows, and `export.ts` prints the cell it got).
+Surface detail defaults to two cells, so a finer mesh also resolves finer relief and grain (bumpy); add
+`--detail 1.8` to keep the detail of a ~0.9 mm draft and get a smooth, fine mesh.
 
 ```sh
 npx vite-node --root .. ../scripts/handles/export.ts ../examples/handles/smooth.json --pick 44,32,18 --cell 0.32 --out ../runs/handles/cast
@@ -180,6 +183,16 @@ What the sheets taught:
 - **Top follows** 0.3–0.5 reads best; at 1 the old peak rises into a crest (18 has its peak near the lower
   edge, so it crests most easily).
 - **Thin holds (32):** the long, gap ≥ 22 rows can fall under ×2 strength: add Lip bulk or raise Top follows.
+
+**Near-finals:** `examples/handles/overhang-finals.json` holds the overhang5 sheet's picks (44c, 44e, 44i, 32c,
+32e, 32i, 18c, 18j). They use the round-arch taper (`overhangArch` 0: lift highest at the centre); the graded
+sheet above uses 1 (full lift across the middle). Smooth, fine STLs (0.30–0.36 mm, 0.5–0.7 M triangles, ~10 s
+each, watertight, flat back on z = 0):
+
+```sh
+npx vite-node --root .. ../scripts/handles/export.ts ../examples/handles/overhang-finals.json \
+    --cell 0.3 --detail 1.8 --budget 60000000 --section --out ../runs/handles/finals
+```
 
 Ideas not tried yet: a joint plane cutting the lifted band (a flake scar on the lip); a slight twist of the lift
 along x (one end lifting more, like a stone resting at an angle); letting the edge lift on the upper or side edges

@@ -37,6 +37,8 @@ const ONLY = opt("only", "");
 const CHECK = argv.includes("--check");
 /** Also write <slug>-section.stl (the half at x ≤ 0) for a cross-section view. */
 const SECTION = argv.includes("--section");
+/** Smallest surface detail in mm (default two cells); see export.ts. */
+const DETAIL = opt("detail", "");
 
 /** Which holds each rock makes in the wild (or on a setter's bench). */
 const AFFINITY: Record<Exclude<Lithology, "custom">, Archetype[]> = {
@@ -280,7 +282,7 @@ for (let i = 0; i < N; i++) {
     continue;
   }
   const t0 = performance.now();
-  const b = buildHandle(p, { minFeature: Math.max(1, CELL * 2) });
+  const b = buildHandle(p, DETAIL ? { minFeature: +DETAIL, smoothGrain: true } : { minFeature: Math.max(1, CELL * 2) });
   const [min, max] = tighten(b.outer, b.min, b.max, b.outerLipschitz);
   const m = meshField(b.field, { min, max, h: cellFor(min, max, CELL, BUDGET), lipschitz: b.lipschitz, slack: b.slack });
   const islands = dropIslands(m);

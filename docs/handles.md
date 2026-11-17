@@ -106,6 +106,8 @@ the pocket's roof and the lip is the stone's own rim. When it is on, the undercl
 - **Overhang span:** how much of the length lifts. It is an arch: full lift in the middle, easing back down to the
   panel at the ends, so the ends stay seated.
 - **Lip bulk:** thickens the lifted band (strength).
+- **Arch shape:** how the lift eases off toward the ends: 0 is a round arch, highest at the centre (the
+  near-finals in `overhang-finals.json`); 1 keeps full lift across the middle.
 - **Top follows:** how much of the lift the top surface gets. At 1 the whole edge tilts out (and the old peak can
   become a crest); lower values keep the top in place and thin the lip a little.
 

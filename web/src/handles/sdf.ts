@@ -457,6 +457,9 @@ export interface Built {
 export interface BuildOpts {
   /** Smallest relief wavelength worth computing (about two mesh cells), mm. */
   minFeature?: number;
+  /** Also drop the surface grain (`texture`) when it is finer than `minFeature`: a smooth part
+   * meshed finer than its detail (export --detail). Off by default, so meshes stay as they were. */
+  smoothGrain?: boolean;
 }
 
 export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
@@ -537,7 +540,7 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
   // alike) stands off the panel; the stone's flat back, lifted, becomes the roof of the finger
   // pocket. The lift is 0 at a hinge line `reach` inside the edge (and at the ends), rising to
   // `gap` at the edge; the bolt column above the hinge does not move.
-  let pitch: null | { reach: number; gap: number; half: number; q: number; bulk: number; rr: number; seat: number; tilt: number; fade: number; edge: Float64Array; x0: number; dx: number; grad: number } = null;
+  let pitch: null | { reach: number; gap: number; half: number; q: number; bulk: number; rr: number; seat: number; tilt: number; fade: number; arch: number; edge: Float64Array; x0: number; dx: number; grad: number } = null;
   if (p.overhang > 0) {
     const reach = p.overhang * Math.min(0.45 * W, 40);
     const gap = p.overhangGap;
@@ -568,7 +571,7 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
     const fade = Math.max(8, H * 0.3);
     // ...and the top's fade, which stretches z by up to 1 + (1 − tilt)·gap/fade.
     const grad = (((1.5 + 0.45 * (q - 1)) * gap) / reach) * Math.SQRT2 + (1.8 * gap) / half + ((1 - tilt) * gap) / fade;
-    pitch = { reach, gap, half, q, bulk: p.overhangBulk, rr: Math.min(6, gap * 0.4), seat: Math.min(4, gap * 0.25), tilt, fade, edge, x0, dx, grad };
+    pitch = { reach, gap, half, q, bulk: p.overhangBulk, rr: Math.min(6, gap * 0.4), seat: Math.min(4, gap * 0.25), tilt, fade, arch: p.overhangArch, edge, x0, dx, grad };
   }
   const liftAt = (x: number, y: number): number => {
     const o = pitch!;
@@ -580,9 +583,11 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
     const t = (e + o.reach - y) / o.reach;
     if (t <= 0) return 0;
     const s = smoothstep(0, 1, t);
-    // An arch along the hold: full lift only in the middle, easing down to the panel at the ends
-    // (a plateau reads as a boxy slot; (1 − u²)² gives too little lift where the fingers go).
-    const wx = 1 - smoothstep(0.15, 1, Math.abs(ux));
+    // An arch along the hold, easing down to the panel at the ends. `arch` 1: full lift through the
+    // middle (1 − smoothstep(0.15, 1, |u|)); 0: a round arch, (1 − u²)², lifting most at the centre
+    // (the overhang5 sheet). A flat plateau would read as a boxy slot.
+    const round = (1 - ux * ux) * (1 - ux * ux);
+    const wx = round * (1 - o.arch) + (1 - smoothstep(0.15, 1, Math.abs(ux))) * o.arch;
     return o.gap * (1 - Math.pow(1 - s, o.q)) * wx;
   };
   const body0: Field = !pitch
@@ -675,7 +680,7 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
   }
 
   const blend = p.blend;
-  const tex = p.texture;
+  const tex = opts.smoothGrain && p.grain < (opts.minFeature ?? 1) ? 0 : p.texture;
   const gs = 1 / p.grain;
   // Bolted loop posts: a pillar at each bolt, in unwarped space so it stays on the bolt,
   // thick enough for the head recess and its wall.
