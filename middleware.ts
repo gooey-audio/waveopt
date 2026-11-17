@@ -1,6 +1,7 @@
 // Vercel Routing Middleware: the acoustic_field chunk requires Brian's verified
-// session; /design (the generative styling page) and its own script and style chunks answer 404
-// unless the signed-in account has the `design` flag, so on the hosted site
+// session; /design (the generative styling page), /handles (the experimental handle generator)
+// and their own script and style chunks answer 404 unless the signed-in account has the
+// `design` flag, so on the hosted site
 // the page does not exist for anyone else. Granting the flag:
 // `node scripts/db.mjs grant <email> design`. Local dev (Vite, the Python
 // server) does not run this; acoustic field access still requires hosted identity.
@@ -10,7 +11,7 @@ import { FLAGS } from "./api/_lib/flags.js";
 import { authConfigured, currentUser } from "./api/_lib/session.js";
 
 export const config = {
-  matcher: ["/design", "/design.html", "/design/:path*", "/assets/design-:file", "/assets/acoustic_field-:file"],
+  matcher: ["/design", "/design.html", "/design/:path*", "/assets/design-:file", "/handles", "/handles.html", "/assets/handles-:file", "/assets/acoustic_field-:file"],
   runtime: "nodejs",
 };
 

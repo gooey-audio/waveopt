@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WaveOpt Studio — Handles</title>
+    <meta name="description" content="Experimental organic handle generator: climbing-hold shapes with bolt patterns, exported as printable STL." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
+  </head>
+  <body>
+    <div id="handles-app">
+      <header class="topbar">
+        <a class="brand" href="/" title="Back to the modeller picker"><span class="logo"></span>WaveOpt Studio</a>
+        <span class="crumb">Handles <span class="tag">experimental</span></span>
+        <div class="seg" id="arch" title="Climbing-hold archetype"></div>
+        <div class="spacer"></div>
+        <button id="surprise" title="Random organic settings for this archetype (shift-click: any archetype)">Surprise me</button>
+        <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="copy-link" title="Copy a link to this handle">Copy link</button>
+        <button id="export-stl" class="primary" title="Watertight STL at export resolution, flat back on the bed">STL</button>
+      </header>
+
+      <aside id="panel" class="panel"></aside>
+
+      <main class="stage-wrap">
+        <div id="viewport"></div>
+        <div class="hud top-left">
+          <input id="name" class="name" spellcheck="false" />
+          <div id="dims" class="mono muted"></div>
+        </div>
+        <div class="hud top-right">
+          <div class="seg" id="view" title="Mounted on a panel, or lying on its back">
+            <button data-view="wall" class="on">On panel</button>
+            <button data-view="table">On its back</button>
+          </div>
+          <label class="tog" title="See through the hold to the bolts"><input type="checkbox" id="xray" /> X-ray</label>
+          <label class="tog" title="Draw the bolts, inserts and screws"><input type="checkbox" id="show-bolts" checked /> Bolts</label>
+          <button id="reset-view">Reset view</button>
+        </div>
+        <div class="hud bottom-left" id="report"></div>
+        <div id="busy" class="busy" hidden>meshing…</div>
+        <section id="variations" class="variations">
+          <div class="vbar">
+            <button id="vary" class="primary" title="Eight mutations of this handle">Variations</button>
+            <label title="How far the variations stray">Amount <input id="amount" type="range" min="0.05" max="1" step="0.05" value="0.35" /></label>
+            <span class="muted">Hold:</span>
+            <span id="locks"></span>
+            <span id="vstatus" class="muted"></span>
+          </div>
+          <div id="vgrid" class="vgrid"></div>
+        </section>
+      </main>
+    </div>
+    <div id="toast" class="toast" hidden></div>
+    <script type="module" src="/src/handles/main.ts"></script>
+  </body>
+</html>

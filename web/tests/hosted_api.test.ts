@@ -227,13 +227,13 @@ const GOOD = () => ({
 });
 
 /** Start sign-in; returns the Google redirect's state and the flow cookie. */
-describe("middleware: the design page is hidden without the design flag", () => {
+describe("middleware: the design and handles pages are hidden without the design flag", () => {
   beforeEach(resetAccounts);
   afterEach(() => vi.unstubAllEnvs());
-  const paths = ["/design", "/design.html", "/assets/design-CM-CnZS5.js", "/assets/design-Bq1x.css"];
+  const paths = ["/design", "/design.html", "/assets/design-CM-CnZS5.js", "/assets/design-Bq1x.css", "/handles", "/handles.html", "/assets/handles-Dx81.js"];
 
-  it("matches the page and its own chunks only", () => {
-    expect(middlewareConfig.matcher).toEqual(expect.arrayContaining(["/design", "/design.html", "/assets/design-:file"]));
+  it("matches the pages and their own chunks only", () => {
+    expect(middlewareConfig.matcher).toEqual(expect.arrayContaining(["/design", "/design.html", "/assets/design-:file", "/handles", "/handles.html", "/assets/handles-:file"]));
   });
 
   it("answers 404 signed out, without the flag, and when sign-in is not configured", async () => {

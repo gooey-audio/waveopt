@@ -1,8 +1,5 @@
 # Handles: organic, climbing-hold shaped handles (experimental)
 
-> This PR carries the generator (`web/src/handles/{params,sdf,rock,mesh}.ts`), its scripts, tests and design data.
-> The `/handles` page described below (sliders, preview, export button) lands in the stacked PR on top of it.
-
 The **Handles** page (`/handles`) grows handles from a distance-field model shaped like climbing holds. You pick an
 archetype and a rock type, then push sliders for size, grip, fracture, weathering, fractal relief, erosion marks,
 layers and symmetry, choose a bolt pattern, and export a watertight STL with the flat back on the print bed. It is a

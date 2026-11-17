@@ -56,6 +56,14 @@ speakers (form, driver layout, baffle, waveguide, port, grille, feet and materia
 hands the cabinet to the Enclosure mode and back. `scripts/design/sheet.mjs` renders the same sheets headless. See
 [docs/design.md](docs/design.md).
 
+The **Handles** page (`/handles`, experimental) grows handles shaped like climbing holds (jug, crimp, sloper,
+pinch, pocket, rail, loop, horn) in natural rock. Lithology presets (granite, sandstone, limestone, gritstone, basalt,
+flint, tufa, river cobble) drive joints and flake scars, weathering and abrasion, self-affine fractal relief, tafoni,
+honeycomb, flutes, scallops, bedding, ripples and symmetry. Handles mount on one centre through-bolt on a large
+washer by default (or two, three or four bolts; counterbore, countersink, hidden insert or through), every bolt is
+checked against the material under it, and export is a watertight STL. See [docs/handles.md](docs/handles.md), and
+[docs/handles-rock.md](docs/handles-rock.md) for the research and a path-traced contact sheet of 50 concrete holds.
+
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
 See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,
