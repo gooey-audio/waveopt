@@ -363,9 +363,15 @@ input:focus-visible {
 }
 
 .viewport-wrap {
+  grid-row: 1;
   position: relative;
   min-height: 0;
   overflow: hidden;
+}
+
+/* Pin the profile row so it stays put while the viewport is lifted out. */
+.center > .profile {
+  grid-row: 2;
 }
 
 #viewport {
@@ -385,10 +391,43 @@ input:focus-visible {
   border-radius: 8px;
   padding: 5px 8px;
   backdrop-filter: blur(6px);
-  /* Stay inside the viewport: wrap, and clip the status text last. */
-  max-width: calc(100% - 20px);
+  /* Stay inside the viewport, clear of Expand: wrap, and clip the status text last. */
+  max-width: calc(100% - 120px);
   box-sizing: border-box;
   flex-wrap: wrap;
+}
+
+.view-expand {
+  position: absolute;
+  right: 10px;
+  top: 10px;
+  background: rgba(26, 26, 25, 0.82);
+  border-radius: 8px;
+  backdrop-filter: blur(6px);
+  white-space: nowrap;
+}
+
+/* Lightbox: the 3D view floats over a dimmed page; click outside or Esc closes. */
+.lightbox-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 999;
+  background: rgba(5, 5, 5, 0.82);
+  backdrop-filter: blur(3px);
+  cursor: zoom-out;
+}
+
+.viewport-wrap.expanded {
+  position: fixed;
+  inset: 3vh 3vw;
+  z-index: 1000;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.6);
+}
+
+body.viewport-open {
+  overflow: hidden;
 }
 
 #mesh-info {
@@ -888,7 +927,7 @@ input:focus-visible {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px 14px;
-  z-index: 100;
+  z-index: 1100;
   box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
 }
 

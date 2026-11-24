@@ -1017,6 +1017,7 @@ async function main() {
   }
   loadSavedList();
   viewer = new Viewer($("viewport"));
+  setupLightbox();
   // The status text is clipped in narrow viewports; keep it in the tooltip.
   const info = $("mesh-info");
   new MutationObserver(() => (info.title = info.textContent ?? "")).observe(info, { childList: true, characterData: true, subtree: true });
@@ -1397,6 +1398,39 @@ async function main() {
   update(true);
   loadSavedList();
   (window as any).__studio = { get design() { return design; }, get lem() { return kind() === "enclosure" ? boxResults.response ?? lem : null; }, viewer, results, boxResults, switchKind };
+}
+
+/** Expand: lift the 3D view into a near-full-screen lightbox. F toggles; Esc or a click outside closes. */
+function setupLightbox() {
+  const wrap = document.querySelector<HTMLElement>(".viewport-wrap")!;
+  const backdrop = $("viewport-backdrop");
+  const btn = $("expand-view");
+  const isOpen = () => wrap.classList.contains("expanded");
+  const set = (on: boolean) => {
+    wrap.classList.toggle("expanded", on);
+    document.body.classList.toggle("viewport-open", on);
+    backdrop.hidden = !on;
+    btn.textContent = on ? "✕ Close" : "⤢ Expand";
+    btn.setAttribute("aria-pressed", String(on));
+    // The Viewer's ResizeObserver picks up the new size.
+  };
+  btn.addEventListener("click", () => set(!isOpen()));
+  backdrop.addEventListener("click", () => set(false));
+  window.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.altKey || e.metaKey || e.ctrlKey) return;
+    if (document.querySelector("dialog[open]")) return;
+    if (e.key === "Escape" && isOpen()) {
+      e.preventDefault();
+      set(false);
+      return;
+    }
+    const t = e.target as HTMLElement | null;
+    if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || t?.isContentEditable) return;
+    if (e.key === "f" || e.key === "F") {
+      e.preventDefault();
+      set(!isOpen());
+    }
+  });
 }
 
 function setupFinish() {
