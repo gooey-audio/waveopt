@@ -194,6 +194,17 @@ npx vite-node --root .. ../scripts/handles/export.ts ../examples/handles/overhan
     --cell 0.3 --detail 1.8 --budget 60000000 --section --out ../runs/handles/finals
 ```
 
+**Bolting the near-finals:** one M8 × 40 socket cap screw each (seat 13 mm above the flat back), for a ½"
+(12.7 mm) panel: 24 mm DIN 9021 washer under the head, flat washer and M8 nylock inside.
+
+**Silicone mould box:** `scripts/handles/mould-box.js` is a gooey-3d cad (Replicad) script for the walls of a
+one-piece block mould: a rounded-rectangle ring with a foot flange and a fill-line groove, no floor (glue it to a
+board). The defaults fit 18j with 8 mm of silicone round its outline and over its top (~650 cm³):
+
+```sh
+gooey-3d cad build scripts/handles/mould-box.js --out runs/handles/mould-box-18j
+```
+
 Ideas not tried yet: a joint plane cutting the lifted band (a flake scar on the lip); a slight twist of the lift
 along x (one end lifting more, like a stone resting at an angle); letting the edge lift on the upper or side edges
 too (side pulls).

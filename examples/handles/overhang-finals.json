@@ -1,5 +1,5 @@
 {
- "about": "Near-final overhang picks: the overhang5 sheet's 44c, 44e, 44i, 32c, 32e, 32i, 18c and 18j (round-arch taper, overhangArch 0). Smooth casting STLs: export.ts examples/handles/overhang-finals.json --cell 0.3 --detail 1.8 --budget 60000000 (bolts, notes and cell below are from that export).",
+ "about": "Near-final overhang picks: the overhang5 sheet's 44c, 44e, 44i, 32c, 32e, 32i, 18c and 18j (round-arch taper, overhangArch 0). Smooth casting STLs: export.ts examples/handles/overhang-finals.json --cell 0.3 --detail 1.8 --budget 60000000 (bolts, notes and cell below are from that export). Bolting: one M8 x 40 socket cap screw each (seat 13 mm above the panel), for a 1/2-in (12.7 mm) panel: 24 mm fender washer under the head, flat washer and M8 nylock inside.",
  "designs": [
   {
    "index": 3,
@@ -47,7 +47,7 @@
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -88,18 +88,18 @@
     79,
     43.3
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSXJvbiBmaW4gYyIsInNlZWQiOjEyNTkxLCJhcmNoZXR5cGUiOiJzbG9wZXIiLCJsZW5ndGgiOjEwMiwid2lkdGgiOjg3LCJoZWlnaHQiOjM4LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuNywib3ZlcmhhbmdHYXAiOjIyLCJvdmVyaGFuZ1Jvb2YiOjAuOCwib3ZlcmhhbmdTcGFuIjowLjg1LCJvdmVyaGFuZ0J1bGsiOjcuNSwib3ZlcmhhbmdUaWx0IjowLjksIm92ZXJoYW5nQXJjaCI6MCwibHVtcHMiOjAsImx1bXBTaXplIjowLjM1LCJkaW1wbGVzIjowLCJibGVuZCI6OC44MjU1MTczMjY1OTMzOTksIndhcnAiOjEuNDI1Njk1ODk5NzU3NTU2Niwid2FycFNjYWxlIjo1NSwidHdpc3QiOjAsImJlbmQiOjAsImxlYW4iOjAsImFzeW0iOjAuMTEwNjg3ODE5NjgyMDYxNjUsInRleHR1cmUiOjAuMDg5NzExOTYxNjE1ODMwNjcsImdyYWluIjoxLCJwYXR0ZXJuIjoic2luZ2xlIiwiYm9sdCI6Ik04IiwiaG9sZSI6ImNvdW50ZXJib3JlIiwic3BhY2luZyI6MCwic3BhY2luZ1kiOjAsIm9mZnNldFgiOjAsIm9mZnNldFkiOjAsInNlYXQiOjAsImFudGlTcGluIjpmYWxzZSwiYW50aVNwaW5BbmdsZSI6MCwid2FzaGVyIjoibGFyZ2UiLCJjb2xvdXIiOiJjb25jcmV0ZSIsInJvY2siOiJyaXZlciIsImZhY2V0cyI6NSwiam9pbnRTZXRzIjoyLCJmYWNldERlcHRoIjowLjI4MjI0NDg5MzIyMzk3ODU1LCJmYWNldEN1cnZlIjowLCJ3ZWF0aGVyaW5nIjowLjg4NTk0MzE2NTcwMDg4MjcsImFicmFzaW9uIjowLjc5MzE3NDQ4ODQ2OTk1ODMsInJvdWdobmVzcyI6MC4yMjcyMTUyMjYyNzM5ODM3Miwicm91Z2hTY2FsZSI6MjcsImh1cnN0IjowLjg3MTg4MzkyMjE4NjY4MDEsInJpZGdlZCI6MCwidGFmb25pIjowLCJ0YWZvbmlTaXplIjoxMCwiaG9uZXljb21iIjowLCJob25leVNpemUiOjYsImZsdXRlcyI6MCwiZmx1dGVTcGFjaW5nIjo4LCJzY2FsbG9wcyI6MCwic2NhbGxvcFNpemUiOjE2LCJzdHJhdGEiOjAsInN0cmF0YVNwYWNpbmciOjUsInN0cmF0YURpcCI6MCwid2F2ZXMiOjAsIndhdmVTcGFjaW5nIjoxMCwid2F2ZUFuZ2xlIjowLCJyaW5ncyI6MCwicmluZ1NwYWNpbmciOjMsInN5bW1ldHJ5IjowLCJyYWRpYWwiOjB9",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSXJvbiBmaW4gYyIsInNlZWQiOjEyNTkxLCJhcmNoZXR5cGUiOiJzbG9wZXIiLCJsZW5ndGgiOjEwMiwid2lkdGgiOjg3LCJoZWlnaHQiOjM4LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuNywib3ZlcmhhbmdHYXAiOjIyLCJvdmVyaGFuZ1Jvb2YiOjAuOCwib3ZlcmhhbmdTcGFuIjowLjg1LCJvdmVyaGFuZ0J1bGsiOjcuNSwib3ZlcmhhbmdUaWx0IjowLjksIm92ZXJoYW5nQXJjaCI6MCwibHVtcHMiOjAsImx1bXBTaXplIjowLjM1LCJkaW1wbGVzIjowLCJibGVuZCI6OC44MjU1MTczMjY1OTMzOTksIndhcnAiOjEuNDI1Njk1ODk5NzU3NTU2Niwid2FycFNjYWxlIjo1NSwidHdpc3QiOjAsImJlbmQiOjAsImxlYW4iOjAsImFzeW0iOjAuMTEwNjg3ODE5NjgyMDYxNjUsInRleHR1cmUiOjAuMDg5NzExOTYxNjE1ODMwNjcsImdyYWluIjoxLCJwYXR0ZXJuIjoic2luZ2xlIiwiYm9sdCI6Ik04IiwiaG9sZSI6ImNvdW50ZXJib3JlIiwic3BhY2luZyI6MCwic3BhY2luZ1kiOjAsIm9mZnNldFgiOjAsIm9mZnNldFkiOjAsInNlYXQiOjEzLCJhbnRpU3BpbiI6ZmFsc2UsImFudGlTcGluQW5nbGUiOjAsIndhc2hlciI6ImxhcmdlIiwiY29sb3VyIjoiY29uY3JldGUiLCJyb2NrIjoicml2ZXIiLCJmYWNldHMiOjUsImpvaW50U2V0cyI6MiwiZmFjZXREZXB0aCI6MC4yODIyNDQ4OTMyMjM5Nzg1NSwiZmFjZXRDdXJ2ZSI6MCwid2VhdGhlcmluZyI6MC44ODU5NDMxNjU3MDA4ODI3LCJhYnJhc2lvbiI6MC43OTMxNzQ0ODg0Njk5NTgzLCJyb3VnaG5lc3MiOjAuMjI3MjE1MjI2MjczOTgzNzIsInJvdWdoU2NhbGUiOjI3LCJodXJzdCI6MC44NzE4ODM5MjIxODY2ODAxLCJyaWRnZWQiOjAsInRhZm9uaSI6MCwidGFmb25pU2l6ZSI6MTAsImhvbmV5Y29tYiI6MCwiaG9uZXlTaXplIjo2LCJmbHV0ZXMiOjAsImZsdXRlU3BhY2luZyI6OCwic2NhbGxvcHMiOjAsInNjYWxsb3BTaXplIjoxNiwic3RyYXRhIjowLCJzdHJhdGFTcGFjaW5nIjo1LCJzdHJhdGFEaXAiOjAsIndhdmVzIjowLCJ3YXZlU3BhY2luZyI6MTAsIndhdmVBbmdsZSI6MCwicmluZ3MiOjAsInJpbmdTcGFjaW5nIjozLCJzeW1tZXRyeSI6MCwicmFkaWFsIjowfQ",
    "cell": 0.3,
-   "tris": 541364,
-   "volume_cm3": 109.3,
+   "tris": 548596,
+   "volume_cm3": 107,
    "bolts": [
     {
      "x": 0,
      "y": -3.669194204495291,
      "kind": "main",
      "column": 32.50000000000006,
-     "seat": 17.875000000000032,
-     "grip": 17.875000000000032,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
      "r": 4.5,
      "rHead": 13,
@@ -111,7 +111,7 @@
    ],
    "warnings": [],
    "notes": [
-    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 18 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 13 mm finger gap, 27 mm reach under a 20 mm lip; 0.8 MPa at its root lifting 20 kg (safety ×4.4 on plain concrete)."
    ],
    "undercling": {
@@ -168,7 +168,7 @@
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -209,18 +209,18 @@
     80.3,
     43
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSXJvbiBmaW4gZSIsInNlZWQiOjEyNTkxLCJhcmNoZXR5cGUiOiJzbG9wZXIiLCJsZW5ndGgiOjEwMiwid2lkdGgiOjg3LCJoZWlnaHQiOjM4LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuOCwib3ZlcmhhbmdHYXAiOjIzLCJvdmVyaGFuZ1Jvb2YiOjAuNSwib3ZlcmhhbmdTcGFuIjowLjksIm92ZXJoYW5nQnVsayI6Ny41LCJvdmVyaGFuZ1RpbHQiOjAuNzAwMDAwMDAwMDAwMDAwMSwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjo4LjgyNTUxNzMyNjU5MzM5OSwid2FycCI6MS40MjU2OTU4OTk3NTc1NTY2LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6MCwibGVhbiI6MCwiYXN5bSI6MC4xMTA2ODc4MTk2ODIwNjE2NSwidGV4dHVyZSI6MC4wODk3MTE5NjE2MTU4MzA2NywiZ3JhaW4iOjEsInBhdHRlcm4iOiJzaW5nbGUiLCJib2x0IjoiTTgiLCJob2xlIjoiY291bnRlcmJvcmUiLCJzcGFjaW5nIjowLCJzcGFjaW5nWSI6MCwib2Zmc2V0WCI6MCwib2Zmc2V0WSI6MCwic2VhdCI6MCwiYW50aVNwaW4iOmZhbHNlLCJhbnRpU3BpbkFuZ2xlIjowLCJ3YXNoZXIiOiJsYXJnZSIsImNvbG91ciI6ImNvbmNyZXRlIiwicm9jayI6InJpdmVyIiwiZmFjZXRzIjo1LCJqb2ludFNldHMiOjIsImZhY2V0RGVwdGgiOjAuMjgyMjQ0ODkzMjIzOTc4NTUsImZhY2V0Q3VydmUiOjAsIndlYXRoZXJpbmciOjAuODg1OTQzMTY1NzAwODgyNywiYWJyYXNpb24iOjAuNzkzMTc0NDg4NDY5OTU4Mywicm91Z2huZXNzIjowLjIyNzIxNTIyNjI3Mzk4MzcyLCJyb3VnaFNjYWxlIjoyNywiaHVyc3QiOjAuODcxODgzOTIyMTg2NjgwMSwicmlkZ2VkIjowLCJ0YWZvbmkiOjAsInRhZm9uaVNpemUiOjEwLCJob25leWNvbWIiOjAsImhvbmV5U2l6ZSI6NiwiZmx1dGVzIjowLCJmbHV0ZVNwYWNpbmciOjgsInNjYWxsb3BzIjowLCJzY2FsbG9wU2l6ZSI6MTYsInN0cmF0YSI6MCwic3RyYXRhU3BhY2luZyI6NSwic3RyYXRhRGlwIjowLCJ3YXZlcyI6MCwid2F2ZVNwYWNpbmciOjEwLCJ3YXZlQW5nbGUiOjAsInJpbmdzIjowLCJyaW5nU3BhY2luZyI6Mywic3ltbWV0cnkiOjAsInJhZGlhbCI6MH0",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSXJvbiBmaW4gZSIsInNlZWQiOjEyNTkxLCJhcmNoZXR5cGUiOiJzbG9wZXIiLCJsZW5ndGgiOjEwMiwid2lkdGgiOjg3LCJoZWlnaHQiOjM4LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuOCwib3ZlcmhhbmdHYXAiOjIzLCJvdmVyaGFuZ1Jvb2YiOjAuNSwib3ZlcmhhbmdTcGFuIjowLjksIm92ZXJoYW5nQnVsayI6Ny41LCJvdmVyaGFuZ1RpbHQiOjAuNzAwMDAwMDAwMDAwMDAwMSwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjo4LjgyNTUxNzMyNjU5MzM5OSwid2FycCI6MS40MjU2OTU4OTk3NTc1NTY2LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6MCwibGVhbiI6MCwiYXN5bSI6MC4xMTA2ODc4MTk2ODIwNjE2NSwidGV4dHVyZSI6MC4wODk3MTE5NjE2MTU4MzA2NywiZ3JhaW4iOjEsInBhdHRlcm4iOiJzaW5nbGUiLCJib2x0IjoiTTgiLCJob2xlIjoiY291bnRlcmJvcmUiLCJzcGFjaW5nIjowLCJzcGFjaW5nWSI6MCwib2Zmc2V0WCI6MCwib2Zmc2V0WSI6MCwic2VhdCI6MTMsImFudGlTcGluIjpmYWxzZSwiYW50aVNwaW5BbmdsZSI6MCwid2FzaGVyIjoibGFyZ2UiLCJjb2xvdXIiOiJjb25jcmV0ZSIsInJvY2siOiJyaXZlciIsImZhY2V0cyI6NSwiam9pbnRTZXRzIjoyLCJmYWNldERlcHRoIjowLjI4MjI0NDg5MzIyMzk3ODU1LCJmYWNldEN1cnZlIjowLCJ3ZWF0aGVyaW5nIjowLjg4NTk0MzE2NTcwMDg4MjcsImFicmFzaW9uIjowLjc5MzE3NDQ4ODQ2OTk1ODMsInJvdWdobmVzcyI6MC4yMjcyMTUyMjYyNzM5ODM3Miwicm91Z2hTY2FsZSI6MjcsImh1cnN0IjowLjg3MTg4MzkyMjE4NjY4MDEsInJpZGdlZCI6MCwidGFmb25pIjowLCJ0YWZvbmlTaXplIjoxMCwiaG9uZXljb21iIjowLCJob25leVNpemUiOjYsImZsdXRlcyI6MCwiZmx1dGVTcGFjaW5nIjo4LCJzY2FsbG9wcyI6MCwic2NhbGxvcFNpemUiOjE2LCJzdHJhdGEiOjAsInN0cmF0YVNwYWNpbmciOjUsInN0cmF0YURpcCI6MCwid2F2ZXMiOjAsIndhdmVTcGFjaW5nIjoxMCwid2F2ZUFuZ2xlIjowLCJyaW5ncyI6MCwicmluZ1NwYWNpbmciOjMsInN5bW1ldHJ5IjowLCJyYWRpYWwiOjB9",
    "cell": 0.3,
-   "tris": 547076,
-   "volume_cm3": 111.3,
+   "tris": 553516,
+   "volume_cm3": 109.3,
    "bolts": [
     {
      "x": 0,
      "y": -1.0120145336166004,
      "kind": "main",
      "column": 31.450000000000053,
-     "seat": 17.29750000000003,
-     "grip": 17.29750000000003,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
      "r": 4.5,
      "rHead": 13,
@@ -232,7 +232,7 @@
    ],
    "warnings": [],
    "notes": [
-    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 17 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 11 mm finger gap, 29 mm reach under a 21 mm lip; 0.7 MPa at its root lifting 20 kg (safety ×4.8 on plain concrete)."
    ],
    "undercling": {
@@ -289,7 +289,7 @@
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -330,18 +330,18 @@
     80.7,
     41.7
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSXJvbiBmaW4gaSIsInNlZWQiOjEyNTkxLCJhcmNoZXR5cGUiOiJzbG9wZXIiLCJsZW5ndGgiOjEwMiwid2lkdGgiOjg3LCJoZWlnaHQiOjM4LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjEsIm92ZXJoYW5nR2FwIjoyMiwib3ZlcmhhbmdSb29mIjowLjYsIm92ZXJoYW5nU3BhbiI6MC45NSwib3ZlcmhhbmdCdWxrIjo1LCJvdmVyaGFuZ1RpbHQiOjAuNCwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjo4LjgyNTUxNzMyNjU5MzM5OSwid2FycCI6MS40MjU2OTU4OTk3NTc1NTY2LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6MCwibGVhbiI6MCwiYXN5bSI6MC4xMTA2ODc4MTk2ODIwNjE2NSwidGV4dHVyZSI6MC4wODk3MTE5NjE2MTU4MzA2NywiZ3JhaW4iOjEsInBhdHRlcm4iOiJzaW5nbGUiLCJib2x0IjoiTTgiLCJob2xlIjoiY291bnRlcmJvcmUiLCJzcGFjaW5nIjowLCJzcGFjaW5nWSI6MCwib2Zmc2V0WCI6MCwib2Zmc2V0WSI6MCwic2VhdCI6MCwiYW50aVNwaW4iOmZhbHNlLCJhbnRpU3BpbkFuZ2xlIjowLCJ3YXNoZXIiOiJsYXJnZSIsImNvbG91ciI6ImNvbmNyZXRlIiwicm9jayI6InJpdmVyIiwiZmFjZXRzIjo1LCJqb2ludFNldHMiOjIsImZhY2V0RGVwdGgiOjAuMjgyMjQ0ODkzMjIzOTc4NTUsImZhY2V0Q3VydmUiOjAsIndlYXRoZXJpbmciOjAuODg1OTQzMTY1NzAwODgyNywiYWJyYXNpb24iOjAuNzkzMTc0NDg4NDY5OTU4Mywicm91Z2huZXNzIjowLjIyNzIxNTIyNjI3Mzk4MzcyLCJyb3VnaFNjYWxlIjoyNywiaHVyc3QiOjAuODcxODgzOTIyMTg2NjgwMSwicmlkZ2VkIjowLCJ0YWZvbmkiOjAsInRhZm9uaVNpemUiOjEwLCJob25leWNvbWIiOjAsImhvbmV5U2l6ZSI6NiwiZmx1dGVzIjowLCJmbHV0ZVNwYWNpbmciOjgsInNjYWxsb3BzIjowLCJzY2FsbG9wU2l6ZSI6MTYsInN0cmF0YSI6MCwic3RyYXRhU3BhY2luZyI6NSwic3RyYXRhRGlwIjowLCJ3YXZlcyI6MCwid2F2ZVNwYWNpbmciOjEwLCJ3YXZlQW5nbGUiOjAsInJpbmdzIjowLCJyaW5nU3BhY2luZyI6Mywic3ltbWV0cnkiOjAsInJhZGlhbCI6MH0",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSXJvbiBmaW4gaSIsInNlZWQiOjEyNTkxLCJhcmNoZXR5cGUiOiJzbG9wZXIiLCJsZW5ndGgiOjEwMiwid2lkdGgiOjg3LCJoZWlnaHQiOjM4LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjEsIm92ZXJoYW5nR2FwIjoyMiwib3ZlcmhhbmdSb29mIjowLjYsIm92ZXJoYW5nU3BhbiI6MC45NSwib3ZlcmhhbmdCdWxrIjo1LCJvdmVyaGFuZ1RpbHQiOjAuNCwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjo4LjgyNTUxNzMyNjU5MzM5OSwid2FycCI6MS40MjU2OTU4OTk3NTc1NTY2LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6MCwibGVhbiI6MCwiYXN5bSI6MC4xMTA2ODc4MTk2ODIwNjE2NSwidGV4dHVyZSI6MC4wODk3MTE5NjE2MTU4MzA2NywiZ3JhaW4iOjEsInBhdHRlcm4iOiJzaW5nbGUiLCJib2x0IjoiTTgiLCJob2xlIjoiY291bnRlcmJvcmUiLCJzcGFjaW5nIjowLCJzcGFjaW5nWSI6MCwib2Zmc2V0WCI6MCwib2Zmc2V0WSI6MCwic2VhdCI6MTMsImFudGlTcGluIjpmYWxzZSwiYW50aVNwaW5BbmdsZSI6MCwid2FzaGVyIjoibGFyZ2UiLCJjb2xvdXIiOiJjb25jcmV0ZSIsInJvY2siOiJyaXZlciIsImZhY2V0cyI6NSwiam9pbnRTZXRzIjoyLCJmYWNldERlcHRoIjowLjI4MjI0NDg5MzIyMzk3ODU1LCJmYWNldEN1cnZlIjowLCJ3ZWF0aGVyaW5nIjowLjg4NTk0MzE2NTcwMDg4MjcsImFicmFzaW9uIjowLjc5MzE3NDQ4ODQ2OTk1ODMsInJvdWdobmVzcyI6MC4yMjcyMTUyMjYyNzM5ODM3Miwicm91Z2hTY2FsZSI6MjcsImh1cnN0IjowLjg3MTg4MzkyMjE4NjY4MDEsInJpZGdlZCI6MCwidGFmb25pIjowLCJ0YWZvbmlTaXplIjoxMCwiaG9uZXljb21iIjowLCJob25leVNpemUiOjYsImZsdXRlcyI6MCwiZmx1dGVTcGFjaW5nIjo4LCJzY2FsbG9wcyI6MCwic2NhbGxvcFNpemUiOjE2LCJzdHJhdGEiOjAsInN0cmF0YVNwYWNpbmciOjUsInN0cmF0YURpcCI6MCwid2F2ZXMiOjAsIndhdmVTcGFjaW5nIjoxMCwid2F2ZUFuZ2xlIjowLCJyaW5ncyI6MCwicmluZ1NwYWNpbmciOjMsInN5bW1ldHJ5IjowLCJyYWRpYWwiOjB9",
    "cell": 0.3,
-   "tris": 549632,
-   "volume_cm3": 112.1,
+   "tris": 555056,
+   "volume_cm3": 110.4,
    "bolts": [
     {
      "x": 0,
      "y": 5.530717604747038,
      "kind": "main",
      "column": 30.050000000000047,
-     "seat": 16.52750000000003,
-     "grip": 16.52750000000003,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
      "r": 4.5,
      "rHead": 13,
@@ -353,7 +353,7 @@
    ],
    "warnings": [],
    "notes": [
-    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 17 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 11 mm finger gap, 33 mm reach under a 20 mm lip; 0.8 MPa at its root lifting 20 kg (safety ×4.3 on plain concrete)."
    ],
    "undercling": {
@@ -410,7 +410,7 @@
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -451,18 +451,18 @@
     104.6,
     35.7
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiTW9vbiBzaGVsbCBjIiwic2VlZCI6MTIxNDcsImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTE3LCJ3aWR0aCI6MTExLCJoZWlnaHQiOjQyLCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuNywib3ZlcmhhbmdHYXAiOjIyLCJvdmVyaGFuZ1Jvb2YiOjAuOCwib3ZlcmhhbmdTcGFuIjowLjg1LCJvdmVyaGFuZ0J1bGsiOjcuNSwib3ZlcmhhbmdUaWx0IjowLjksIm92ZXJoYW5nQXJjaCI6MCwibHVtcHMiOjAsImx1bXBTaXplIjowLjM1LCJkaW1wbGVzIjowLCJibGVuZCI6MTAuMTYzMTA3MjkzODkwNzksIndhcnAiOjMuNDAzMDYyMTU4MjY0MjE5OCwid2FycFNjYWxlIjo1NSwidHdpc3QiOjAsImJlbmQiOi0wLjI5NjcwNjc4NjM3OTIxODEsImxlYW4iOjAsImFzeW0iOjAuMzE4MTUwOTY2ODAwNzQ5MywidGV4dHVyZSI6MC4wOTc5OTA3MTQ0MDkzODg2MSwiZ3JhaW4iOjEsInBhdHRlcm4iOiJzaW5nbGUiLCJib2x0IjoiTTgiLCJob2xlIjoiY291bnRlcmJvcmUiLCJzcGFjaW5nIjowLCJzcGFjaW5nWSI6MCwib2Zmc2V0WCI6MCwib2Zmc2V0WSI6MCwic2VhdCI6MCwiYW50aVNwaW4iOmZhbHNlLCJhbnRpU3BpbkFuZ2xlIjowLCJ3YXNoZXIiOiJsYXJnZSIsImNvbG91ciI6ImNvbmNyZXRlIiwicm9jayI6InJpdmVyIiwiZmFjZXRzIjoyLCJqb2ludFNldHMiOjIsImZhY2V0RGVwdGgiOjAuMjY0ODgwMDY4MjEzNjc4OSwiZmFjZXRDdXJ2ZSI6MCwid2VhdGhlcmluZyI6MC45OTc2MTg1ODQzODE0MTY1LCJhYnJhc2lvbiI6MC44NTU5ODcwOTI4ODc1MTcxLCJyb3VnaG5lc3MiOjAuMzA5MDIxMjk4NDk0MTksInJvdWdoU2NhbGUiOjMwLCJodXJzdCI6MC44OTEzMTk5Mzc5MzQxNjc2LCJyaWRnZWQiOjAsInRhZm9uaSI6MCwidGFmb25pU2l6ZSI6MTAsImhvbmV5Y29tYiI6MCwiaG9uZXlTaXplIjo2LCJmbHV0ZXMiOjAsImZsdXRlU3BhY2luZyI6OCwic2NhbGxvcHMiOjAsInNjYWxsb3BTaXplIjoxNiwic3RyYXRhIjowLCJzdHJhdGFTcGFjaW5nIjo1LCJzdHJhdGFEaXAiOjAsIndhdmVzIjowLjEzOTk4OTg2NDQ4NjI2OTY2LCJ3YXZlU3BhY2luZyI6MTAsIndhdmVBbmdsZSI6MCwicmluZ3MiOjAsInJpbmdTcGFjaW5nIjozLCJzeW1tZXRyeSI6MCwicmFkaWFsIjowfQ",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiTW9vbiBzaGVsbCBjIiwic2VlZCI6MTIxNDcsImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTE3LCJ3aWR0aCI6MTExLCJoZWlnaHQiOjQyLCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuNywib3ZlcmhhbmdHYXAiOjIyLCJvdmVyaGFuZ1Jvb2YiOjAuOCwib3ZlcmhhbmdTcGFuIjowLjg1LCJvdmVyaGFuZ0J1bGsiOjcuNSwib3ZlcmhhbmdUaWx0IjowLjksIm92ZXJoYW5nQXJjaCI6MCwibHVtcHMiOjAsImx1bXBTaXplIjowLjM1LCJkaW1wbGVzIjowLCJibGVuZCI6MTAuMTYzMTA3MjkzODkwNzksIndhcnAiOjMuNDAzMDYyMTU4MjY0MjE5OCwid2FycFNjYWxlIjo1NSwidHdpc3QiOjAsImJlbmQiOi0wLjI5NjcwNjc4NjM3OTIxODEsImxlYW4iOjAsImFzeW0iOjAuMzE4MTUwOTY2ODAwNzQ5MywidGV4dHVyZSI6MC4wOTc5OTA3MTQ0MDkzODg2MSwiZ3JhaW4iOjEsInBhdHRlcm4iOiJzaW5nbGUiLCJib2x0IjoiTTgiLCJob2xlIjoiY291bnRlcmJvcmUiLCJzcGFjaW5nIjowLCJzcGFjaW5nWSI6MCwib2Zmc2V0WCI6MCwib2Zmc2V0WSI6MCwic2VhdCI6MTMsImFudGlTcGluIjpmYWxzZSwiYW50aVNwaW5BbmdsZSI6MCwid2FzaGVyIjoibGFyZ2UiLCJjb2xvdXIiOiJjb25jcmV0ZSIsInJvY2siOiJyaXZlciIsImZhY2V0cyI6Miwiam9pbnRTZXRzIjoyLCJmYWNldERlcHRoIjowLjI2NDg4MDA2ODIxMzY3ODksImZhY2V0Q3VydmUiOjAsIndlYXRoZXJpbmciOjAuOTk3NjE4NTg0MzgxNDE2NSwiYWJyYXNpb24iOjAuODU1OTg3MDkyODg3NTE3MSwicm91Z2huZXNzIjowLjMwOTAyMTI5ODQ5NDE5LCJyb3VnaFNjYWxlIjozMCwiaHVyc3QiOjAuODkxMzE5OTM3OTM0MTY3NiwicmlkZ2VkIjowLCJ0YWZvbmkiOjAsInRhZm9uaVNpemUiOjEwLCJob25leWNvbWIiOjAsImhvbmV5U2l6ZSI6NiwiZmx1dGVzIjowLCJmbHV0ZVNwYWNpbmciOjgsInNjYWxsb3BzIjowLCJzY2FsbG9wU2l6ZSI6MTYsInN0cmF0YSI6MCwic3RyYXRhU3BhY2luZyI6NSwic3RyYXRhRGlwIjowLCJ3YXZlcyI6MC4xMzk5ODk4NjQ0ODYyNjk2Niwid2F2ZVNwYWNpbmciOjEwLCJ3YXZlQW5nbGUiOjAsInJpbmdzIjowLCJyaW5nU3BhY2luZyI6Mywic3ltbWV0cnkiOjAsInJhZGlhbCI6MH0",
    "cell": 0.31,
-   "tris": 704792,
-   "volume_cm3": 186.5,
+   "tris": 715096,
+   "volume_cm3": 183.2,
    "bolts": [
     {
      "x": 0,
      "y": -6.66,
      "kind": "main",
      "column": 36.35000000000007,
-     "seat": 19.992500000000042,
-     "grip": 19.992500000000042,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
      "r": 4.5,
      "rHead": 13,
@@ -474,7 +474,7 @@
    ],
    "warnings": [],
    "notes": [
-    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 20 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 12 mm finger gap, 27 mm reach under a 13 mm lip; 1.5 MPa at its root lifting 20 kg (safety ×2.3 on plain concrete)."
    ],
    "undercling": {
@@ -531,7 +531,7 @@
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -572,18 +572,18 @@
     104.4,
     36.3
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiTW9vbiBzaGVsbCBlIiwic2VlZCI6MTIxNDcsImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTE3LCJ3aWR0aCI6MTExLCJoZWlnaHQiOjQyLCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuOCwib3ZlcmhhbmdHYXAiOjIzLCJvdmVyaGFuZ1Jvb2YiOjAuNSwib3ZlcmhhbmdTcGFuIjowLjksIm92ZXJoYW5nQnVsayI6Ny41LCJvdmVyaGFuZ1RpbHQiOjAuNzAwMDAwMDAwMDAwMDAwMSwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjoxMC4xNjMxMDcyOTM4OTA3OSwid2FycCI6My40MDMwNjIxNTgyNjQyMTk4LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6LTAuMjk2NzA2Nzg2Mzc5MjE4MSwibGVhbiI6MCwiYXN5bSI6MC4zMTgxNTA5NjY4MDA3NDkzLCJ0ZXh0dXJlIjowLjA5Nzk5MDcxNDQwOTM4ODYxLCJncmFpbiI6MSwicGF0dGVybiI6InNpbmdsZSIsImJvbHQiOiJNOCIsImhvbGUiOiJjb3VudGVyYm9yZSIsInNwYWNpbmciOjAsInNwYWNpbmdZIjowLCJvZmZzZXRYIjowLCJvZmZzZXRZIjowLCJzZWF0IjowLCJhbnRpU3BpbiI6ZmFsc2UsImFudGlTcGluQW5nbGUiOjAsIndhc2hlciI6ImxhcmdlIiwiY29sb3VyIjoiY29uY3JldGUiLCJyb2NrIjoicml2ZXIiLCJmYWNldHMiOjIsImpvaW50U2V0cyI6MiwiZmFjZXREZXB0aCI6MC4yNjQ4ODAwNjgyMTM2Nzg5LCJmYWNldEN1cnZlIjowLCJ3ZWF0aGVyaW5nIjowLjk5NzYxODU4NDM4MTQxNjUsImFicmFzaW9uIjowLjg1NTk4NzA5Mjg4NzUxNzEsInJvdWdobmVzcyI6MC4zMDkwMjEyOTg0OTQxOSwicm91Z2hTY2FsZSI6MzAsImh1cnN0IjowLjg5MTMxOTkzNzkzNDE2NzYsInJpZGdlZCI6MCwidGFmb25pIjowLCJ0YWZvbmlTaXplIjoxMCwiaG9uZXljb21iIjowLCJob25leVNpemUiOjYsImZsdXRlcyI6MCwiZmx1dGVTcGFjaW5nIjo4LCJzY2FsbG9wcyI6MCwic2NhbGxvcFNpemUiOjE2LCJzdHJhdGEiOjAsInN0cmF0YVNwYWNpbmciOjUsInN0cmF0YURpcCI6MCwid2F2ZXMiOjAuMTM5OTg5ODY0NDg2MjY5NjYsIndhdmVTcGFjaW5nIjoxMCwid2F2ZUFuZ2xlIjowLCJyaW5ncyI6MCwicmluZ1NwYWNpbmciOjMsInN5bW1ldHJ5IjowLCJyYWRpYWwiOjB9",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiTW9vbiBzaGVsbCBlIiwic2VlZCI6MTIxNDcsImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTE3LCJ3aWR0aCI6MTExLCJoZWlnaHQiOjQyLCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuOCwib3ZlcmhhbmdHYXAiOjIzLCJvdmVyaGFuZ1Jvb2YiOjAuNSwib3ZlcmhhbmdTcGFuIjowLjksIm92ZXJoYW5nQnVsayI6Ny41LCJvdmVyaGFuZ1RpbHQiOjAuNzAwMDAwMDAwMDAwMDAwMSwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjoxMC4xNjMxMDcyOTM4OTA3OSwid2FycCI6My40MDMwNjIxNTgyNjQyMTk4LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6LTAuMjk2NzA2Nzg2Mzc5MjE4MSwibGVhbiI6MCwiYXN5bSI6MC4zMTgxNTA5NjY4MDA3NDkzLCJ0ZXh0dXJlIjowLjA5Nzk5MDcxNDQwOTM4ODYxLCJncmFpbiI6MSwicGF0dGVybiI6InNpbmdsZSIsImJvbHQiOiJNOCIsImhvbGUiOiJjb3VudGVyYm9yZSIsInNwYWNpbmciOjAsInNwYWNpbmdZIjowLCJvZmZzZXRYIjowLCJvZmZzZXRZIjowLCJzZWF0IjoxMywiYW50aVNwaW4iOmZhbHNlLCJhbnRpU3BpbkFuZ2xlIjowLCJ3YXNoZXIiOiJsYXJnZSIsImNvbG91ciI6ImNvbmNyZXRlIiwicm9jayI6InJpdmVyIiwiZmFjZXRzIjoyLCJqb2ludFNldHMiOjIsImZhY2V0RGVwdGgiOjAuMjY0ODgwMDY4MjEzNjc4OSwiZmFjZXRDdXJ2ZSI6MCwid2VhdGhlcmluZyI6MC45OTc2MTg1ODQzODE0MTY1LCJhYnJhc2lvbiI6MC44NTU5ODcwOTI4ODc1MTcxLCJyb3VnaG5lc3MiOjAuMzA5MDIxMjk4NDk0MTksInJvdWdoU2NhbGUiOjMwLCJodXJzdCI6MC44OTEzMTk5Mzc5MzQxNjc2LCJyaWRnZWQiOjAsInRhZm9uaSI6MCwidGFmb25pU2l6ZSI6MTAsImhvbmV5Y29tYiI6MCwiaG9uZXlTaXplIjo2LCJmbHV0ZXMiOjAsImZsdXRlU3BhY2luZyI6OCwic2NhbGxvcHMiOjAsInNjYWxsb3BTaXplIjoxNiwic3RyYXRhIjowLCJzdHJhdGFTcGFjaW5nIjo1LCJzdHJhdGFEaXAiOjAsIndhdmVzIjowLjEzOTk4OTg2NDQ4NjI2OTY2LCJ3YXZlU3BhY2luZyI6MTAsIndhdmVBbmdsZSI6MCwicmluZ3MiOjAsInJpbmdTcGFjaW5nIjozLCJzeW1tZXRyeSI6MCwicmFkaWFsIjowfQ",
    "cell": 0.31,
-   "tris": 703904,
-   "volume_cm3": 187.4,
+   "tris": 714116,
+   "volume_cm3": 184.1,
    "bolts": [
     {
      "x": 0,
      "y": -6.66,
      "kind": "main",
      "column": 36.700000000000074,
-     "seat": 20.18500000000004,
-     "grip": 20.18500000000004,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
      "r": 4.5,
      "rHead": 13,
@@ -595,7 +595,7 @@
    ],
    "warnings": [],
    "notes": [
-    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 20 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 11 mm finger gap, 29 mm reach under a 14 mm lip; 1.3 MPa at its root lifting 20 kg (safety ×2.6 on plain concrete)."
    ],
    "undercling": {
@@ -652,7 +652,7 @@
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -693,18 +693,18 @@
     102.6,
     35.6
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiTW9vbiBzaGVsbCBpIiwic2VlZCI6MTIxNDcsImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTE3LCJ3aWR0aCI6MTExLCJoZWlnaHQiOjQyLCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjEsIm92ZXJoYW5nR2FwIjoyMiwib3ZlcmhhbmdSb29mIjowLjYsIm92ZXJoYW5nU3BhbiI6MC45NSwib3ZlcmhhbmdCdWxrIjo1LCJvdmVyaGFuZ1RpbHQiOjAuNCwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjoxMC4xNjMxMDcyOTM4OTA3OSwid2FycCI6My40MDMwNjIxNTgyNjQyMTk4LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6LTAuMjk2NzA2Nzg2Mzc5MjE4MSwibGVhbiI6MCwiYXN5bSI6MC4zMTgxNTA5NjY4MDA3NDkzLCJ0ZXh0dXJlIjowLjA5Nzk5MDcxNDQwOTM4ODYxLCJncmFpbiI6MSwicGF0dGVybiI6InNpbmdsZSIsImJvbHQiOiJNOCIsImhvbGUiOiJjb3VudGVyYm9yZSIsInNwYWNpbmciOjAsInNwYWNpbmdZIjowLCJvZmZzZXRYIjowLCJvZmZzZXRZIjowLCJzZWF0IjowLCJhbnRpU3BpbiI6ZmFsc2UsImFudGlTcGluQW5nbGUiOjAsIndhc2hlciI6ImxhcmdlIiwiY29sb3VyIjoiY29uY3JldGUiLCJyb2NrIjoicml2ZXIiLCJmYWNldHMiOjIsImpvaW50U2V0cyI6MiwiZmFjZXREZXB0aCI6MC4yNjQ4ODAwNjgyMTM2Nzg5LCJmYWNldEN1cnZlIjowLCJ3ZWF0aGVyaW5nIjowLjk5NzYxODU4NDM4MTQxNjUsImFicmFzaW9uIjowLjg1NTk4NzA5Mjg4NzUxNzEsInJvdWdobmVzcyI6MC4zMDkwMjEyOTg0OTQxOSwicm91Z2hTY2FsZSI6MzAsImh1cnN0IjowLjg5MTMxOTkzNzkzNDE2NzYsInJpZGdlZCI6MCwidGFmb25pIjowLCJ0YWZvbmlTaXplIjoxMCwiaG9uZXljb21iIjowLCJob25leVNpemUiOjYsImZsdXRlcyI6MCwiZmx1dGVTcGFjaW5nIjo4LCJzY2FsbG9wcyI6MCwic2NhbGxvcFNpemUiOjE2LCJzdHJhdGEiOjAsInN0cmF0YVNwYWNpbmciOjUsInN0cmF0YURpcCI6MCwid2F2ZXMiOjAuMTM5OTg5ODY0NDg2MjY5NjYsIndhdmVTcGFjaW5nIjoxMCwid2F2ZUFuZ2xlIjowLCJyaW5ncyI6MCwicmluZ1NwYWNpbmciOjMsInN5bW1ldHJ5IjowLCJyYWRpYWwiOjB9",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiTW9vbiBzaGVsbCBpIiwic2VlZCI6MTIxNDcsImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTE3LCJ3aWR0aCI6MTExLCJoZWlnaHQiOjQyLCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjEsIm92ZXJoYW5nR2FwIjoyMiwib3ZlcmhhbmdSb29mIjowLjYsIm92ZXJoYW5nU3BhbiI6MC45NSwib3ZlcmhhbmdCdWxrIjo1LCJvdmVyaGFuZ1RpbHQiOjAuNCwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjoxMC4xNjMxMDcyOTM4OTA3OSwid2FycCI6My40MDMwNjIxNTgyNjQyMTk4LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6LTAuMjk2NzA2Nzg2Mzc5MjE4MSwibGVhbiI6MCwiYXN5bSI6MC4zMTgxNTA5NjY4MDA3NDkzLCJ0ZXh0dXJlIjowLjA5Nzk5MDcxNDQwOTM4ODYxLCJncmFpbiI6MSwicGF0dGVybiI6InNpbmdsZSIsImJvbHQiOiJNOCIsImhvbGUiOiJjb3VudGVyYm9yZSIsInNwYWNpbmciOjAsInNwYWNpbmdZIjowLCJvZmZzZXRYIjowLCJvZmZzZXRZIjowLCJzZWF0IjoxMywiYW50aVNwaW4iOmZhbHNlLCJhbnRpU3BpbkFuZ2xlIjowLCJ3YXNoZXIiOiJsYXJnZSIsImNvbG91ciI6ImNvbmNyZXRlIiwicm9jayI6InJpdmVyIiwiZmFjZXRzIjoyLCJqb2ludFNldHMiOjIsImZhY2V0RGVwdGgiOjAuMjY0ODgwMDY4MjEzNjc4OSwiZmFjZXRDdXJ2ZSI6MCwid2VhdGhlcmluZyI6MC45OTc2MTg1ODQzODE0MTY1LCJhYnJhc2lvbiI6MC44NTU5ODcwOTI4ODc1MTcxLCJyb3VnaG5lc3MiOjAuMzA5MDIxMjk4NDk0MTksInJvdWdoU2NhbGUiOjMwLCJodXJzdCI6MC44OTEzMTk5Mzc5MzQxNjc2LCJyaWRnZWQiOjAsInRhZm9uaSI6MCwidGFmb25pU2l6ZSI6MTAsImhvbmV5Y29tYiI6MCwiaG9uZXlTaXplIjo2LCJmbHV0ZXMiOjAsImZsdXRlU3BhY2luZyI6OCwic2NhbGxvcHMiOjAsInNjYWxsb3BTaXplIjoxNiwic3RyYXRhIjowLCJzdHJhdGFTcGFjaW5nIjo1LCJzdHJhdGFEaXAiOjAsIndhdmVzIjowLjEzOTk4OTg2NDQ4NjI2OTY2LCJ3YXZlU3BhY2luZyI6MTAsIndhdmVBbmdsZSI6MCwicmluZ3MiOjAsInJpbmdTcGFjaW5nIjozLCJzeW1tZXRyeSI6MCwicmFkaWFsIjowfQ",
    "cell": 0.3,
-   "tris": 721964,
-   "volume_cm3": 176.6,
+   "tris": 732452,
+   "volume_cm3": 173.4,
    "bolts": [
     {
      "x": 0,
      "y": -2.7738517448306084,
      "kind": "main",
      "column": 36.35000000000007,
-     "seat": 19.992500000000042,
-     "grip": 19.992500000000042,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
      "r": 4.5,
      "rHead": 13,
@@ -716,7 +716,7 @@
    ],
    "warnings": [],
    "notes": [
-    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 20 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 11 mm finger gap, 33 mm reach under a 16 mm lip; 1.2 MPa at its root lifting 20 kg (safety ×2.9 on plain concrete)."
    ],
    "undercling": {
@@ -767,13 +767,13 @@
     "texture": 0.06175496696960181,
     "grain": 1,
     "pattern": "single",
-    "bolt": "M10",
+    "bolt": "M8",
     "hole": "counterbore",
     "spacing": 0,
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -814,30 +814,30 @@
     100.3,
     49.3
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSG9sbG93IGxpcCBjIiwic2VlZCI6MTE2MjksImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTQ2LCJ3aWR0aCI6MTAyLCJoZWlnaHQiOjQ0LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuNywib3ZlcmhhbmdHYXAiOjIyLCJvdmVyaGFuZ1Jvb2YiOjAuOCwib3ZlcmhhbmdTcGFuIjowLjg1LCJvdmVyaGFuZ0J1bGsiOjcuNSwib3ZlcmhhbmdUaWx0IjowLjksIm92ZXJoYW5nQXJjaCI6MCwibHVtcHMiOjAsImx1bXBTaXplIjowLjM1LCJkaW1wbGVzIjowLCJibGVuZCI6OS4yOTcwMjE1ODE1NTg1MSwid2FycCI6MS41ODkzNzg1NzI3Njc2MDA0LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6LTAuMDkyNTQwNTIyNDc4NTIwODUsImxlYW4iOjguODAyNzA1OTQ3MzA5NzMyLCJhc3ltIjowLjM4NzE0NTgzMTgwODQ0Nzg2LCJ0ZXh0dXJlIjowLjA2MTc1NDk2Njk2OTYwMTgxLCJncmFpbiI6MSwicGF0dGVybiI6InNpbmdsZSIsImJvbHQiOiJNMTAiLCJob2xlIjoiY291bnRlcmJvcmUiLCJzcGFjaW5nIjowLCJzcGFjaW5nWSI6MCwib2Zmc2V0WCI6MCwib2Zmc2V0WSI6MCwic2VhdCI6MCwiYW50aVNwaW4iOmZhbHNlLCJhbnRpU3BpbkFuZ2xlIjowLCJ3YXNoZXIiOiJsYXJnZSIsImNvbG91ciI6ImNvbmNyZXRlIiwicm9jayI6InJpdmVyIiwiZmFjZXRzIjozLCJqb2ludFNldHMiOjIsImZhY2V0RGVwdGgiOjAuMjE0Mzg0NDg4NzM4MTQxOTUsImZhY2V0Q3VydmUiOjAuMDg5OTg2ODQ3ODk5ODU0MTksIndlYXRoZXJpbmciOjAuOTM4NTQyOTEzNDEyNjc1MywiYWJyYXNpb24iOjAuOTM3NDkxMjgyMTgwNDE3Mywicm91Z2huZXNzIjowLjMwNTIxMDk3MTQ1OTc0NjQsInJvdWdoU2NhbGUiOjQwLCJodXJzdCI6MC45MjA5MDQwMjQwMzg0NjM4LCJyaWRnZWQiOjAsInRhZm9uaSI6MCwidGFmb25pU2l6ZSI6MTAsImhvbmV5Y29tYiI6MCwiaG9uZXlTaXplIjo2LCJmbHV0ZXMiOjAsImZsdXRlU3BhY2luZyI6OCwic2NhbGxvcHMiOjAsInNjYWxsb3BTaXplIjoxNiwic3RyYXRhIjowLCJzdHJhdGFTcGFjaW5nIjo1LCJzdHJhdGFEaXAiOjAsIndhdmVzIjowLjExMjM4NTU3NDMwNjgyNzA1LCJ3YXZlU3BhY2luZyI6MTAsIndhdmVBbmdsZSI6MCwicmluZ3MiOjAsInJpbmdTcGFjaW5nIjozLCJzeW1tZXRyeSI6MCwicmFkaWFsIjowfQ",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSG9sbG93IGxpcCBjIiwic2VlZCI6MTE2MjksImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTQ2LCJ3aWR0aCI6MTAyLCJoZWlnaHQiOjQ0LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjAuNywib3ZlcmhhbmdHYXAiOjIyLCJvdmVyaGFuZ1Jvb2YiOjAuOCwib3ZlcmhhbmdTcGFuIjowLjg1LCJvdmVyaGFuZ0J1bGsiOjcuNSwib3ZlcmhhbmdUaWx0IjowLjksIm92ZXJoYW5nQXJjaCI6MCwibHVtcHMiOjAsImx1bXBTaXplIjowLjM1LCJkaW1wbGVzIjowLCJibGVuZCI6OS4yOTcwMjE1ODE1NTg1MSwid2FycCI6MS41ODkzNzg1NzI3Njc2MDA0LCJ3YXJwU2NhbGUiOjU1LCJ0d2lzdCI6MCwiYmVuZCI6LTAuMDkyNTQwNTIyNDc4NTIwODUsImxlYW4iOjguODAyNzA1OTQ3MzA5NzMyLCJhc3ltIjowLjM4NzE0NTgzMTgwODQ0Nzg2LCJ0ZXh0dXJlIjowLjA2MTc1NDk2Njk2OTYwMTgxLCJncmFpbiI6MSwicGF0dGVybiI6InNpbmdsZSIsImJvbHQiOiJNOCIsImhvbGUiOiJjb3VudGVyYm9yZSIsInNwYWNpbmciOjAsInNwYWNpbmdZIjowLCJvZmZzZXRYIjowLCJvZmZzZXRZIjowLCJzZWF0IjoxMywiYW50aVNwaW4iOmZhbHNlLCJhbnRpU3BpbkFuZ2xlIjowLCJ3YXNoZXIiOiJsYXJnZSIsImNvbG91ciI6ImNvbmNyZXRlIiwicm9jayI6InJpdmVyIiwiZmFjZXRzIjozLCJqb2ludFNldHMiOjIsImZhY2V0RGVwdGgiOjAuMjE0Mzg0NDg4NzM4MTQxOTUsImZhY2V0Q3VydmUiOjAuMDg5OTg2ODQ3ODk5ODU0MTksIndlYXRoZXJpbmciOjAuOTM4NTQyOTEzNDEyNjc1MywiYWJyYXNpb24iOjAuOTM3NDkxMjgyMTgwNDE3Mywicm91Z2huZXNzIjowLjMwNTIxMDk3MTQ1OTc0NjQsInJvdWdoU2NhbGUiOjQwLCJodXJzdCI6MC45MjA5MDQwMjQwMzg0NjM4LCJyaWRnZWQiOjAsInRhZm9uaSI6MCwidGFmb25pU2l6ZSI6MTAsImhvbmV5Y29tYiI6MCwiaG9uZXlTaXplIjo2LCJmbHV0ZXMiOjAsImZsdXRlU3BhY2luZyI6OCwic2NhbGxvcHMiOjAsInNjYWxsb3BTaXplIjoxNiwic3RyYXRhIjowLCJzdHJhdGFTcGFjaW5nIjo1LCJzdHJhdGFEaXAiOjAsIndhdmVzIjowLjExMjM4NTU3NDMwNjgyNzA1LCJ3YXZlU3BhY2luZyI6MTAsIndhdmVBbmdsZSI6MCwicmluZ3MiOjAsInJpbmdTcGFjaW5nIjozLCJzeW1tZXRyeSI6MCwicmFkaWFsIjowfQ",
    "cell": 0.36,
-   "tris": 642844,
-   "volume_cm3": 241.1,
+   "tris": 649800,
+   "volume_cm3": 241.4,
    "bolts": [
     {
      "x": 0,
      "y": -6.12,
      "kind": "main",
      "column": 43.0000000000001,
-     "seat": 23.650000000000055,
-     "grip": 23.650000000000055,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
-     "r": 5.5,
-     "rHead": 16,
+     "r": 4.5,
+     "rHead": 13,
      "washer": [
-      30,
-      2.5
+      24,
+      2
      ]
     }
    ],
    "warnings": [],
    "notes": [
-    "M10 socket cap bolt on a 30 mm DIN 9021 washer: 24 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 13 mm finger gap, 29 mm reach under a 25 mm lip; 0.4 MPa at its root lifting 20 kg (safety ×9.7 on plain concrete)."
    ],
    "undercling": {
@@ -888,13 +888,13 @@
     "texture": 0.06175496696960181,
     "grain": 1,
     "pattern": "single",
-    "bolt": "M10",
+    "bolt": "M8",
     "hole": "counterbore",
     "spacing": 0,
     "spacingY": 0,
     "offsetX": 0,
     "offsetY": 0,
-    "seat": 0,
+    "seat": 13,
     "antiSpin": false,
     "antiSpinAngle": 0,
     "washer": "large",
@@ -935,30 +935,30 @@
     98.2,
     44.5
    ],
-   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSG9sbG93IGxpcCBqIiwic2VlZCI6MTE2MjksImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTQ2LCJ3aWR0aCI6MTAyLCJoZWlnaHQiOjQ0LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjEsIm92ZXJoYW5nR2FwIjoyNiwib3ZlcmhhbmdSb29mIjowLjksIm92ZXJoYW5nU3BhbiI6MC44LCJvdmVyaGFuZ0J1bGsiOjYsIm92ZXJoYW5nVGlsdCI6MC4yNSwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjo5LjI5NzAyMTU4MTU1ODUxLCJ3YXJwIjoxLjU4OTM3ODU3Mjc2NzYwMDQsIndhcnBTY2FsZSI6NTUsInR3aXN0IjowLCJiZW5kIjotMC4wOTI1NDA1MjI0Nzg1MjA4NSwibGVhbiI6OC44MDI3MDU5NDczMDk3MzIsImFzeW0iOjAuMzg3MTQ1ODMxODA4NDQ3ODYsInRleHR1cmUiOjAuMDYxNzU0OTY2OTY5NjAxODEsImdyYWluIjoxLCJwYXR0ZXJuIjoic2luZ2xlIiwiYm9sdCI6Ik0xMCIsImhvbGUiOiJjb3VudGVyYm9yZSIsInNwYWNpbmciOjAsInNwYWNpbmdZIjowLCJvZmZzZXRYIjowLCJvZmZzZXRZIjowLCJzZWF0IjowLCJhbnRpU3BpbiI6ZmFsc2UsImFudGlTcGluQW5nbGUiOjAsIndhc2hlciI6ImxhcmdlIiwiY29sb3VyIjoiY29uY3JldGUiLCJyb2NrIjoicml2ZXIiLCJmYWNldHMiOjMsImpvaW50U2V0cyI6MiwiZmFjZXREZXB0aCI6MC4yMTQzODQ0ODg3MzgxNDE5NSwiZmFjZXRDdXJ2ZSI6MC4wODk5ODY4NDc4OTk4NTQxOSwid2VhdGhlcmluZyI6MC45Mzg1NDI5MTM0MTI2NzUzLCJhYnJhc2lvbiI6MC45Mzc0OTEyODIxODA0MTczLCJyb3VnaG5lc3MiOjAuMzA1MjEwOTcxNDU5NzQ2NCwicm91Z2hTY2FsZSI6NDAsImh1cnN0IjowLjkyMDkwNDAyNDAzODQ2MzgsInJpZGdlZCI6MCwidGFmb25pIjowLCJ0YWZvbmlTaXplIjoxMCwiaG9uZXljb21iIjowLCJob25leVNpemUiOjYsImZsdXRlcyI6MCwiZmx1dGVTcGFjaW5nIjo4LCJzY2FsbG9wcyI6MCwic2NhbGxvcFNpemUiOjE2LCJzdHJhdGEiOjAsInN0cmF0YVNwYWNpbmciOjUsInN0cmF0YURpcCI6MCwid2F2ZXMiOjAuMTEyMzg1NTc0MzA2ODI3MDUsIndhdmVTcGFjaW5nIjoxMCwid2F2ZUFuZ2xlIjowLCJyaW5ncyI6MCwicmluZ1NwYWNpbmciOjMsInN5bW1ldHJ5IjowLCJyYWRpYWwiOjB9",
+   "link": "/handles#h=eyJ2IjoxLCJuYW1lIjoiSG9sbG93IGxpcCBqIiwic2VlZCI6MTE2MjksImFyY2hldHlwZSI6InNsb3BlciIsImxlbmd0aCI6MTQ2LCJ3aWR0aCI6MTAyLCJoZWlnaHQiOjQ0LCJpbmN1dCI6MTAsImxpcCI6MC41LCJlZGdlIjo5LCJkZXB0aCI6MC40LCJwb2NrZXRzIjoyLCJ1bmRlcmN1dCI6MCwidW5kZXJjdXRHYXAiOjE1LCJ1bmRlcmN1dEhvb2siOjAsInVuZGVyY3V0TGlwIjoxNSwib3ZlcmhhbmciOjEsIm92ZXJoYW5nR2FwIjoyNiwib3ZlcmhhbmdSb29mIjowLjksIm92ZXJoYW5nU3BhbiI6MC44LCJvdmVyaGFuZ0J1bGsiOjYsIm92ZXJoYW5nVGlsdCI6MC4yNSwib3ZlcmhhbmdBcmNoIjowLCJsdW1wcyI6MCwibHVtcFNpemUiOjAuMzUsImRpbXBsZXMiOjAsImJsZW5kIjo5LjI5NzAyMTU4MTU1ODUxLCJ3YXJwIjoxLjU4OTM3ODU3Mjc2NzYwMDQsIndhcnBTY2FsZSI6NTUsInR3aXN0IjowLCJiZW5kIjotMC4wOTI1NDA1MjI0Nzg1MjA4NSwibGVhbiI6OC44MDI3MDU5NDczMDk3MzIsImFzeW0iOjAuMzg3MTQ1ODMxODA4NDQ3ODYsInRleHR1cmUiOjAuMDYxNzU0OTY2OTY5NjAxODEsImdyYWluIjoxLCJwYXR0ZXJuIjoic2luZ2xlIiwiYm9sdCI6Ik04IiwiaG9sZSI6ImNvdW50ZXJib3JlIiwic3BhY2luZyI6MCwic3BhY2luZ1kiOjAsIm9mZnNldFgiOjAsIm9mZnNldFkiOjAsInNlYXQiOjEzLCJhbnRpU3BpbiI6ZmFsc2UsImFudGlTcGluQW5nbGUiOjAsIndhc2hlciI6ImxhcmdlIiwiY29sb3VyIjoiY29uY3JldGUiLCJyb2NrIjoicml2ZXIiLCJmYWNldHMiOjMsImpvaW50U2V0cyI6MiwiZmFjZXREZXB0aCI6MC4yMTQzODQ0ODg3MzgxNDE5NSwiZmFjZXRDdXJ2ZSI6MC4wODk5ODY4NDc4OTk4NTQxOSwid2VhdGhlcmluZyI6MC45Mzg1NDI5MTM0MTI2NzUzLCJhYnJhc2lvbiI6MC45Mzc0OTEyODIxODA0MTczLCJyb3VnaG5lc3MiOjAuMzA1MjEwOTcxNDU5NzQ2NCwicm91Z2hTY2FsZSI6NDAsImh1cnN0IjowLjkyMDkwNDAyNDAzODQ2MzgsInJpZGdlZCI6MCwidGFmb25pIjowLCJ0YWZvbmlTaXplIjoxMCwiaG9uZXljb21iIjowLCJob25leVNpemUiOjYsImZsdXRlcyI6MCwiZmx1dGVTcGFjaW5nIjo4LCJzY2FsbG9wcyI6MCwic2NhbGxvcFNpemUiOjE2LCJzdHJhdGEiOjAsInN0cmF0YVNwYWNpbmciOjUsInN0cmF0YURpcCI6MCwid2F2ZXMiOjAuMTEyMzg1NTc0MzA2ODI3MDUsIndhdmVTcGFjaW5nIjoxMCwid2F2ZUFuZ2xlIjowLCJyaW5ncyI6MCwicmluZ1NwYWNpbmciOjMsInN5bW1ldHJ5IjowLCJyYWRpYWwiOjB9",
    "cell": 0.36,
-   "tris": 605520,
-   "volume_cm3": 219.7,
+   "tris": 617372,
+   "volume_cm3": 219.4,
    "bolts": [
     {
      "x": 0,
-     "y": 2.6496597602963456,
+     "y": -0.35034023970365524,
      "kind": "main",
      "column": 43.7000000000001,
-     "seat": 24.035000000000057,
-     "grip": 24.035000000000057,
+     "seat": 13,
+     "grip": 13,
      "style": "counterbore",
-     "r": 5.5,
-     "rHead": 16,
+     "r": 4.5,
+     "rHead": 13,
      "washer": [
-      30,
-      2.5
+      24,
+      2
      ]
     }
    ],
    "warnings": [],
    "notes": [
-    "M10 socket cap bolt on a 30 mm DIN 9021 washer: 24 mm through the hold, plus the panel and nut.",
+    "M8 socket cap bolt on a 24 mm DIN 9021 washer: 13 mm through the hold, plus the panel and nut.",
     "Undercling: 14 mm finger gap, 36 mm reach under a 19 mm lip; 0.8 MPa at its root lifting 20 kg (safety ×4.0 on plain concrete)."
    ],
    "undercling": {
