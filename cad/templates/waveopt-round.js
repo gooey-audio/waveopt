@@ -131,13 +131,16 @@ export function hornProfile(p) {
 
 /** Axial stations from throat to mouth, clustered where the wall turns (the mouth flare). */
 function wallStations(radius, L) {
+  // About 0.4 mm of meridian arc per station, and no more than ~300 stations.
+  let arc = 0;
+  for (let i = 1; i <= 400; i++) arc += Math.hypot(L / 400, radius((i * L) / 400) - radius(((i - 1) * L) / 400));
+  const step = Math.max(0.4, arc / 300);
   const zs = [0];
   let z = 0;
   while (z < L) {
-    // About 0.4 mm of meridian arc per station.
     const h = 1e-3 * L;
     const slope = Math.abs(radius(Math.min(z + h, L)) - radius(Math.max(z - h, 0))) / (Math.min(z + h, L) - Math.max(z - h, 0));
-    z = Math.min(L, z + clamp(0.4 / Math.sqrt(1 + slope * slope), 0.002, 0.8));
+    z = Math.min(L, z + clamp(step / Math.sqrt(1 + slope * slope), 0.002, 2 * step));
     zs.push(z);
   }
   return zs;
@@ -153,9 +156,10 @@ function bodyEnvelope(p, radius) {
   const plateR = p.mouthDiameter / 2 + p.faceMargin;
   const zl = L - p.faceThickness;
   const zb = -tb;
-  const dz = 0.05;
-  const n = Math.ceil((zl - zb) / dz);
-  const zs = Array.from({ length: n + 1 }, (_, i) => Math.min(zl, zb + i * dz));
+  // Uniform samples about 0.05 mm apart, ending exactly on the faceplate's underside.
+  const n = Math.ceil((zl - zb) / 0.05);
+  const dz = (zl - zb) / n;
+  const zs = Array.from({ length: n + 1 }, (_, i) => (i === n ? zl : zb + i * dz));
   const cavity = (z) => (z <= 0 ? r0 : radius(Math.min(z, L)));
   const reach = Math.ceil(wall / dz);
   const nc = Math.ceil((L - zb) / dz);
@@ -209,7 +213,10 @@ function line(replicad, a, b) {
 }
 
 function fit(replicad, pts, tolerance) {
-  return replicad.makeBSplineApproximation(pts.map(xz), { tolerance, degMin: 3, degMax: 8, smoothing: null });
+  // At most ~240 points (ends kept): enough for a smooth curve, and quick to approximate.
+  const every = Math.ceil(pts.length / 240);
+  const use = every > 1 ? pts.filter((_, i) => i % every === 0 || i === pts.length - 1) : pts;
+  return replicad.makeBSplineApproximation(use.map(xz), { tolerance, degMin: 3, degMax: 8, smoothing: null });
 }
 
 /** Outer body: the shell round the cavity, up to the underside of the faceplate. */
@@ -253,7 +260,8 @@ export function driverMount(replicad, p) {
   const rIn = 0.5 * (p.throatDiameter / 2);
   // The cone ends inside the faceplate (it never reaches past the body's top).
   const zc = Math.min(zm + rm - rIn, p.depth - p.faceThickness);
-  const pts = [[zb, rIn], [zb, rm], [zm, rm], [zc, rm - (zc - zm)], [zc, rIn]];
+  const pts = [[zb, rIn], [zb, rm], [zm, rm], [zc, rm - (zc - zm)]];
+  if (rm - (zc - zm) > rIn + 1e-6) pts.push([zc, rIn]);
   return revolveEdges(replicad, pts.map((a, i) => line(replicad, a, pts[(i + 1) % pts.length])));
 }
 
