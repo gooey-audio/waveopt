@@ -13,7 +13,7 @@ from fastapi import Body, FastAPI, File, Form, HTTPException, Query, Request, Up
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import __version__, blob, designs, enclosure_score, export, geometry, imports, references, uploads
+from . import __version__, blob, cad, designs, enclosure_score, export, geometry, imports, references, uploads
 from .config import WEB_DIST
 from .explore import Explorer
 from .jobs import TIERS, JobManager
@@ -31,6 +31,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         if start_solver:
             threading.Thread(target=_warm, daemon=True).start()
         yield
+        cad.shutdown()
         for b in backends.values():
             term = getattr(b, "shutdown", None) or getattr(b, "terminate", None)
             if term:
@@ -80,7 +81,26 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
     @app.get("/api/health")
     def health():
         # The hosted (Vercel) build answers this route too, with only what it can do.
-        return {"ok": True, "version": __version__, "hosted": False, "features": FEATURES, "designs": designs.location()}
+        features = list(FEATURES)
+        notes = {}
+        # Experimental CAD view (docs/cad.md): explicit capabilities, never implied. The local
+        # server builds any script ("cad-custom"); the hosted build only its own templates.
+        ok, note = cad.status()
+        if ok:
+            features += ["cad", "cad-custom"]
+        else:
+            notes["cad"] = note
+        return {"ok": True, "version": __version__, "hosted": False, "features": features, "notes": notes, "designs": designs.location(), "cad_engine": cad.engine_version() if ok else None}
+
+    @app.post("/api/cad/build")
+    def cad_build(payload: dict = Body(...)):
+        ok, note = cad.status()
+        if not ok:
+            raise HTTPException(503, note)
+        try:
+            return cad.build(payload)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc))
 
     @app.get("/api/presets")
     def presets(kind: str = "waveguide"):

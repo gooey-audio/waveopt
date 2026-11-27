@@ -23,7 +23,7 @@ import init, {
 } from "./pkg/horn_wasm.js";
 
 import { api } from "./api";
-import { FLAGS, featureNote, hasFeature, hasFlag, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
+import { FLAGS, featureNote, hasExplicitFeature, hasFeature, hasFlag, isHosted, isServerAvailable, needsSignIn, probeServer } from "./server";
 import { mountAccount, signIn } from "./account";
 import { boxGroups, slot0Driver, slotKey, type DriverPreset, type RadiatorPreset, type Tuning } from "./box_params";
 import { BoxResultsPanel } from "./box_results";
@@ -40,6 +40,7 @@ import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
 import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "./bem/setup";
 import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
+import { CadController, type CadDocState } from "./cad/controller";
 
 type Kind = "waveguide" | "enclosure";
 
@@ -62,6 +63,16 @@ const undoStack: string[] = [];
 const redoStack: string[] = [];
 let lastCommitted = "";
 let viewMode: ViewMode = "print";
+let cad: CadController;
+
+function selectView(mode: ViewMode) {
+  viewMode = mode;
+  viewer.mode = viewMode;
+  document.querySelectorAll<HTMLButtonElement>("#view-mode button").forEach((x) => x.classList.toggle("on", x.dataset.mode === mode));
+  document.querySelector(".finish")!.classList.toggle("off", viewMode !== "print");
+  viewer.resetFrame();
+  update(true);
+}
 const SPLIT_KEY = "waveopt.exportSplit";
 const TIER_KEY = "waveopt.exportTier";
 const EXPORT_LABEL = "Export…";
@@ -91,8 +102,16 @@ function toast(msg: string, ms = 3500, kind: "info" | "busy" | "error" = "info")
 }
 
 // ------------------------------------------------------------ design state
+/** History entries carry the CAD document with the design (experimental CAD view). */
+const CAD_ENTRY = "cad:";
+function historyEntry(): string {
+  cad?.sync();
+  const doc = cad?.serialize();
+  return doc ? CAD_ENTRY + JSON.stringify({ d: design, c: doc }) : JSON.stringify(design);
+}
+
 function commit() {
-  const s = JSON.stringify(design);
+  const s = historyEntry();
   if (s === lastCommitted) return;
   if (lastCommitted) undoStack.push(lastCommitted);
   if (undoStack.length > 200) undoStack.shift();
@@ -104,7 +123,13 @@ function commit() {
 }
 
 function restore(s: string) {
-  design = JSON.parse(s);
+  let doc: CadDocState | null = null;
+  if (s.startsWith(CAD_ENTRY)) {
+    const e = JSON.parse(s.slice(CAD_ENTRY.length));
+    design = e.d;
+    doc = e.c;
+  } else design = JSON.parse(s);
+  cad.restore(doc);
   lastCommitted = s;
   ensureKindUi();
   syncInputs();
@@ -433,6 +458,8 @@ function updateServerUi() {
 function switchKind(k: Kind) {
   if (k === kind() || (k === "enclosure" && !enclosureOn())) return;
   lastByKind[kind()] = design;
+  cad.detach();
+  if (k === "enclosure" && viewMode === "cad") selectView("print");
   design = lastByKind[k] ?? structuredClone(k === "enclosure" ? boxPresets[0] : presets[0]);
   ensureKindUi();
   buildCreases();
@@ -771,7 +798,8 @@ function render(fine: boolean, redraw = false) {
     return;
   }
   if (isReference()) {
-    renderReference();
+    if (viewMode === "cad") cad.render();
+    else renderReference();
     return;
   }
   setLocked(false);
@@ -791,7 +819,12 @@ function render(fine: boolean, redraw = false) {
   ($("bem-setup") as HTMLElement).hidden = viewMode !== "bem";
   const t0 = performance.now();
   try {
-    if (viewMode === "print") {
+    if (viewMode === "cad") {
+      viewer.setBemScene(null);
+      cad.render();
+      $("mesh-info").textContent = "CAD solid (Replicad / OpenCascade) · experimental";
+    } else if (viewMode === "print") {
+      cad.designChanged(fine);
       const detail = fine && !dragging ? 1 : 2.4;
       const m = print_mesh(json, detail);
       const info = JSON.parse(m.info);
@@ -814,6 +847,7 @@ function render(fine: boolean, redraw = false) {
       clearTimeout(fineTimer);
       if (detail > 1) fineTimer = window.setTimeout(() => update(true), 220);
     } else {
+      cad.designChanged(fine);
       // The mesh that Simulate will solve (quick, unscaled while dragging).
       const tier = dragging ? "quick" : results.tier;
       const scale = dragging ? 1 : results.meshScale;
@@ -866,6 +900,7 @@ async function loadReferences() {
 
 /** Show a reference horn or an imported mesh (fixed geometry). */
 function openReference(id: string, name: string) {
+  cad.detach();
   design = { reference: id, name };
   ensureKindUi();
   buildCreases();
@@ -886,6 +921,7 @@ async function deleteImport(id: string) {
   for (const k of Array.from(refMeshCache.keys())) if (k.startsWith(`${id}:`)) refMeshCache.delete(k);
   await loadReferences();
   fillPresets();
+  cad.detach();
   design = structuredClone(presets[0]);
   ensureKindUi();
   buildCreases();
@@ -1018,6 +1054,28 @@ async function main() {
   loadSavedList();
   viewer = new Viewer($("viewport"));
   setupLightbox();
+  cad = new CadController(
+    {
+      design: () => design,
+      replaceDesign: (d) => {
+        design = d;
+        ensureKindUi();
+        buildCreases();
+        syncInputs();
+        update(true);
+        commit();
+      },
+      normalize: (d) => normalized(d),
+      viewer: () => viewer,
+      isCadView: () => viewMode === "cad",
+      isDragging: () => dragging || profile.isDragging(),
+      toast,
+      // Explicit capabilities only: an older local server that lists no features has no CAD.
+      available: () => ({ ok: hasExplicitFeature("cad"), custom: hasExplicitFeature("cad-custom"), note: featureNote("cad") }),
+    },
+    document.querySelector<HTMLElement>(".viewport-wrap")!,
+    document.querySelector<HTMLElement>(".view-toolbar")!,
+  );
   // The status text is clipped in narrow viewports; keep it in the tooltip.
   const info = $("mesh-info");
   new MutationObserver(() => (info.title = info.textContent ?? "")).observe(info, { childList: true, characterData: true, subtree: true });
@@ -1092,6 +1150,7 @@ async function main() {
       openReference(id, name);
       return;
     }
+    cad.detach();
     design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[+presetSel.value]);
     presetSel.value = "";
     ensureKindUi();
@@ -1167,7 +1226,9 @@ async function main() {
     const opt = sel.selectedOptions[0] as any;
     if (opt?._design) {
       try {
-        design = normalized(structuredClone(opt._design));
+        const next = normalized(structuredClone(opt._design));
+        cad.detach();
+        design = next;
       } catch (err: any) {
         toast(`Could not load “${opt.value}”: ${err?.message ?? err}`, 6000);
         sel.value = "";
@@ -1243,6 +1304,7 @@ async function main() {
       toast("STL export needs the local studio server: run scripts/studio.sh and open http://127.0.0.1:8765", 7000);
       return;
     }
+    $("export-cad-note").hidden = !cad.custom;
     let last = "1";
     let tier = "print";
     try {
@@ -1371,15 +1433,10 @@ async function main() {
     }
   }
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#view-mode button"))) {
-    b.addEventListener("click", () => {
-      viewMode = b.dataset.mode as ViewMode;
-      viewer.mode = viewMode;
-      document.querySelectorAll("#view-mode button").forEach((x) => x.classList.toggle("on", x === b));
-      document.querySelector(".finish")!.classList.toggle("off", viewMode !== "print");
-      viewer.resetFrame();
-      update(true);
-    });
+    b.addEventListener("click", () => selectView(b.dataset.mode as ViewMode));
   }
+  const cadBtn = document.querySelector<HTMLButtonElement>('#view-mode button[data-mode="cad"]')!;
+  if (!hasExplicitFeature("cad")) cadBtn.title = `CAD view (experimental) unavailable: ${featureNote("cad")}`;
   for (const id of ["clip", "overhang", "wire", "banana", "mics"] as const) {
     $(id).addEventListener("change", (e) => {
       (viewer.opts as any)[id] = (e.target as HTMLInputElement).checked;
@@ -1397,7 +1454,7 @@ async function main() {
   updateUndoButtons();
   update(true);
   loadSavedList();
-  (window as any).__studio = { get design() { return design; }, get lem() { return kind() === "enclosure" ? boxResults.response ?? lem : null; }, viewer, results, boxResults, switchKind };
+  (window as any).__studio = { cad, get viewMode() { return viewMode; }, get design() { return design; }, get lem() { return kind() === "enclosure" ? boxResults.response ?? lem : null; }, viewer, results, boxResults, switchKind };
 }
 
 /** Expand: lift the 3D view into a near-full-screen lightbox. F toggles; Esc or a click outside closes. */

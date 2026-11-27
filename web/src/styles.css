@@ -1371,3 +1371,25 @@ body.vib3d-open { overflow: hidden; }
 .acoustic-view.expanded .acoustic-stage { flex: 1 1 auto; min-height: 280px; }
 .acoustic-view.expanded .acoustic-toolbar select { flex: 0 1 auto; }
 body.acoustic-open { overflow: hidden; }
+
+/* ---------------------------------------------------------------- CAD view (experimental, docs/cad.md) */
+body[data-kind="enclosure"] #view-mode .cad-mode { display: none; }
+.cad-panel {
+  position: absolute; left: 10px; bottom: 10px; max-width: min(560px, calc(100% - 20px));
+  background: rgba(18, 18, 17, 0.88); border: 1px solid #3a3a37; border-radius: 6px;
+  padding: 8px 10px; font-size: 12px; line-height: 1.4; display: flex; flex-direction: column; gap: 5px; z-index: 3;
+}
+.cad-panel .cad-head { display: flex; gap: 8px; align-items: baseline; }
+.cad-panel .cad-exp { color: #9a9a92; font-size: 11px; }
+.cad-panel .cad-prov { color: #c9ccd1; }
+.cad-panel .cad-prov.custom { color: #f0b45a; }
+.cad-panel .cad-status.ok { color: #8fd18f; }
+.cad-panel .cad-status.busy { color: #9ec3ff; }
+.cad-panel .cad-status.warn { color: #f0b45a; }
+.cad-panel .cad-status.err { color: #e66767; white-space: pre-wrap; }
+.cad-panel .cad-status ul { margin: 3px 0 0 16px; padding: 0; }
+.cad-panel .cad-note { color: #b9b9b0; }
+.cad-panel .cad-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.cad-panel .cad-actions button { font-size: 12px; padding: 3px 8px; }
+.cad-banner { color: #f0b45a; font-size: 11px; margin-left: 6px; }
+.export-cad-note { color: #f0b45a; font-size: 12px; margin: 0 0 8px; }

@@ -9,6 +9,10 @@
     "api/export/stl.ts": {
       "includeFiles": "api/_lib/wasm/*.wasm",
       "maxDuration": 60
+    },
+    "api/cad/build.ts": {
+      "includeFiles": "cad/templates/*.js",
+      "maxDuration": 90
     }
   },
   "headers": [
