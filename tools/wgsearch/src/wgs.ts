@@ -24,6 +24,7 @@ import { Evaluator, isRecord } from "./evaluate.ts";
 import { optimise, type Problem, type Start } from "./optimize.ts";
 import { knobsFor, latinHypercube, rng, valuesOf, type Spec } from "./spec.ts";
 import { REPO, sourceInfo } from "./source.ts";
+import { runDirs, statusCli, writeHeartbeat, type Heartbeat } from "./status.ts";
 import { SEARCH, SPEC, withDome } from "./specs/wgs4.ts";
 import type { Analysis, Design, EvalRecord, EvalRequest, Progress, Tier } from "./types.ts";
 
@@ -174,6 +175,7 @@ class Run {
     let last = 0;
     const res = await this.ev.evaluate(reqs, {
       onProgress: (pr: Progress) => {
+        beat({ progress: { done: pr.done, total: pr.total, cached: pr.cached, failed: pr.failed }, spent_usd: this.measured() }, pr.done !== pr.total);
         if (pr.done === pr.total || performance.now() - last > 30_000) {
           last = performance.now();
           log(`[${stage}] ${pr.done}/${pr.total} (${pr.cached} cached, ${pr.failed} failed) ${pr.elapsed_s}s${pr.eta_s !== null ? `, eta ${pr.eta_s}s` : ""}`);
@@ -308,6 +310,15 @@ export async function stageLocal(run: Run): Promise<void> {
     budget: BUDGET.localBudget,
     onRound(round, runs, batch) {
       const solved = batch.reduce((a, q) => a + (q.results?.length ?? 0), 0);
+      beat({
+        spent_usd: run.measured(),
+        local: {
+          round,
+          solves: runs.reduce((a, r) => a + r.solves, 0),
+          max_solves: starts.reduce((a, s) => a + maxPerRun(s.fam), 0),
+          runs: runs.map((r) => ({ run: r.run, best: r.best.value, done: r.done })),
+        },
+      });
       log(`[local] round ${round}: ${batch.length} proposals, ${solved} solves; ${runs.map((r) => `${r.run} ${r.best.value?.toFixed(1)}${r.done ? "✓" : ` s${r.step.toFixed(3)}`}`).join(" ")} · spent $${run.measured().toFixed(2)}`);
       const next = runs.filter((r) => !r.done).reduce((a, r) => a + localRoundSolves(r.fam), 0) * USD_PER_SOLVE.full;
       if (run.backend === "modal" && next > 0 && run.measured() + next > cap && !run.yes)
@@ -555,10 +566,24 @@ export function preflight(run: Run, stages: string[]): { usd: number; solves: nu
 async function main() {
   const { values, positionals } = parseArgs({
     allowPositionals: true,
-    options: { backend: { type: "string", default: process.env.WGS_BACKEND ?? "local" }, "dry-run": { type: "boolean", default: false }, yes: { type: "boolean", default: false }, out: { type: "string" }, "run-id": { type: "string", default: SPEC.id } },
+    options: {
+      backend: { type: "string", default: process.env.WGS_BACKEND ?? "local" },
+      "dry-run": { type: "boolean", default: false },
+      yes: { type: "boolean", default: false },
+      out: { type: "string" },
+      "run-id": { type: "string", default: SPEC.id },
+      watch: { type: "string" },
+      json: { type: "boolean", default: false },
+    },
   });
   if (values.out) OUT = resolve(values.out);
   const stage = positionals[0] ?? "all";
+  if (stage === "status") {
+    // Read-only: no build, no dirty-tree check. Every run under runs/wgsearch unless --out names one.
+    const dirs = values.out ? [OUT] : runDirs();
+    if (!dirs.length) throw new Error("no runs under runs/wgsearch");
+    return statusCli(dirs, values.watch ? Number(values.watch) : null, values.json!);
+  }
   const order = ["sample", "screen", "rescore", "local", "refine", "select", "findings"];
   const stages = stage === "all" ? order : [stage];
   if (!stages.every((s) => order.includes(s))) throw new Error(`stage must be one of ${order.join(", ")}, all`);
@@ -575,8 +600,17 @@ async function main() {
     );
   }
   const t0 = performance.now();
+  HB = {
+    pid: process.pid, host: hostname(), backend: run.backend, stages, stage: null, stage_started: null,
+    started_at: new Date().toISOString(), updated_at: new Date().toISOString(), budget: BUDGET, source: run.ev.source.sourceId,
+    cache: run.ev.cache.dir, cap_usd: CAP(), spent_usd: 0,
+  };
+  beat({});
+  log(`progress: bun src/wgs.ts status --out ${OUT} --watch 60`);
+  let failure: unknown = null;
   try {
     for (const s of stages) {
+      beat({ stage: s, stage_started: new Date().toISOString(), progress: undefined, local: undefined });
       if (s === "sample") ensureSamples();
       else if (s === "screen") await stageScreen(run);
       else if (s === "rescore") await stageRescore(run);
@@ -585,12 +619,34 @@ async function main() {
       else if (s === "select") run.dryRun || stageSelect();
       else if (s === "findings") run.dryRun || (await stageFindings(run, values["run-id"]!));
     }
+  } catch (e) {
+    failure = e;
+    throw e;
   } finally {
     const reps = run.ev.reports();
     if (reps.length) log(`spend: ${JSON.stringify(reps)}`);
     dump("provenance.json", { ...provenance(run), wall_s: Math.round((performance.now() - t0) / 1000), budget: BUDGET });
+    beat({
+      stage: null,
+      spent_usd: run.measured(),
+      finished: { at: new Date().toISOString(), ok: !failure, ...(failure ? { error: failure instanceof Error ? failure.message : String(failure) } : {}) },
+    });
     await run.ev.close();
   }
+}
+
+// ---------------------------------------------------------------- heartbeat
+/** This process's <run>/status.json (read by `wgs.ts status`). */
+let HB: Heartbeat | null = null;
+let lastBeat = 0;
+
+/** Update the heartbeat. Progress updates (`throttle`) are written at most every 5 s. */
+function beat(patch: Partial<Heartbeat>, throttle = false): void {
+  if (!HB) return;
+  Object.assign(HB, patch);
+  if (throttle && performance.now() - lastBeat < 5000) return;
+  lastBeat = performance.now();
+  writeHeartbeat(OUT, HB);
 }
 
 if (import.meta.main) {

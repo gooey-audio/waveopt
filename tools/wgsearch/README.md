@@ -14,7 +14,16 @@ bun src/wgs.ts all --dry-run --backend modal   # pre-flight: worst-case solves a
 bun src/wgs.ts all                         # wgs4 locally (WGS_WORKERS × WGS_THREADS)
 bun src/wgs.ts all --backend modal         # wgs4 on Modal; refused if the pre-flight worst case passes WGS_MODAL_BUDGET_USD ($5)
 bun src/wgs.ts screen --backend modal      # one stage; every stage resumes from the cache
+bun src/wgs.ts status                      # progress and time left of every run under runs/wgsearch
+bun src/wgs.ts status --out <run> --watch 60   # one run, refreshed every minute (--json for scripts)
 ```
+
+`status` shows each stage's solves done and total, the measured solve rate over the last 30 min, and the time
+left for the current stage and the whole job, with a clock time. Totals marked ≤ are upper bounds (local search at
+its cap, refine before its designs are known), so the job estimate is "at most". It reads durable state (samples,
+rows, the solve cache and its file times), so it works for runs that died or were started by an older version. A
+running `wgs.ts` also writes `<run>/status.json`, which adds its process id, live stage progress, local-search
+rounds and Modal spend against the cap. Each run's log starts with the `status` command for its run directory.
 
 ## Pieces
 
