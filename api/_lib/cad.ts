@@ -7,8 +7,9 @@
 // parameter overrides that the engine checks against the template's paramRanges. Custom
 // scripts are built by the local studio server only.
 
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** The engine this experiment is pinned to; the Modal deployment reports what ran. */
 export const PINNED_ENGINE = "gooey-cad 0.3.0 (worker protocol 1)";
@@ -28,7 +29,12 @@ export function cadStatus(): { ok: boolean; note: string } {
 
 export function templateSource(id: string): string {
   if (!(TEMPLATES as readonly string[]).includes(id)) throw new Error(`unknown CAD template ${JSON.stringify(id)}`);
-  return readFileSync(path.join(process.cwd(), "cad", "templates", `${id}.js`), "utf8");
+  // Vercel bundles cad/templates (vercel.json includeFiles) under the project root, the cwd;
+  // elsewhere (tests, other cwds) the repo checkout next to this module.
+  const dirs = [path.join(process.cwd(), "cad", "templates"), fileURLToPath(new URL("../../cad/templates/", import.meta.url))];
+  const file = dirs.map((d) => path.join(d, `${id}.js`)).find((f) => existsSync(f));
+  if (!file) throw new Error(`CAD template ${id} is missing from this deployment`);
+  return readFileSync(file, "utf8");
 }
 
 /** Plain parameter overrides: names are identifiers, values finite numbers or booleans. */

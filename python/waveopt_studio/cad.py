@@ -37,7 +37,7 @@ MAX_SOURCE_BYTES = 512 * 1024
 def gooey_3d() -> str | None:
     env = os.environ.get("WAVEOPT_GOOEY_3D")
     if env:
-        return env
+        return shutil.which(env)  # a path or a command name; None when it is not executable
     return shutil.which("gooey-3d")
 
 

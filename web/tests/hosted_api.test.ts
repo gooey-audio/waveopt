@@ -42,6 +42,7 @@ import { DELETE as del, PUT as put } from "../../api/designs/[name]";
 import { GET as health } from "../../api/health";
 import { GET as acousticField } from "../../api/acoustic-field";
 import { GET as me } from "../../api/me";
+import { POST as cadBuild } from "../../api/cad/build";
 import { GET as authGet, POST as authPost } from "../../api/auth/[action]";
 import { startSession } from "../../api/_lib/session";
 import middleware, { config as middlewareConfig } from "../../middleware";
@@ -1060,4 +1061,80 @@ duringExport("TPU box mould", () => {
     expect(text).toMatch(/Open-top/);
     expect(text).toMatch(/puck/);
   }, 120_000);
+});
+
+describe("hosted CAD builds (experimental, docs/cad.md)", () => {
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  });
+  const post = (body: unknown) => req("/api/cad/build", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+  const enable = () => {
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    vi.stubEnv("WAVEOPT_CAD", "1");
+    vi.stubEnv("MODAL_API_URL", "https://modal.example/");
+    vi.stubEnv("STUDIO_MODAL_TOKEN", "modal-secret");
+  };
+
+  it("is off unless WAVEOPT_CAD=1 and the Modal service is configured, and says so in health", async () => {
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    vi.stubEnv("WAVEOPT_CAD", "");
+    expect((await cadBuild(post({ template: "waveopt-round" }))).status).toBe(503);
+    const h = await (await health(req("/api/health"))).json();
+    expect(h.features).not.toContain("cad");
+    expect(h.notes.cad).toMatch(/WAVEOPT_CAD/);
+    vi.stubEnv("WAVEOPT_CAD", "1");
+    vi.stubEnv("MODAL_API_URL", "");
+    expect((await cadBuild(post({ template: "waveopt-round" }))).status).toBe(503);
+  });
+
+  it("refuses custom scripts, unknown templates and non-numeric params without calling Modal", async () => {
+    enable();
+    const modal = vi.fn();
+    vi.stubGlobal("fetch", modal);
+    expect((await cadBuild(post({ template: "waveopt-round", source: "export function main(){}" }))).status).toBe(403);
+    expect((await cadBuild(post({ template: "../../etc/passwd" }))).status).toBe(400);
+    expect((await cadBuild(post({ template: "waveopt-round", params: { depth: "46; process.exit()" } }))).status).toBe(400);
+    expect((await cadBuild(post({ template: "waveopt-round", params: { "a-b": 1 } }))).status).toBe(400);
+    expect(modal).not.toHaveBeenCalled();
+  });
+
+  it("requires a signed-in user when accounts are configured", async () => {
+    resetAccounts();
+    vi.stubEnv("WAVEOPT_CAD", "1");
+    vi.stubEnv("MODAL_API_URL", "https://modal.example/");
+    vi.stubEnv("STUDIO_MODAL_TOKEN", "modal-secret");
+    vi.stubGlobal("fetch", vi.fn());
+    expect((await cadBuild(post({ template: "waveopt-round" }))).status).toBe(401);
+  });
+
+  it("sends the server-owned template with the token and passes a 200 {ok:false} through as a failure", async () => {
+    enable();
+    const modal = vi.fn(async (url: string | URL, init: RequestInit = {}) => {
+      expect(String(url)).toBe("https://modal.example/build");
+      expect(new Headers(init.headers).get("authorization")).toBe("Bearer modal-secret");
+      const body = JSON.parse(String(init.body));
+      expect(body.script).toContain("export function main(");
+      expect(body.params).toEqual({ depth: 50, ledgeChamfer: false });
+      return Response.json({ ok: false, error: { kind: "expect", message: "pieces 2, expected 1", line: null, column: null } });
+    });
+    vi.stubGlobal("fetch", modal);
+    const res = await cadBuild(post({ template: "waveopt-round", params: { depth: 50, ledgeChamfer: false }, revision: 7 }));
+    expect(res.status).toBe(200);
+    const out = await res.json();
+    expect(modal).toHaveBeenCalledOnce();
+    expect(out).toMatchObject({ ok: false, revision: 7, adapter: "hosted", template: "waveopt-round", error: { kind: "expect" } });
+    expect(out.source_sha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(JSON.stringify(out)).not.toContain("modal-secret");
+  });
+
+  it("reports HTTP errors and mesh-less successes from Modal as build failures", async () => {
+    enable();
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("boom", { status: 502 })));
+    expect(await (await cadBuild(post({ template: "waveopt-round" }))).json()).toMatchObject({ ok: false, error: { kind: "worker", message: /HTTP 502/ } });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true, report: {} })));
+    expect(await (await cadBuild(post({ template: "waveopt-round" }))).json()).toMatchObject({ ok: false, error: { message: /no mesh/ } });
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ ok: true, report: { brep_faces: 16 }, stl_b64: "AAAA", step_b64: null })));
+    expect(await (await cadBuild(post({ template: "waveopt-round" }))).json()).toMatchObject({ ok: true, stl_b64: "AAAA", report: { brep_faces: 16 } });
+  });
 });

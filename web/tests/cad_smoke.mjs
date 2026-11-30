@@ -37,16 +37,20 @@ await page.screenshot({ path: `${out}/01-print.png` });
 
 const status = () => page.evaluate(() => document.querySelector(".cad-panel .cad-status")?.textContent ?? "");
 const source = () => page.evaluate(() => window.__studio.cad.doc?.source ?? "");
-async function waitBuilt(rev, ms = 120000) {
+let seen = 0;
+/** Wait for a successful build newer than the last one seen (`fresh`), or any shown build. */
+async function waitBuilt(fresh = true, ms = 120000) {
   await page.waitForFunction(
-    (r) => {
+    (after) => {
       const s = document.querySelector(".cad-panel .cad-status");
-      return s?.classList.contains("ok") && (r === undefined || s.textContent.startsWith(`Revision ${r} `) || +s.textContent.match(/Revision (\d+)/)?.[1] >= r);
+      return s?.classList.contains("ok") && +(s.textContent.match(/Revision (\d+)/)?.[1] ?? 0) > after;
     },
-    rev,
+    fresh ? seen : -1,
     { timeout: ms },
   );
-  return status();
+  const st = await status();
+  seen = Math.max(seen, +(st.match(/Revision (\d+)/)?.[1] ?? 0));
+  return st;
 }
 /** Set a numeric parameter by its row label, as typing in the number field does. */
 async function setParam(label, value) {
@@ -113,12 +117,12 @@ await page.click("#undo");
 await page.waitForTimeout(300);
 const undone = await page.evaluate(() => [window.__studio.design.depth, window.__studio.cad.doc?.source.includes("  depth: 50,\n")]);
 check(undone[0] === 50 && undone[1], "undo restores depth 50 in design and script");
-await waitBuilt();
+await waitBuilt(false);
 await page.click("#redo");
 await page.waitForTimeout(300);
 const redone = await page.evaluate(() => [window.__studio.design.depth, window.__studio.cad.doc?.source.includes("// hand-added notch")]);
 check(redone[0] === 52 && redone[1], "redo restores depth 52 and the custom script");
-await waitBuilt();
+await waitBuilt(false);
 
 // STEP of this revision.
 const [stepDl] = await Promise.all([page.waitForEvent("download", { timeout: 120000 }), page.click(".cad-actions button:text('STEP')")]);
@@ -148,7 +152,7 @@ check(/syntax error \(line \d+:\d+\)/.test(st), "syntax error points at its loca
 
 // Unlinking the mouth: oval is reported by field, never replaced by a circle.
 await page.setInputFiles("input[type=file][accept^='.js']", `${out}/edited.js`);
-await waitBuilt();
+await waitBuilt(false); // a cache hit: shows the earlier revision of edited.js
 await page.evaluate(() => {
   const s = window.__studio;
   s.design.rim.height = 110;
