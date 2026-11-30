@@ -142,7 +142,14 @@ export async function patternSearch(ev: Evaluator, problem: Problem, starts: Sta
   // Per-coordinate steps: a coordinate that improved widens (×1.5, up to 0.25), one that did not halves.
   const steps = new Map(runs.map((r) => [r.run, r.u.map(() => step0)]));
   const lineSearch = o.lineSearch ?? true;
+  // Solves per design (e.g. one per dome size), for the hard per-run budget.
+  const perDesign = new Map(runs.map((r) => [r.run, problem.requests(problem.design(r.fam, r.u, `${r.run}-probe`).design).length]));
   for (let round = 1; round <= maxRounds; round++) {
+    // A round that could pass a run's budget is not started: the budget is a hard cap.
+    for (const r of runs) {
+      const most = (2 * r.u.length + (lineSearch ? 3 : 0)) * perDesign.get(r.run)!;
+      if (!r.done && r.solves + most > budget) [r.done, r.why] = [true, "budget"];
+    }
     const active = runs.filter((r) => !r.done);
     if (!active.length) break;
     // 1. Every ±step axis move of every run, one call.
@@ -204,7 +211,6 @@ export async function patternSearch(ev: Evaluator, problem: Problem, starts: Sta
       for (let j = 0; j < st.length; j++) st[j] = d[j] !== 0 ? Math.min(0.25, st[j]! * 1.5) : st[j]! / 2;
       r.step = Math.max(...st);
       if (r.step < minStep) [r.done, r.why] = [true, `step < ${minStep}`];
-      else if (r.solves >= budget) [r.done, r.why] = [true, "budget"];
       else if (round === maxRounds) [r.done, r.why] = [true, "rounds"];
     }
     o.onRound?.(round, runs, batch);

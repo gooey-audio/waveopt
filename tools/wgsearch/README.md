@@ -10,9 +10,9 @@ Plan and measurements: `docs/waveguide-parallel-search-plan.md`,
 ```bash
 cd tools/wgsearch && bun install
 bun test                                   # evaluator + optimiser tests (local horn-cli)
-bun src/wgs.ts all --dry-run               # solve counts and cost of a wgs4 run, nothing solved
+bun src/wgs.ts all --dry-run --backend modal   # pre-flight: worst-case solves and cost, nothing solved
 bun src/wgs.ts all                         # wgs4 locally (WGS_WORKERS × WGS_THREADS)
-bun src/wgs.ts all --backend modal         # wgs4 on Modal sandboxes (stops above WGS_MODAL_BUDGET_USD unless --yes)
+bun src/wgs.ts all --backend modal         # wgs4 on Modal; refused if the pre-flight worst case passes WGS_MODAL_BUDGET_USD ($5)
 bun src/wgs.ts screen --backend modal      # one stage; every stage resumes from the cache
 ```
 
@@ -39,9 +39,10 @@ bun src/wgs.ts screen --backend modal      # one stage; every stage resumes from
 | `WGS_ALLOW_DIRTY` | unset | allow uncommitted solver changes (local only; Modal always builds HEAD) |
 | `WGS_MODAL_CPU`, `WGS_MODAL_MAX` | 8, 100 | cores per sandbox, most sandboxes at once |
 | `WGS_MODAL_VARIANT` | `generic` | `v3` builds with `-C target-cpu=x86-64-v3` (no faster in P2) |
-| `WGS_MODAL_BUDGET_USD` | 10 | a run stops before a batch would pass this estimate |
+| `WGS_MODAL_BUDGET_USD` | 5 | most a Modal job may cost: the worst case of the whole job is checked before any solve (refused above it unless `--yes`), and measured spend before every batch |
 | `WGS_USD_PER_SOLVE` | 0.009 | P2 calibration for the estimate |
 | `WGS_N_VALID`, `WGS_RESCORE`, `WGS_LOCAL_STARTS`, `WGS_LOCAL_ROUNDS`, `WGS_REFINE` | 400, 20, 3, 60, 3 | wgs4 budget per family |
+| `WGS_LOCAL_FAMILIES`, `WGS_LOCAL_BUDGET` | 4, none | local search only in the best N families; hard cap on solves per run |
 | `WGS_FAMILIES`, `WGS_TIER` | all, `full` | partial runs and Quick-tier smoke tests |
 | `WGS_OPTIMISER` | `pattern` | or `cmaes` |
 

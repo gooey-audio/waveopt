@@ -32,8 +32,12 @@ const env = (k: string, d: number) => Number(process.env[k] ?? d);
 export const BUDGET = {
   nValid: env("WGS_N_VALID", 400),
   rescore: env("WGS_RESCORE", 20),
+  /** Local search runs only in the best N families (by robust score after rescore). */
+  localFamilies: env("WGS_LOCAL_FAMILIES", 4),
   localStarts: env("WGS_LOCAL_STARTS", 3),
   localRounds: env("WGS_LOCAL_ROUNDS", 60),
+  /** Hard cap on solves per local-search run (a round that would pass it is not started). */
+  localBudget: env("WGS_LOCAL_BUDGET", 1e9),
   refine: env("WGS_REFINE", 3),
   finalists: 2,
   fineScale: 0.75,
@@ -42,7 +46,9 @@ export const BUDGET = {
 };
 
 /** P2 calibration (docs/benchmarks.md, "Modal sandboxes"): dollars per wgs4 Full solve at the default sandbox size. */
-const USD_PER_SOLVE = { full: env("WGS_USD_PER_SOLVE", 0.009), fine: env("WGS_USD_PER_FINE_SOLVE", 0.03) };
+const USD_PER_SOLVE = { full: env("WGS_USD_PER_SOLVE", 0.009), fine: env("WGS_USD_PER_FINE_SOLVE", 0.05) };
+/** Most a Modal job may cost. Checked before any solve (worst case of the whole job) and before every batch (measured spend). */
+const CAP = () => env("WGS_MODAL_BUDGET_USD", 5);
 /** Local Full solves per minute on this machine (P0, best split). */
 const LOCAL_PER_MIN = env("WGS_LOCAL_PER_MIN", 6.5);
 
@@ -158,12 +164,12 @@ class Run {
     const misses = this.ev.misses(reqs);
     const fine = misses.filter((r) => (r.scale ?? 1) < 1).length;
     const usd = (misses.length - fine) * USD_PER_SOLVE.full + fine * USD_PER_SOLVE.fine;
-    const cap = env("WGS_MODAL_BUDGET_USD", 10);
+    const cap = CAP();
     const eta = this.backend === "local" ? `${Math.round(misses.length / LOCAL_PER_MIN)} min local` : `$${usd.toFixed(2)} on Modal`;
     log(`[${stage}] ${reqs.length} solves, ${reqs.length - misses.length} cached, ${misses.length} to run (est. ${eta})`);
     if (this.dryRun) return null;
-    if (this.backend === "modal" && this.spent + usd > cap && !this.yes) {
-      throw new Error(`[${stage}] estimated Modal spend $${(this.spent + usd).toFixed(2)} exceeds WGS_MODAL_BUDGET_USD $${cap}; rerun with --yes or raise the cap`);
+    if (this.backend === "modal" && this.measured() + usd > cap && !this.yes) {
+      throw new Error(`[${stage}] spend so far $${this.measured().toFixed(2)} + this batch ~$${usd.toFixed(2)} would pass WGS_MODAL_BUDGET_USD $${cap}; stopping (the cache keeps every finished solve)`);
     }
     let last = 0;
     const res = await this.ev.evaluate(reqs, {
@@ -174,8 +180,13 @@ class Run {
         }
       },
     });
-    this.spent += usd;
+    if (this.backend !== "modal") this.spent += usd;
     return res;
+  }
+
+  /** Modal spend of this job so far, from sandbox lifetimes (the backend's tally). */
+  measured(): number {
+    return this.ev.reports().reduce((a, r) => a + Number((r as { est_cost_usd?: number }).est_cost_usd ?? 0), 0);
   }
 }
 
@@ -260,10 +271,10 @@ const top = (rs: Row[], n: number, by: (r: Row) => number | null | undefined) =>
 export async function stageRescore(run: Run): Promise<void> {
   const rs = rows();
   const picks = FAMS().flatMap((fam) => top(Object.values(rs).filter((r) => r.family === fam), BUDGET.rescore, (r) => r.scores[dkey(SPEC.domes.low)]));
-  const doms = [SPEC.domes.high, SPEC.domes.reference];
-  const res = await run.solve("rescore", picks.flatMap((r) => doms.map((d) => run.req(r.design, d))));
+  // The high dome only: the reference (33 mm) is solved for the designs that reach refine.
+  const res = await run.solve("rescore", picks.map((r) => run.req(r.design, SPEC.domes.high)));
   if (!res) return;
-  picks.forEach((r, i) => doms.forEach((d, k) => record(rs, r, dkey(d), res[2 * i + k]!)));
+  picks.forEach((r, i) => record(rs, r, dkey(SPEC.domes.high), res[i]!));
   dump("rows.json", rs);
   for (const fam of FAMS()) {
     const b = top(Object.values(rs).filter((r) => r.family === fam), 1, (r) => r.robust)[0];
@@ -283,25 +294,24 @@ const problem: Problem = {
 
 export async function stageLocal(run: Run): Promise<void> {
   const rs = rows();
-  const starts: Start[] = FAMS().flatMap((fam) =>
+  const fams = localFamilies(rs);
+  const starts: Start[] = fams.flatMap((fam) =>
     top(Object.values(rs).filter((r) => r.family === fam && r.origin === "sample"), BUDGET.localStarts, (r) => r.robust).map((r, k) => ({ run: `${fam}-L${k}`, fam, u: r.unit, value: r.robust! })),
   );
-  const nk = Math.max(...FAMS().map((f) => knobsFor(SPEC, f).length));
-  log(`[local] ${starts.length} pattern-search runs; up to ${starts.length * 2 * nk * 2} solves per round, ${BUDGET.localRounds} rounds at most`);
-  if (run.dryRun) {
-    const perRound = starts.length * 2 * nk * 2;
-    log(`[local] estimate: ~20 rounds typical → ~${perRound * 20} solves (${run.backend === "modal" ? `$${(perRound * 20 * USD_PER_SOLVE.full).toFixed(2)}` : `${Math.round((perRound * 20) / LOCAL_PER_MIN)} min`}); at most ${perRound * BUDGET.localRounds}`);
-    return;
-  }
-  const cap = env("WGS_MODAL_BUDGET_USD", 10);
+  const maxPerRun = (fam: string) => Math.min(BUDGET.localBudget, localRoundSolves(fam) * BUDGET.localRounds);
+  log(`[local] families by best robust score: ${fams.join(", ")}; ${starts.length} runs, at most ${starts.reduce((a, s) => a + maxPerRun(s.fam), 0)} solves`);
+  if (run.dryRun) return;
+  const cap = CAP();
   const res = await optimise(run.ev, problem, starts, {
     method: (process.env.WGS_OPTIMISER as "pattern" | "cmaes") ?? "pattern",
     maxRounds: BUDGET.localRounds,
+    budget: BUDGET.localBudget,
     onRound(round, runs, batch) {
       const solved = batch.reduce((a, q) => a + (q.results?.length ?? 0), 0);
-      run.spent += solved * USD_PER_SOLVE.full; // upper bound: cached points are counted too
-      log(`[local] round ${round}: ${batch.length} proposals, ${solved} solves; ${runs.map((r) => `${r.run} ${r.best.value?.toFixed(1)}${r.done ? "✓" : ` s${r.step.toFixed(3)}`}`).join(" ")}`);
-      if (run.backend === "modal" && run.spent > cap && !run.yes) throw new Error(`[local] Modal spend estimate $${run.spent.toFixed(2)} passed the $${cap} cap; rerun with --yes to continue from the cache`);
+      log(`[local] round ${round}: ${batch.length} proposals, ${solved} solves; ${runs.map((r) => `${r.run} ${r.best.value?.toFixed(1)}${r.done ? "✓" : ` s${r.step.toFixed(3)}`}`).join(" ")} · spent $${run.measured().toFixed(2)}`);
+      const next = runs.filter((r) => !r.done).reduce((a, r) => a + localRoundSolves(r.fam), 0) * USD_PER_SOLVE.full;
+      if (run.backend === "modal" && next > 0 && run.measured() + next > cap && !run.yes)
+        throw new Error(`[local] spend so far $${run.measured().toFixed(2)} + next round ~$${next.toFixed(2)} would pass the $${cap} cap; stopping (the cache keeps every finished solve)`);
     },
   });
   for (const pt of res.points) {
@@ -311,21 +321,30 @@ export async function stageLocal(run: Run): Promise<void> {
   }
   dump("rows.json", rs);
   dump("local.json", { method: res.runs[0]?.method, runs: res.runs, points: res.points.map(({ design: _d, ...q }) => q) });
-  // Reference dome for every run's best.
-  const bests = res.runs.map((r) => rs[r.best.id]).filter((r): r is Row => !!r);
-  const ref = await run.solve("local-ref", bests.map((r) => run.req(r.design, SPEC.domes.reference)));
-  if (ref) bests.forEach((r, i) => record(rs, r, dkey(SPEC.domes.reference), ref[i]!));
-  dump("rows.json", rs);
   for (const r of res.runs) log(`[local] ${r.run}: ${r.best.id} robust ${r.best.value} after ${r.round} rounds, ${r.solves} solves (${r.why})`);
+}
+
+/** Most solves one pattern-search round of one run can take: every ±step axis move plus 3 line points, both domes. */
+function localRoundSolves(fam: string): number {
+  return (2 * knobsFor(SPEC, fam).length + 3) * 2;
+}
+
+/** The families local search runs in: the best BUDGET.localFamilies by their best robust score. */
+function localFamilies(rs: Record<string, Row>): string[] {
+  const best = (fam: string) => Math.max(-Infinity, ...Object.values(rs).filter((r) => r.family === fam && r.robust != null).map((r) => r.robust!));
+  return FAMS().sort((a, b) => best(b) - best(a)).slice(0, BUDGET.localFamilies);
 }
 
 export async function stageRefine(run: Run): Promise<void> {
   const rs = rows();
   const picks = FAMS().flatMap((fam) => top(Object.values(rs).filter((r) => r.family === fam), BUDGET.refine, (r) => r.robust));
   const doms = [SPEC.domes.low, SPEC.domes.high];
-  const res = await run.solve("refine", picks.flatMap((r) => doms.map((d) => run.req(r.design, d, true))));
+  const res = await run.solve("refine", picks.flatMap((r) => [...doms.map((d) => run.req(r.design, d, true)), run.req(r.design, SPEC.domes.reference)]));
   if (!res) return;
-  picks.forEach((r, i) => doms.forEach((d, k) => record(rs, r, dkey(d, true), res[2 * i + k]!)));
+  picks.forEach((r, i) => {
+    doms.forEach((d, k) => record(rs, r, dkey(d, true), res[3 * i + k]!));
+    record(rs, r, dkey(SPEC.domes.reference), res[3 * i + 2]!);
+  });
   dump("rows.json", rs);
   for (const r of picks) log(`[refine] ${r.id}: robust ${r.robust}; fine ${r.scores[dkey(SPEC.domes.low, true)]} / ${r.scores[dkey(SPEC.domes.high, true)]}`);
 }
@@ -457,27 +476,51 @@ function round3(_k: string, v: unknown) {
   return typeof v === "number" && !Number.isInteger(v) ? (Number.isFinite(v) ? Math.round(v * 1000) / 1000 : null) : v;
 }
 
-/** The whole run's solve count and cost from the budget, before any results exist (cache hits not counted). */
-function logPlan(backend: string): void {
+function ensureSamples(): void {
+  const have = load<{ n_valid_target?: number; families?: Record<string, unknown> }>("samples.json", {});
+  const fams = Object.keys(have.families ?? {});
+  if (have.n_valid_target !== BUDGET.nValid || FAMS().some((f) => !fams.includes(f))) stageSample();
+}
+
+/** Worst-case solves and cost of the given stages from the current state: exact cache misses where the designs are
+ *  already known (screen; rescore once the screen is solved), upper bounds where they depend on results not yet in
+ *  (local search at its hard per-run cap, refine). */
+export function preflight(run: Run, stages: string[]): { usd: number; solves: number } {
+  ensureSamples();
+  const rs = rows();
   const fams = FAMS();
-  const nk = Math.max(...fams.map((f) => knobsFor(SPEC, f).length));
-  const typical = Math.min(20, BUDGET.localRounds);
-  const perRound = fams.length * BUDGET.localStarts * 2 * nk * 2;
-  const plan: [string, number, number, number][] = [
-    ["screen", fams.length * BUDGET.nValid, fams.length * BUDGET.nValid, USD_PER_SOLVE.full],
-    ["rescore", fams.length * BUDGET.rescore * 2, fams.length * BUDGET.rescore * 2, USD_PER_SOLVE.full],
-    ["local", perRound * typical, perRound * BUDGET.localRounds, USD_PER_SOLVE.full],
-    [`refine (mesh ×${BUDGET.fineScale})`, fams.length * BUDGET.refine * 2, fams.length * BUDGET.refine * 2, USD_PER_SOLVE.fine],
-  ];
   let usd = 0;
-  let usdMax = 0;
-  for (const [st, n, hi, rate] of plan) {
+  let solves = 0;
+  const add = (stage: string, n: number, rate: number, how: string) => {
+    if (!stages.includes(stage)) return;
     usd += n * rate;
-    usdMax += hi * rate;
-    const what = backend === "modal" ? `~$${(n * rate).toFixed(2)}` : `~${Math.round(n / LOCAL_PER_MIN)} min local`;
-    log(`[plan] ${st}: ~${n} solves${hi !== n ? ` (at most ${hi}; ~${typical} of ${BUDGET.localRounds} rounds typical)` : ""}, ${what}`);
+    solves += n;
+    const cost = run.backend === "modal" ? `$${(n * rate).toFixed(2)}` : `~${Math.round(n / LOCAL_PER_MIN)} min local`;
+    log(`[preflight] ${stage.padEnd(7)} ${String(n).padStart(5)} solves ${cost.padStart(8)}  ${how}`);
+  };
+  const screenReqs = samples().map((s) => run.req(s.design, SPEC.domes.low));
+  const screenMiss = run.ev.misses(screenReqs).length;
+  add("screen", screenMiss, USD_PER_SOLVE.full, `exact: ${screenReqs.length} samples, ${screenReqs.length - screenMiss} cached`);
+  if (screenMiss === 0) {
+    const picks = fams.flatMap((fam) => top(Object.values(rs).filter((r) => r.family === fam), BUDGET.rescore, (r) => r.scores[dkey(SPEC.domes.low)]));
+    const m = run.ev.misses(picks.map((r) => run.req(r.design, SPEC.domes.high))).length;
+    add("rescore", m, USD_PER_SOLVE.full, `exact: top ${BUDGET.rescore} per family at dome ${SPEC.domes.high}, ${picks.length - m} cached`);
+  } else {
+    add("rescore", fams.length * BUDGET.rescore, USD_PER_SOLVE.full, `at most: top ${BUDGET.rescore} per family at dome ${SPEC.domes.high}`);
   }
-  if (backend === "modal") log(`[plan] total ~$${usd.toFixed(2)} (at most $${usdMax.toFixed(2)}); cap WGS_MODAL_BUDGET_USD $${env("WGS_MODAL_BUDGET_USD", 10)}`);
+  const lf = Math.min(BUDGET.localFamilies, fams.length);
+  const perRun = Math.max(...fams.map((f) => Math.min(BUDGET.localBudget, localRoundSolves(f) * BUDGET.localRounds)));
+  add("local", lf * BUDGET.localStarts * perRun, USD_PER_SOLVE.full, `at most: ${lf} families × ${BUDGET.localStarts} starts × ${perRun} solves (cap ${BUDGET.localBudget < 1e9 ? BUDGET.localBudget : "none"}, ≤${BUDGET.localRounds} rounds of ≤${Math.max(...fams.map(localRoundSolves))})`);
+  const nRef = fams.length * BUDGET.refine;
+  if (stages.includes("refine")) {
+    add("refine", nRef * 2, USD_PER_SOLVE.fine, `at most: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
+    usd += nRef * USD_PER_SOLVE.full;
+    solves += nRef;
+    log(`[preflight] refine  ${String(nRef).padStart(5)} solves ${(run.backend === "modal" ? `$${(nRef * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  at most: the same designs at dome ${SPEC.domes.reference} (reference)`);
+  }
+  const cap = CAP();
+  log(`[preflight] total   ${String(solves).padStart(5)} solves ${(run.backend === "modal" ? `$${usd.toFixed(2)}` : `~${Math.round(solves / LOCAL_PER_MIN)} min`).padStart(8)}  worst case${run.backend === "modal" ? `; cap WGS_MODAL_BUDGET_USD $${cap}` : ""}`);
+  return { usd, solves };
 }
 
 // -------------------------------------------------------------------- cli
@@ -494,18 +537,20 @@ async function main() {
   sourceInfo(); // refuse a dirty solver tree before anything runs
   const run = new Run(values.backend as "local" | "modal", values.yes!, values["dry-run"]!);
   log(`wgs4 → ${OUT} · backend ${run.backend}${run.dryRun ? " · dry run" : ""} · source ${run.ev.source.sourceId}`);
-  if (run.dryRun && stage === "all") {
-    logPlan(run.backend);
-    return;
+  // Validate the whole job's worst-case cost before any solve.
+  const pf = preflight(run, stages);
+  if (run.dryRun) return;
+  if (run.backend === "modal" && pf.usd > CAP() && !values.yes) {
+    throw new Error(
+      `worst case $${pf.usd.toFixed(2)} is above WGS_MODAL_BUDGET_USD $${CAP()}: narrow the job (WGS_LOCAL_FAMILIES, WGS_LOCAL_STARTS, ` +
+        "WGS_LOCAL_BUDGET, WGS_RESCORE, WGS_REFINE, WGS_N_VALID) or run one stage at a time; nothing was solved",
+    );
   }
   const t0 = performance.now();
   try {
     for (const s of stages) {
-      if (s === "sample") {
-        const have = load<{ n_valid_target?: number; families?: Record<string, unknown> }>("samples.json", {});
-        const fams = Object.keys(have.families ?? {});
-        if (have.n_valid_target !== BUDGET.nValid || FAMS().some((f) => !fams.includes(f))) stageSample();
-      } else if (s === "screen") await stageScreen(run);
+      if (s === "sample") ensureSamples();
+      else if (s === "screen") await stageScreen(run);
       else if (s === "rescore") await stageRescore(run);
       else if (s === "local") await stageLocal(run);
       else if (s === "refine") await stageRefine(run);
@@ -520,4 +565,11 @@ async function main() {
   }
 }
 
-if (import.meta.main) await main();
+if (import.meta.main) {
+  try {
+    await main();
+  } catch (e) {
+    console.error(`wgs: ${e instanceof Error ? e.message : String(e)}`);
+    process.exit(2);
+  }
+}

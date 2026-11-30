@@ -72,3 +72,18 @@ test("jacobiEigen reconstructs a symmetric matrix", () => {
       expect(Math.abs(x - M[i]![j]!)).toBeLessThan(1e-9);
     }
 });
+
+test("pattern search never passes its per-run solve budget", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "wgsearch-opt-"));
+  try {
+    const ev = new Evaluator({ cacheDir: dir, backend: fake() });
+    for (const budget of [30, 100, 217]) {
+      const { runs } = await optimise(ev, problem, [{ run: `b${budget}`, fam: "X", u: [0.5, 0.5, 0.5, 0.5], value: null }], { budget, maxRounds: 60 });
+      // Round 0 (the start, 2 solves) plus whole rounds of at most (2·4 + 3)·2 = 22 solves.
+      expect(runs[0]!.solves).toBeLessThanOrEqual(budget);
+      expect(runs[0]!.why === "budget" || runs[0]!.why?.startsWith("step")).toBe(true);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
