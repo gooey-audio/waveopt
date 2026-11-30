@@ -220,3 +220,80 @@ preparation can exceed the 100 ms interaction target; the earlier contended Quic
 software-rendered check peaked at 290 ms. The isolated Full software-rendered
 check stayed below 82 ms. Preparation and rendering costs depend on geometry,
 mesh scale, device and browser.
+
+## Batch throughput: parallel waveguide search (2026-11-30)
+
+Each solve is one `horn-cli wg evaluate` process: Rust mesh, horn-bem (f32), Rust score. Dispatch is
+`tools/wgsearch` (Bun). Plan: `docs/waveguide-parallel-search-plan.md`. Raw results: `runs/wgsearch/bench/`.
+
+**Where the time goes** (24 Full solves): meshing 0.01 s, scoring 0.4 ms and process start 0.01 s per design.
+The BEM solve is over 99 %. With the score in Rust, Python overhead is gone.
+
+**Workload.** The benchmark set is the six dome presets at dome Ø 25.4 and 28.1 mm (xy quarter models, about
+1,660 Full triangles), plus 12 valid wgs4 draws. A wgs4 design is the SB26ADC guide in the 004 baffle at the 80 mm
+tweeter offset. That offset leaves one mirror plane (an x half model, about 3,000 Full triangles), which is what
+makes wgs4 solves 4–8× dearer than a centred preset. `wg evaluate` solves one frequency per thread within a
+memory budget, as `box bem` does. horn-bem's own sweep runs frequencies one at a time above 2,500 unknowns. On the
+3,500-triangle SB26ADC guide that took a Full solve from 61 s to 25 s on 12 cores, with the same score.
+
+### Local, Apple M4 Pro (12 cores: 8 performance + 4 efficiency, 24 GB)
+
+Other sessions were compiling throughout (load average 40–70), so these are lower bounds.
+
+| Tier | workers × threads | solves/min | median solve (s) | peak RSS per worker (MB) |
+|---|---|---|---|---|
+| Full | 1×12 | 4.9 | 12.3 | 1,360 |
+| Full | 2×6 | 6.5 | 19.0 | 719 |
+| Full | 3×4 | 6.7 | 26.1 | 556 |
+| Full | **4×3** | **6.9** | 34.8 | 430 |
+| Full | 6×2 | 6.4 | 54.4 | 303 |
+| Full | 12×1 | 5.4 | 108.2 | 182 |
+| Quick | 1×12 | 60.5 | 1.1 | 252 |
+| Quick | **2×6** | **65.5** | 2.0 | 162 |
+| Quick | 6×2 | 50.9 | 7.2 | 86 |
+| Quick | 12×1 | 44.2 | 15.0 | 59 |
+
+On this Mac, 2×6 to 4×3 are within 6 % at Full. 2×6 is the default (`WGS_WORKERS`, `WGS_THREADS`): it is best at
+Quick and has half the latency of 4×3 per solve. A wgs4 Full solve takes about 150 core-seconds here.
+
+### Modal sandboxes (x86-64, 20 designs at Full, one sandbox per design)
+
+Sandboxes are billed at Modal's non-preemptible rate: $0.00003942 per core-second and $0.00000667 per
+GiB-second (2026-11), with 1 GiB per core. A sandbox with `cpu = cpuLimit = n` sees n CPUs (`nproc`), so horn-cli
+runs n threads. The hosts have AVX2 and AVX-512.
+
+| Build | cores | median solve (s) | median wgs4 solve (s) | $ per wgs4 solve |
+|---|---|---|---|---|
+| generic | 2 | 63.0 | 86.2 | 0.0080 |
+| generic | 4 | 34.0 | 48.0 | 0.0094 |
+| generic | **8** | 20.0 | **23.7** | 0.0091 |
+| x86-64-v3 | 2 | 68.3 | 93.9 | 0.0089 |
+| x86-64-v3 | 4 | 32.9 | 44.8 | 0.0084 |
+| x86-64-v3 | 8 | 14.9 | 21.7 | 0.0082 |
+
+Cost per solve is flat in sandbox size, so 8 cores (the default) gives the shortest rounds at the same price.
+`x86-64-v3` is within host-to-host noise of the generic build, so the generic build stays. Building horn-cli on
+Modal (16 cores, both variants) takes 130 s. A sandbox starts in 1–3 s.
+
+**200-design batch:** the first 50 wgs4 samples per family at Full, dome Ø 25.4 mm, ran on 100 sandboxes in
+**63 s wall for $1.66**. The same batch takes about 29 min on the Mac.
+
+**Parity, Modal vs local** (`tools/wgsearch/src/modal-parity.ts`): six dome presets at dome Ø 25.4 mm and six wgs4
+draws, at Full. The scores are **identical** on all 12 designs, and the median beamwidths differ by at most 0.12°.
+The bar was 0.1 points and 0.5°.
+
+### Batch optimiser vs sequential local search (P3)
+
+These runs use the wgs4 RR family at the Quick tier, on Modal. Each optimiser starts from the best of 20 seeded
+draws (robust score 72.4) and maximises min(score at dome Ø 25.4, at 28.1) on a budget of 240 solves.
+
+| Method | best | solves | wall |
+|---|---|---|---|
+| Sequential coordinate search (the pre-P3 method: one design at a time, first improvement) | 86.3 | 240 | 619 s |
+| Parallel pattern search, poll only (move to the best of 2 × 12 moves) | 83.3 | 240 | 45 s |
+| **Parallel pattern search with line search** (default) | **87.0** | 254 | **63 s** |
+| CMA-ES, λ = 12, σ₀ = 0.15 | 86.2 | 250 | 82 s |
+
+Polling alone wastes a round: it keeps only the best of 24 moves. The default also steps along the sum of every
+improving move (×0.5, 1 and 2, in a second small batch) and adapts the step per coordinate. That matches or beats
+the sequential search at the same budget in a tenth of the wall time.

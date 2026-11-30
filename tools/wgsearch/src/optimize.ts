@@ -4,8 +4,9 @@
 // objective of a design's results (e.g. the worse of two dome sizes).
 //
 // - Parallel pattern search (default): every ±step coordinate move from the
-//   incumbent at once; move to the best improvement, else halve the step.
-//   Deterministic, and close to the old sequential coordinate search.
+//   incumbent at once, then a short line search along the sum of all the
+//   improving moves; move to the best point. Steps are per coordinate: wider
+//   where a move improved, halved where none did. Deterministic.
 // - CMA-ES: population λ around a mean in the unit cube (clamped), σ₀ 0.15.
 //   Better for coupled knobs.
 
@@ -68,6 +69,8 @@ export interface OptimiseOptions {
   maxRounds?: number;
   /** Solves per run (each request counts). */
   budget?: number;
+  /** Pattern search: line search along the round's combined improving direction (default on). */
+  lineSearch?: boolean;
   /** Improvement needed to move. */
   tol?: number;
   /** CMA-ES population and initial σ. */
@@ -136,24 +139,60 @@ export async function patternSearch(ev: Evaluator, problem: Problem, starts: Sta
     r.solves += p.results?.length ?? 0;
     points.push(p);
   }
+  // Per-coordinate steps: a coordinate that improved widens (×1.5, up to 0.25), one that did not halves.
+  const steps = new Map(runs.map((r) => [r.run, r.u.map(() => step0)]));
+  const lineSearch = o.lineSearch ?? true;
   for (let round = 1; round <= maxRounds; round++) {
     const active = runs.filter((r) => !r.done);
     if (!active.length) break;
+    // 1. Every ±step axis move of every run, one call.
     const batch: Point[] = [];
+    const axis = new Map<string, { j: number; sign: number; p: Point }[]>();
     for (const r of active) {
+      const st = steps.get(r.run)!;
+      const moves: { j: number; sign: number; p: Point }[] = [];
       for (let j = 0; j < r.u.length; j++) {
         for (const sign of [1, -1]) {
           const u = [...r.u];
-          u[j] = r6(clamp01(u[j]! + sign * r.step));
+          u[j] = r6(clamp01(u[j]! + sign * st[j]!));
           if (u[j] === r.u[j]) continue;
-          batch.push(mk(problem, r, round, u, `${j}${sign > 0 ? "+" : "-"}${r.step.toFixed(4)}`));
+          const p = mk(problem, r, round, u, `${j}${sign > 0 ? "+" : "-"}${st[j]!.toFixed(4)}`);
+          moves.push({ j, sign, p });
+          batch.push(p);
         }
       }
+      axis.set(r.run, moves);
     }
     await solvePoints(ev, problem, batch);
+    // 2. Line search along the sum of every improving axis move (one more call): a round's polls give a
+    //    finite-difference direction, so use all of it, not only the single best move.
+    const line: Point[] = [];
+    const dirs = new Map<string, number[]>();
+    for (const r of active) {
+      const st = steps.get(r.run)!;
+      const d = r.u.map(() => 0);
+      for (let j = 0; j < r.u.length; j++) {
+        const opts = axis.get(r.run)!.filter((m) => m.j === j && better(m.p.value, r.value, tol));
+        const b = opts.sort((x, y) => y.p.value! - x.p.value!)[0];
+        if (b) d[j] = b.sign * st[j]!;
+      }
+      dirs.set(r.run, d);
+      if (!lineSearch || d.every((x) => x === 0)) continue;
+      const seen = new Set(axis.get(r.run)!.map((m) => m.p.u.join()));
+      for (const alpha of [0.5, 1, 2]) {
+        const u = r.u.map((x, j) => r6(clamp01(x + alpha * d[j]!)));
+        if (seen.has(u.join()) || u.every((x, j) => x === r.u[j])) continue;
+        seen.add(u.join());
+        line.push(mk(problem, r, round, u, `line ×${alpha}`));
+      }
+    }
+    if (line.length) await solvePoints(ev, problem, line);
+    batch.push(...line);
     points.push(...batch);
     for (const r of active) {
       const mine = batch.filter((p) => p.run === r.run);
+      const st = steps.get(r.run)!;
+      const d = dirs.get(r.run)!;
       r.solves += mine.reduce((a, p) => a + (p.results?.length ?? 0), 0);
       r.round = round;
       const top = mine.filter((p) => p.value !== null).sort((a, b) => b.value! - a.value!)[0];
@@ -161,9 +200,9 @@ export async function patternSearch(ev: Evaluator, problem: Problem, starts: Sta
         r.u = top.u;
         r.value = top.value;
         r.best = { id: top.id, u: top.u, value: top.value };
-      } else {
-        r.step /= 2;
       }
+      for (let j = 0; j < st.length; j++) st[j] = d[j] !== 0 ? Math.min(0.25, st[j]! * 1.5) : st[j]! / 2;
+      r.step = Math.max(...st);
       if (r.step < minStep) [r.done, r.why] = [true, `step < ${minStep}`];
       else if (r.solves >= budget) [r.done, r.why] = [true, "budget"];
       else if (round === maxRounds) [r.done, r.why] = [true, "rounds"];
@@ -186,6 +225,59 @@ function hashU(u: number[]): string {
     for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619);
   }
   return (h >>> 0).toString(36).padStart(7, "0");
+}
+
+// --------------------------------------------------- sequential (baseline)
+/** The pre-P3 local search (waveguide_search.stage_localsearch): one design at a time, coordinates in a random
+ *  order, first improvement taken, steps halved after a pass without one. Kept as the P3 baseline. */
+export async function sequentialSearch(ev: Evaluator, problem: Problem, start: Start, o: OptimiseOptions & { budget: number }): Promise<{ run: RunState; points: Point[] }> {
+  const rand = rng(o.seed ?? 20261027);
+  const tol = o.tol ?? 1e-3;
+  const minStep = o.minStep ?? 0.02;
+  const r: RunState = { run: start.run, fam: start.fam, method: "pattern", u: [...start.u], value: start.value ?? null, best: { id: `${start.run}-start`, u: [...start.u], value: start.value ?? null }, step: o.step0 ?? 0.12, round: 0, solves: 0, done: false };
+  const points: Point[] = [];
+  if (r.value === null) {
+    const p0 = mk(problem, r, 0, r.u, "start");
+    await solvePoints(ev, problem, [p0]);
+    points.push(p0);
+    r.value = p0.value;
+    r.best = { id: p0.id, u: p0.u, value: p0.value };
+    r.solves += p0.results?.length ?? 0;
+  }
+  const n = r.u.length;
+  while (r.solves < o.budget && r.step >= minStep) {
+    r.round++;
+    let improved = false;
+    const order = Array.from({ length: n }, (_, i) => i);
+    for (let i = n - 1; i > 0; i--) {
+      const j = Math.floor(rand() * (i + 1));
+      [order[i], order[j]] = [order[j]!, order[i]!];
+    }
+    for (const j of order) {
+      if (r.solves >= o.budget || improved) break;
+      for (const sign of rand() < 0.5 ? [1, -1] : [-1, 1]) {
+        const u = [...r.u];
+        u[j] = r6(clamp01(u[j]! + sign * r.step));
+        if (u[j] === r.u[j]) continue;
+        const pt = mk(problem, r, r.round, u, `${j}${sign > 0 ? "+" : "-"}${r.step.toFixed(4)}`);
+        await solvePoints(ev, problem, [pt]);
+        points.push(pt);
+        r.solves += pt.results?.length ?? 0;
+        o.onRound?.(points.length, [r], [pt]);
+        if (better(pt.value, r.value, tol)) {
+          [r.u, r.value] = [u, pt.value];
+          r.best = { id: pt.id, u, value: pt.value };
+          improved = true;
+          break;
+        }
+        if (r.solves >= o.budget) break;
+      }
+    }
+    if (!improved) r.step /= 2;
+  }
+  r.done = true;
+  r.why = r.solves >= o.budget ? "budget" : "step";
+  return { run: r, points };
 }
 
 // ------------------------------------------------------------------ CMA-ES

@@ -2,6 +2,19 @@
 
 Status: plan, 2026-11-30. Execute milestone by milestone. Each milestone ends with a commit and a pushed branch.
 
+**Progress, 2026-11-30.** The Rust score and P0–P3 are done, and the P4 tooling is built and smoke-tested. The
+wgs4 run itself waits on the owner's budget (see the corrected budget under P4). Measurements are in
+`docs/benchmarks.md`, "Batch throughput".
+
+| Milestone | Result |
+|---|---|
+| Rust score | `horn-cli wg evaluate`. Same score and notes as Python on all 35 presets; curves to 1e-7 |
+| P0 | Mac (M4 Pro, 12 cores): 6.5–6.9 Full solves/min at 2×6–4×3. Meshing, scoring and process start ≈ 0.02 s per solve |
+| P1 | `tools/wgsearch/src/evaluate.ts`: cache, dedupe, per-design errors; tests pass |
+| P2 | Modal sandboxes, no Python. 8 cores, ~$0.009 per wgs4 Full solve; 200 designs in 63 s for $1.66; parity exact |
+| P3 | Parallel pattern search with line search: 87.0 vs sequential 86.3 at ~240 solves, 63 s vs 619 s |
+| P4 | Spec, stages, dry-run plan, budget guard and `/findings` output, smoke-tested end to end on Modal. The first 50 samples per family are screened at Full |
+
 **Revision, 2026-11-30 (owner): no Python in the dispatch or the worker.** The plan below still holds for what
 each milestone measures and delivers, but the stack changes:
 
@@ -257,6 +270,12 @@ No organic, petal, flute or crease shaping (owner: keep base parts simple). `pro
 solves). Rescore the top 20 per family at 28.1 and 33 (160). Run parallel pattern search from the top 3 per family
 on the min objective, at 60 rounds or until step < 0.01 (about 4 × 3 × 60 × 2 ≈ 1,400 solves). Refine the top 3
 per family at `mesh_scale 0.75` (24). That is about 3,200 Full solves.
+
+> **Correction (2026-11-30):** the local-search line counts one design per round. A round polls every ±step
+> move, which is 2 × 12 knobs + up to 3 line points ≈ 27 designs × 2 domes ≈ 54 solves per run. Twelve runs over
+> about 20 rounds come to about 13,000 Full solves, not 1,400. At the measured $0.009 per wgs4 Full solve, the plan
+> as written costs about $15 (screen) + $1.4 (rescore) + ~$115 (local) + ~$1 (refine) ≈ $130 on Modal. Locally
+> that is about 35 hours. `bun src/wgs.ts all --dry-run --backend modal` prints this estimate.
 
 **Selection and output:**
 

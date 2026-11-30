@@ -44,7 +44,7 @@ export const BUDGET = {
 /** P2 calibration (docs/benchmarks.md, "Modal sandboxes"): dollars per wgs4 Full solve at the default sandbox size. */
 const USD_PER_SOLVE = { full: env("WGS_USD_PER_SOLVE", 0.009), fine: env("WGS_USD_PER_FINE_SOLVE", 0.03) };
 /** Local Full solves per minute on this machine (P0, best split). */
-const LOCAL_PER_MIN = env("WGS_LOCAL_PER_MIN", 6);
+const LOCAL_PER_MIN = env("WGS_LOCAL_PER_MIN", 6.5);
 
 /** Families to run (WGS_FAMILIES=RR,SE for a partial run); all by default. */
 const FAMS = (): string[] => (process.env.WGS_FAMILIES ? process.env.WGS_FAMILIES.split(",") : Object.keys(SPEC.families));
@@ -189,6 +189,8 @@ function provenance(run: Run) {
 }
 
 // ----------------------------------------------------------------- stages
+const SAMPLE_BATCH = 50;
+
 export function stageSample(): void {
   const out: { seed: number; n_valid_target: number; families: Record<string, any> } = { seed: BUDGET.seed, n_valid_target: BUDGET.nValid, families: {} };
   for (const fam of FAMS()) {
@@ -197,8 +199,9 @@ export function stageSample(): void {
     const rand = rng(BUDGET.seed + fi);
     const draws: Sample[] = [];
     let valid = 0;
-    for (let batch = 0; batch < 40 && valid < BUDGET.nValid; batch++) {
-      for (const u of latinHypercube(BUDGET.nValid, ks.length, rand)) {
+    // Fixed-size hypercube batches, so a smaller run's samples are the start of a larger one's (and its cache).
+    for (let batch = 0; batch < 400 && valid < BUDGET.nValid; batch++) {
+      for (const u of latinHypercube(SAMPLE_BATCH, ks.length, rand)) {
         const values = valuesOf(ks, u);
         const d = SPEC.buildDesign(fam, values);
         const id = `${fam}-${String(draws.length).padStart(4, "0")}`;
@@ -499,7 +502,9 @@ async function main() {
   try {
     for (const s of stages) {
       if (s === "sample") {
-        if (!existsSync(p("samples.json"))) stageSample();
+        const have = load<{ n_valid_target?: number; families?: Record<string, unknown> }>("samples.json", {});
+        const fams = Object.keys(have.families ?? {});
+        if (have.n_valid_target !== BUDGET.nValid || FAMS().some((f) => !fams.includes(f))) stageSample();
       } else if (s === "screen") await stageScreen(run);
       else if (s === "rescore") await stageRescore(run);
       else if (s === "local") await stageLocal(run);

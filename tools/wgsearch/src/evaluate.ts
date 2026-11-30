@@ -50,7 +50,10 @@ export class Evaluator {
   }
 
   async backend(kind: "local" | "modal" | Backend = this.opts.backend ?? "local"): Promise<Backend> {
-    if (typeof kind !== "string") return kind;
+    if (typeof kind !== "string") {
+      this.backends.set(kind.name, kind);
+      return kind;
+    }
     let b = this.backends.get(kind);
     if (!b) {
       if (kind === "local") {

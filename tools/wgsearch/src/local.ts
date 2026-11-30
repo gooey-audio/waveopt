@@ -35,7 +35,7 @@ export interface LocalOptions {
 /** Default split of this machine: from the P0 benchmark (docs/benchmarks.md, "Batch throughput"). */
 export function defaultSplit(): { workers: number; threads: number } {
   const n = cpus().length;
-  const workers = Number(process.env.WGS_WORKERS ?? Math.max(1, Math.round(n / 4)));
+  const workers = Number(process.env.WGS_WORKERS ?? Math.max(1, Math.round(n / 6))); // P0: 2×6 on 12 cores
   const threads = Number(process.env.WGS_THREADS ?? Math.max(1, Math.floor(n / workers)));
   return { workers, threads };
 }

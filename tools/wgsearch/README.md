@@ -27,13 +27,13 @@ bun src/wgs.ts screen --backend modal      # one stage; every stage resumes from
 | `src/optimize.ts` | parallel pattern search (default) and CMA-ES; every run's proposals go to the evaluator in one call per round |
 | `src/specs/wgs4.ts` | the wgs4 problem: SB26ADC 1 in dome, 004 baffle at the 80 mm tweeter offset, four families |
 | `src/wgs.ts` | the wgs4 stages and the `/findings` output |
-| `src/bench.ts`, `src/modal-bench.ts`, `src/modal-parity.ts` | P0 local throughput, P2 sandbox sizing, P2 Modal-vs-local parity |
+| `src/bench.ts`, `src/modal-bench.ts`, `src/modal-parity.ts`, `src/p3-compare.ts` | P0 local throughput, P2 sandbox sizing, P2 Modal-vs-local parity, P3 optimiser vs the sequential search |
 
 ## Environment
 
 | Variable | Default | |
 |---|---|---|
-| `WGS_WORKERS`, `WGS_THREADS` | about cores/4 × 4 | local split (P0) |
+| `WGS_WORKERS`, `WGS_THREADS` | cores/6 × 6 (2×6 on 12 cores) | local split (P0) |
 | `WGS_CACHE` | `runs/wgsearch/cache` | evaluator cache |
 | `WGS_OUT` | `runs/wgsearch/wgs4` | run directory (or `--out`) |
 | `WGS_ALLOW_DIRTY` | unset | allow uncommitted solver changes (local only; Modal always builds HEAD) |
