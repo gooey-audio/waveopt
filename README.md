@@ -40,6 +40,10 @@ shows the coverage-versus-score trade-off and the shortlisted castings, with one
 `scripts/search/waveguide_search.py` runs the searches from a spec in `scripts/search/specs/`; see
 [docs/waveguide-search.md](docs/waveguide-search.md) for the method, results and learnings.
 
+**Preset scores** (`/presets`) lists every built-in waveguide preset with its Quick and Full score, sub-scores and
+beamwidth solved ahead of time, filterable by score (for example 70+), driver and mount, with one click into the
+modeller. `scripts/dev/preset_scores.py` writes the data; see [Preset scores](docs/studio.md#preset-scores).
+
 The **Enclosure** mode models a driver in a closed, vented or passive-radiator box.
 A lumped Thiele/Small model gives Fb, impedance, excursion, port velocity and max SPL
 instantly. An optional BEM solve of the cabinet (parametric, or a model you upload) adds

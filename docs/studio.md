@@ -77,9 +77,10 @@ target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 
 ### Hosted build (Vercel)
 
-`vercel.json` deploys the modeller picker at `/`, the studio at `/studio`, the design sheets at `/design` and the search
+`vercel.json` deploys the modeller picker at `/`, the studio at `/studio`, the design sheets at `/design`, the search
 findings explorer at `/findings` (static data in `web/public/findings`, see
-[waveguide-search.md](waveguide-search.md)). The build
+[waveguide-search.md](waveguide-search.md)) and the preset scores at `/presets` (static data in `web/public/presets`,
+see [Preset scores](#preset-scores)). The build
 command, `scripts/vercel-build.sh`, does the following:
 
 - installs Rust when the build image has none and adds the `wasm32-unknown-unknown` target
@@ -103,6 +104,7 @@ Two other pieces deploy alongside the static site:
 | Enclosure lumped model | |
 | Saved designs (Blob store, per Google account) | |
 | Search findings explorer (`/findings`) | |
+| Preset scores (`/presets`) | |
 
 **Hosted export.** `api/export/stl.ts` runs the same pipeline as the local server: the print body
 from `horn-wasm` (the Rust `horn-cli` code compiled to WebAssembly for the Node runtime), the
@@ -430,6 +432,22 @@ Five sub-scores combine into a 0–100 score:
 
 The verdict is Excellent (≥ 80), Good (≥ 65), Fair (≥ 50) or Problematic. These thresholds are **screening heuristics**, not a standard. Read them with the plots. The 2 m observation distance is not far-field for large mouths at high frequency; Boundary Lab uses the same convention, and normalizing to on-axis keeps the comparison fair.
 
+## Preset scores
+
+`/presets` (linked as **Scores** next to the preset menu) lists every built-in waveguide preset with its score solved
+ahead of time, so you can see which land in the Good or Excellent range without simulating each one. Filter by score
+(65+, 70+, 80+), driver and mount, switch between the Full and Quick tier, and click a row for its beamwidth curves and
+score notes. **Open** loads the preset in the modeller.
+
+`scripts/dev/preset_scores.py` solves each preset at both tiers with the native horn-bem (lens presets on the lens
+tiers) and renders a thumbnail into `web/public/presets/`. Solves are cached by design hash, so a rerun only solves what
+changed. `python/tests/test_preset_scores.py` fails when a preset, the mesher or the score changes without a rerun:
+
+```bash
+cargo build --release -p horn-cli -p horn-bem
+python/.venv/bin/python scripts/dev/preset_scores.py
+```
+
 ## Reference horns (real geometry)
 
 The presets menu has a **References (compare)** group. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
@@ -564,7 +582,26 @@ Set **Driver & throat → Driver** to *Dome tweeter* to mount an ordinary dome t
 - The horn throat starts `land` above the tweeter face, so it replaces `rear_thickness`. Set the throat diameter to the tweeter's faceplate opening.
 - The pocket ceiling is a bridge when the part is printed rear-down. It is not acoustic; most printers bridge it, or add supports there.
 
-The defaults (104 mm faceplate, 3 screws on 92 mm) are typical for a 1" dome, not a standard. Measure your tweeter. The *Dome tweeter round 150* preset is a starting point for a 6.5" two-way.
+The defaults (104 mm faceplate, 3 screws on 92 mm) are typical for a 1" dome, not a standard. Measure your tweeter.
+
+**A dome needs its own throat.** Switching a compression-driver preset to *Dome tweeter* keeps its 25.4 mm, 0° throat, and that costs about 20 points (Quick tier, all 25 compression presets):
+
+- The default dome (30 mm with its surround) is wider than a 25.4 mm throat, so the dome passes through the tweeter face in the simulated body. Nothing flags this yet. Set the throat diameter at least to `dome_diameter`.
+- A larger source in a guide shaped for a 1" exit beams earlier above about 10 kHz, which costs constant-beamwidth points even with the throat widened (−8 to −16 points at 32 mm with a flat piston).
+- A 6 mm dome cap in a straight 0° bore loses another 3–11 points. Flaring the throat at the dome (`throat.angle_deg` 20–45°) wins most of it back.
+
+The dome presets come from a BEM search over simple shapes (2026-11-29). Every winner chose a 36 mm throat flared at 25–45°:
+
+| Preset | Full score | Coverage | For |
+|---|---|---|---|
+| Dome · Rounded square 230 | 93 | 98° × 105° | the default dome in its faceplate pocket; 254 mm flange |
+| Dome · Superellipse 220 | 90 | 91° × 90° | the same, deeper termination |
+| Dome · Round 216 | 84 | 105° × 105° | the same, 46 mm deep |
+| SB26ADC · Rounded square 160 | 83 | 79° × 78° | the bare SB26ADC (faceplate removed) pegged and glued on like the Soma Sonus guides (**Tweeter seat** → *Pegs*), centred in an 8 × 13 in baffle |
+| SB26ADC · Round 160 | 83 | 87° × 86° | the same, round with a 45° throat flare |
+| SB26ADC · Soma Sonus 5"-like | 52 | narrows 160° → 55° | profile fitted to the published Soma Sonus SB26 guide (0.3 mm RMS; phase shield not modelled), for comparison |
+
+The SB26ADC presets assume the 006 dome geometry (33 mm with surround, 6 mm high, 1.5 mm below the front plate); measure the bare driver before printing. Their 180 mm flanges sit up to 72 mm above an 8 × 13 in baffle's centre, not at the 004 tweeter height (80 mm). Live scores for every preset are on [`/presets`](#preset-scores).
 
 In the simulation the source becomes a spherical-cap dome (`dome_diameter` including the surround, `dome_height`), its base `dome_recess` below the tweeter face, with the rigid face out to the throat and a short bore of length `land`. The dome is driven with uniform normal velocity, because BEAT's ideal velocity source only supports that. A rigid dome moving along the axis would have v_n = n_z, so treat the top octave as approximate. The throat impedance is normalised by the dome's base area. The export report covers:
 

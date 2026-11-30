@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WaveOpt Studio — preset scores</title>
+    <meta name="description" content="Every built-in waveguide preset with its BEM score precomputed: filter by score, driver and mount, then open one in the waveguide modeller." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
+  </head>
+  <body>
+    <div class="fx">
+      <header class="fx-top">
+        <a class="brand" href="/"><span class="logo"></span>WaveOpt Studio</a>
+        <span class="crumb">Preset scores</span>
+        <nav>
+          <a href="/studio?mode=waveguide">Waveguide modeller</a>
+          <a href="/findings">Search findings</a>
+        </nav>
+      </header>
+      <main id="app"><p class="fx-status">Loading preset scores…</p></main>
+    </div>
+    <script type="module" src="/src/presets.ts"></script>
+  </body>
+</html>
