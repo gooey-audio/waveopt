@@ -33,6 +33,8 @@ pub const TAG_CONE: u32 = 6;
 pub const TAG_PORT: u32 = 7;
 /// Acoustic lens plates (rigid). 10–29 are cabinet radiators, 30 brackets.
 pub const TAG_LENS: u32 = 31;
+/// Phase plug surface (rigid), in BEM bodies and the print preview.
+pub const TAG_PLUG: u32 = 32;
 
 /// Target element sizes (mm) along the body.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -606,7 +608,7 @@ pub fn plug_solid(d: &WaveguideDesign, sizing: &MeshSizing) -> Option<SolidMesh>
 }
 
 /// Phase plug surface from its tip down to its base ring at `z_base`
-/// (rigid, tagged as horn wall). Returns the base ring, radius = plug radius.
+/// (rigid, `TAG_PLUG`). Returns the base ring, radius = plug radius.
 fn phase_plug(m: &mut LoftMesh, p: &PhasePlug, z_base: f64, range: ThetaRange, sz: &MeshSizing, min_seg: usize) -> Station {
     let rp = p.radius();
     // Finer than the throat so the nose keeps its shape on small plugs.
@@ -632,7 +634,7 @@ fn phase_plug(m: &mut LoftMesh, p: &PhasePlug, z_base: f64, range: ThetaRange, s
         let u = interp(&cum, &us, total * i as f64 / k as f64);
         let (r, z) = if i == k { (rp, z_base) } else { meridian(u) };
         let ring = m.ring(range, h, min_seg, |t| polar(r, t, z));
-        m.stitch(&prev, &ring, range, TAG_HORN);
+        m.stitch(&prev, &ring, range, TAG_PLUG);
         prev = ring;
     }
     prev
@@ -1835,12 +1837,17 @@ pub struct BemSummary {
     pub max_edge_mm: f64,
     /// Actual longest triangle edge for each physical tag, not target sizing.
     pub max_edge_mm_by_tag: BTreeMap<u32, f64>,
+    /// Triangle count for each physical tag (a phase plug is tag 32).
+    #[serde(default)]
+    pub triangles_by_tag: BTreeMap<u32, usize>,
 }
 
 pub fn bem_summary(mesh: &TaggedMesh) -> BemSummary {
     let st = mesh.size_stats();
     let mut max_edge_mm_by_tag = BTreeMap::<u32, f64>::new();
+    let mut triangles_by_tag = BTreeMap::<u32, usize>::new();
     for (t, &tag) in mesh.triangles.iter().zip(&mesh.tags) {
+        *triangles_by_tag.entry(tag).or_default() += 1;
         let a = mesh.vertices[t[0] as usize];
         let b = mesh.vertices[t[1] as usize];
         let c = mesh.vertices[t[2] as usize];
@@ -1857,6 +1864,7 @@ pub fn bem_summary(mesh: &TaggedMesh) -> BemSummary {
         min_shape_ratio: st.min_shape_ratio,
         max_edge_mm: st.max_edge,
         max_edge_mm_by_tag,
+        triangles_by_tag,
     }
 }
 
@@ -2746,6 +2754,61 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// The solver sees the plug: it is rigid surface in the problem, it
+    /// carries pressure and force, and it changes the radiated field beyond
+    /// what the ring source alone does (the plain body with the source's
+    /// centre made rigid).
+    #[test]
+    fn horn_bem_sees_the_phase_plug() {
+        use horn_bem::{solve_frequency, Complex64, PreparedProblem, Problem, SolveOptions};
+        let d = presets::dome_tweeter_plug();
+        let mut plain = d.clone();
+        plain.phase_plug.enabled = false;
+        let rp = d.phase_plug.radius();
+        let solve = |m: &TaggedMesh, tags: Vec<u32>| {
+            let mesh = horn_bem::BemMesh {
+                vertices: m.vertices.iter().map(|v| [v[0] * 1e-3, v[1] * 1e-3, (v[2] - d.depth) * 1e-3]).collect(),
+                triangles: m.triangles.clone(),
+                tags,
+            };
+            let problem = Problem {
+                mesh,
+                velocities: std::collections::HashMap::from([(TAG_SOURCE, Complex64::new(1.0, 0.0))]),
+                element_velocities: None,
+                observation_points: vec![[0.0, 0.0, 2.0], [2.0 * 0.866, 0.0, 1.0]],
+            };
+            let opts = SolveOptions { symmetry: horn_bem::Symmetry::XY, compute_surface_pressure: true, ..SolveOptions::default() };
+            solve_frequency(&PreparedProblem::new(problem, opts).unwrap(), 10_000.0).unwrap()
+        };
+        let with = bem_body(&d, &MeshSizing::quick());
+        let n_plug = with.tags.iter().filter(|&&t| t == TAG_PLUG).count();
+        assert!(n_plug >= 8, "{n_plug} plug triangles");
+        assert_eq!(bem_summary(&with).triangles_by_tag[&TAG_PLUG], n_plug);
+        let r = solve(&with, with.tags.clone());
+        let sp = r.surface_pressure.as_ref().unwrap();
+        let mean = |tag: u32| {
+            let v: Vec<f64> = sp.iter().zip(&with.tags).filter(|(_, &t)| t == tag).map(|(p, _)| p.norm()).collect();
+            v.iter().sum::<f64>() / v.len() as f64
+        };
+        assert!(mean(TAG_PLUG) > 0.3 * mean(TAG_SOURCE), "plug {} vs source {}", mean(TAG_PLUG), mean(TAG_SOURCE));
+        assert!(r.force_by_tag[&TAG_PLUG].norm() > 0.0);
+        // Ring source alone: the plain body, centre of the source rigid.
+        let plain_m = bem_body(&plain, &MeshSizing::quick());
+        let ring_tags: Vec<u32> = plain_m
+            .triangles
+            .iter()
+            .zip(&plain_m.tags)
+            .map(|(t, &tag)| {
+                let c = t.iter().fold([0.0; 2], |a, &i| [a[0] + plain_m.vertices[i as usize][0] / 3.0, a[1] + plain_m.vertices[i as usize][1] / 3.0]);
+                if tag == TAG_SOURCE && c[0].hypot(c[1]) < rp { TAG_HORN } else { tag }
+            })
+            .collect();
+        let ring = solve(&plain_m, ring_tags);
+        let db = |r: &horn_bem::FrequencyResult, i: usize| 20.0 * r.pressure_at_points[i].norm().log10();
+        let off = |r: &horn_bem::FrequencyResult| db(r, 1) - db(r, 0);
+        assert!((off(&r) - off(&ring)).abs() > 1.0, "60° re on-axis: plug {:.2} dB, ring only {:.2} dB", off(&r), off(&ring));
     }
 
     #[test]

@@ -174,6 +174,34 @@
   margin: 3px 0;
 }
 
+.ps-plug {
+  grid-column: 1 / -1;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.ps-plug h3 {
+  margin: 0 0 4px;
+  font-size: 14px;
+}
+
+.ps-plug-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.ps-plug-table td:not(:first-child),
+.ps-plug-table th:not(:first-child) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ps-plug-total td {
+  font-weight: 600;
+}
+
 .ps-foot {
   margin-top: 18px;
 }
@@ -196,6 +224,10 @@
   .ps-detail {
     grid-template-columns: minmax(0, 1fr);
     padding-left: 12px;
+  }
+
+  .ps-plug-grid {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

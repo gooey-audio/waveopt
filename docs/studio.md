@@ -621,7 +621,7 @@ The plug takes the centre of the source. On a flat throat piston, the source bec
 |---|---|
 | `enabled` | Off by default. An untouched plug is left out of the design JSON, so existing designs keep their cache keys. |
 | `diameter` | Body diameter (mm). It must leave at least 1 mm all round on the source and in the throat. |
-| `length` | Tip position in front of the throat plane z = 0 (mm). It must be less than the depth. On a dome the plug starts on the dome, so the tip must be at least 1 mm above that point. |
+| `length` | Length: the tip's distance in front of the throat plane z = 0 (mm). It must be less than the depth. On a dome the plug starts on the dome, so the tip must be at least 1 mm above that point. |
 | `nose_length` | Length of the tapered front (mm). Equal to the radius gives a hemisphere (the patent). A nose longer than the plug makes the whole plug a bullet. |
 | `nose` | `round` (elliptical), `ogive` (tangent ogive, a pointed bullet) or `cone`. |
 

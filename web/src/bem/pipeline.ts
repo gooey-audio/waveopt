@@ -9,6 +9,8 @@ export const C_SOUND = 343.0;
 /** Observation arcs: radius (m) from the mouth-plane centre, and the driven source tag and velocity (m/s). */
 export const ARC_DISTANCE_M = 2.0;
 export const SOURCE_TAG = 2;
+/** Phase plug surface (rigid). */
+export const PLUG_TAG = 32;
 export const SOURCE_VELOCITY = 1.0;
 export const PRECISION = "F32";
 
@@ -43,7 +45,7 @@ export interface BemBody {
   mesh: { vertices: number[][]; triangles: number[][]; tags: number[]; symmetry: "off" | "x" | "xy" };
 }
 
-const TAG_NAMES: Record<number, string> = { 1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port", 31: "lens" };
+const TAG_NAMES: Record<number, string> = { 1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port", 31: "lens", 32: "plug" };
 
 export function tagName(tag: number): string {
   if (TAG_NAMES[tag]) return TAG_NAMES[tag];

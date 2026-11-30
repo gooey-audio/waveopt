@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 SOURCE_TAG = 2
-TAG_NAMES = {1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port", 31: "lens"}
+TAG_NAMES = {1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port", 31: "lens", 32: "plug"}
 TAG_CONE, TAG_PORT = 10, 20
 
 

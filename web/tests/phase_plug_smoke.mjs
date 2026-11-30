@@ -65,6 +65,23 @@ try {
   const on = await plugTriangles();
   assert.ok(on.plug > 0);
   assert.ok(Math.abs(on.sourceArea - Math.PI * (on.sourceRadius ** 2 - 36)) < 1e-6);
+  // Length and diameter are editable and reach the BEM body (tag 32 is the plug).
+  for (const [label, v] of [["Diameter", "10"], ["Length", "15"]]) {
+    await row(label).locator('input[type="number"]').fill(v);
+    await row(label).locator('input[type="number"]').dispatchEvent("change");
+  }
+  const edited = await page.evaluate(async () => {
+    const wasm = await import("/src/pkg/horn_wasm.js");
+    await wasm.default();
+    const bem = JSON.parse(wasm.bem_problem(JSON.stringify(window.__studio.design), "quick", 1));
+    const plugZ = bem.mesh.triangles.flatMap((t, i) => (bem.mesh.tags[i] === 32 ? t.map(j => bem.mesh.vertices[j][2]) : []));
+    const plugR = bem.mesh.triangles.flatMap((t, i) => (bem.mesh.tags[i] === 32 ? t.map(j => Math.hypot(bem.mesh.vertices[j][0], bem.mesh.vertices[j][1])) : []));
+    return { pp: window.__studio.design.phase_plug, n: bem.summary.triangles_by_tag["32"], tip: Math.max(...plugZ), r: Math.max(...plugR) };
+  });
+  assert.equal(edited.pp.diameter, 10);
+  assert.equal(edited.pp.length, 15);
+  assert.ok(edited.n > 0);
+  assert.ok(Math.abs(edited.tip - 15) < 1e-9 && Math.abs(edited.r - 5) < 1e-9, JSON.stringify(edited));
   await row("Nose shape").locator("select").selectOption("ogive");
   await row("Nose length").locator('input[type="number"]').fill("20");
   await row("Nose length").locator('input[type="number"]').dispatchEvent("change");
