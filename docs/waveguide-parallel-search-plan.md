@@ -2,6 +2,22 @@
 
 Status: plan, 2026-11-30. Execute milestone by milestone. Each milestone ends with a commit and a pushed branch.
 
+**Revision, 2026-11-30 (owner): no Python in the dispatch or the worker.** The plan below still holds for what
+each milestone measures and delivers, but the stack changes:
+
+- **Scoring moves to Rust.** `metrics.analyze` is ported to `horn_score::waveguide`, and a new
+  `horn-cli wg evaluate` meshes, solves (horn-bem as a library) and scores one design in one process. A worker is
+  then just the Rust binary: the Docker image for Modal holds `horn-cli` and nothing else. Python stays only as the
+  parity oracle in tests (same score to 0.01 on identical polars). This replaces the Risks note "consider a Rust
+  port of `metrics.analyze` later".
+- **Dispatch, cache, optimiser and the wgs4 search are TypeScript on Bun** (`tools/wgsearch/`). The batch evaluator
+  (P1), the Modal backend (P2, Modal's JS SDK running sandboxes from the horn-cli image), the batch optimiser (P3)
+  and a new wgs4 driver (P4: spec, stages and `/findings` output in the existing `run.json` schema) live there.
+  `scripts/search/waveguide_search.py` stays as it is for wgs2 and wgs3.
+- The evaluator owns its cache (`<run>/.cache/eval/<key>.json`, key = SHA-256 of the canonical design, tier,
+  mesh scale and the horn-cli build). It is shared by the local and Modal backends, not with the studio's
+  `JobManager` cache.
+
 Contents: [Why](#why) · [Baseline](#baseline) · [Target](#target) · [P0 local throughput](#p0) ·
 [P1 batch evaluator](#p1) · [P2 Modal backend](#p2) · [P3 batch optimiser](#p3) ·
 [P4 first run: wgs4](#p4) · [Guardrails](#guardrails) · [Decisions for the owner](#decisions) · [Risks](#risks)

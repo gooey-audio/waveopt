@@ -381,6 +381,8 @@ pub fn olive_pref(nbd_on: f64, nbd_pir: f64, f6_sp_hz: f64, sm_pir: f64) -> f64 
 /// scorer reads.
 pub struct Spin {
     pub on_axis: Vec<f64>,
+    pub listening_window: Vec<f64>,
+    pub early_reflections: Vec<f64>,
     pub sound_power: Vec<f64>,
     pub pir: Vec<f64>,
 }
@@ -435,5 +437,5 @@ pub fn spinorama(p: &Polars) -> Spin {
     let pir = (0..on.len())
         .map(|i| 10.0 * (0.12 * 10f64.powf(lw[i] / 10.0) + 0.44 * 10f64.powf(er[i] / 10.0) + 0.44 * 10f64.powf(sp[i] / 10.0)).log10())
         .collect();
-    Spin { on_axis: on, sound_power: sp, pir }
+    Spin { on_axis: on, listening_window: lw, early_reflections: er, sound_power: sp, pir }
 }

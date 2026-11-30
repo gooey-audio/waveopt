@@ -34,6 +34,8 @@ pub enum WgCommand {
         #[arg(long)]
         stl: Option<String>,
     },
+    /// Mesh, solve (horn-bem) and score one design: the studio's waveguide job without Python
+    Evaluate(crate::wg_eval::EvaluateArgs),
     /// Printable solid (no holes) + hole specs + printability report
     Print {
         design: String,
@@ -49,7 +51,7 @@ pub enum WgCommand {
     },
 }
 
-fn read_design(path: &str) -> Result<WaveguideDesign> {
+pub(crate) fn read_design(path: &str) -> Result<WaveguideDesign> {
     let mut text = String::new();
     if path == "-" {
         std::io::stdin().read_to_string(&mut text)?;
@@ -98,6 +100,7 @@ pub fn run(cmd: WgCommand) -> Result<()> {
             }
             emit(bem_payload(&d, &sz, &m))
         }
+        WgCommand::Evaluate(args) => crate::wg_eval::run(args),
         WgCommand::Print { design, tier, stl, no_mesh } => {
             let d = read_design(&design)?;
             if let Err(e) = d.validate() {

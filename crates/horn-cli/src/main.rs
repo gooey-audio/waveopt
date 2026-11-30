@@ -12,6 +12,7 @@ mod cabinet_bem;
 mod enclosure;
 mod search;
 mod wg;
+mod wg_eval;
 
 #[derive(Parser)]
 #[command(name = "horn-optimizer")]

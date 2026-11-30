@@ -15,6 +15,7 @@ mod context;
 pub mod dsp;
 mod evaluate;
 mod target;
+pub mod waveguide;
 
 use std::str::FromStr;
 
