@@ -278,7 +278,7 @@ export async function stageRescore(run: Run): Promise<void> {
   dump("rows.json", rs);
   for (const fam of FAMS()) {
     const b = top(Object.values(rs).filter((r) => r.family === fam), 1, (r) => r.robust)[0];
-    if (b) log(`[rescore] ${fam}: best robust ${b.id} ${b.robust} (25.4 ${b.scores["25.4"]}, 28.1 ${b.scores["28.1"]}, 33 ${b.scores["33"]})`);
+    if (b) log(`[rescore] ${fam}: best robust ${b.id} ${b.robust} (25.4 ${b.scores["25.4"]}, 28.1 ${b.scores["28.1"]})`);
   }
 }
 
@@ -337,9 +337,9 @@ function localFamilies(rs: Record<string, Row>): string[] {
 
 export async function stageRefine(run: Run): Promise<void> {
   const rs = rows();
-  const picks = FAMS().flatMap((fam) => top(Object.values(rs).filter((r) => r.family === fam), BUDGET.refine, (r) => r.robust));
+  const picks = refinePicks(rs);
   const doms = [SPEC.domes.low, SPEC.domes.high];
-  const res = await run.solve("refine", picks.flatMap((r) => [...doms.map((d) => run.req(r.design, d, true)), run.req(r.design, SPEC.domes.reference)]));
+  const res = await run.solve("refine", picks.flatMap((r) => refineReqs(run, r)));
   if (!res) return;
   picks.forEach((r, i) => {
     doms.forEach((d, k) => record(rs, r, dkey(d, true), res[3 * i + k]!));
@@ -349,22 +349,41 @@ export async function stageRefine(run: Run): Promise<void> {
   for (const r of picks) log(`[refine] ${r.id}: robust ${r.robust}; fine ${r.scores[dkey(SPEC.domes.low, true)]} / ${r.scores[dkey(SPEC.domes.high, true)]}`);
 }
 
+/** The designs the refine stage re-solves: the top BUDGET.refine per family by robust score. */
+function refinePicks(rs: Record<string, Row>): Row[] {
+  return FAMS().flatMap((fam) => top(Object.values(rs).filter((r) => r.family === fam), BUDGET.refine, (r) => r.robust));
+}
+
+/** Both domes on the finer mesh, then the reference dome at the search mesh. */
+function refineReqs(run: Run, r: Row): EvalRequest[] {
+  return [run.req(r.design, SPEC.domes.low, true), run.req(r.design, SPEC.domes.high, true), run.req(r.design, SPEC.domes.reference)];
+}
+
 export function stageSelect(): void {
   const rs = rows();
   const sel: any[] = [];
   for (const fam of FAMS()) {
-    // Robust score at the search mesh; a fine-mesh drop of more than 2 points ranks a design after the others.
+    // Only designs checked on the finer mesh are finalists (an unrefined sibling can hide the same mesh
+    // sensitivity). Among them: a fine-mesh drop of more than 2 points ranks last, then by robust score.
+    // A family with too few refined designs is filled with unrefined ones, flagged.
+    const fine = (r: Row) => [dkey(SPEC.domes.low, true), dkey(SPEC.domes.high, true)].map((k) => r.scores[k]);
+    const refined = (r: Row) => fine(r).every((x) => x != null);
+    const fineDrop = (r: Row) => (refined(r) ? r.robust! - Math.min(...(fine(r) as number[])) : 0);
     const cands = Object.values(rs).filter((r) => r.family === fam && r.robust != null);
-    const fineDrop = (r: Row) => {
-      const f = [dkey(SPEC.domes.low, true), dkey(SPEC.domes.high, true)].map((k) => r.scores[k]);
-      return f.every((x) => x != null) ? r.robust! - Math.min(...(f as number[])) : 0;
-    };
-    const ranked = cands.sort((a, b) => Number(fineDrop(a) > 2) - Number(fineDrop(b) > 2) || b.robust! - a.robust!);
-    ranked.slice(0, BUDGET.finalists).forEach((r, k) => sel.push({ id: r.id, family: fam, rank_in_family: k + 1, robust: r.robust, scores: r.scores, fine_drop: Math.round(fineDrop(r) * 10) / 10 }));
+    const ranked = cands.sort(
+      (a, b) => Number(!refined(a)) - Number(!refined(b)) || Number(fineDrop(a) > 2) - Number(fineDrop(b) > 2) || b.robust! - a.robust!,
+    );
+    ranked.slice(0, BUDGET.finalists).forEach((r, k) =>
+      sel.push({
+        id: r.id, family: fam, rank_in_family: k + 1, robust: r.robust, scores: r.scores, refined: refined(r), fine_drop: Math.round(fineDrop(r) * 10) / 10,
+        // The score a finalist can be trusted with: the lower of the search-mesh and finer-mesh robust scores.
+        confirmed: refined(r) ? Math.min(r.robust!, ...(fine(r) as number[])) : r.robust,
+      }),
+    );
   }
-  sel.sort((a, b) => b.robust - a.robust).forEach((x, i) => (x.rank = i + 1));
+  sel.sort((a, b) => b.confirmed - a.confirmed || b.robust - a.robust).forEach((x, i) => (x.rank = i + 1));
   dump("selection.json", {
-    rule: `${BUDGET.finalists} per family by the robust score min(Full score at dome Ø ${SPEC.domes.low}, at ${SPEC.domes.high}); designs whose finer-mesh (×${BUDGET.fineScale}) robust score drops by more than 2 points rank last. Ranked by robust score.`,
+    rule: `${BUDGET.finalists} per family among the designs re-solved on the finer mesh (×${BUDGET.fineScale}), by the robust score min(Full score at dome Ø ${SPEC.domes.low}, at ${SPEC.domes.high}); a design whose finer-mesh robust score drops by more than 2 points ranks after the others. Ranked by the confirmed score, the lower of the search-mesh and finer-mesh robust scores.`,
     selected: sel,
   });
   for (const x of sel) log(`[select] #${x.rank} ${x.id} robust ${x.robust} (${JSON.stringify(x.scores)})`);
@@ -409,8 +428,8 @@ export async function stageFindings(run: Run, runId: string): Promise<void> {
     const cov = coverage(lo.analysis);
     const chk = SPEC.reasons(r.design);
     cands.push({
-      rank: x.rank, id: x.id, family: x.family, pareto: true, utility: x.robust, score: x.robust, coverage_error_oct: cov.error_oct, unmet: cov.unmet,
-      why: `#${x.rank_in_family} in ${SPEC.families[x.family]!.name} by the robust score (dome ${SPEC.domes.low}: ${r.scores[dkey(SPEC.domes.low)]}, ${SPEC.domes.high}: ${r.scores[dkey(SPEC.domes.high)]}, ${SPEC.domes.reference}: ${r.scores[dkey(SPEC.domes.reference)] ?? "–"})`,
+      rank: x.rank, id: x.id, family: x.family, pareto: true, utility: x.confirmed, score: x.robust, coverage_error_oct: cov.error_oct, unmet: cov.unmet,
+      why: `#${x.rank_in_family} in ${SPEC.families[x.family]!.name} by the robust score (dome ${SPEC.domes.low}: ${r.scores[dkey(SPEC.domes.low)]}, ${SPEC.domes.high}: ${r.scores[dkey(SPEC.domes.high)]}, ${SPEC.domes.reference}: ${r.scores[dkey(SPEC.domes.reference)] ?? "–"}; finer mesh ${r.scores[dkey(SPEC.domes.low, true)] ?? "–"} / ${r.scores[dkey(SPEC.domes.high, true)] ?? "–"}${x.refined ? "" : ", not re-solved on the finer mesh"})`,
       design: withDome(r.design, SPEC.domes.low),
       quick: { score: lo.analysis.score, coverage_error_oct: cov.error_oct },
       full: { ...curves(lo, true) },
@@ -512,7 +531,16 @@ export function preflight(run: Run, stages: string[]): { usd: number; solves: nu
   const perRun = Math.max(...fams.map((f) => Math.min(BUDGET.localBudget, localRoundSolves(f) * BUDGET.localRounds)));
   add("local", lf * BUDGET.localStarts * perRun, USD_PER_SOLVE.full, `at most: ${lf} families × ${BUDGET.localStarts} starts × ${perRun} solves (cap ${BUDGET.localBudget < 1e9 ? BUDGET.localBudget : "none"}, ≤${BUDGET.localRounds} rounds of ≤${Math.max(...fams.map(localRoundSolves))})`);
   const nRef = fams.length * BUDGET.refine;
-  if (stages.includes("refine")) {
+  if (stages.includes("refine") && !stages.includes("local") && !stages.includes("rescore")) {
+    // The designs to refine are known: count the exact misses.
+    const reqs = refinePicks(rs).flatMap((r) => refineReqs(run, r));
+    const m = run.ev.misses(reqs);
+    const fine = m.filter((r) => (r.scale ?? 1) < 1).length;
+    add("refine", fine, USD_PER_SOLVE.fine, `exact: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
+    usd += (m.length - fine) * USD_PER_SOLVE.full;
+    solves += m.length - fine;
+    log(`[preflight] refine  ${String(m.length - fine).padStart(5)} solves ${(run.backend === "modal" ? `$${((m.length - fine) * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  exact: the same designs at dome ${SPEC.domes.reference}; ${reqs.length - m.length} of ${reqs.length} cached`);
+  } else if (stages.includes("refine")) {
     add("refine", nRef * 2, USD_PER_SOLVE.fine, `at most: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
     usd += nRef * USD_PER_SOLVE.full;
     solves += nRef;

@@ -25,6 +25,8 @@ pub fn all() -> Vec<WaveguideDesign> {
         dome_round(),
         sb26adc_rounded_square(),
         sb26adc_round(),
+        sb26adc_1in_superellipse(),
+        sb26adc_1in_round(),
         sb26adc_soma_like(),
         es800_approx(),
         biradial_flat(),
@@ -442,6 +444,77 @@ pub fn sb26adc_round() -> WaveguideDesign {
         faceplate: Faceplate { margin: 10.0, thickness: 6.35, corner_radius: 0.0, hole_count: 0, ..Faceplate::default() },
         mount: box_004(),
         print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, tweeter: sb26adc_pegged(), ..Print::default() },
+        ..base()
+    }
+}
+
+/// The 004 baffle with the tweeter at its real height, 80 mm above the centre (a half BEM model).
+fn box_004_tweeter() -> Mount {
+    Mount { axis_offset_y: 80.0, ..box_004() }
+}
+
+/// SB26ADC pegged as above, with the radiating dome at the datasheet's Sd (6.2 cm², a 28.1 mm piston).
+fn sb26adc_1in_pegged() -> Tweeter {
+    Tweeter { dome_diameter: 28.1, ..sb26adc_pegged() }
+}
+
+/// wgs4 winner (Waveguide search 4, /findings): a shallow superellipse for the bare SB26ADC at the real
+/// tweeter height in the 004 baffle, tuned for the worse of Dome Ø 25.4 and 28.1 mm (the radiating diameter
+/// is not measured yet). Full tier: 86.0 at Dome Ø 25.4 mm and 86.2 at 28.1 (86.8 / 86.0 on a ×0.75 finer
+/// mesh). Wide: median beamwidth about 125° × 120°. At the 33 mm dome of the older SB26ADC presets it drops to 66.
+pub fn sb26adc_1in_superellipse() -> WaveguideDesign {
+    WaveguideDesign {
+        name: "SB26ADC 1in · Superellipse 167".into(),
+        throat: Throat { diameter: 34.59, angle_deg: 38.92 },
+        rim: Rim { shape: RimShape::Superellipse, width: 166.67, height: 139.07, corner_radius: 30.0, exponent: 3.816, offset_y: 0.0 },
+        depth: 27.44,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.868,
+            os_k: 0.808,
+            term_s: 0.605,
+            term_s_hv: 0.095,
+            term_n: 3.77,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 1.442 },
+        faceplate: Faceplate { margin: 10.0, thickness: 6.35, corner_radius: 0.0, hole_count: 0, ..Faceplate::default() },
+        mount: box_004_tweeter(),
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, tweeter: sb26adc_1in_pegged(), ..Print::default() },
+        ..base()
+    }
+}
+
+/// Round wgs4 finalist for the same driver and baffle: a 21 mm deep bowl with a nearly straight 9° throat
+/// entry. Full tier: 86.6 at Dome Ø 25.4 mm and 86.7 at 28.1, but 85.1 / 84.3 on a ×0.75 finer mesh, so
+/// prefer the superellipse until it is measured. Median beamwidth 105–135° (wider at the smaller dome); 65.5 at 33 mm.
+pub fn sb26adc_1in_round() -> WaveguideDesign {
+    WaveguideDesign {
+        name: "SB26ADC 1in · Round 135".into(),
+        throat: Throat { diameter: 35.0, angle_deg: 9.30 },
+        rim: Rim { shape: RimShape::Oval, width: 135.49, height: 135.49, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
+        depth: 20.59,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.98,
+            os_k: 0.718,
+            term_s: 0.590,
+            term_s_hv: 0.0,
+            term_n: 6.132,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 2.454 },
+        faceplate: Faceplate { margin: 10.0, thickness: 6.35, corner_radius: 0.0, hole_count: 0, ..Faceplate::default() },
+        mount: box_004_tweeter(),
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, tweeter: sb26adc_1in_pegged(), ..Print::default() },
         ..base()
     }
 }

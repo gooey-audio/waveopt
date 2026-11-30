@@ -13,7 +13,17 @@ wgs4 run itself waits on the owner's budget (see the corrected budget under P4).
 | P1 | `tools/wgsearch/src/evaluate.ts`: cache, dedupe, per-design errors; tests pass |
 | P2 | Modal sandboxes, no Python. 8 cores, ~$0.009 per wgs4 Full solve; 200 designs in 63 s for $1.66; parity exact |
 | P3 | Parallel pattern search with line search: 87.0 vs sequential 86.3 at ~240 solves, 63 s vs 619 s |
-| P4 | Spec, stages, dry-run plan, budget guard and `/findings` output, smoke-tested end to end on Modal. The first 50 samples per family are screened at Full |
+| P4 | wgs4 run at the owner's cap of ≤ $5 per job, pre-flighted ($4.68 worst case, $4.00 measured), plus a $0.43 refine follow-up. 50 samples per family, rescore of the top 10 at 28.1 mm, pattern search in the 2 best families (216 solves each), top 3 per family on a ×0.75 mesh. Winners: Superellipse 86.0 / 86.2 (finer mesh 86.8 / 86.0) and Round 86.6 / 86.7 (finer 85.1 / 84.3) at Dome Ø 25.4 / 28.1, against 59.6 for the shipped SB26ADC preset at 25.4. Both are about 66 at 33 mm. Added as presets *SB26ADC 1in · Superellipse 167* and *· Round 135*; published to `/findings` as `wgs4` |
+
+**Owner rule (2026-11-30):** a search job costs at most about $5, and its cost is validated before it starts. `wgs`
+computes the job's worst case before any solve and refuses above `WGS_MODAL_BUDGET_USD` (default $5). Narrow the
+search (`WGS_LOCAL_FAMILIES`, `WGS_LOCAL_BUDGET`, `WGS_RESCORE`, `WGS_N_VALID`) to fit.
+
+**Follow-ups:** RR and ELL got no local search under the cap, so a second ≤ $5 job could run them (each family about
+$2 at 216 solves). Round's `guide_fraction` sits at its 0.98 limit. The winners are wide (median beamwidth
+110–135°); the score has no coverage target, so if narrower coverage matters, add it to the objective. Measure the
+bare SB26ADC (dome Ø, surround OD, dome height) to settle the dome size. Keeping or retiring the 33 mm SB26ADC presets
+is still the owner's call; both sets ship for now.
 
 **Revision, 2026-11-30 (owner): no Python in the dispatch or the worker.** The plan below still holds for what
 each milestone measures and delivers, but the stack changes:
