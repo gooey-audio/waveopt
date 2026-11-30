@@ -60,6 +60,10 @@ speakers (form, driver layout, baffle, waveguide, port, grille, feet and materia
 hands the cabinet to the Enclosure mode and back. `scripts/design/sheet.mjs` renders the same sheets headless. See
 [docs/design.md](docs/design.md).
 
+The experimental **CAD** view builds round waveguides as Replicad/OpenCascade solids with
+[gooey-3d](https://github.com/gooey-audio/3d), with STEP export and an editable part script.
+See [docs/cad.md](docs/cad.md).
+
 See [docs/studio.md](docs/studio.md) for the geometry model, the solver setup, the scoring,
 printing and RunPod details, and [docs/benchmarks.md](docs/benchmarks.md) for timings.
 See [docs/bem-review.md](docs/bem-review.md) for the BEM accuracy review, fixes,

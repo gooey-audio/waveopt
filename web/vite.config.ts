@@ -5,6 +5,8 @@ export default defineConfig({
   server: {
     port: 5173,
     proxy: { "/api": "http://127.0.0.1:8765" },
+    // The CAD view imports its part template from ../cad/templates (docs/cad.md).
+    fs: { allow: [resolve(__dirname), resolve(__dirname, "../cad/templates")] },
   },
   // The BEM solver worker loads its wasm via import.meta.url: keep it an ES module.
   worker: { format: "es" },

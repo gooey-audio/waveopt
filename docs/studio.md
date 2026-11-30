@@ -528,6 +528,9 @@ same candidates as the native explorer.
 
 ## Printing
 
+The experimental **CAD** view builds round waveguides as B-rep solids, with STEP export and an
+editable Replicad part script: see [cad.md](cad.md).
+
 The printable solid prints with the rear plate on the bed and the mouth up:
 
 - The horn cavity is a bowl, so it is support-free when the wall flares monotonically (the instant checks flag pinches).
@@ -684,5 +687,6 @@ cargo test --workspace --release                     # geometry, meshing, watert
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
 (cd web && npm test)                                 # browser solver parity, hosted api/ and sign-in
+(cd web && node tests/cad_smoke.mjs)                 # experimental CAD view (docs/cad.md; needs gooey-3d)
 (cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```

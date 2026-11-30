@@ -37,6 +37,7 @@ const TAG_COLORS: Record<number, number> = {
   9: 0xc89a64, // cradle stand (separate part)
   30: 0x6f7780, // steel bracket (preview only)
   31: 0xb08d57, // acoustic lens plates
+  40: 0xb4b9c1, // CAD solid (no semantic face tags)
 };
 
 /** Colour for a tag; cabinet BEM meshes use 10+i for cones, 20+j for ports. */
@@ -60,7 +61,8 @@ export interface Overlay {
   color: number;
 }
 
-export type ViewMode = "print" | "bem";
+/** print: the Rust print body; bem: the Sim mesh; cad: the experimental Replicad solid (docs/cad.md). */
+export type ViewMode = "print" | "bem" | "cad";
 
 /** Where a waveguide BEM solve listens (mm, viewer coordinates: throat at z = 0). */
 export interface BemScene {
@@ -245,7 +247,7 @@ export class Viewer {
   private needsRender = true;
   opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; mics: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, mics: false, finish: loadFinish() };
   mode: ViewMode = "print";
-  private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
+  private last: { mesh: MeshData; holes: Hole[]; mirror: string; lines?: Float32Array } | null = null;
   private overlays: Overlay[] = [];
   private pickCb: ((p: Pick) => void) | null = null;
   private raycaster = new THREE.Raycaster();
@@ -312,6 +314,26 @@ export class Viewer {
     if (this.last) this.rebuild();
   }
 
+  /** A CAD tessellation: neutral material, B-rep face boundaries as lines, no hole markers. */
+  showCad(mesh: { positions: Float32Array; indices: Uint32Array; edges: Float32Array }) {
+    const tags = new Uint8Array(mesh.indices.length / 3).fill(40);
+    this.last = { mesh: { positions: mesh.positions, indices: mesh.indices, tags }, holes: [], mirror: "off", lines: mesh.edges };
+    this.rebuild();
+  }
+
+  /** Empty the view (nothing to show, e.g. a CAD build that has not finished yet). */
+  clear() {
+    this.last = null;
+    for (const c of [...this.group.children]) {
+      this.group.remove(c);
+      c.traverse((o: any) => {
+        o.geometry?.dispose?.();
+        o.material?.dispose?.();
+      });
+    }
+    this.needsRender = true;
+  }
+
   /** Call `cb` with the surface point and normal under a click (null to stop). */
   onPick(cb: ((p: Pick) => void) | null) {
     this.pickCb = cb;
@@ -344,7 +366,7 @@ export class Viewer {
   }
 
   private rebuild() {
-    const { mesh, holes, mirror } = this.last!;
+    const { mesh, holes, mirror, lines } = this.last!;
     for (const c of [...this.group.children]) {
       this.group.remove(c);
       c.traverse((o: any) => {
@@ -374,7 +396,7 @@ export class Viewer {
       // The finish tints the part; enclosure cone/port tags keep their colours.
       if (tint && mesh.tags[f] < 6) c.copy(tint);
       else c.setHex(tagColor(mesh.tags[f]));
-      if (this.opts.overhang && this.mode === "print") {
+      if (this.opts.overhang && this.mode !== "bem") {
         a.fromBufferAttribute(pos, 3 * f);
         b.fromBufferAttribute(pos, 3 * f + 1).sub(a);
         d.fromBufferAttribute(pos, 3 * f + 2).sub(a);
@@ -417,6 +439,11 @@ export class Viewer {
       disk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), n);
       disk.position.set(...o.centre).addScaledVector(n, 0.8);
       this.group.add(disk);
+    }
+    if (lines?.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(lines, 3));
+      this.group.add(new THREE.LineSegments(g, new THREE.LineBasicMaterial({ color: 0x1d2a3a, transparent: true, opacity: 0.55, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] })));
     }
     if (this.opts.wire || this.mode === "bem") {
       const wire = new THREE.LineSegments(

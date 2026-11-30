@@ -35,9 +35,14 @@ export function hasFeature(f: string): boolean {
   return health.features ? health.features.includes(f) : !health.hosted;
 }
 
+/** A feature the backend lists explicitly (experimental ones are never implied by an older server). */
+export function hasExplicitFeature(f: string): boolean {
+  return !!health?.ok && !!health.features?.includes(f);
+}
+
 /** Why a feature is missing, for the UI. */
 export function featureNote(f: string): string {
-  if (hasFeature(f)) return "";
+  if (f === "cad" ? hasExplicitFeature(f) : hasFeature(f)) return "";
   if (health?.notes?.[f]) return health.notes[f];
   if (health?.hosted) return "not available on the hosted site; run the local studio (scripts/studio.sh)";
   return "needs the local studio server (scripts/studio.sh)";

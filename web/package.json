@@ -12,6 +12,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "acorn": "^8.19.0",
     "three": "^0.170.0"
   },
   "devDependencies": {

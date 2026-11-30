@@ -43,6 +43,7 @@
             <div class="seg" id="view-mode">
               <button data-mode="print" class="on" title="The part you will print (enclosure: the cabinet preview)">Print part</button>
               <button data-mode="bem" title="The closed body the BEM solver sees (symmetry-reduced)">Sim mesh</button>
+              <button data-mode="cad" class="cad-mode" title="Experimental: the part as a Replicad / OpenCascade CAD solid (round waveguides), with STEP export and an editable part script">CAD</button>
             </div>
             <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
             <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
@@ -74,6 +75,7 @@
     <dialog id="export-dialog" class="dialog" aria-labelledby="export-dialog-title">
       <form method="dialog">
         <h2 id="export-dialog-title">Export</h2>
+        <p id="export-cad-note" class="export-cad-note" hidden>A custom CAD script is attached. These STL kits are built from the WaveOpt parameters and do not include the script's own features: use CAD → STEP / STL for the modelled solid.</p>
         <h3 class="export-group" id="export-kind-title">What</h3>
         <div class="export-options" role="radiogroup" aria-labelledby="export-kind-title">
           <label class="export-option">
