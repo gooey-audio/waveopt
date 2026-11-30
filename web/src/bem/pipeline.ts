@@ -36,6 +36,8 @@ export interface BemBody {
   depth: number;
   throat_radius: number;
   source_radius?: number;
+  /** Driven area (mm²), less a phase plug's footprint. */
+  source_area?: number;
   sizing: any;
   summary: any;
   mesh: { vertices: number[][]; triangles: number[][]; tags: number[]; symmetry: "off" | "x" | "xy" };
@@ -159,8 +161,9 @@ export function bemProblem(bem: BemBody, step: number, distance = ARC_DISTANCE_M
   });
 }
 
-/** Driven area (m²): the throat piston, or the dome base. */
+/** Driven area (m²): the throat piston or the dome base, less a phase plug's footprint. */
 export function throatArea(bem: BemBody): number {
+  if (bem.source_area != null) return bem.source_area * 1e-6;
   return Math.PI * ((bem.source_radius ?? bem.throat_radius) / 1000) ** 2;
 }
 

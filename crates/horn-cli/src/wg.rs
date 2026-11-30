@@ -108,7 +108,7 @@ pub fn run(cmd: WgCommand) -> Result<()> {
                 horn_mesh::write_stl_file(&p.mesh.to_horn_mesh(), &path).map_err(|e| anyhow::anyhow!("{e}"))?;
             }
             if no_mesh {
-                emit(json!({"units": "mm", "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets, "report": p.report}))
+                emit(json!({"units": "mm", "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets, "plug": p.plug, "report": p.report}))
             } else {
                 emit(serde_json::to_value(&p)?)
             }

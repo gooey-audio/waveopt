@@ -81,6 +81,7 @@ const isThread = (d: Design) => isCompression(d) && d.print?.driver?.hole_style 
 const isThrough = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "through";
 const isInsert = (d: Design) => isCompression(d) && !isThread(d) && !isThrough(d);
 const hasOrganic = (d: Design) => !!d.organic?.enabled;
+const hasPlug = (d: Design) => !!d.phase_plug?.enabled;
 const seamKey = (d: Design) => d.print?.seam?.key ?? "pegs";
 const isPinKey = (d: Design) => seamKey(d) !== "rail";
 const isRail = (d: Design) => seamKey(d) === "rail";
@@ -189,6 +190,18 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "print.driver.hole_depth", label: "Hole depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth into the rear plate and driver boss. For printed threads, at least 1.5 × the bolt diameter.", when: (d) => isCompression(d) && !isThrough(d) },
       { kind: "range", path: "print.driver.hole_depth", label: "Flange thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Thickness of the flat flange the bolts pass through, from the rear face. The studs must stand this much plus about 1.1 × size + 1.5 mm (washer and nut) proud of the driver. Keep it under the rear thickness so the throat column stays slim above it.", when: isThrough },
       { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
+    ],
+  },
+  {
+    id: "phase_plug",
+    title: "Phase plug",
+    hint: "central body in the throat",
+    fields: [
+      { kind: "toggle", path: "phase_plug.enabled", label: "Phase plug", hint: "A fixed round body on the driver's axis, like the central member in Funktion-One's cone-driven horns (EP 1 069 803) or the plug of a ring radiator. It takes the centre of the source, so the piston or dome becomes a ring around it, and the throat becomes an annular channel. On a dome it equalises the path lengths from the dome's centre and edge: the top octave gains on axis and the throat load smooths. On a flat piston there is nothing to equalise and it mostly narrows the top octaves. The BEM and the print preview include it; export adds it as its own STL." },
+      { kind: "range", path: "phase_plug.diameter", label: "Diameter", min: 2, max: 50, step: 0.1, unit: "mm", hint: "Body diameter. The source ring and the throat channel are what is left around it; keep at least 1 mm all round. Bigger plugs compress more (driven area ÷ throat area) and change the top octave more.", when: hasPlug },
+      { kind: "range", path: "phase_plug.length", label: "Tip position", min: 1, max: 120, step: 0.5, unit: "mm", hint: "How far the tip stands in front of the throat (z = 0). On a dome the plug starts on the dome, below the throat.", when: hasPlug },
+      { kind: "range", path: "phase_plug.nose_length", label: "Nose length", min: 0.5, max: 120, step: 0.5, unit: "mm", hint: "Length of the tapered front. Equal to the radius gives a hemispherical nose (the F1 patent); the tip position or more makes the whole plug a bullet.", when: hasPlug },
+      { kind: "select", path: "phase_plug.nose", label: "Nose shape", options: [["round", "Round (elliptical)"], ["ogive", "Ogive (pointed bullet)"], ["cone", "Cone"]], hint: "Round: blunt, hemispherical at nose length = radius. Ogive: a pointed bullet that leaves the body tangentially. Cone: straight taper to a point.", when: hasPlug },
     ],
   },
   {

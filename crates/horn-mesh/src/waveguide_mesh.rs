@@ -12,6 +12,7 @@ use std::f64::consts::PI;
 
 use horn_geometry::waveguide::design::{BaseKind, HoleStyle, Ledge, MountMode, WaveguideDesign};
 use horn_geometry::waveguide::lip::Lip;
+use horn_geometry::waveguide::phase_plug::PhasePlug;
 use horn_geometry::waveguide::shapes::{baffle_outline, base_floor, box_outline, box_step, front_bottom, front_top_z, plate_outline, plate_size, Outline};
 use horn_geometry::waveguide::surface::{interp, HornSurface};
 use horn_geometry::waveguide::symmetry::{detect, Symmetry};
@@ -499,11 +500,15 @@ fn source_and_horn(m: &mut LoftMesh, d: &WaveguideDesign, s: &HornSurface, range
         return horn_from(m, s, range, sz, min_seg, throat);
     }
     let r0 = s.r0;
-    let pole = m.pole([0.0, 0.0, 0.0]);
-    let n_disk = ((r0 / sz.throat).round() as usize).max(1);
-    let mut prev = pole;
+    // The piston, or the ring around a phase plug's base.
+    let (mut prev, rho0) = match d.plug() {
+        Some(p) => (phase_plug(m, p, 0.0, range, sz, min_seg), p.radius()),
+        None => (m.pole([0.0, 0.0, 0.0]), 0.0),
+    };
+    let n_disk = (((r0 - rho0) / sz.throat).round() as usize).max(1);
     for i in 1..n_disk {
-        let rho = r0 * i as f64 / n_disk as f64;
+        // Written so that rho0 = 0 rounds exactly as the plain disk did.
+        let rho = rho0 + (r0 - rho0) * i as f64 / n_disk as f64;
         let ring = m.ring(range, sz.throat, min_seg, |t| polar(rho, t, 0.0));
         m.stitch(&prev, &ring, range, TAG_SOURCE);
         prev = ring;
@@ -528,10 +533,17 @@ fn dome_source(m: &mut LoftMesh, d: &WaveguideDesign, s: &HornSurface, range: Th
     let zc = z_base + h - rs;
     let phi_max = (a / rs).clamp(-1.0, 1.0).asin();
     let phi_max = if h > rs { PI - phi_max } else { phi_max };
-    let n_cap = ((rs * phi_max / sz.throat).round() as usize).max(2);
-    let mut prev = m.pole([0.0, 0.0, zc + rs]);
+    // A phase plug stands on the cap and takes its centre (a ring radiator).
+    let (mut prev, phi0) = match d.plug() {
+        Some(p) => {
+            let phi0 = (p.radius() / rs).clamp(-1.0, 1.0).asin();
+            (phase_plug(m, p, d.plug_base_z(), range, sz, min_seg), phi0)
+        }
+        None => (m.pole([0.0, 0.0, zc + rs]), 0.0),
+    };
+    let n_cap = ((rs * (phi_max - phi0) / sz.throat).round() as usize).max(2);
     for i in 1..=n_cap {
-        let phi = phi_max * i as f64 / n_cap as f64;
+        let phi = phi0 + (phi_max - phi0) * i as f64 / n_cap as f64;
         let (rho, z) = if i == n_cap { (a, z_base) } else { (rs * phi.sin(), zc + rs * phi.cos()) };
         let ring = m.ring(range, sz.throat, min_seg, |t| polar(rho, t, z));
         m.stitch(&prev, &ring, range, TAG_SOURCE);
@@ -566,6 +578,62 @@ fn dome_source(m: &mut LoftMesh, d: &WaveguideDesign, s: &HornSurface, range: Th
             m.stitch(&prev, &ring, range, TAG_HORN);
             prev = ring;
         }
+    }
+    prev
+}
+
+/// The phase plug as a closed solid in the body frame, flat at its base:
+/// the print preview shows it, and export writes it as its own STL.
+pub fn plug_solid(d: &WaveguideDesign, sizing: &MeshSizing) -> Option<SolidMesh> {
+    let p = d.plug()?;
+    let range = ThetaRange::full();
+    let z_base = d.plug_base_z();
+    let mut m = LoftMesh::new();
+    let mut prev = phase_plug(&mut m, p, z_base, range, sizing, 8);
+    let rp = p.radius();
+    let h = sizing.throat.min(0.5 * rp).max(0.25);
+    let n = ((rp / h).round() as usize).max(1);
+    for i in 1..n {
+        let r = rp * (1.0 - i as f64 / n as f64);
+        let ring = m.ring(range, h, 8, |t| polar(r, t, z_base));
+        m.stitch(&prev, &ring, range, TAG_HORN);
+        prev = ring;
+    }
+    let pole = m.pole([0.0, 0.0, z_base]);
+    m.stitch(&prev, &pole, range, TAG_HORN);
+    m.orient_outward();
+    Some(SolidMesh { vertices: m.vertices, triangles: m.triangles })
+}
+
+/// Phase plug surface from its tip down to its base ring at `z_base`
+/// (rigid, tagged as horn wall). Returns the base ring, radius = plug radius.
+fn phase_plug(m: &mut LoftMesh, p: &PhasePlug, z_base: f64, range: ThetaRange, sz: &MeshSizing, min_seg: usize) -> Station {
+    let rp = p.radius();
+    // Finer than the throat so the nose keeps its shape on small plugs.
+    let h = sz.throat.min(0.5 * rp).max(0.25);
+    let meridian = |u: f64| {
+        let z = lerp(p.length, z_base, u);
+        (p.radius_at(z, z_base), z)
+    };
+    let n = 2000;
+    let mut cum = vec![0.0; n + 1];
+    let mut us = vec![0.0; n + 1];
+    let mut last = meridian(0.0);
+    for i in 1..=n {
+        us[i] = i as f64 / n as f64;
+        let q = meridian(us[i]);
+        cum[i] = cum[i - 1] + (q.0 - last.0).hypot(q.1 - last.1);
+        last = q;
+    }
+    let total = cum[n];
+    let k = ((total / h).round() as usize).max(2);
+    let mut prev = m.pole([0.0, 0.0, p.length]);
+    for i in 1..=k {
+        let u = interp(&cum, &us, total * i as f64 / k as f64);
+        let (r, z) = if i == k { (rp, z_base) } else { meridian(u) };
+        let ring = m.ring(range, h, min_seg, |t| polar(r, t, z));
+        m.stitch(&prev, &ring, range, TAG_HORN);
+        prev = ring;
     }
     prev
 }
@@ -1064,6 +1132,10 @@ pub struct PrintBody {
     /// Acoustic lens plates (preview only; not part of the print).
     #[serde(default)]
     pub lens: Vec<SolidMesh>,
+    /// The phase plug, printed on its own (body frame, base flat at its
+    /// lowest z).
+    #[serde(default)]
+    pub plug: Option<SolidMesh>,
     pub report: PrintReport,
 }
 
@@ -1223,13 +1295,19 @@ pub fn print_body(d: &WaveguideDesign, sizing: &MeshSizing) -> PrintBody {
     let cuts: Vec<SolidMesh> = leg_channel(d, &outer).into_iter().collect();
     let parts: Vec<crate::stand::Part> = crate::stand::stand_part(d).into_iter().collect();
     let brackets = crate::bracket::brackets(d);
+    let plug = plug_solid(d, sizing);
     let mut report = print_report(d, &mesh, &holes, &outer);
+    if plug.is_some() {
+        report.notes.push(
+            "The phase plug prints on its own (base down) and is not part of the body: fix it on the driver's centre (the pole piece of a cone or ring radiator) or hold it with thin vanes. The BEM models it without supports.".into(),
+        );
+    }
     report.notes.extend(parts.iter().flat_map(|p| p.notes.iter().cloned()));
     if let Some(b) = &brackets {
         report.notes.extend(b.report.notes.iter().cloned());
     }
     let lens = crate::lens_mesh::lens_solids(d, sizing.lens.max(3.0));
-    PrintBody { mesh, holes, cuts, parts, brackets, lens, report }
+    PrintBody { mesh, holes, cuts, parts, brackets, lens, plug, report }
 }
 
 /// Lowest y of a lower-half section curve at abscissa `x` (None outside it).
@@ -1737,6 +1815,8 @@ pub fn bem_payload(d: &WaveguideDesign, sizing: &MeshSizing, mesh: &TaggedMesh) 
         "throat_radius": d.throat_radius(),
         // Radius of the driven surface (the dome base for a tweeter).
         "source_radius": d.source_radius(),
+        // Driven area (mm²): less a phase plug's footprint.
+        "source_area": d.source_area(),
         "sizing": sizing,
         "summary": bem_summary(mesh),
         "mesh": mesh,
@@ -2620,4 +2700,79 @@ mod tests {
         assert!(ceiling > 16, "pocket edge vertices: {ceiling}");
         assert!(p.report.notes.iter().any(|n| n.contains("bridge")), "{:?}", p.report.notes);
     }
+
+    fn with_plug(d: &WaveguideDesign, diameter: f64, length: f64, nose: horn_geometry::waveguide::phase_plug::PlugNose) -> WaveguideDesign {
+        let mut d = d.clone();
+        d.phase_plug = PhasePlug { enabled: true, diameter, length, nose_length: 0.5 * diameter, nose };
+        d
+    }
+
+    /// A plug on a flat piston or on a dome: the body stays closed and
+    /// passes the solver's checks, the plug is rigid, and the driven area
+    /// is the ring left around it.
+    #[test]
+    fn phase_plug_bodies_are_closed_rings_around_the_plug() {
+        use horn_geometry::waveguide::phase_plug::PlugNose;
+        for (base, diameter, length) in [(presets::round_os(), 12.0, 20.0), (presets::tritonia_tuned(), 18.0, 10.0), (presets::dome_tweeter_round(), 16.0, 8.0)] {
+            for nose in [PlugNose::Round, PlugNose::Ogive, PlugNose::Cone] {
+                for mode in [MountMode::Baffle, MountMode::Free] {
+                    let mut d = with_plug(&base, diameter, length, nose);
+                    d.mount.mode = mode;
+                    assert!(d.validate().is_ok(), "{}: {:?}", d.name, d.validate());
+                    for sizing in [MeshSizing::quick(), MeshSizing::full()] {
+                        let m = bem_body(&d, &sizing);
+                        assert!(m.edge_report().is_closed(), "{} {nose:?} {mode:?}", d.name);
+                        assert!(m.signed_volume() > 0.0);
+                        assert_eq!(m.size_stats().slivers, 0, "{} {nose:?} {mode:?}", d.name);
+                        bem_check(&d, &sizing).unwrap_or_else(|e| panic!("{} {nose:?} {mode:?}: {e}", d.name));
+                        // The tip is rigid wall; no source vertex is inside the plug radius.
+                        let rp = 0.5 * diameter;
+                        let tip = m.vertices.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max);
+                        assert!(tip >= length - 1e-9);
+                        let mut area = 0.0;
+                        for (t, &tag) in m.triangles.iter().zip(&m.tags) {
+                            let [a, b, c] = t.map(|i| m.vertices[i as usize]);
+                            if tag == TAG_SOURCE {
+                                for v in [a, b, c] {
+                                    assert!(v[0].hypot(v[1]) >= rp - 1e-9, "source inside the plug: {v:?}");
+                                }
+                                area += 0.5 * cross(sub(b, a), sub(c, a))[2];
+                            }
+                        }
+                        // Projected source area of the quarter model.
+                        let want = 0.25 * d.source_area();
+                        assert!((area / want - 1.0).abs() < 0.03, "{} area {area} vs {want}", d.name);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn phase_plug_prints_as_its_own_closed_solid() {
+        let d = presets::dome_tweeter_plug();
+        let p = print_body(&d, &MeshSizing::preview());
+        let plug = p.plug.expect("plug solid");
+        let rep = crate::quality::edge_report(&plug.vertices, &plug.triangles, None);
+        assert!(rep.is_closed(), "{rep:?}");
+        let z_lo = plug.vertices.iter().map(|v| v[2]).fold(f64::INFINITY, f64::min);
+        let z_hi = plug.vertices.iter().map(|v| v[2]).fold(f64::NEG_INFINITY, f64::max);
+        assert!((z_lo - d.plug_base_z()).abs() < 1e-9 && (z_hi - d.phase_plug.length).abs() < 1e-9, "{z_lo} {z_hi}");
+        assert!(print_body(&presets::dome_tweeter_round(), &MeshSizing::preview()).plug.is_none());
+    }
+
+    #[test]
+    fn phase_plug_limits() {
+        use horn_geometry::waveguide::phase_plug::PlugNose;
+        let d = presets::round_os();
+        // Wider than the throat less 1 mm all round.
+        assert!(with_plug(&d, d.throat.diameter - 1.0, 10.0, PlugNose::Round).validate().is_err());
+        // Tip beyond the mouth.
+        assert!(with_plug(&d, 10.0, d.depth, PlugNose::Round).validate().is_err());
+        // On a dome the tip must clear the plug's base on the dome.
+        let dome = presets::dome_tweeter_round();
+        assert!(with_plug(&dome, 10.0, 1.0, PlugNose::Round).validate().is_err());
+        assert!(with_plug(&dome, 10.0, 4.0, PlugNose::Round).validate().is_ok());
+    }
 }
+

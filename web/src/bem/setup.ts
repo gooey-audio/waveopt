@@ -13,6 +13,8 @@ export interface BemMeshInfo {
   depth: number;
   throat_radius: number;
   source_radius: number;
+  /** Driven area (mm²), less a phase plug's footprint. */
+  source_area?: number;
   sizing: { throat: number; mouth: number; baffle: number; rear: number; lens?: number };
 }
 
@@ -85,9 +87,11 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
   ];
 
   const dome = design.print?.driver?.kind === "dome_tweeter";
-  const area = Math.PI * (info.source_radius / 1000) ** 2;
+  const plug = design.phase_plug?.enabled ? design.phase_plug : null;
+  const area = info.source_area != null ? info.source_area * 1e-6 : Math.PI * (info.source_radius / 1000) ** 2;
+  const ring = plug ? ` around a Ø ${mm(plug.diameter)} phase plug (rigid, tip ${mm(plug.length)} in front of the throat)` : "";
   const source: SetupRow[] = [
-    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * info.source_radius)}, recessed in the throat` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)`],
+    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * info.source_radius)}, recessed in the throat${ring}` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)${ring}`],
     ["Velocity", `${SOURCE_VELOCITY} m/s normal, in phase`],
     ["Driven area", fmtArea(area * 1e4, 2), "Normalises the throat impedance (ρc·S)."],
   ];

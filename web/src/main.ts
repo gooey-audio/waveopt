@@ -279,13 +279,15 @@ const LOG_STEPS = 1000;
 
 function onParam(field: Field, path: string, v: any, final: boolean) {
   setField(design, field, v, path);
+  // An untouched phase plug is left out of the JSON: fill in its defaults.
+  if (path === "phase_plug.enabled") design = normalized(design);
   if (kind() === "enclosure") {
     // Editing a datasheet value turns the driver into a custom one.
     if (path.startsWith("drivers.0.driver.") && path !== "drivers.0.driver.preset" && path !== "drivers.0.driver.use_lumped") design.drivers[0].driver.preset = null;
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path.startsWith("lens.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path.startsWith("lens.") || path === "phase_plug.enabled" || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();
@@ -499,7 +501,7 @@ function buildCreases() {
 }
 
 /** Append closed solids to the preview mesh with one tag: the solids cut at export (the
- * channel between the legs) in dark, the cradle stand in wood, steel brackets in grey. */
+ * channel between the legs) in dark, the cradle stand in wood, steel brackets in grey, the phase plug in slate. */
 function chunk3<T extends number>(a: ArrayLike<T>): number[][] {
   const out: number[][] = [];
   for (let i = 0; i + 2 < a.length; i += 3) out.push([a[i], a[i + 1], a[i + 2]]);
@@ -799,6 +801,7 @@ function render(fine: boolean, redraw = false) {
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.solids, 9);
       if (info.brackets) mesh = withExtras(mesh, info.brackets.preview, 30);
       mesh = withExtras(mesh, info.lens ?? [], 31);
+      if (info.plug) mesh = withExtras(mesh, [info.plug], 32);
       // Stand screw holes are vertical solids: draw them like the other cuts.
       for (const part of info.parts ?? []) mesh = withExtras(mesh, part.cuts, 8);
       if (($("driver") as HTMLInputElement).checked) {

@@ -91,6 +91,14 @@ def mesh_resolution(summary: dict, max_frequency_hz: float) -> dict:
     }
 
 
+def bem_source_area_m2(bem: dict) -> float:
+    """Driven area (m²) that normalises the throat impedance: the piston or
+    dome base, less a phase plug's footprint (`source_area`, mm²)."""
+    if bem.get("source_area") is not None:
+        return float(bem["source_area"]) * 1e-6
+    return float(np.pi * (bem.get("source_radius", bem["throat_radius"]) / 1000.0) ** 2)
+
+
 def progressive_order(n: int) -> list[int]:
     """Endpoints first, then a van der Corput refinement of the interior."""
     if n <= 2:
@@ -342,7 +350,7 @@ class JobManager:
             backend.start()
         job.emit("status", stage="solving", message=f"Solving {len(freqs)} frequencies on {backend.label}…")
         # Impedance is normalised by the driven area: the throat piston, or the dome base.
-        throat_area = np.pi * (bem.get("source_radius", bem["throat_radius"]) / 1000.0) ** 2
+        throat_area = bem_source_area_m2(bem)
         angles = None
 
         def on_result(r: dict) -> None:
