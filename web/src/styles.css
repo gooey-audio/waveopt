@@ -192,6 +192,21 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
+.topbar .preset-scores {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-decoration: none;
+}
+
+.topbar .preset-scores:hover {
+  color: var(--text-primary);
+}
+
+body[data-kind="enclosure"] .topbar .preset-scores {
+  display: none;
+}
+
 /* ---------------------------------------------------------------- params */
 .params {
   grid-area: params;

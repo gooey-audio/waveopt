@@ -20,6 +20,12 @@ pub fn all() -> Vec<WaveguideDesign> {
         shell(),
         compact_xs(),
         dome_tweeter_round(),
+        dome_rounded_square(),
+        dome_superellipse(),
+        dome_round(),
+        sb26adc_rounded_square(),
+        sb26adc_round(),
+        sb26adc_soma_like(),
         es800_approx(),
         biradial_flat(),
         biradial_box(),
@@ -273,6 +279,201 @@ pub fn dome_tweeter_round() -> WaveguideDesign {
         print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, ..Print::default() },
         ..base()
     })
+}
+
+/// The bare SB Acoustics SB26ADC-C000-4 (faceplate removed) pegged and glued to
+/// the guide like the Soma Sonus guides: ring, relief and four pegs in the old
+/// faceplate screw holes. The dome (33 mm with surround, 6 mm high, 1.5 mm
+/// below the front plate) is assumed, not measured.
+fn sb26adc_pegged() -> Tweeter {
+    Tweeter {
+        seat: TweeterSeat::Pegs,
+        faceplate_diameter: 70.0,
+        land: 0.5,
+        screw_count: 4,
+        screw_circle: 52.7,
+        screw_diameter: 4.3,
+        screw_depth: 5.0,
+        screw_angle_deg: 0.0,
+        dome_diameter: 33.0,
+        dome_height: 6.0,
+        dome_recess: 1.5,
+        ..Tweeter::default()
+    }
+}
+
+/// An 8 × 13 in two-way baffle (the gooey-audio 004 cabinet), guide centred.
+fn box_004() -> Mount {
+    Mount { mode: MountMode::Baffle, baffle_width: 203.2, baffle_height: 330.2, box_depth: 254.0, edge_radius: 3.0, axis_offset_y: 0.0 }
+}
+
+/// Rounded square for a 1" dome (default 30 mm dome, faceplate pocket), found by a BEM search over simple
+/// shapes: a 36 mm throat flared at 30° so the guide starts at the dome. About 100° × 105°.
+pub fn dome_rounded_square() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Dome · Rounded square 230".into(),
+        throat: Throat { diameter: 36.0, angle_deg: 30.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 230.0, height: 230.0, corner_radius: 17.9, exponent: 4.0, offset_y: 0.0 },
+        depth: 79.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.953,
+            os_k: 0.2,
+            term_s: 0.391,
+            term_s_hv: 0.12,
+            term_n: 4.68,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 4.0 },
+        faceplate: Faceplate { margin: 12.0, thickness: 8.0, hole_count: 4, hole_diameter: 4.5, hole_inset: 6.0, ..Faceplate::default() },
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, ..Print::default() },
+        ..base()
+    })
+}
+
+/// Superellipse guide for a 1" dome from the same search: deeper termination, about 90° × 90°.
+pub fn dome_superellipse() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Dome · Superellipse 220".into(),
+        throat: Throat { diameter: 35.8, angle_deg: 30.0 },
+        rim: Rim { shape: RimShape::Superellipse, width: 220.5, height: 220.5, corner_radius: 0.0, exponent: 4.62, offset_y: 0.0 },
+        depth: 74.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.912,
+            os_k: 0.31,
+            term_s: 0.2,
+            term_s_hv: 0.13,
+            term_n: 6.32,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 3.89 },
+        faceplate: Faceplate { margin: 12.0, thickness: 8.0, hole_count: 4, hole_diameter: 4.5, hole_inset: 6.0, ..Faceplate::default() },
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, ..Print::default() },
+        ..base()
+    })
+}
+
+/// Round guide for a 1" dome from the same search: shallow (46 mm), about 105° × 105°.
+pub fn dome_round() -> WaveguideDesign {
+    with_baffle(WaveguideDesign {
+        name: "Dome · Round 216".into(),
+        throat: Throat { diameter: 36.0, angle_deg: 30.0 },
+        rim: Rim { shape: RimShape::Oval, width: 216.0, height: 216.0, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
+        depth: 46.4,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.899,
+            os_k: 0.243,
+            term_s: 0.489,
+            term_s_hv: 0.0,
+            term_n: 7.0,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 3.38 },
+        faceplate: Faceplate { margin: 12.0, thickness: 8.0, hole_count: 4, hole_diameter: 4.5, hole_inset: 6.0, ..Faceplate::default() },
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, ..Print::default() },
+        ..base()
+    })
+}
+
+/// Bare SB Acoustics SB26ADC pegged to the guide (Soma Sonus method) in an 8 × 13 in baffle, from a BEM search
+/// with the flange limited to 180 mm. About 80° × 80°.
+pub fn sb26adc_rounded_square() -> WaveguideDesign {
+    WaveguideDesign {
+        name: "SB26ADC · Rounded square 160".into(),
+        throat: Throat { diameter: 35.8, angle_deg: 25.7 },
+        rim: Rim { shape: RimShape::Rectangle, width: 160.0, height: 160.0, corner_radius: 30.0, exponent: 4.0, offset_y: 0.0 },
+        depth: 47.7,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.899,
+            os_k: 0.2,
+            term_s: 0.2,
+            term_s_hv: 0.075,
+            term_n: 4.65,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 4.0 },
+        faceplate: Faceplate { margin: 10.0, thickness: 6.35, corner_radius: 0.0, hole_count: 0, ..Faceplate::default() },
+        mount: box_004(),
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, tweeter: sb26adc_pegged(), ..Print::default() },
+        ..base()
+    }
+}
+
+/// Round SB26ADC guide from the same search: a 45° throat flare into a 36 mm deep bowl, about 87° × 86°.
+pub fn sb26adc_round() -> WaveguideDesign {
+    WaveguideDesign {
+        name: "SB26ADC · Round 160".into(),
+        throat: Throat { diameter: 36.1, angle_deg: 45.0 },
+        rim: Rim { shape: RimShape::Oval, width: 160.0, height: 160.0, corner_radius: 0.0, exponent: 2.0, offset_y: 0.0 },
+        depth: 36.0,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.835,
+            os_k: 0.2,
+            term_s: 0.2,
+            term_s_hv: 0.0,
+            term_n: 7.0,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 3.49 },
+        faceplate: Faceplate { margin: 10.0, thickness: 6.35, corner_radius: 0.0, hole_count: 0, ..Faceplate::default() },
+        mount: box_004(),
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, tweeter: sb26adc_pegged(), ..Print::default() },
+        ..base()
+    }
+}
+
+/// Profile fitted to the Soma Sonus 5" SB26 guide (published STL, 0.3 mm RMS on both axes; the phase
+/// shield is not modelled): 19 mm deep, a 33.4 mm throat, 124 × 80 mm mouth on a 147 × 98 mm flange. A shallow
+/// guide, so it scores Fair: coverage narrows from about 160° at 2 kHz to 55° at 16 kHz.
+pub fn sb26adc_soma_like() -> WaveguideDesign {
+    WaveguideDesign {
+        name: "SB26ADC · Soma Sonus 5\"-like".into(),
+        throat: Throat { diameter: 33.4, angle_deg: 14.3 },
+        rim: Rim { shape: RimShape::Superellipse, width: 124.0, height: 80.0, corner_radius: 0.0, exponent: 2.23, offset_y: 0.0 },
+        depth: 18.6,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 84.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.856,
+            os_k: 0.003,
+            term_s: 0.755,
+            term_s_hv: 0.531,
+            term_n: 4.33,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0, rate: 3.0 },
+        faceplate: Faceplate { margin: 11.5, thickness: 6.35, corner_radius: 0.0, hole_count: 0, ..Faceplate::default() },
+        mount: box_004(),
+        print: Print { driver: DriverMount { kind: DriverKind::DomeTweeter, ..DriverMount::default() }, tweeter: sb26adc_pegged(), ..Print::default() },
+        ..base()
+    }
 }
 
 /// Parametric stand-in for the Joseph Crowe ES-800 bi-radial wood horn:

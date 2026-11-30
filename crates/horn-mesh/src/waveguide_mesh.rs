@@ -2558,7 +2558,9 @@ mod tests {
     #[test]
     fn dome_mount_on_every_preset_is_closed_and_watertight() {
         for d in presets::all() {
-            for land in [0.0, 2.0] {
+            // A pegged seat's relief must stay behind the throat (land >= lip_height).
+            let min_land = if d.is_pegged() { d.print.tweeter.lip_height } else { 0.0 };
+            for land in [min_land, 2.0] {
                 let mut d = as_dome(&d);
                 d.print.tweeter.land = land;
                 d.validate().unwrap_or_else(|e| panic!("{}: {:?}", d.name, e));
