@@ -12,7 +12,7 @@ try {
       user: role === "anonymous" ? null : {email:role === "admin" ? "brian@brianhurlow.com" : "ann@example.com",name:null,picture:null},
       flags:role === "admin" ? ["acoustic-field"] : [],
     } }));
-    await page.goto(process.argv[2] ?? "http://127.0.0.1:4174/studio.html");
+    await page.goto(process.argv[2] ?? "http://127.0.0.1:4174/");
     await page.waitForFunction(() => window.__studio);
     if (role === "admin") await page.locator(".acoustic-card").waitFor();
     else { await page.waitForTimeout(300); assert.equal(await page.locator(".acoustic-card").count(),0); }

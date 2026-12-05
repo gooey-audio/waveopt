@@ -410,16 +410,19 @@ function updateServerUi() {
   note.textContent = isHosted() ? "Hosted" : "Preview only";
   note.title = [
     "Geometry, checks and the waveguide BEM solver (Simulate, Suggest tweaks) run in this browser.",
-    !hasFeature("designs")
-      ? `Saved designs: ${featureNote("designs")}.`
-      : isHosted()
-        ? "Saved designs are stored in your account (sign in with Google)."
-        : "Saved designs are stored in the shared Blob store.",
+    needsSignIn()
+      ? "Copy link gives you a link that encodes the whole design."
+      : !hasFeature("designs")
+        ? `Saved designs: ${featureNote("designs")}.`
+        : isHosted()
+          ? "Saved designs are stored in your account."
+          : "Saved designs are stored in the shared Blob store.",
     canExportStl() ? "STL export (whole body, halves, quarters and the TPU casting mould) runs on this deployment." : `STL export: ${featureNote("export")}.`,
     "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
   const imp = $("import-mesh") as HTMLButtonElement;
-  imp.hidden = kind() !== "waveguide";
+  // Imports are stored by the local studio server: hidden where it is absent.
+  imp.hidden = kind() !== "waveguide" || !hasFeature("imports");
   imp.title = hasFeature("imports") ? "Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" : `Importing meshes ${featureNote("imports")}`;
   const btn = $("export") as HTMLButtonElement;
   btn.disabled = !canExportStl();
@@ -939,11 +942,10 @@ async function loadSavedList() {
     o0.textContent = text;
     return o0;
   };
-  // Signed out on the hosted build: one "Log in to save" button stands in for Load and Delete.
+  // Signed out on the hosted build: saved designs need an account, and accounts
+  // are not public yet, so Save, Load and Delete are hidden (Copy link stays).
   const out = needsSignIn();
-  sel.hidden = out;
-  $("delete-design").hidden = out;
-  $("signin-designs").hidden = !out;
+  for (const id of ["save", "load", "delete-design"]) $(id).hidden = out;
   if (!hasFeature("designs") || out) {
     sel.replaceChildren(head("Load…"));
     sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
@@ -1129,15 +1131,7 @@ async function main() {
   signinDialog.addEventListener("close", () => {
     if (signinDialog.returnValue === "signin") signIn(designPath());
   });
-  $("signin-designs").addEventListener("click", () =>
-    askToSignIn("Saving designs, and loading the ones you saved, needs a WaveOpt account."),
-  );
-  if (needsSignIn()) ($("save") as HTMLButtonElement).title = "Saving needs an account: sign in with Google";
   $("save").addEventListener("click", async () => {
-    if (needsSignIn()) {
-      askToSignIn(`“${design.name || "untitled"}” has not been saved: saving needs a WaveOpt account.`);
-      return;
-    }
     if (!hasFeature("designs")) {
       toast(`Saving designs is unavailable: ${featureNote("designs")}. Use Copy link instead.`, 6000);
       return;

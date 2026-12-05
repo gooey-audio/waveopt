@@ -75,7 +75,7 @@ const f1 = (x?: number | null) => (x == null || !Number.isFinite(x) ? "–" : x.
 
 function studioUrl(d: Design): string {
   const enc = btoa(unescape(encodeURIComponent(JSON.stringify(d))));
-  return `/studio?mode=waveguide#d=${enc}`;
+  return `/?mode=waveguide#d=${enc}`;
 }
 
 function band(score: number): string {

@@ -2,9 +2,10 @@
 // web/dist with a stand-in for the hosted /api (health + in-memory saved
 // designs, /api/me, the contract of api/), then runs a Quick simulation and a
 // few "Suggest tweaks" steps on the in-browser solver and saves / loads /
-// deletes a design (signed in), or checks that saving asks you to sign in
-// (--signed-out). Enclosure modelling stays hidden unless the account has the
-// enclosure flag (--enclosure).
+// deletes a design (signed in), or checks that a signed-out visitor sees no
+// account features at all (--signed-out): no Save / Load / Delete and no sign-in
+// button, while the studio, simulation and export still work. Enclosure
+// modelling stays hidden unless the account has the enclosure flag (--enclosure).
 //   npm run build && node tests/hosted_smoke.mjs [--no-designs] [--signed-out] [--enclosure] [--full-explore] [--out dir]
 import { chromium } from "playwright-core";
 import fs from "node:fs";
@@ -97,7 +98,9 @@ const server = http.createServer(async (req, res) => {
     return json(res, { ok: true, name });
   }
   if (url.pathname.startsWith("/api/")) return json(res, { detail: "not found" }, 404);
-  let file = path.join(dist, url.pathname === "/studio" ? "studio.html" : url.pathname);
+  // vercel.json: the studio is the home page (index.html), /studio is its old URL, cleanUrls serve /start etc.
+  const page = { "/": "index.html", "/studio": "index.html", "/start": "start.html" }[url.pathname];
+  let file = path.join(dist, page ?? url.pathname);
   if (!file.startsWith(dist) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) file = path.join(dist, "index.html");
   res.writeHead(200, { "content-type": types[path.extname(file)] ?? "application/octet-stream" });
   fs.createReadStream(file).pipe(res);
@@ -118,12 +121,18 @@ page.on("console", (m) => m.type() === "error" && !m.text().includes("404") && e
 page.on("dialog", (d) => d.accept());
 const check = (ok, msg) => ok || errors.push(msg);
 
-await page.goto(`${base}/studio`);
+// The home page is the waveguide studio.
+await page.goto(`${base}/`);
 await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
+check((await page.getAttribute("body", "data-kind")) === "waveguide", "home page is not the waveguide studio");
 console.log("server note:", await page.textContent("#server-note"));
 const account = (await page.textContent("#account")) ?? "";
 console.log("account:", account);
-check(signedIn ? /Sign out/.test(account) : /Sign in/.test(account), `account control: ${account}`);
+if (signedIn) check(/Sign out/.test(account), `account control: ${account}`);
+else check(!(await page.isVisible("#account")), `account control shown signed out: ${account}`);
+check(await page.isVisible("#preset-scores"), "no link to the preset scores");
+check(await page.isVisible("#share"), "no Copy link button");
+check(!(await page.isVisible("#import-mesh")), "Import shown although the deployment has no imports");
 const backends = await page.$$eval(".run-row select:nth-of-type(2) option", (os) => os.map((o) => o.value));
 check(backends.join() === "browser", `backends: ${backends}`);
 
@@ -197,32 +206,23 @@ if (fullExplore) {
 // Saved designs.
 await page.fill("#design-name", "Smoke test horn");
 await page.press("#design-name", "Enter");
-await page.click("#save");
-await page.waitForTimeout(500);
-const toast = await page.textContent("#toast");
-console.log("save toast:", toast);
+let toast = "";
 if (!signedIn) {
-  // Save explains that it needs an account and offers sign-in.
-  check(await page.isVisible("#signin-dialog"), "Save did not open the sign-in dialog");
-  const why = (await page.textContent("#signin-dialog")) ?? "";
-  check(/Smoke test horn.*has not been saved/.test(why) && /Sign in with Google/.test(why), `sign-in dialog: ${why}`);
-  await page.screenshot({ path: `${out}/03-signin-dialog.png` });
-  await page.click('#signin-dialog button[value="cancel"]');
-  check(!(await page.isVisible("#signin-dialog")), "sign-in dialog stayed open after Not now");
+  // Accounts are not public yet: no saved-design controls and no way to sign in from the studio.
+  for (const id of ["save", "load", "delete-design"]) check(!(await page.isVisible(`#${id}`)), `#${id} shown while signed out`);
+  const signInShown = await page.evaluate(() =>
+    [...document.querySelectorAll("a, button")].filter((e) => /sign in|log in/i.test(e.textContent ?? "") && e.checkVisibility()).map((e) => e.textContent),
+  );
+  check(!signInShown.length, `sign-in prompts visible while signed out: ${signInShown}`);
   check(saved.size === 0, "saved while signed out");
-  // Load and Delete give way to one "Log in to save" button.
-  check(!(await page.isVisible("#load")) && !(await page.isVisible("#delete-design")), "Load/Delete shown while signed out");
-  check(await page.isVisible("#signin-designs"), "no Log in to save button");
-  await page.click("#signin-designs");
-  check(await page.isVisible("#signin-dialog"), "Log in to save did not open the sign-in dialog");
-  const nav = page.waitForRequest((r) => r.url().includes("/api/auth/google?next="));
-  await page.click("#signin-go");
-  const next = decodeURIComponent(new URL((await nav).url()).searchParams.get("next") ?? "");
-  check(/^\/studio\?mode=waveguide#d=/.test(next), `sign-in next: ${next}`);
-  await page.goto(`${base}/studio`);
+  // The old /studio URL still opens the studio.
+  await page.goto(`${base}/studio?mode=waveguide`);
   await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
 } else {
-  check(!(await page.isVisible("#signin-designs")), "Log in to save shown while signed in");
+  await page.click("#save");
+  await page.waitForTimeout(500);
+  toast = (await page.textContent("#toast")) ?? "";
+  console.log("save toast:", toast);
 }
 if (signedIn && withDesigns) {
   check(saved.has("Smoke test horn"), "design not saved");
@@ -255,7 +255,7 @@ if (enclosure) {
   // links fall back to the waveguide modeller.
   check(!(await page.isVisible("#kind-mode")), "design-family switch shown without the enclosure flag");
   const box = await page.evaluate(() => btoa(JSON.stringify({ kind: "enclosure", name: "box" })));
-  for (const url of [`${base}/studio?mode=enclosure`, `${base}/studio?mode=enclosure#d=${box}`]) {
+  for (const url of [`${base}/?mode=enclosure`, `${base}/studio?mode=enclosure#d=${box}`]) {
     await page.goto(url);
     await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
     check((await page.getAttribute("body", "data-kind")) === "waveguide", `${url} opened ${await page.getAttribute("body", "data-kind")}`);
@@ -264,9 +264,12 @@ if (enclosure) {
   await page.screenshot({ path: `${out}/04-enclosure-off.png` });
 }
 
-// Landing page: the enclosure card only with the flag.
-await page.goto(base);
-await page.waitForFunction(() => !document.getElementById("account")?.hidden, null, { timeout: 10000 });
+// The modeller picker (/start): the enclosure card only with the flag; the
+// account control only when signed in.
+await page.goto(`${base}/start`);
+await page.waitForFunction(() => document.querySelector(".card")?.getAttribute("href") !== null, null, { timeout: 10000 });
+await page.waitForTimeout(500);
+check((await page.isVisible("#account")) === signedIn, `picker account control visible: ${await page.isVisible("#account")}`);
 check((await page.isVisible("#enclosure-card")) === enclosure, `enclosure card visible: ${await page.isVisible("#enclosure-card")}`);
 await page.screenshot({ path: `${out}/05-landing.png` });
 

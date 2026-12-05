@@ -5,6 +5,12 @@
   "outputDirectory": "web/dist",
   "cleanUrls": true,
   "trailingSlash": false,
+  "redirects": [
+    { "source": "/signin", "destination": "/api/auth/google?next=/", "permanent": false }
+  ],
+  "rewrites": [
+    { "source": "/studio", "destination": "/" }
+  ],
   "functions": {
     "api/export/stl.ts": {
       "includeFiles": "api/_lib/wasm/*.wasm",
