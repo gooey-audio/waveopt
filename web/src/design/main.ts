@@ -463,7 +463,7 @@ async function toStudio() {
     const [p, { sync, validate }] = await Promise.all([enclosurePresets(), enclosureTools()]);
     const { design, notes } = toEnclosure(editing, p, sync, validate);
     if (notes.length) sessionStorage.setItem("waveopt.design.notes", JSON.stringify(notes));
-    location.href = `/studio?mode=enclosure#d=${encode(design)}`;
+    location.href = `/?mode=enclosure#d=${encode(design)}`;
   } catch (e: any) {
     toast(`Could not build the enclosure: ${e?.message ?? e}`, 6000);
   }

@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>WaveOpt Studio — modellers, preset scores and findings</title>
+    <meta name="description" content="Parametric loudspeaker waveguide modelling, running in the browser." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
+  </head>
+  <body>
+    <div class="page">
+      <header class="masthead">
+        <span class="brand"><span class="logo"></span>WaveOpt Studio</span>
+        <nav>
+          <a href="/design" id="design-nav" hidden>Design</a>
+          <a href="/presets">Preset scores</a>
+          <a href="/findings">Search findings</a>
+          <a href="https://github.com/gooey-audio/waveopt" target="_blank" rel="noreferrer">Source</a>
+          <span id="account" hidden></span>
+        </nav>
+      </header>
+
+      <main class="picker">
+        <p class="eyebrow">Parametric acoustic design</p>
+        <h1>What are you modelling?</h1>
+        <p class="lede">
+          Browser modellers built on one Rust geometry and acoustics core: live 3D geometry, acoustic
+          simulation and printable exports, without installing anything.
+        </p>
+
+        <div class="cards">
+          <a class="card" id="enclosure-card" href="/?mode=enclosure" hidden>
+            <div class="art enclosure" aria-hidden="true">
+              <svg viewBox="0 0 240 170" fill="none">
+                <rect x="26" y="14" width="188" height="142" rx="12" stroke="currentColor" stroke-opacity=".35" />
+                <rect x="36" y="24" width="168" height="122" rx="8" stroke="currentColor" stroke-opacity=".18" />
+                <circle cx="98" cy="74" r="35" stroke="currentColor" stroke-opacity=".7" stroke-width="1.5" />
+                <circle cx="98" cy="74" r="25" stroke="currentColor" stroke-opacity=".35" />
+                <circle cx="98" cy="74" r="10" stroke="currentColor" stroke-opacity=".5" />
+                <rect x="150" y="46" width="34" height="56" rx="8" stroke="currentColor" stroke-opacity=".7" stroke-width="1.5" />
+                <path d="M167 46v56" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="3 4" />
+                <path d="M52 122h32l10-10 9 20 9-14 8 4h26" stroke="currentColor" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+            </div>
+            <div class="body">
+              <h2>Enclosure modeller</h2>
+              <p>
+                Put a driver in a closed, vented or passive-radiator box. The Thiele/Small lumped model gives
+                tuning frequency, impedance, excursion, port velocity and maximum SPL while you drag.
+              </p>
+              <ul>
+                <li>Driver database plus custom T/S parameters</li>
+                <li>Port, passive radiator and cabinet dimensions</li>
+                <li>Optional cabinet BEM for baffle step and LF directivity</li>
+              </ul>
+              <div class="meta">
+                <span class="tag ok">Runs fully in your browser</span>
+                <span class="tag dim">Built-in driver database</span>
+              </div>
+            </div>
+            <span class="go">Open enclosure modeller <span aria-hidden="true">→</span></span>
+          </a>
+
+          <a class="card" href="/?mode=waveguide">
+            <div class="art waveguide" aria-hidden="true">
+              <svg viewBox="0 0 240 170" fill="none">
+                <rect x="48" y="20" width="144" height="130" rx="26" stroke="currentColor" stroke-opacity=".35" />
+                <rect x="66" y="38" width="108" height="94" rx="18" stroke="currentColor" stroke-opacity=".55" stroke-width="1.5" transform="rotate(3 120 85)" />
+                <rect x="86" y="56" width="68" height="58" rx="10" stroke="currentColor" stroke-opacity=".35" transform="rotate(6 120 85)" />
+                <ellipse cx="120" cy="85" rx="17" ry="14" stroke="currentColor" stroke-opacity=".6" transform="rotate(9 120 85)" />
+                <path d="M26 85h18M196 85h18" stroke="currentColor" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round" />
+                <path d="M32 64c8 3 12 9 12 21s-4 18-12 21M208 64c-8 3-12 9-12 21s4 18 12 21" stroke="currentColor" stroke-opacity=".28" stroke-width="1.5" stroke-linecap="round" />
+                <path d="M120 38v-12M120 132v12" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="3 4" />
+              </svg>
+            </div>
+            <div class="body">
+              <h2>Waveguide modeller</h2>
+              <p>
+                Shape a baffle-mounted waveguide inside a fixed rim. Drag the OS-SE profile, add creases,
+                ridges and flutes, then inspect the printable part and the BEM body.
+              </p>
+              <ul>
+                <li>Rectangular, oval or superellipse rims</li>
+                <li>Crease layers, flutes and spiral twist</li>
+                <li>Print checks, overhang shading and mesh export</li>
+              </ul>
+              <div class="meta">
+                <span class="tag">Live geometry &amp; meshes in your browser</span>
+                <span class="tag dim">Cabinet BEM + reference horns need the local server</span>
+              </div>
+            </div>
+            <span class="go">Open waveguide modeller <span aria-hidden="true">→</span></span>
+          </a>
+        </div>
+
+        <a class="findings-link" id="design-link" href="/design" hidden>
+          <span class="eyebrow">Design</span>
+          <span class="title">Generate speaker styles</span>
+          <span class="desc">Contact sheets of distinct cabinets: form, driver layout, baffle, waveguide (embedded or on top), port, grille, feet and materials. Breed from the ones you like, edit one, then open its cabinet in the enclosure modeller.</span>
+          <span class="go">Open design sheets <span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="findings-link" href="/presets">
+          <span class="eyebrow">Preset scores</span>
+          <span class="title">Every waveguide preset, already scored</span>
+          <span class="desc">The BEM score, sub-scores and beamwidth of each built-in preset, solved ahead of time. Filter to 70+ or to dome tweeter presets, then open one in the waveguide modeller.</span>
+          <span class="go">Open preset scores <span aria-hidden="true">→</span></span>
+        </a>
+
+        <a class="findings-link" href="/findings">
+          <span class="eyebrow">Search findings</span>
+          <span class="title">Explore waveguide searches</span>
+          <span class="desc">Every design a search simulated, the coverage-versus-score trade-off, shortlisted candidates with polars and casting checks. Open any of them in the waveguide modeller.</span>
+          <span class="go">Open findings <span aria-hidden="true">→</span></span>
+        </a>
+
+        <p class="note">
+          The hosted build runs the geometry engine and the waveguide BEM solver as WebAssembly, and exports
+          whole bodies, halves and quarters (with mounting holes and dowel sockets) in a Vercel function.
+          Cabinet BEM, uploaded cabinets and reference horns need the local studio server:
+          <code>scripts/studio.sh</code>.
+        </p>
+      </main>
+
+      <footer>
+        <span>MIT licensed · geometry and acoustics by the WaveOpt toolchain</span>
+        <a href="https://github.com/gooey-audio/waveopt#readme">Documentation</a>
+      </footer>
+    </div>
+    <script type="module" src="/src/landing.ts"></script>
+  </body>
+</html>

@@ -60,7 +60,7 @@ for a free-standing part.
 
 ```bash
 scripts/setup-local.sh            # Julia 1.12.6, Python venv, BEAT Engine (CPU), wasm toolchain, npm deps
-scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765 (/studio)
+scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765 (the studio; /start is the picker)
 # In a Conductor cloud workspace: conductor preview set --port 8765
 ```
 
@@ -77,7 +77,8 @@ target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 
 ### Hosted build (Vercel)
 
-`vercel.json` deploys the modeller picker at `/`, the studio at `/studio`, the design sheets at `/design`, the search
+`vercel.json` deploys the waveguide studio at `/` (the old `/studio` URL is rewritten to it), the modeller picker at
+`/start`, the design sheets at `/design`, the search
 findings explorer at `/findings` (static data in `web/public/findings`, see
 [waveguide-search.md](waveguide-search.md)) and the preset scores at `/presets` (static data in `web/public/presets`,
 see [Preset scores](#preset-scores)). The build
@@ -142,9 +143,14 @@ count on other machines.
 
 The tab must stay open while a run is going. Results are cached in memory for the session.
 
-**Accounts.** The hosted site is public: the studio, the browser solver, STL export and
-`/findings` work signed out. **Sign in** (Google) is needed to save, load and delete designs.
-Sign-in is the OpenID Connect code flow with PKCE (`api/auth/[action].ts`):
+**Accounts.** The hosted site is public and lands on the waveguide studio: the studio, the browser
+solver, design links (Copy link), STL export, `/presets` and `/findings` work signed out. Accounts
+are not public yet, so a signed-out visitor sees no Save, Load or Delete and no sign-in button.
+Sign in at `/signin` (a `vercel.json` redirect to `/api/auth/google`); signed in, the studio shows
+Save, Load and Delete and the account control. Nothing a signed-out visitor can reach costs more
+than static hosting except STL export, a CPU-only Vercel Function (up to 60 s per export); the
+Simulate and Suggest tweaks solvers run in the browser, and the RunPod GPU is only reachable from
+the local studio server. Sign-in is the OpenID Connect code flow with PKCE (`api/auth/[action].ts`):
 
 - `GET /api/auth/google?next=…` sends the browser to Google. The state and PKCE verifier ride in a
   10-minute signed cookie.
@@ -353,7 +359,7 @@ transients, volume rendering and animation export are outside this view's scope.
 Validation: `cd web && npm run wasm && npm test && npm run build`, plus
 `cargo test -p horn-bem --release`. For real browser preparation and playback,
 start `npm run preview -- --port 4174` and run
-`node tests/acoustic_browser_smoke.mjs http://127.0.0.1:4174/studio.html` from `web/`;
+`node tests/acoustic_browser_smoke.mjs http://127.0.0.1:4174/` from `web/`;
 add `--full` for Full. The script uses Chrome's Metal backend on macOS; set
 `CHROME` to another Chrome binary or `ANGLE=swiftshader` for software rendering
 (which may exceed the 100 ms interaction target). Screenshots go into `.context/`. The browser smoke test supplies test-only hosted

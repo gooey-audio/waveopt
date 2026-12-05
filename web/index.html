@@ -3,130 +3,198 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>WaveOpt Studio — pick a modeller</title>
-    <meta name="description" content="Parametric loudspeaker waveguide modelling, running in the browser." />
+    <title>WaveOpt Studio — waveguide modeller</title>
+    <meta name="description" content="Design a 3D-printable loudspeaker waveguide in your browser: shape the profile, see the part in 3D, simulate its directivity with a BEM solver and download STLs." />
+    <meta property="og:title" content="WaveOpt Studio — waveguide modeller" />
+    <meta property="og:description" content="Design a 3D-printable loudspeaker waveguide in your browser: shape the profile, see the part in 3D, simulate its directivity with a BEM solver and download STLs." />
+    <meta property="og:type" content="website" />
     <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
   </head>
   <body>
-    <div class="page">
-      <header class="masthead">
-        <span class="brand"><span class="logo"></span>WaveOpt Studio</span>
-        <nav>
-          <a href="/design" id="design-nav" hidden>Design</a>
-          <a href="/presets">Preset scores</a>
-          <a href="/findings">Search findings</a>
-          <a href="https://github.com/gooey-audio/waveopt" target="_blank" rel="noreferrer">Source</a>
-          <span id="account" hidden></span>
-        </nav>
-      </header>
-
-      <main class="picker">
-        <p class="eyebrow">Parametric acoustic design</p>
-        <h1>What are you modelling?</h1>
-        <p class="lede">
-          Browser modellers built on one Rust geometry and acoustics core: live 3D geometry, acoustic
-          simulation and printable exports, without installing anything.
-        </p>
-
-        <div class="cards">
-          <a class="card" id="enclosure-card" href="/studio?mode=enclosure" hidden>
-            <div class="art enclosure" aria-hidden="true">
-              <svg viewBox="0 0 240 170" fill="none">
-                <rect x="26" y="14" width="188" height="142" rx="12" stroke="currentColor" stroke-opacity=".35" />
-                <rect x="36" y="24" width="168" height="122" rx="8" stroke="currentColor" stroke-opacity=".18" />
-                <circle cx="98" cy="74" r="35" stroke="currentColor" stroke-opacity=".7" stroke-width="1.5" />
-                <circle cx="98" cy="74" r="25" stroke="currentColor" stroke-opacity=".35" />
-                <circle cx="98" cy="74" r="10" stroke="currentColor" stroke-opacity=".5" />
-                <rect x="150" y="46" width="34" height="56" rx="8" stroke="currentColor" stroke-opacity=".7" stroke-width="1.5" />
-                <path d="M167 46v56" stroke="currentColor" stroke-opacity=".3" stroke-dasharray="3 4" />
-                <path d="M52 122h32l10-10 9 20 9-14 8 4h26" stroke="currentColor" stroke-opacity=".55" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
-            </div>
-            <div class="body">
-              <h2>Enclosure modeller</h2>
-              <p>
-                Put a driver in a closed, vented or passive-radiator box. The Thiele/Small lumped model gives
-                tuning frequency, impedance, excursion, port velocity and maximum SPL while you drag.
-              </p>
-              <ul>
-                <li>Driver database plus custom T/S parameters</li>
-                <li>Port, passive radiator and cabinet dimensions</li>
-                <li>Optional cabinet BEM for baffle step and LF directivity</li>
-              </ul>
-              <div class="meta">
-                <span class="tag ok">Runs fully in your browser</span>
-                <span class="tag dim">Built-in driver database</span>
-              </div>
-            </div>
-            <span class="go">Open enclosure modeller <span aria-hidden="true">→</span></span>
-          </a>
-
-          <a class="card" href="/studio?mode=waveguide">
-            <div class="art waveguide" aria-hidden="true">
-              <svg viewBox="0 0 240 170" fill="none">
-                <rect x="48" y="20" width="144" height="130" rx="26" stroke="currentColor" stroke-opacity=".35" />
-                <rect x="66" y="38" width="108" height="94" rx="18" stroke="currentColor" stroke-opacity=".55" stroke-width="1.5" transform="rotate(3 120 85)" />
-                <rect x="86" y="56" width="68" height="58" rx="10" stroke="currentColor" stroke-opacity=".35" transform="rotate(6 120 85)" />
-                <ellipse cx="120" cy="85" rx="17" ry="14" stroke="currentColor" stroke-opacity=".6" transform="rotate(9 120 85)" />
-                <path d="M26 85h18M196 85h18" stroke="currentColor" stroke-opacity=".45" stroke-width="1.5" stroke-linecap="round" />
-                <path d="M32 64c8 3 12 9 12 21s-4 18-12 21M208 64c-8 3-12 9-12 21s4 18 12 21" stroke="currentColor" stroke-opacity=".28" stroke-width="1.5" stroke-linecap="round" />
-                <path d="M120 38v-12M120 132v12" stroke="currentColor" stroke-opacity=".25" stroke-dasharray="3 4" />
-              </svg>
-            </div>
-            <div class="body">
-              <h2>Waveguide modeller</h2>
-              <p>
-                Shape a baffle-mounted waveguide inside a fixed rim. Drag the OS-SE profile, add creases,
-                ridges and flutes, then inspect the printable part and the BEM body.
-              </p>
-              <ul>
-                <li>Rectangular, oval or superellipse rims</li>
-                <li>Crease layers, flutes and spiral twist</li>
-                <li>Print checks, overhang shading and mesh export</li>
-              </ul>
-              <div class="meta">
-                <span class="tag">Live geometry &amp; meshes in your browser</span>
-                <span class="tag dim">Cabinet BEM + reference horns need the local server</span>
-              </div>
-            </div>
-            <span class="go">Open waveguide modeller <span aria-hidden="true">→</span></span>
-          </a>
+    <div id="app">
+      <header class="topbar">
+        <a class="brand" href="/start" title="About WaveOpt Studio: modellers, preset scores and search findings"><span class="logo"></span>WaveOpt Studio</a>
+        <div class="seg" id="kind-mode" title="Design family">
+          <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
+          <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
         </div>
-
-        <a class="findings-link" id="design-link" href="/design" hidden>
-          <span class="eyebrow">Design</span>
-          <span class="title">Generate speaker styles</span>
-          <span class="desc">Contact sheets of distinct cabinets: form, driver layout, baffle, waveguide (embedded or on top), port, grille, feet and materials. Breed from the ones you like, edit one, then open its cabinet in the enclosure modeller.</span>
-          <span class="go">Open design sheets <span aria-hidden="true">→</span></span>
-        </a>
-
-        <a class="findings-link" href="/presets">
-          <span class="eyebrow">Preset scores</span>
-          <span class="title">Every waveguide preset, already scored</span>
-          <span class="desc">The BEM score, sub-scores and beamwidth of each built-in preset, solved ahead of time. Filter to 70+ or to dome tweeter presets, then open one in the waveguide modeller.</span>
-          <span class="go">Open preset scores <span aria-hidden="true">→</span></span>
-        </a>
-
-        <a class="findings-link" href="/findings">
-          <span class="eyebrow">Search findings</span>
-          <span class="title">Explore waveguide searches</span>
-          <span class="desc">Every design a search simulated, the coverage-versus-score trade-off, shortlisted candidates with polars and casting checks. Open any of them in the waveguide modeller.</span>
-          <span class="go">Open findings <span aria-hidden="true">→</span></span>
-        </a>
-
-        <p class="note">
-          The hosted build runs the geometry engine and the waveguide BEM solver as WebAssembly, and exports
-          whole bodies, halves and quarters (with mounting holes and dowel sockets) in a Vercel function.
-          Cabinet BEM, uploaded cabinets and reference horns need the local studio server:
-          <code>scripts/studio.sh</code>.
-        </p>
+        <div class="seg" id="units" title="Display units (designs and exports stay in mm)">
+          <button data-units="in" title="Inches, ft³, in², ft">in</button>
+          <button data-units="mm" title="Millimetres, litres, cm², m">mm</button>
+        </div>
+        <select id="preset" title="Start from a preset"></select>
+        <a id="preset-scores" class="preset-scores" href="/presets" target="_blank" rel="noopener" title="Every waveguide preset's precomputed BEM score">Preset scores</a>
+        <input id="design-name" class="name" spellcheck="false" title="Design name" />
+        <div class="spacer"></div>
+        <span id="server-note" class="server-note" hidden></span>
+        <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
+        <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
+        <button id="save" title="Save the design under its name">Save</button>
+        <select id="load" title="Load a saved design"><option value="">Load…</option></select>
+        <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
+        <button id="share" title="Copy a link that encodes this design">Copy link</button>
+        <button id="style-design" title="Generate styled variations of this cabinet on the Design page (size, woofers and port stay locked)" hidden>Style ↗</button>
+        <button id="import-mesh" title="Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it">Import…</button>
+        <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
+        <div id="account" hidden></div>
+      </header>
+      <aside id="params" class="params"></aside>
+      <main class="center">
+        <div class="viewport-wrap">
+          <div id="viewport"></div>
+          <div class="view-toolbar">
+            <div class="seg" id="view-mode">
+              <button data-mode="print" class="on" title="The part you will print (enclosure: the cabinet preview)">Print part</button>
+              <button data-mode="bem" title="The closed body the BEM solver sees (symmetry-reduced)">Sim mesh</button>
+            </div>
+            <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
+            <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
+            <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
+            <label class="chk" title="Show a grey stand-in for the compression driver body behind the throat"><input type="checkbox" id="driver" checked /> Driver</label>
+            <label class="chk" title="Show a ~180 mm banana next to the part for scale"><input type="checkbox" id="banana" /> Banana</label>
+            <label class="chk bem-only off" title="Show where the solver listens: the horizontal and vertical observation arcs at true scale, centred on the mouth plane"><input type="checkbox" id="mics" /> Mics</label>
+            <span class="finish" title="How the printed or cast part would look (view only)">
+              <select id="finish"></select>
+              <input type="color" id="finish-color" list="finish-swatches" title="Colour" />
+              <datalist id="finish-swatches"></datalist>
+            </span>
+            <span id="mesh-info" class="muted"></span>
+          </div>
+          <details id="bem-setup" class="bem-setup" hidden>
+            <summary>BEM setup</summary>
+            <div id="bem-setup-body"></div>
+          </details>
+          <div id="view-error" class="view-error" hidden></div>
+          <button id="expand-view" class="view-expand" title="Open the 3D view in a full-screen lightbox (F; Esc to close)" aria-pressed="false">⤢ Expand</button>
+        </div>
+        <div id="viewport-backdrop" class="lightbox-backdrop" hidden></div>
+        <div id="profile" class="profile"></div>
       </main>
-
-      <footer>
-        <span>MIT licensed · geometry and acoustics by the WaveOpt toolchain</span>
-        <a href="https://github.com/gooey-audio/waveopt#readme">Documentation</a>
-      </footer>
+      <section id="results" class="results"></section>
+      <section id="box-results" class="results" hidden></section>
     </div>
-    <script type="module" src="/src/landing.ts"></script>
+    <div id="toast" class="toast" hidden></div>
+    <dialog id="export-dialog" class="dialog" aria-labelledby="export-dialog-title">
+      <form method="dialog">
+        <h2 id="export-dialog-title">Export</h2>
+        <h3 class="export-group" id="export-kind-title">What</h3>
+        <div class="export-options" role="radiogroup" aria-labelledby="export-kind-title">
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="1" />
+            <span><b>Whole body</b><small>One STL with the mounting holes cut. Prints mouth-up; the slim body needs supports outside the horn (or set Max overhang to 45°).</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="2" />
+            <span><b>Halves</b><small>Cut on x = 0 for smaller print beds, with seam keys (pegs, rail or dowels; see Printing). Zip of 2 STLs.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="4" />
+            <span><b>Quarters</b><small>Cut on x = 0 and y = 0, with seam keys on every seam. Quarters can print lying on a cut face. Zip of 4 STLs.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="mould" />
+            <span
+              ><b>TPU mould – halves</b
+              ><small>A core and two bolted halves to print in TPU and cast the whole body in concrete, mouth down. Zip of 3 STLs and a README with bolts, concrete and pour notes.</small></span
+            >
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-kind" value="mould4" />
+            <span
+              ><b>TPU mould – quadrants</b
+              ><small>The same mould cut on x = 0 and y = 0 for smaller beds: four keyed core quarters and four bolted quadrants that print without supports. Zip of 8 STLs and a README.</small></span
+            >
+          </label>
+        </div>
+        <h3 class="export-group" id="export-tier-title">Surface</h3>
+        <div class="export-options export-tiers" role="radiogroup" aria-labelledby="export-tier-title">
+          <label class="export-option">
+            <input type="radio" name="export-tier" value="print" checked />
+            <span><b>Smoothest</b><small>0.6–2 mm facets, ~0.01 mm off the true surface. Larger files (whole body ~30 MB). For printing and mould masters.</small></span>
+          </label>
+          <label class="export-option">
+            <input type="radio" name="export-tier" value="preview" />
+            <span><b>Standard</b><small>The 3D-view mesh (2.5–10 mm facets, up to ~0.2 mm off). Small files; fine for checking fit.</small></span>
+          </label>
+        </div>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel">Cancel</button>
+          <button type="submit" value="export" id="export-go" class="primary">Download</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="signin-dialog" class="dialog" aria-labelledby="signin-dialog-title">
+      <form method="dialog">
+        <h2 id="signin-dialog-title">Log in to save designs</h2>
+        <p class="dialog-text" id="signin-dialog-why">This design has not been saved.</p>
+        <p class="dialog-text">
+          Saved designs are stored in your WaveOpt account, so you can load them later from any browser. Sign in with
+          Google to save; you will come back to this design, unsaved changes included.
+        </p>
+        <p class="dialog-text muted">Without an account, <b>Copy link</b> gives you a link that encodes the whole design.</p>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel">Not now</button>
+          <button type="submit" value="signin" id="signin-go" class="primary">Sign in with Google</button>
+        </div>
+      </form>
+    </dialog>
+    <dialog id="import-dialog" class="dialog" aria-labelledby="import-dialog-title">
+      <form method="dialog">
+        <h2 id="import-dialog-title">Import waveguide mesh</h2>
+        <label class="dropzone" id="import-drop">
+          <input type="file" id="import-file" accept=".stl,.3mf,.obj,.ply" hidden />
+          <span id="import-file-label">Drop an STL, 3MF, OBJ or PLY, or click to choose</span>
+        </label>
+        <div class="import-grid">
+          <label for="import-name">Name</label>
+          <input id="import-name" spellcheck="false" placeholder="file name" />
+          <label for="import-units">Units</label>
+          <select id="import-units">
+            <option value="auto">Auto (mm; metres if tiny)</option>
+            <option value="mm">mm</option>
+            <option value="cm">cm</option>
+            <option value="in">inches</option>
+          </select>
+          <label for="import-mouth" title="Which axis of the file points out of the mouth">Mouth faces</label>
+          <span class="import-row">
+            <select id="import-mouth">
+              <option value="+z">+Z (WaveOpt exports)</option>
+              <option value="-z">−Z</option>
+              <option value="+y">+Y</option>
+              <option value="-y">−Y</option>
+              <option value="+x">+X</option>
+              <option value="-x">−X</option>
+            </select>
+            <label class="chk" title="Turn the part 90° about its axis so its long side is horizontal"><input type="checkbox" id="import-rotate" /> Rotate 90°</label>
+          </span>
+          <label for="import-mount">Mount</label>
+          <select id="import-mount">
+            <option value="baffle">Flush in a baffle box</option>
+            <option value="free">Free-standing (driver plug behind)</option>
+          </select>
+          <label for="import-bw" class="import-box" title="Simulated box; match your test fixture. Prefilled from the current design.">Box W × H × D</label>
+          <span class="import-row import-box">
+            <input id="import-bw" type="number" min="50" step="1" />
+            <input id="import-bh" type="number" min="50" step="1" />
+            <input id="import-bd" type="number" min="50" step="1" />
+            <span class="muted" data-len-unit>mm</span>
+          </span>
+          <label for="import-throat-z" title="Height of the driver exit (source) above the rearmost point of the part">Source plane</label>
+          <span class="import-row"><input id="import-throat-z" type="number" min="0" step="0.1" placeholder="auto" /><span class="muted" data-len-unit=" above the rear">mm above the rear</span></span>
+          <label for="import-throat-d">Throat Ø</label>
+          <span class="import-row"><input id="import-throat-d" type="number" min="1" step="0.1" placeholder="auto" /><span class="muted" data-len-unit>mm</span></span>
+        </div>
+        <p class="muted import-note">
+          Auto source plane: the narrowest bore nearest the rear, where the driver bolts on. A WaveOpt print STL then includes the straight bore through the
+          rear plate, which the parametric model leaves out. Imports stay on this server.
+        </p>
+        <div id="import-error" class="import-error" hidden></div>
+        <div class="dialog-actions">
+          <button type="submit" value="cancel" formnovalidate>Cancel</button>
+          <button type="button" id="import-go" class="primary" disabled>Import</button>
+        </div>
+      </form>
+    </dialog>
+    <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

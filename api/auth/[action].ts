@@ -1,6 +1,6 @@
 // Google sign-in (OpenID Connect authorization-code flow with PKCE), one
 // function for all three routes:
-//   GET  /api/auth/google?next=/studio  → Google's consent screen
+//   GET  /api/auth/google?next=/        → Google's consent screen
 //   GET  /api/auth/callback             → upsert the user, start a session, back to `next`
 //   POST /api/auth/logout               → end the session
 // Needs GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET, WAVEOPT_SESSION_SECRET and the

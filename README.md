@@ -15,12 +15,14 @@ one), halves or quarters with printed seam keys, and an optional flat bottom, pl
 
 ```bash
 scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolchain, npm
-scripts/studio.sh          # http://127.0.0.1:8765 — pick a modeller, or /studio directly
+scripts/studio.sh          # http://127.0.0.1:8765 — the waveguide studio; /start picks a modeller
 ```
 
-The hosted build (Vercel) has a picker at `/` and the studio at `/studio`, behind an admin
-password. The geometry engines and the horn-bem solver (Simulate, Suggest tweaks) run as
-WebAssembly in the browser. Saved designs live in the shared Vercel Blob store, and STL export —
+The hosted build (Vercel) is public: the waveguide studio is the home page (`/`; `/studio` still
+works) and the modeller picker is at `/start`. Visitors need no account: the studio, the browser
+solver, design links and STL export all work signed out. Saved designs are hidden until you sign
+in, and nothing offers sign-in yet: go to `/signin`. The geometry engines and the horn-bem solver (Simulate, Suggest tweaks) run as
+WebAssembly in the browser. Saved designs live in the Vercel Blob store, per account, and STL export —
 whole bodies, halves and quarters with mounting holes and seam keys — runs in a Vercel
 Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cabinet BEM,
 reference horns and the RunPod GPU need the local studio server. See

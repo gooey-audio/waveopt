@@ -446,7 +446,9 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             f = WEB_DIST / path
             if path and f.is_file():
                 return FileResponse(f)
-            page = {"studio": "studio.html", "design": "design.html", "findings": "findings.html"}.get(path.rstrip("/"), "index.html")
+            # The studio is the home page (index.html; /studio is its old URL); the picker is /start.
+            pages = {"start": "start.html", "design": "design.html", "findings": "findings.html", "presets": "presets.html"}
+            page = pages.get(path.rstrip("/"), "index.html")
             return FileResponse(WEB_DIST / page)
     else:
 
