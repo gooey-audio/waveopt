@@ -69,7 +69,9 @@ refinement measurements and remaining numerical work.
 [docs/research/jbl-waveguides.md](docs/research/jbl-waveguides.md) catalogs JBL's horn and waveguide
 families, with links, as a menu of wall shapes to model next.
 BEAT Engine (GPL-3.0, the Boundary Lab solver) is installed at runtime and driven as a
-separate process. `crates/horn-bem` is the default local solver: native Rust, no Julia, cross-checked against BEAT.
+separate process. The native CLI and the browser worker use the same release of
+[Boundary Element Solver](https://github.com/gooey-audio/boundary-element-solver).
+See [BEM integration](crates/horn-bem/README.md) for build and upgrade instructions.
 
 > The legacy `simulate`/`optimize` commands below still use `python/bem_solver/solve.py`.
 > That solver is not physically valid: it shines a plane wave on an open shell with no
@@ -128,7 +130,7 @@ Export best design for printing/testing
 | `horn-optimize` | Optimization engine, Python solver bridge, metrics |
 | `horn-cli` | CLI interface (`wg` subcommands drive the studio geometry) |
 | `horn-wasm` | Browser bindings for live preview |
-| `horn-bem` | Native Rust Burton–Miller BEM solver (studio default) |
+| `horn-bem` | Rust API and JSON CLI for the external BEM solver (studio default) |
 
 ## Supported Features
 
