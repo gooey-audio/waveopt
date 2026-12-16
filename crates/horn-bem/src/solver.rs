@@ -31,6 +31,7 @@ pub struct PreparedProblem {
     /// Reference radius `R` for the coupling ramp.
     reference_radius: f64,
     setup_s: f64,
+    x_parity: bool,
 }
 
 impl PreparedProblem {
@@ -118,8 +119,31 @@ impl PreparedProblem {
             reflections,
             kp_correction,
             options,
+            x_parity: false,
             setup_s: t0.elapsed().as_secs_f64(),
         })
+    }
+
+    /// Factor the even and odd blocks of an exactly mirrored *full* mesh.
+    /// Triangle i + N/2 must be the X reflection of triangle i with its
+    /// last two corners exchanged. Tags and velocities can differ freely.
+    /// The returned fields, surface ordering, force and power stay full.
+    pub fn with_x_parity(mut self) -> Result<Self, BemError> {
+        let n = self.num_unknowns();
+        let (right, left) = self.elements.split_at(n / 2);
+        let paired = self.options.symmetry == Symmetry::Off
+            && n.is_multiple_of(2)
+            && right.iter().zip(left).all(|(a, b)| {
+                let [p, q, r] = a.v.map(|[x, y, z]| [-x, y, z]);
+                b.v == [p, r, q]
+            });
+        if !paired {
+            return Err(BemError::InvalidInput(
+                "X parity requires a full mesh in exactly mirrored triangle order".into(),
+            ));
+        }
+        self.x_parity = true;
+        Ok(self)
     }
 
     /// Number of unknowns (triangles of the reduced mesh).
@@ -145,6 +169,36 @@ impl PreparedProblem {
     pub fn areas(&self) -> Vec<f64> {
         self.elements.iter().map(|e| e.area).collect()
     }
+
+    /// Uniform normal velocity on one tag, zero elsewhere, for a prescribed
+    /// volume velocity (m³/s) across the full, symmetry-expanded patch.
+    /// Use one vector per independent piston with [`solve_sweep_multi`].
+    /// Mirrored images always move together, so use a full mesh for a stereo pair.
+    pub fn volume_velocity_excitation(&self, tag: u32, flow: C) -> Result<Vec<C>, BemError> {
+        let area = self
+            .elements
+            .iter()
+            .zip(&self.tags)
+            .filter(|(_, &t)| t == tag)
+            .map(|(e, _)| e.area)
+            .sum::<f64>()
+            * self.options.symmetry.factor();
+        if area <= 0.0 {
+            return Err(BemError::InvalidInput(format!("no surface for tag {tag}")));
+        }
+        let velocity = flow / area;
+        if !velocity.is_finite() {
+            return Err(BemError::InvalidInput(format!(
+                "non-finite velocity for tag {tag}"
+            )));
+        }
+        Ok(self
+            .tags
+            .iter()
+            .map(|&t| if t == tag { velocity } else { C::default() })
+            .collect())
+    }
+
     /// Normal velocity per element used as Neumann data by `solve_frequency`.
     pub fn element_velocities(&self) -> &[C] {
         &self.element_velocity
@@ -326,11 +380,12 @@ fn solve_impl(
 }
 
 /// Solve one frequency for several excitations (per-element normal
-/// velocities, m/s) with one matrix assembly and one LU factorisation.
+/// velocities, m/s) sharing one assembly and LU per matrix block.
 ///
 /// Returns one result per excitation, in order. Each result's `timings`
 /// carry the shared assembly and LU times plus its own right-hand side,
-/// substitution and field times; `total_s` is the whole frequency.
+/// substitution and field times (shared field work is split equally).
+/// `total_s` is the whole frequency.
 /// `impedance_by_tag` uses the problem's per-tag velocities as for
 /// [`solve_frequency_with_velocities`] (empty when the problem has none).
 pub fn solve_frequency_multi(
@@ -405,17 +460,18 @@ fn solve_impl_multi(
         Precision::F32 => solve_typed::<Complex32>(prep, k, alpha, &qs, &osc, lu_par, &mut shared),
     };
     shared.assembly_s += osc_s;
+    if ps.iter().flatten().any(|z| !z.is_finite()) {
+        return Err(BemError::SingularSystem(f_hz));
+    }
+    let t = Instant::now();
+    let fields = evaluate_fields(prep, k, &ps, &qs, &osc);
+    shared.field_s = t.elapsed().as_secs_f64() / ps.len() as f64;
     let factor = o.symmetry.factor();
     let mut out = Vec::with_capacity(excitations.len());
-    for (e, (p, (rhs_s, solve_s))) in ps.into_iter().zip(per).enumerate() {
-        if p.iter().any(|z| !(z.re.is_finite() && z.im.is_finite())) {
-            return Err(BemError::SingularSystem(f_hz));
-        }
-        let q = &qs[e];
+    for (e, ((p, (rhs_s, solve_s)), pressure_at_points)) in
+        ps.into_iter().zip(per).zip(fields).enumerate()
+    {
         let ev = excitations[e];
-        let t = Instant::now();
-        let pressure_at_points = evaluate_field(prep, k, &p, q, &osc, &prep.observation_points);
-        let field_s = t.elapsed().as_secs_f64();
 
         // Integrated quantities over the full (symmetry-expanded) body.
         let mut force_by_tag: BTreeMap<u32, C> = BTreeMap::new();
@@ -448,7 +504,6 @@ fn solve_impl_multi(
             timings: Timings {
                 rhs_s,
                 solve_s,
-                field_s,
                 ..shared
             },
         });
@@ -505,14 +560,20 @@ pub struct SweepPlan {
 }
 
 impl SweepPlan {
-    /// Bytes of one dense system matrix for this problem.
+    /// Matrix storage per frequency, including both blocks for X parity.
     pub fn matrix_bytes(prep: &PreparedProblem) -> usize {
-        let n = prep.num_unknowns();
-        n * n
-            * match prep.options.precision {
-                Precision::F64 => 16,
-                Precision::F32 => 8,
-            }
+        Self::matrix_bytes_for(prep.num_unknowns(), prep.options.precision, prep.x_parity)
+    }
+
+    /// Estimate storage before preparing a mesh. `n` is the full triangle
+    /// count for X parity, or the reduced count for image symmetry.
+    pub fn matrix_bytes_for(n: usize, precision: Precision, x_parity: bool) -> usize {
+        let rows = if x_parity { n.div_ceil(2) } else { n };
+        let bytes = match precision {
+            Precision::F64 => 16,
+            Precision::F32 => 8,
+        };
+        n.saturating_mul(rows).saturating_mul(bytes)
     }
 
     /// As many frequencies in flight as there are threads, limited by the
@@ -617,12 +678,7 @@ fn lu_par(threads: usize) -> faer::Par {
 fn sweep_parallel(prep: &PreparedProblem, n_freqs: usize) -> bool {
     let n = prep.num_unknowns();
     let threads = rayon::current_num_threads();
-    let matrix_bytes = n
-        * n
-        * match prep.options.precision {
-            Precision::F64 => 16,
-            Precision::F32 => 8,
-        };
+    let matrix_bytes = SweepPlan::matrix_bytes(prep);
     let parallel = n_freqs > 1
         && threads > 1
         && n <= prep.options.parallel_frequencies_max_n
@@ -709,7 +765,7 @@ where
 /// Memory budget for concurrent per-frequency matrices in [`solve_sweep`].
 const PARALLEL_SWEEP_MEMORY: usize = 2 << 30;
 
-/// Assemble and factorise once, then solve every right-hand side.
+/// Assemble and factorise each block once, then solve every right-hand side.
 /// Returns the surface pressures per excitation and, per excitation,
 /// (rhs seconds, substitution seconds).
 #[allow(clippy::type_complexity)]
@@ -725,19 +781,48 @@ fn solve_typed<T: Scalar>(
     let n = prep.num_unknowns();
     let m = qs.len();
     let t = Instant::now();
-    let mut a: Vec<T> = assemble_matrix::<T>(prep, k, alpha, osc);
+    let (mut a, mut odd) = assemble_matrices::<T>(prep, k, alpha, osc);
     timings.assembly_s = t.elapsed().as_secs_f64();
     let mut rhs_s = Vec::with_capacity(m);
-    let mut b: Vec<T> = Vec::with_capacity(n * m);
+    let rows = if prep.x_parity { n / 2 } else { n };
+    let mut b = Vec::with_capacity(rows * m);
+    let mut odd_b = Vec::with_capacity((n - rows) * m);
     for q in qs {
         let t = Instant::now();
-        b.extend(assemble_rhs(prep, k, alpha, q, osc).into_iter().map(T::from_c64));
+        let rhs = assemble_rhs(prep, k, alpha, q, osc);
+        if prep.x_parity {
+            for (&r, &l) in rhs[..rows].iter().zip(&rhs[rows..]) {
+                b.push(T::from_c64((r + l) * 0.5));
+                odd_b.push(T::from_c64((r - l) * 0.5));
+            }
+        } else {
+            b.extend(rhs.into_iter().map(T::from_c64));
+        }
         rhs_s.push(t.elapsed().as_secs_f64());
     }
-    let (lu_s, solve_s) = lu_solve_in_place(&mut a, n, &mut b, m, lu_par);
+    let (mut lu_s, mut solve_s) = lu_solve_in_place(&mut a, rows, &mut b, m, lu_par);
+    if prep.x_parity {
+        let (lu, solve) = lu_solve_in_place(&mut odd, rows, &mut odd_b, m, lu_par);
+        lu_s += lu;
+        solve_s += solve;
+    }
     timings.lu_s = lu_s;
     let per = rhs_s.into_iter().map(|r| (r, solve_s / m as f64)).collect();
-    let ps = b.chunks(n).map(|c| c.iter().map(|x| x.to_c64()).collect()).collect();
+    let ps = b
+        .chunks(rows)
+        .enumerate()
+        .map(|(i, even)| {
+            if prep.x_parity {
+                let cols = even.iter().zip(&odd_b[i * rows..(i + 1) * rows]);
+                cols.clone()
+                    .map(|(e, o)| e.to_c64() + o.to_c64())
+                    .chain(cols.map(|(e, o)| e.to_c64() - o.to_c64()))
+                    .collect()
+            } else {
+                even.iter().map(|x| x.to_c64()).collect()
+            }
+        })
+        .collect();
     (ps, per)
 }
 
@@ -746,20 +831,19 @@ fn solve_typed<T: Scalar>(
 /// `(½ I - K - α W) p = -(V + α (½ I + K')) q`
 ///
 /// with images for symmetry. Column-parallel (faer is column-major).
-fn assemble_matrix<T: Scalar>(
+fn assemble_matrices<T: Scalar>(
     prep: &PreparedProblem,
     k: f64,
     alpha: C,
     osc: &[Vec<(V3, f64)>],
-) -> Vec<T> {
+) -> (Vec<T>, Vec<T>) {
     let n = prep.num_unknowns();
     let q = &prep.options.quadrature;
-    let mut a: Vec<T> = vec![T::from_c64(C::new(0.0, 0.0)); n * n];
-    a.par_chunks_mut(n).enumerate().for_each(|(j, col)| {
+    let column = |j: usize| {
         let el = &prep.elements[j];
         let (_, w_self) = self_integrals(el, k, q.self_angular_order);
-        for (i, out) in col.iter_mut().enumerate() {
-            let mut acc = C::new(0.0, 0.0);
+        move |i: usize| {
+            let mut acc = C::default();
             for (ri, refl) in prep.reflections.iter().enumerate() {
                 if ri == 0 && i == j {
                     acc += C::new(0.5, 0.0) - alpha * w_self;
@@ -770,10 +854,39 @@ fn assemble_matrix<T: Scalar>(
                 let ints = integrate_element::<MODE_MATRIX>(el, x, nx, k, q, &osc[j]);
                 acc -= ints.k + alpha * ints.w;
             }
-            *out = T::from_c64(acc);
+            acc
         }
-    });
-    a
+    };
+    if !prep.x_parity {
+        let mut full = vec![T::from_c64(C::default()); n * n];
+        full.par_chunks_mut(n).enumerate().for_each(|(j, col)| {
+            let entry = column(j);
+            for (i, out) in col.iter_mut().enumerate() {
+                *out = T::from_c64(entry(i));
+            }
+        });
+        return (full, Vec::new());
+    }
+
+    // Mirrored order gives [A B; B A]. The first half of the columns
+    // suffices for both blocks. Keep the full RHS (including averaged K'
+    // corrections) to preserve independent complex boundary conditions.
+    let half = n / 2;
+    let mut even = vec![T::from_c64(C::default()); half * half];
+    let mut odd = even.clone();
+    even.par_chunks_mut(half)
+        .zip(odd.par_chunks_mut(half))
+        .enumerate()
+        .for_each(|(j, (plus, minus))| {
+            let entry = column(j);
+            for i in 0..half {
+                let a = entry(i);
+                let b = entry(i + half);
+                plus[i] = T::from_c64(a + b);
+                minus[i] = T::from_c64(a - b);
+            }
+        });
+    (even, odd)
 }
 
 fn assemble_rhs(
@@ -826,6 +939,52 @@ fn target_triangle(el: &Element, refl: V3) -> [V3; 3] {
     } else {
         v
     }
+}
+
+/// For dense observation grids reuse each field integral across all driven
+/// patches. Only the pressure and Neumann coefficients change with the drive.
+/// A single excitation or a short point list benefits from the original
+/// element-parallel path below.
+fn evaluate_fields(
+    prep: &PreparedProblem,
+    k: f64,
+    ps: &[Vec<C>],
+    qs: &[Vec<C>],
+    osc: &[Vec<(V3, f64)>],
+) -> Vec<Vec<C>> {
+    let points = &prep.observation_points;
+    if ps.len() == 1 || points.len() < 4 * rayon::current_num_threads() {
+        return ps
+            .iter()
+            .zip(qs)
+            .map(|(p, q)| evaluate_field(prep, k, p, q, osc, points))
+            .collect();
+    }
+    let rows: Vec<Vec<C>> = points
+        .par_iter()
+        .map(|&x| {
+            let mut row = vec![C::default(); ps.len()];
+            for (j, el) in prep.elements.iter().enumerate() {
+                for &refl in &prep.reflections {
+                    let ints = integrate_element::<MODE_FIELD>(
+                        el,
+                        mul(x, refl),
+                        [0.0; 3],
+                        k,
+                        &prep.options.quadrature,
+                        &osc[j],
+                    );
+                    for (i, value) in row.iter_mut().enumerate() {
+                        *value += ps[i][j] * ints.k - qs[i][j] * ints.v;
+                    }
+                }
+            }
+            row
+        })
+        .collect();
+    (0..ps.len())
+        .map(|i| rows.iter().map(|row| row[i]).collect())
+        .collect()
 }
 
 /// Representation formula `p(x) = Σ_images Σ_j [p_j ∫ ∂G/∂n_y − q_j ∫ G]`.
