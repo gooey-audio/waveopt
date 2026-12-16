@@ -8,7 +8,7 @@ import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.j
 
 import { finishById, finishColor, loadFinish, valueNoise, type FinishState } from "./finish";
 import { fmtDist } from "./units";
-import type { Plane, PressurePlot } from "./pressure_plot";
+import type { PressurePlot } from "./pressure_plot";
 
 export interface MeshData {
   positions: Float32Array;
@@ -75,7 +75,7 @@ const ARC_H = 0x3987e5; // horizontal arc (XZ), the polar chart's "Horizontal"
 const ARC_V = 0xd95926; // vertical arc (YZ)
 
 /** A camera-facing text label about `px` mm tall. */
-export function textSprite(text: string, color: string, px: number): THREE.Sprite {
+function textSprite(text: string, color: string, px: number): THREE.Sprite {
   const c = document.createElement("canvas");
   const ctx = c.getContext("2d")!;
   const font = "600 48px system-ui, sans-serif";
@@ -276,7 +276,7 @@ export class Viewer {
     let down: { x: number; y: number } | null = null;
     this.renderer.domElement.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
     this.renderer.domElement.addEventListener("pointerup", (e) => {
-      if (!down || (!this.pickCb && !this.pressure)) return;
+      if (!down || !this.pickCb) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
       down = null;
       if (!moved) this.pick(e.clientX, e.clientY);
@@ -288,6 +288,7 @@ export class Viewer {
       const moved = this.controls.update();
       if (moved || this.needsRender) {
         this.renderer.render(this.scene, this.camera);
+        this.pressure?.updateLabels(this.camera, this.el.clientWidth, this.el.clientHeight);
         this.needsRender = false;
       }
     };
@@ -297,11 +298,14 @@ export class Viewer {
   private resize() {
     const w = this.el.clientWidth || 1;
     const h = this.el.clientHeight || 1;
+    // Supersample thin contours on 1× displays, bounded for large windows.
+    const ratio = Math.min(2, Math.max(window.devicePixelRatio, this.pressure ? Math.sqrt(4e6 / (w * h)) : 1));
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = w + "px";
     this.renderer.domElement.style.height = h + "px";
     this.camera.aspect = w / h;
-    this.pressure?.resize(this.camera, w, h);
+    this.pressure?.resize(this.camera, w, h, ratio);
     this.camera.updateProjectionMatrix();
     this.needsRender = true;
   }
@@ -317,7 +321,7 @@ export class Viewer {
   }
 
   /** Orbit the polar plot independently of the user's modelling camera. */
-  showPressure(plot: PressurePlot | null, plane: Plane) {
+  showPressure(plot: PressurePlot | null) {
     // Flush any remaining orbit damping before saving or restoring a pose.
     this.controls.enableDamping = false;
     this.controls.update();
@@ -335,7 +339,7 @@ export class Viewer {
     }
     if (plot) {
       this.controls.target.copy(plot.position);
-      this.camera.position.copy(plot.cameraPosition(plane));
+      this.camera.position.copy(plot.cameraPosition());
       this.controls.update();
     }
     const size = plot?.scale.x ?? (this.framedSize || 1);
@@ -369,7 +373,6 @@ export class Viewer {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
-    if (this.pressure) return this.pressure.pick(this.raycaster);
     const target = this.group.children.find((c) => (c as any).userData?.pickable);
     if (!target) return;
     const hit = this.raycaster.intersectObject(target, false)[0];

@@ -545,7 +545,7 @@ body.viewport-open {
   gap: 6px;
 }
 
-.pressure-active .view-toolbar > :not(#pressure-toggle, #pressure-planes, .pressure-hint),
+.pressure-active .view-toolbar > :not(#pressure-toggle, #pressure-reset, .pressure-hint),
 .pressure-hint,
 .pressure-active #bem-setup {
   display: none;
@@ -588,7 +588,7 @@ body.viewport-open {
   content: " ×";
 }
 
-#pressure-planes button {
+#pressure-reset {
   padding: 4px 7px;
 }
 
@@ -676,6 +676,34 @@ body.viewport-open {
   border-top: 1px solid var(--border);
   margin-top: 5px;
   padding-top: 7px;
+}
+
+.pressure-contour {
+  border-top: 2px solid white;
+  padding-top: 3px;
+  white-space: nowrap;
+}
+
+#pressure-edges {
+  white-space: pre;
+  margin-right: auto;
+}
+
+.pressure-note {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.pressure-tick {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  font-weight: 500;
+  color: #dcdee2;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+  user-select: none;
 }
 
 #pressure-legend {

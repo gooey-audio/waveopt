@@ -18,7 +18,8 @@ try {
   await page.waitForFunction(() => window.__studio);
   const toggle = page.locator("#pressure-toggle");
   const frequency = page.locator("#pressure-frequency");
-  const angle = page.locator("#pressure-angle");
+  const azimuth = page.locator("#pressure-azimuth");
+  const elevation = page.locator("#pressure-elevation");
   const view = page.locator(".viewport-wrap");
   const shot = async (name) => {
     await page.waitForTimeout(200);
@@ -50,31 +51,59 @@ try {
   await toggle.waitFor({ timeout: 120000 });
   const original = await camera();
   await page.getByRole("button", { name: "Show 3D pressure" }).click();
-  await shot("horizontal");
+  await shot("balloon");
+  const shape = await page.evaluate(() => {
+    const { pressure, renderer } = window.__studio.viewer;
+    const geo = pressure.surface;
+    geo.computeBoundingBox();
+    return { count: geo.getAttribute("position").count, size: geo.boundingBox.getSize(pressure.position.clone()).toArray(),
+      dpr: renderer.getPixelRatio() };
+  });
+  assert.ok(shape.count > 30000 && shape.size.every(n => n > .1), "high resolution non-planar mesh");
+  assert.equal(shape.dpr, 2);
   assert.equal(await frequency.getAttribute("max"), "15");
   await checkMic("h", 30);
   await frequency.press("End");
-  await angle.press("ArrowRight");
+  await azimuth.press("ArrowRight");
   await checkMic("h", 35);
   await shot("high");
-  await page.locator("#pressure-planes button[value=v]").click();
+  await azimuth.fill("0");
+  await elevation.fill("35");
   await checkMic("v", 35);
-  await shot("vertical");
+  await azimuth.fill("40");
+  assert.match(await page.textContent("#pressure-relative"), /^≈/);
+  assert.match(await page.textContent("#pressure-spl"), /^≈/);
+  const mic = await page.evaluate(() => {
+    const { viewer, design } = window.__studio;
+    const p = viewer.pressure.mic.children[0].getWorldPosition(viewer.pressure.position.clone());
+    p.z -= design.depth;
+    return p.toArray();
+  });
+  assert.ok(mic.every(n => n > 0) && Math.abs(Math.hypot(...mic) - 2000) < 1e-6);
   await page.click('[data-units="mm"]');
   assert.equal(await page.textContent("#pressure-distance"), "Mic at 2.00 m");
   await page.click("#expand-view");
   await shot("expanded");
-  // Project a point on the real -90° vertical arc and click it.
-  const pos = await page.evaluate(() => {
-    const { viewer, design } = window.__studio;
-    const p = viewer.camera.position.clone().set(0, -1900, design.depth).project(viewer.camera);
-    const r = document.querySelector("#viewport canvas").getBoundingClientRect();
-    return { x: r.left + (1 + p.x) * r.width / 2, y: r.top + (1 - p.y) * r.height / 2 };
-  });
-  await page.mouse.click(pos.x, pos.y);
+  const rect = await page.locator("#viewport canvas").boundingBox();
+  const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+  const initial = await camera();
+  await page.mouse.click(x, y + 80);
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x + 100, y - 60, { steps: 5 });
+  await page.mouse.up();
+  await shot("rotated");
+  assert.notDeepEqual(await camera(), initial);
+  assert.equal(await azimuth.inputValue(), "40");
+  assert.equal(await elevation.inputValue(), "35");
+  await page.click("#pressure-reset");
+  await checkMic("h", 0);
+  await elevation.fill("-90");
   await checkMic("v", -90);
   await page.keyboard.press("Escape");
   await toggle.click();
+  assert.equal(await page.locator(".pressure-tick").count(), 0);
+  assert.equal(await page.evaluate(() => window.__studio.viewer.renderer.getPixelRatio()), 1);
   (await camera()).forEach((n, i) => assert.ok(Math.abs(n - original[i]) < 1e-6));
   await page.setViewportSize({ width: 1100, height: 720 });
   await page.click('[data-mode="bem"]');

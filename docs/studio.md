@@ -314,20 +314,22 @@ Measured times are in `docs/benchmarks.md`.
 ### 3D pressure
 
 After a waveguide simulation, choose **Pressure** above the model or **Show 3D pressure** beside the verdict.
-Choose **Horizontal** or **Vertical**, then click the ring or drag **Mic angle** to sample the response.
-The mic snaps to the solved angles at 2 m (6.56 ft) from the mouth-plane centre. Drag the scene to orbit,
-scroll to zoom, and click the current plane again to reset the view.
+Drag to orbit the radiation pattern and scroll to zoom. The surface extends farther in louder directions.
+The angular grid is spaced every 15°, and the white contour traces −6 dB relative to the on-axis level.
+The H and V readings give the first −6 dB crossing on each side of the axis for the two solved sweeps.
 
-The outer ring shows the level at the mic radius. The inner polar curve plots the same levels by angle,
-with larger lobes for louder directions. The solver samples two arcs, so this view cannot show pressure
-on the horn walls or at intermediate distances. Colours show dB relative to the on-axis level at each
-frequency, clipped to −24 through +6 dB. The readout gives the unclipped difference and simulated SPL.
-Dashed lines mark the first −6 dB drop on either side of 0°, interpolated between neighbouring samples.
+**Azimuth** moves the mic left or right and **Elevation** moves it up or down. The mic stays 2 m
+(6.56 ft) from the mouth-plane centre. The graduated ring marks the horizontal orbit at this distance.
+**Reset view** restores the camera and puts the mic on axis.
 
-To find a narrowing beam, hold the mic off axis and scrub **Frequency**. Its coloured strip shows how
-that angle fares across the sweep. The **Mic angle** strip shows the selected frequency from −180° to +180°.
-Both use the completed results without another solve. Editing the model closes the overlay until you
-restore the simulated design or run a new simulation.
+To find a narrowing beam, set an off-axis mic position and scrub **Frequency**. Its coloured strip
+shows the response at that position across the sweep. Colour and surface radius encode relative
+level from −24 to +6 dB. The readouts give the unclipped difference and simulated SPL.
+
+The solver samples horizontal and vertical arcs every 5°. The 3D view uses the completed run,
+blending neighbouring horizontal and vertical levels in dB at the same angle off axis. Values
+marked **≈** are estimates. Features between the sampled arcs can be missed. Editing the model
+closes the overlay until you restore the simulated design or run a new simulation.
 
 ### Acoustic field
 

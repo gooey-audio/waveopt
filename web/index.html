@@ -48,11 +48,8 @@
               <button data-mode="bem" title="The closed body the BEM solver sees (symmetry-reduced)">Sim mesh</button>
             </div>
             <button id="pressure-toggle" hidden aria-pressed="false" aria-controls="pressure-controls" title="Show the simulated mic levels on the model">Pressure</button>
-            <div class="seg" id="pressure-planes" hidden>
-              <button value="h" title="Horizontal · XZ plane · click again to reset the view">Horizontal</button>
-              <button value="v" title="Vertical · YZ plane · click again to reset the view">Vertical</button>
-            </div>
-            <span class="pressure-hint">Click ring to move mic · Drag to orbit</span>
+            <button id="pressure-reset" hidden title="Reset the camera and put the mic on axis">Reset view</button>
+            <span class="pressure-hint">Drag to orbit · Scroll to zoom</span>
             <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
             <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
             <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
@@ -67,7 +64,7 @@
             <span id="mesh-info" class="muted"></span>
           </div>
           <section id="pressure-controls" hidden aria-label="3D pressure">
-            <div class="pressure-reading">
+            <div class="pressure-reading" aria-live="polite" aria-atomic="true">
               <span id="pressure-distance"></span>
               <strong id="pressure-relative"></strong>
               <span id="pressure-spl"></span>
@@ -77,15 +74,22 @@
               <input id="pressure-frequency" type="range" min="0" step="1" aria-label="Pressure frequency" />
               <output for="pressure-frequency"></output>
             </label>
-            <label title="The strip shows the level from −180° to +180° at this frequency. Click the ring or use the slider to move the mic.">
-              Mic angle
-              <input id="pressure-angle" type="range" min="0" step="1" aria-label="Mic angle" />
-              <output for="pressure-angle"></output>
+            <label title="Turn the mic left or right from the guide axis">
+              Azimuth
+              <input id="pressure-azimuth" type="range" min="-180" max="180" value="30" step="5" aria-label="Mic azimuth" />
+              <output for="pressure-azimuth"></output>
+            </label>
+            <label title="Move the mic below or above the horizontal plane">
+              Elevation
+              <input id="pressure-elevation" type="range" min="-90" max="90" value="0" step="5" aria-label="Mic elevation" />
+              <output for="pressure-elevation"></output>
             </label>
             <div class="pressure-key">
-              <span id="pressure-edges" title="Dashed lines mark the first −6 dB crossings from 0°, interpolated between samples"></span>
+              <span class="pressure-contour" title="The white contour marks −6 dB relative to 0°">−6 dB</span>
+              <span id="pressure-edges" title="First −6 dB crossings from 0° on the two solved arcs"></span>
               <div id="pressure-legend" title="Pressure level in dB relative to 0° at each frequency"></div>
             </div>
+            <div class="pressure-note">3D shape interpolated between horizontal and vertical sweeps</div>
           </section>
           <details id="bem-setup" class="bem-setup" hidden>
             <summary>BEM setup</summary>
