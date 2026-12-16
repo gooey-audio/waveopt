@@ -1,0 +1,30 @@
+# Synthetic control. At 1.4 kHz, 245 mm is one wavelength in air.
+# Two in-phase point sources then have their first far-field nulls at ±30°.
+size_mm = [392, 196, 120]
+pair_radius_mm = 32
+spacings_mm = [196, 245]
+frequencies_hz = [560, 700, 980, 1120, 1400]
+distances_m = [1, 4]
+step_deg = 1
+sector_deg = 60
+edge_mm = 24
+
+# A flush pair is always included. Compare equal mouths with fixed throats.
+guides = [
+  { depth_mm = 24, mouth_radius_mm = 48 },
+  { depth_mm = 24, mouth_radius_mm = 48, offset_mm = 8, splay_deg = 15, flare = 0.5 },
+]
+
+[[mixes]]
+name = "Direct L/R"
+routes = [
+  { driver = 0, mid = 1, side = 1 },
+  { driver = 1, mid = 1, side = -1 },
+]
+
+[[mixes]]
+name = "Right delayed by 0.15 ms"
+routes = [
+  { driver = 0, mid = 1, side = 1 },
+  { driver = 1, mid = 1, side = -1, delay_ms = 0.15 },
+]

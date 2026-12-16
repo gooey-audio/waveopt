@@ -6,6 +6,10 @@ no Python, browser or studio server. This is the [headless plan](enclosure-headl
 (multi-RHS), H2 (Rust cabinet mesh), H3 (`box bem` with `--shard` and `box bem-merge`), H4 (`horn-score`),
 H5 (`box search`) and H6 (packaging).
 
+For independently driven pistons, horizontal interference, flared recesses and DSP routing,
+see [Stereo coverage on a finite baffle](stereo.md). The stereo study uses prescribed volume
+velocities so you can compare layouts before selecting drivers.
+
 Contents: [Quick start](#quick-start-macos-or-linux) · [What it does](#what-it-does) · [Output](#output) ·
 [Accuracy and cost](#accuracy-and-cost) · [Sharding one run](#sharding-one-run-box-bem---shard) ·
 [Search](#search-box-search) · [Running it elsewhere](#running-it-elsewhere)

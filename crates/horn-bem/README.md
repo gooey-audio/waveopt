@@ -34,6 +34,28 @@ cargo run   -p horn-bem --release --example bench [-- f32|both]
 Pulsating sphere in this convention:
 `p(r) = iωρ a² v e^{-ik(r-a)} / (r (1+ika))` and `Z = 4πa²ρc · ika/(1+ika)`.
 
+**Independent radiators.** For a full mesh with separate tags, use
+`prep.volume_velocity_excitation(tag, flow)` for each piston. It divides
+the complex volume velocity in m³/s by the symmetry-expanded tag area.
+Pass those vectors to `solve_sweep_multi` to obtain one pressure transfer
+per drive, using one matrix factorisation per frequency. Dense field grids
+also share observation integrals across the drives. Scale the complex
+transfers by the desired frequency-dependent gains and sum before taking
+magnitudes. Use `Symmetry::Off` across independently driven left/right
+sources. See the [stereo study](../../docs/stereo.md) for a worked example.
+
+**Mirrored full meshes.** The optional `prep.with_x_parity()?` checks that
+triangle `i + N/2` is the reflection of triangle `i` across X = 0, with
+its last two corners exchanged. The full operator has block rows
+`[A B]` and `[B A]`. Assemble `A+B` and `A−B` from half the columns,
+factor each once, and solve for the half-sum and half-difference of the
+full right-hand sides. Reconstruct both halves before field integration
+and force and power calculations. This halves dense matrix storage and
+reduces the leading LU work to one quarter. It preserves odd fields,
+asymmetric drive and the original surface ordering. Tags need no special
+relationship. `Symmetry::X` imposes an even solution and cannot be used
+in combination with this option.
+
 **Comparing with BEAT.** BEAT writes `G = e^{ikr}/(4πr)` (an `exp(-iωt)` kernel)
 and also has a phasor-convention option.
 

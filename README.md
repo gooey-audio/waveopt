@@ -57,6 +57,12 @@ cabinet BEM, scoring and search pipeline that runs on any server. `horn-cli box 
 scores a cabinet headless (`--shard i/n` spreads it over machines), and `horn-cli box search
 specs/ehr1.toml` runs a whole enclosure search: see [docs/enclosure-headless.md](docs/enclosure-headless.md).
 
+**Stereo coverage.** Compare spacing, recessed waveguides and Mid/Side routing with
+`target/release/horn-cli box stereo specs/stereo-pair.toml --points`. Open
+`runs/stereo/stereo-pair-points/index.html` for phase and cancellation plots.
+Omit `--points` to solve the finite cabinet. The [stereo study guide](docs/stereo.md)
+covers complex transfers, custom probes, crossovers and validation.
+
 The **Design** page (`/design`) is for styling rather than acoustics. It generates contact sheets of distinct
 speakers (form, driver layout, baffle, waveguide, port, grille, feet and materials) that you breed and edit, then
 hands the cabinet to the Enclosure mode and back. `scripts/design/sheet.mjs` renders the same sheets headless. See

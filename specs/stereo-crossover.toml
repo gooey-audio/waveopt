@@ -1,0 +1,33 @@
+# Three equal, collinear pistons. Compare two routing matrices on each mesh.
+size_mm = [360, 120, 100]
+pair_radius_mm = 24
+centre = { x_mm = 0, y_mm = 0, radius_mm = 24 }
+spacings_mm = [192]
+frequencies_hz = [300, 600, 900, 1200]
+distances_m = [2]
+step_deg = 2
+sector_deg = 60
+edge_mm = 24
+centre_guides = [{ depth_mm = 20, mouth_radius_mm = 44, flare = 1 }]
+probes = [
+  { name = "axis", xyz_m = [0, 0, 2] },
+  { name = "raised", xyz_m = [0, 0.3, 2] },
+]
+
+# The undriven centre is rigid, including its recess when present.
+[[mixes]]
+name = "Direct L/R"
+routes = [
+  { driver = 0, mid = 1, side = 1 },
+  { driver = 1, mid = 1, side = -1 },
+]
+
+# Sum the two low bands at the centre. The complementary LR4 filters
+# preserve the magnitude of total Mid flow across the crossover.
+[[mixes]]
+name = "Centre low band"
+routes = [
+  { driver = 2, mid = 2, filters = [{ lowpass_hz = 600 }] },
+  { driver = 0, mid = 1, side = 1, filters = [{ highpass_hz = 600 }] },
+  { driver = 1, mid = 1, side = -1, filters = [{ highpass_hz = 600 }] },
+]
