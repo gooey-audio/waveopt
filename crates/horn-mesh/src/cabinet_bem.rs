@@ -22,6 +22,10 @@
 //!
 //! Frame (mm): baffle in the `z = 0` plane, box to `z = -depth`, X
 //! horizontal, Y vertical, centred on the baffle.
+//!
+//! [`stereo_bem_mesh`] uses the same panel mesher for a sharp cabinet with
+//! optional recessed waveguides. It requires conforming apertures and keeps
+//! the full cabinet so the left and right pistons can be driven independently.
 
 use std::collections::HashMap;
 use std::f64::consts::PI;
@@ -29,6 +33,15 @@ use std::f64::consts::PI;
 use horn_geometry::enclosure::design::{BoxType, EnclosureDesign, PortPosition};
 use serde::Serialize;
 use spade::{AngleLimit, ConstrainedDelaunayTriangulation, Point2, RefinementParameters, Triangulation};
+
+mod stereo;
+pub use stereo::{
+    stereo_bem_mesh, stereo_bem_mesh_with_centre, validate_stereo, validate_stereo_with_centre,
+    Guide, Piston,
+};
+
+const CLEARANCE_MM: f64 = 0.5;
+const MAX_ADDITIONAL_VERTICES: usize = 400_000;
 
 /// Rigid cabinet surface.
 pub const TAG_RIGID: u32 = 3;
@@ -111,6 +124,9 @@ struct Rad {
     front: bool,
     shape: Shape,
     area_mm2: f64,
+    /// If present, `centre` and `shape` describe the mouth, but `area_mm2`
+    /// always refers to the driven surface.
+    recess: Option<stereo::Recess>,
 }
 
 impl Rad {
@@ -141,7 +157,7 @@ fn radiators(d: &EnclosureDesign) -> Vec<Rad> {
         .enumerate()
         .map(|(k, s)| {
             let r = s.driver.radius_mm();
-            Rad { role: "cone", slot: Some(k), tag: TAG_CONE_BASE + k as u32, centre: [s.x, s.y, 0.0], front: true, shape: Shape::Circle(r), area_mm2: s.driver.sd * 100.0 }
+            Rad { role: "cone", slot: Some(k), tag: TAG_CONE_BASE + k as u32, centre: [s.x, s.y, 0.0], front: true, shape: Shape::Circle(r), area_mm2: s.driver.sd * 100.0, recess: None }
         })
         .collect();
     let rear = d.box_.port.position == PortPosition::Rear;
@@ -153,7 +169,7 @@ fn radiators(d: &EnclosureDesign) -> Vec<Rad> {
             (_, Shape::Circle(r)) => PI * r * r,
             (_, Shape::Rect(w, h)) => w * h,
         };
-        out.push(Rad { role: "port", slot: None, tag: TAG_PORT, centre: [s.x, s.y, z], front: !rear, shape, area_mm2: area });
+        out.push(Rad { role: "port", slot: None, tag: TAG_PORT, centre: [s.x, s.y, z], front: !rear, shape, area_mm2: area, recess: None });
     }
     out
 }
@@ -339,13 +355,26 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
         return Err("cabinet width, height and depth must be positive".into());
     }
     let re = c.edge_radius.clamp(0.0, 0.45 * w.min(h).min(depth));
-    let rounded = re >= 1.0;
     let rads = radiators(d);
     if !rads.iter().any(|r| r.role == "cone") {
         return Err("the design has no driver".into());
     }
-    let half = symmetric(&rads);
-    let fine = rads.iter().map(|r| (2.0 * PI * r.size() / 28.0).clamp(3.0, edge_mm)).fold(edge_mm, f64::min);
+    let model = if symmetric(&rads) { Model::Half } else { Model::Full };
+    mesh_box([w, h, depth], re, edge_mm, rads, model)
+}
+
+#[derive(PartialEq)]
+enum Model {
+    Full,
+    Half,
+    /// Mesh x ≥ 0 and duplicate with distinct tags before solving.
+    MirroredPair,
+}
+
+fn mesh_box([w, h, depth]: [f64; 3], re: f64, edge_mm: f64, rads: Vec<Rad>, model: Model) -> Result<BemCabinet, String> {
+    let half = model != Model::Full;
+    let rounded = re >= 1.0;
+    let fine = rads.iter().map(|r| (2.0 * PI * r.size() / 28.0).max(3.0)).fold(edge_mm, f64::min);
     let xr = [if half { 0.0 } else { -0.5 * w }, 0.5 * w];
     let yr = [-0.5 * h, 0.5 * h];
     let zr = [-depth, 0.0];
@@ -417,13 +446,13 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
         }
         // Radiator outlines on this panel.
         let mine: Vec<&Rad> = rads.iter().filter(|r| f.radiator_panel == Some(r.front)).collect();
-        let mut outlines2: Vec<(u32, Vec<[f64; 2]>)> = Vec::new();
+        let mut outlines2: Vec<(&Rad, Vec<[f64; 2]>)> = Vec::new();
         let mut accepted: Vec<&Rad> = Vec::new();
         for r in &mine {
             let poly = outline(r, fine);
-            outlines2.push((r.tag, poly.iter().map(|&p| f.to2(p)).collect()));
+            outlines2.push((r, poly.iter().map(|&p| f.to2(p)).collect()));
             let (fx, fy) = (flat(0), flat(1));
-            let margin = 0.5;
+            let margin = CLEARANCE_MM;
             let fits = poly.iter().all(|p| p[0] > fx[0] + margin && p[0] < fx[1] - margin && p[1] > fy[0] + margin && p[1] < fy[1] - margin);
             let clear = accepted.iter().all(|q| {
                 let dd = ((q.centre[0] - r.centre[0]).powi(2) + (q.centre[1] - r.centre[1]).powi(2)).sqrt();
@@ -492,7 +521,7 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
                 .with_max_allowed_area(max_area)
                 .with_min_required_area(min_area)
                 .keep_constraint_edges()
-                .with_max_additional_vertices(400_000),
+                .with_max_additional_vertices(MAX_ADDITIONAL_VERTICES),
         );
         if !result.refinement_complete {
             warnings.push("panel refinement stopped early".into());
@@ -503,14 +532,28 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
                 [p.x, p.y]
             });
             let centroid = [(a[0] + b[0] + cc[0]) / 3.0, (a[1] + b[1] + cc[1]) / 3.0];
-            let ids = [a, b, cc].map(|p| welder.id(f.to3(p[0], p[1])));
+            let patch = outlines2.iter().find(|(_, poly)| point_in_polygon(centroid, poly)).map(|(r, _)| *r);
+            let ids = [a, b, cc].map(|p| {
+                let xyz = f.to3(p[0], p[1]);
+                welder.id(patch.map_or(xyz, |r| r.project_to_piston(xyz)))
+            });
             if ids[0] == ids[1] || ids[1] == ids[2] || ids[0] == ids[2] {
                 continue;
             }
-            let tag = outlines2.iter().find(|(_, poly)| point_in_polygon(centroid, poly)).map(|(t, _)| *t).unwrap_or(TAG_RIGID);
             triangles.push(ids);
-            tags.push(tag);
+            tags.push(patch.map_or(TAG_RIGID, |r| r.tag));
         }
+    }
+
+    for r in &rads {
+        if r.recess.is_some() && (!half || r.centre[0] >= 0.0) {
+            r.mesh_wall(fine, half && r.centre[0] == 0.0, &mut welder, &mut triangles, &mut tags)?;
+        }
+    }
+    if model == Model::MirroredPair {
+        stereo::mirror_pair(&mut welder.points, &mut triangles, &mut tags);
+        let right_conforms = conforming.get(&(TAG_CONE_BASE + 1)).copied().unwrap_or(false);
+        conforming.insert(TAG_CONE_BASE, right_conforms);
     }
 
     // Map the sharp box onto the rounded box.
@@ -533,7 +576,7 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
     }
 
     // Areas and radiator records.
-    let factor = if half { 2.0 } else { 1.0 };
+    let factor = if model == Model::Half { 2.0 } else { 1.0 };
     let tri_area = |t: &[u32; 3]| {
         let [a, b, cc] = t.map(|i| vertices[i as usize]);
         let u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
@@ -563,7 +606,7 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
             return Err(format!("{} (tag {}) has no triangles in the mesh", r.group(), r.tag));
         }
         let n = group.len() as f64;
-        let centre = [0, 1, 2].map(|a| group.iter().map(|q| q.centre[a]).sum::<f64>() / n * 1e-3);
+        let centre = [0, 1, 2].map(|a| group.iter().map(|q| q.project_to_piston(q.centre)[a]).sum::<f64>() / n * 1e-3);
         out_rads.push(BemRadiator {
             tag: r.tag,
             name: r.group(),
@@ -573,7 +616,7 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
             area_design_m2: group.iter().map(|q| q.area_mm2).sum::<f64>() * 1e-6,
             area_mesh_m2: area_mesh,
             centre_m: centre,
-            normal: [0.0, 0.0, if r.front { 1.0 } else { -1.0 }],
+            normal: r.recess.map_or([0.0, 0.0, if r.front { 1.0 } else { -1.0 }], |q| q.normal),
             count: group.len(),
             conforming: conforming.get(&r.tag).copied().unwrap_or(false),
         });
@@ -584,7 +627,7 @@ pub fn cabinet_bem_mesh(d: &EnclosureDesign, edge_mm: f64) -> Result<BemCabinet,
         vertices,
         triangles,
         tags,
-        symmetry: if half { "x" } else { "off" },
+        symmetry: if model == Model::Half { "x" } else { "off" },
         radiators: out_rads,
     })
 }
@@ -594,7 +637,7 @@ mod tests {
     use super::*;
     use horn_geometry::enclosure::presets;
 
-    fn bem_check(m: &BemCabinet) {
+    pub(super) fn bem_check(m: &BemCabinet) {
         let mesh = horn_bem::BemMesh {
             vertices: m.vertices.iter().map(|p| p.map(|c| c * 1e-3)).collect(),
             triangles: m.triangles.clone(),
