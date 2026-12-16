@@ -1,9 +1,6 @@
-# Horn Optimizer — Parametric Waveguide Optimization with BEM++
+# Waveopt – Parametric Waveguide Optimization with BEM
 
-An open-source experimental toolchain that generates horn/waveguide geometries from
-Rust-defined CAD parameters, evaluates their acoustic behavior with BEM++/Helmholtz
-solvers, and iteratively optimizes the shape for target frequency response, directivity,
-and manufacturability.
+Waveopt is a web app for designing and analyzing acoustic shapes using the Boundary Element Method. It uses a [rust based BEM implementation](https://github.com/gooey-audio/boundary-element-solver) to score the directivity of waveguides and horns 3d meshes. 
 
 ## WaveOpt Studio (browser designer)
 
