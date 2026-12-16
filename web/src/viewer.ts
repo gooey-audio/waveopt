@@ -8,6 +8,7 @@ import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.j
 
 import { finishById, finishColor, loadFinish, valueNoise, type FinishState } from "./finish";
 import { fmtDist } from "./units";
+import type { Plane, PressurePlot } from "./pressure_plot";
 
 export interface MeshData {
   positions: Float32Array;
@@ -74,7 +75,7 @@ const ARC_H = 0x3987e5; // horizontal arc (XZ), the polar chart's "Horizontal"
 const ARC_V = 0xd95926; // vertical arc (YZ)
 
 /** A camera-facing text label about `px` mm tall. */
-function textSprite(text: string, color: string, px: number): THREE.Sprite {
+export function textSprite(text: string, color: string, px: number): THREE.Sprite {
   const c = document.createElement("canvas");
   const ctx = c.getContext("2d")!;
   const font = "600 48px system-ui, sans-serif";
@@ -242,6 +243,8 @@ export class Viewer {
   private framedBanana = false;
   private framedMics = false;
   private bemScene: BemScene | null = null;
+  private bemGuides: THREE.Group | null = null;
+  private pressure: PressurePlot | null = null;
   private needsRender = true;
   opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; mics: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, mics: false, finish: loadFinish() };
   mode: ViewMode = "print";
@@ -273,7 +276,7 @@ export class Viewer {
     let down: { x: number; y: number } | null = null;
     this.renderer.domElement.addEventListener("pointerdown", (e) => (down = { x: e.clientX, y: e.clientY }));
     this.renderer.domElement.addEventListener("pointerup", (e) => {
-      if (!down || !this.pickCb) return;
+      if (!down || (!this.pickCb && !this.pressure)) return;
       const moved = Math.hypot(e.clientX - down.x, e.clientY - down.y) > 4;
       down = null;
       if (!moved) this.pick(e.clientX, e.clientY);
@@ -298,6 +301,7 @@ export class Viewer {
     this.renderer.domElement.style.width = w + "px";
     this.renderer.domElement.style.height = h + "px";
     this.camera.aspect = w / h;
+    this.pressure?.resize(this.camera, w, h);
     this.camera.updateProjectionMatrix();
     this.needsRender = true;
   }
@@ -310,6 +314,38 @@ export class Viewer {
 
   refresh() {
     if (this.last) this.rebuild();
+  }
+
+  /** Orbit the polar plot independently of the user's modelling camera. */
+  showPressure(plot: PressurePlot | null, plane: Plane) {
+    // Flush any remaining orbit damping before saving or restoring a pose.
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = true;
+    if (plot !== this.pressure) {
+      if (plot) {
+        this.controls.saveState();
+        this.scene.add(plot);
+      } else if (this.pressure) {
+        this.scene.remove(this.pressure);
+        this.controls.reset();
+      }
+      this.pressure = plot;
+      if (this.bemGuides) this.bemGuides.visible = !plot;
+    }
+    if (plot) {
+      this.controls.target.copy(plot.position);
+      this.camera.position.copy(plot.cameraPosition(plane));
+      this.controls.update();
+    }
+    const size = plot?.scale.x ?? (this.framedSize || 1);
+    this.camera.near = size / 50;
+    this.camera.far = size * 50;
+    this.resize();
+  }
+
+  requestRender() {
+    this.needsRender = true;
   }
 
   /** Call `cb` with the surface point and normal under a click (null to stop). */
@@ -333,6 +369,7 @@ export class Viewer {
     const r = this.renderer.domElement.getBoundingClientRect();
     const ndc = new THREE.Vector2(((cx - r.left) / r.width) * 2 - 1, -((cy - r.top) / r.height) * 2 + 1);
     this.raycaster.setFromCamera(ndc, this.camera);
+    if (this.pressure) return this.pressure.pick(this.raycaster);
     const target = this.group.children.find((c) => (c as any).userData?.pickable);
     if (!target) return;
     const hit = this.raycaster.intersectObject(target, false)[0];
@@ -456,18 +493,21 @@ export class Viewer {
       sphere.union(new THREE.Box3().setFromObject(banana).getBoundingSphere(new THREE.Sphere()));
     }
     const mics = this.mode === "bem" && !!this.bemScene && this.opts.mics;
+    this.bemGuides = null;
     if (this.mode === "bem" && this.bemScene) {
       geo.computeBoundingBox();
       const box = geo.boundingBox!.clone();
       if (mirror !== "off") box.min.x = -Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
       if (mirror === "xy") box.min.y = -Math.max(Math.abs(box.min.y), Math.abs(box.max.y));
-      this.group.add(bemSceneGroup(this.bemScene, box, mirror, mics));
+      this.bemGuides = bemSceneGroup(this.bemScene, box, mirror, mics);
+      this.bemGuides.visible = !this.pressure;
+      this.group.add(this.bemGuides);
       if (mics) sphere.union(new THREE.Sphere(new THREE.Vector3(0, 0, this.bemScene.depth), 1.08 * this.bemScene.distance));
     }
     const r = sphere.radius;
     const center = sphere.center;
     // Toggling the banana or the mics also re-frames, so they land in view.
-    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || mics !== this.framedMics) {
+    if (!this.pressure && (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || mics !== this.framedMics)) {
       this.framedSize = r;
       this.framedBanana = this.opts.banana;
       this.framedMics = mics;

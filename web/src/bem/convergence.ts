@@ -9,7 +9,7 @@ export interface FreqRow {
 }
 
 /** Angles of the −6 dB (or `level`) points either side of on-axis; NaN where the level is never reached. */
-function beamEdges(row: number[], angles: number[], level = -6): [number, number] {
+export function beamEdges(row: number[], angles: number[], level = -6): [number, number] {
   const i0 = angles.indexOf(0) >= 0 ? angles.indexOf(0) : Math.floor(angles.length / 2);
   const edge = (dir: number) => {
     let i = i0;

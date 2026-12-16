@@ -311,6 +311,24 @@ A finer mesh is not proof of convergence. Run the same design twice at different
 
 Measured times are in `docs/benchmarks.md`.
 
+### 3D pressure
+
+After a waveguide simulation, choose **Pressure** above the model or **Show 3D pressure** beside the verdict.
+Choose **Horizontal** or **Vertical**, then click the ring or drag **Mic angle** to sample the response.
+The mic snaps to the solved angles at 2 m (6.56 ft) from the mouth-plane centre. Drag the scene to orbit,
+scroll to zoom, and click the current plane again to reset the view.
+
+The outer ring shows the level at the mic radius. The inner polar curve plots the same levels by angle,
+with larger lobes for louder directions. The solver samples two arcs, so this view cannot show pressure
+on the horn walls or at intermediate distances. Colours show dB relative to the on-axis level at each
+frequency, clipped to −24 through +6 dB. The readout gives the unclipped difference and simulated SPL.
+Dashed lines mark the first −6 dB drop on either side of 0°, interpolated between neighbouring samples.
+
+To find a narrowing beam, hold the mic off axis and scrub **Frequency**. Its coloured strip shows how
+that angle fares across the sweep. The **Mic angle** strip shows the selected frequency from −180° to +180°.
+Both use the completed results without another solve. Editing the model closes the overlay until you
+restore the simulated design or run a new simulation.
+
 ### Acoustic field
 
 Private admin preview: available only to the signed-in Google account
