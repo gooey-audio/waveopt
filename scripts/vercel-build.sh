@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 # Build the static WaveOpt Studio site for Vercel (or locally):
-#   landing page + waveguide modeller + enclosure modeller, with horn-wasm (geometry, lumped model)
-#   horn-bem-wasm (the BEM solver, run in Web Workers) and horn-fem-wasm (cabinet vibration)
-#   compiled to WebAssembly.
+#   local geometry and FEM WebAssembly plus the released BEM package from npm ci.
 # Vercel runs this from the repo root; the output lands in web/dist.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -62,18 +60,11 @@ hash -r
 wasm-bindgen --version
 
 # ---------------------------------------------------------------- wasm + site
-echo "vercel-build: building horn-wasm, horn-bem-wasm and horn-fem-wasm"
 # Keep cargo's build directory outside the project tree: Vercel's builders sweep
 # the whole repo into serverless functions, so a few hundred MB of target/ would
 # blow the function size limit if one ever gets created.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}/waveopt-cargo-target}"
-cargo build -p horn-wasm -p horn-bem-wasm -p horn-fem-wasm --release --target wasm32-unknown-unknown
-wasm-bindgen --target web --out-dir web/src/pkg \
-  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/horn_wasm.wasm"
-wasm-bindgen --target web --out-dir web/src/pkg-bem \
-  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/horn_bem_wasm.wasm"
-wasm-bindgen --target web --out-dir web/src/pkg-fem \
-  "$CARGO_TARGET_DIR/wasm32-unknown-unknown/release/horn_fem_wasm.wasm"
+bash scripts/build-web-wasm.sh
 
 # The same horn-wasm build for the Node export function (api/export/stl.ts).
 # wasm-bindgen emits CommonJS here; call it .cjs so the root package's
@@ -83,8 +74,6 @@ wasm-bindgen --target nodejs --out-dir api/_lib/wasm \
 mv api/_lib/wasm/horn_wasm.js api/_lib/wasm/horn_wasm.cjs
 
 cd web
-if [ ! -d node_modules ]; then
-  npm ci
-fi
+npm ci
 npm run build
 echo "vercel-build: site in web/dist"
