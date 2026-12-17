@@ -11,6 +11,7 @@ import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "
 import type { Design } from "./params";
 import { fmtArea, fmtDist, fmtLen, fmtSize, onUnitsChange } from "./units";
 import type { AcousticFieldCard } from "./acoustic_field";
+import type { PressureView } from "./pressure";
 
 const C = { s1: "#3987e5", s2: "#d95926", s3: "#199e70", s4: "#c98500", ref: "#898781" };
 
@@ -114,7 +115,7 @@ export class ResultsPanel {
   /** Called when the solve tier or mesh scale changes (the Sim mesh view follows it). */
   onTierChange: (() => void) | null = null;
 
-  constructor(el: HTMLElement, getDesign: () => Design, applyDesign: (d: Design) => void) {
+  constructor(el: HTMLElement, getDesign: () => Design, applyDesign: (d: Design) => void, private pressure: PressureView) {
     this.el = el;
     this.getDesign = getDesign;
     this.applyDesign = applyDesign;
@@ -182,6 +183,7 @@ export class ResultsPanel {
     this.backendSel.addEventListener("change", () => this.renderStatus());
 
     const [scoreCard, sb] = card("Verdict", "heuristic score");
+    scoreCard.querySelector("h3")!.append(this.pressure.shortcut);
     this.scoreBody = sb;
     const [checksCard, cb] = card("Instant checks", "no solver");
     this.checksBody = cb;
@@ -329,7 +331,11 @@ export class ResultsPanel {
     const scale = tier ? 1 : this.meshScale;
     this.stop?.();
     this.stop = null;
+    this.pressure.setRun(null);
     this.run = emptyRun(design, tier ?? this.tierSel.value, scale);
+    // Ignore late events or a pending submission superseded by another run.
+    const run = this.run;
+    const receive = (e: JobEvent) => { if (this.run === run) this.onEvent(e); };
     this.run.browser = this.isBrowser();
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
@@ -337,15 +343,17 @@ export class ResultsPanel {
     this.cancelBtn.disabled = false;
     if (this.isBrowser()) {
       this.jobId = null;
-      this.stop = runLocalJob(design, tier ?? this.tierSel.value, (e) => this.onEvent(e), scale);
+      this.stop = runLocalJob(design, tier ?? this.tierSel.value, receive, scale);
       this.renderAll();
       return;
     }
     try {
       const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value, mesh_scale: scale } });
+      if (this.run !== run) return;
       this.jobId = job.id;
-      this.stop = followJob(job.id, (e) => this.onEvent(e));
+      this.stop = followJob(job.id, receive);
     } catch (e: any) {
+      if (this.run !== run) return;
       this.setProgress(0, `Error: ${e.message}`);
       this.cancelBtn.disabled = true;
     }
@@ -398,6 +406,7 @@ export class ResultsPanel {
         if (this.run.analysis && this.run !== this.lastDone) {
           this.prevRun = this.lastDone;
           this.lastDone = this.run;
+          this.pressure.setRun(this.run.design, this.sortedRows(this.run.rows), this.run.angles);
           this.syncAcousticRun();
           this.renderConvergence();
         }

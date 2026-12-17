@@ -34,6 +34,7 @@ import type { LemResponse } from "./lem";
 import { CREASE_FIELDS, GROUPS, getField, lensWasm, setField, setPath, type Design, type Field, type Group } from "./params";
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
+import { PressureView } from "./pressure";
 import { ResultsPanel } from "./results";
 import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
 import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
@@ -565,6 +566,7 @@ function syncInputs() {
 
 // ------------------------------------------------------------------ update
 let viewer: Viewer;
+let pressure: PressureView;
 let profile: ProfileEditor;
 let results: ResultsPanel;
 let boxResults: BoxResultsPanel;
@@ -607,6 +609,7 @@ function setLocked(locked: boolean, note = "") {
 /** Reference horns (real geometry from STL) come from the server. */
 async function renderReference() {
   const id = design.reference as string;
+  const mode = viewMode;
   const imported = id.startsWith("import-");
   setLocked(
     true,
@@ -634,10 +637,17 @@ async function renderReference() {
       }
       refMeshCache.set(key, mesh);
     }
+    if (design.reference !== id || mode !== viewMode) return;
     viewer.show({ positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices), tags: new Uint8Array(mesh.tags) }, [], mesh.symmetry ?? "off");
+    // Reference bodies use the frontmost vertex as their mouth plane.
+    let depth = -Infinity;
+    for (let i = 2; i < mesh.positions.length; i += 3) depth = Math.max(depth, mesh.positions[i]);
+    pressure.setModel(design, depth);
     $("mesh-info").textContent = viewMode === "print" ? `reference body · ${(mesh.indices.length / 3).toLocaleString()} tris · driver plug in grey, source in orange` : `quick BEM: ${mesh.n} tris (quarter model)`;
     errBox.hidden = true;
   } catch (e: any) {
+    if (design.reference !== id || mode !== viewMode) return;
+    pressure.setModel(null);
     errBox.hidden = false;
     errBox.textContent = `Reference unavailable: ${e?.message ?? e}`;
   }
@@ -770,10 +780,12 @@ function updateBemUi() {
 function render(fine: boolean, redraw = false) {
   updateBemUi();
   if (kind() === "enclosure") {
+    pressure.setModel(null);
     renderBox(fine);
     return;
   }
   if (isReference()) {
+    if (!refMeshCache.has(`${design.reference}:${viewMode}`)) pressure.setModel(null);
     renderReference();
     return;
   }
@@ -786,11 +798,13 @@ function render(fine: boolean, redraw = false) {
   const errs: string[] = JSON.parse(validate_json(json));
   const errBox = $("view-error");
   if (errs.length) {
+    pressure.setModel(null);
     errBox.hidden = false;
     errBox.textContent = errs.join(" · ");
     return;
   }
   errBox.hidden = true;
+  pressure.setModel(design, design.depth);
   ($("bem-setup") as HTMLElement).hidden = viewMode !== "bem";
   const t0 = performance.now();
   try {
@@ -838,6 +852,7 @@ function render(fine: boolean, redraw = false) {
       renderBemSetup(info, tier, scale);
     }
   } catch (e: any) {
+    pressure.setModel(null);
     errBox.hidden = false;
     errBox.textContent = String(e?.message ?? e);
     return;
@@ -1019,6 +1034,7 @@ async function main() {
   }
   loadSavedList();
   viewer = new Viewer($("viewport"));
+  pressure = new PressureView(viewer);
   setupLightbox();
   // The status text is clipped in narrow viewports; keep it in the tooltip.
   const info = $("mesh-info");
@@ -1063,7 +1079,7 @@ async function main() {
     syncInputs();
     update(true);
     commit();
-  });
+  }, pressure);
   results.onTierChange = () => {
     if (viewMode === "bem") update(true);
   };

@@ -25,6 +25,12 @@ Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cab
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
+After **Simulate**, select **Show 3D pressure** beside the verdict to explore the
+waveguide’s radiation pattern. Move the mic in azimuth and elevation at 2 m
+and scrub frequencies to see where the level drops by 6 dB. The
+[3D pressure view](docs/studio.md#3d-pressure) interpolates between the completed
+horizontal and vertical sweeps without another solve.
+
 The Acoustic field is a private admin preview for the signed-in account
 `brian@brianhurlow.com` only. After a waveguide simulation with
 **horn-bem · this browser**, use **Acoustic field →

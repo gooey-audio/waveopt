@@ -311,6 +311,26 @@ A finer mesh is not proof of convergence. Run the same design twice at different
 
 Measured times are in `docs/benchmarks.md`.
 
+### 3D pressure
+
+After a waveguide simulation, choose **Pressure** above the model or **Show 3D pressure** beside the verdict.
+Drag to orbit the radiation pattern and scroll to zoom. The surface extends farther in louder directions.
+The angular grid is spaced every 15°, and the white contour traces −6 dB relative to the on-axis level.
+The H and V readings give the first −6 dB crossing on each side of the axis for the two solved sweeps.
+
+**Azimuth** moves the mic left or right and **Elevation** moves it up or down. The mic stays 2 m
+(6.56 ft) from the mouth-plane centre. The graduated ring marks the horizontal orbit at this distance.
+**Reset view** restores the camera and puts the mic on axis.
+
+To find a narrowing beam, set an off-axis mic position and scrub **Frequency**. Its coloured strip
+shows the response at that position across the sweep. Colour and surface radius encode relative
+level from −24 to +6 dB. The readouts give the unclipped difference and simulated SPL.
+
+The solver samples horizontal and vertical arcs every 5°. The 3D view uses the completed run,
+blending neighbouring horizontal and vertical levels in dB at the same angle off axis. Values
+marked **≈** are estimates. Features between the sampled arcs can be missed. Editing the model
+closes the overlay until you restore the simulated design or run a new simulation.
+
 ### Acoustic field
 
 Private admin preview: available only to the signed-in Google account
