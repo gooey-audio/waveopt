@@ -85,9 +85,9 @@ see [Preset scores](#preset-scores)). The build
 command, `scripts/vercel-build.sh`, does the following:
 
 - installs Rust when the build image has none and adds the `wasm32-unknown-unknown` target
-- downloads the wasm-bindgen CLI that matches `Cargo.lock`
-- compiles `horn-wasm` (geometry, checks, lumped model) and `horn-fem-wasm` (cabinet vibration)
-- installs the prebuilt BEM browser package from GitHub Releases with `npm ci`
+- refreshes the solver Git dependencies and downloads the wasm-bindgen CLI that matches `Cargo.lock`
+- compiles the upstream BEM module, `horn-wasm` (geometry, checks, lumped model) and `horn-fem-wasm` (cabinet vibration)
+- installs the web dependencies with `npm ci`
 - runs `npm run build` in `web/`, which writes `web/dist`
 
 Two other pieces deploy alongside the static site:
@@ -120,7 +120,7 @@ the surface mesh as on the local server (the dialog sends `print` by default). T
 booleans (about 16 s on an M-series laptop), and the response is streamed, because Vercel caps
 buffered function responses at 4.5 MB and print-tier files are 10–30 MB.
 
-**Browser solver.** The worker imports the [same solver release](../crates/horn-bem/README.md)
+**Browser solver.** The worker builds from the [same solver commit](../crates/horn-bem/README.md)
 as the native CLI. Vite bundles its WebAssembly file with the site. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
 Workers, up to six, each holding its own solver, and the workers share out the frequencies.

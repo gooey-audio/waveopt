@@ -1,11 +1,8 @@
-// Node has no browser asset loader. Initialize the same release as the worker
-// directly from its installed bytes.
+// Initialize the same locally built module as the worker from its bytes in Node.
 import { readFileSync } from "node:fs";
-import { createRequire } from "node:module";
-import init, { Solver } from "@gooey-audio/boundary-element-solver-web";
+import init, { Solver } from "../src/pkg-bem/boundary_element_solver";
 
-const require = createRequire(import.meta.url);
-const wasm = require.resolve("@gooey-audio/boundary-element-solver-web/boundary_element_solver_bg.wasm");
+const wasm = new URL("../src/pkg-bem/boundary_element_solver_bg.wasm", import.meta.url);
 await init({ module_or_path: readFileSync(wasm) });
 
 export { Solver };

@@ -1,38 +1,50 @@
-# Waveopt BEM integration
+# WaveOpt BEM integration
 
 [Boundary Element Solver](https://github.com/gooey-audio/boundary-element-solver)
-owns the numerical implementation, mesh validation, benchmarks, reference fixtures
-and [analytical tests](https://github.com/gooey-audio/boundary-element-solver/blob/v0.1.0/FORMULATION.md).
-Waveopt keeps the `horn_bem` Rust imports and the `horn-bem` streaming JSON command
-used by the Python studio. Cargo fetches the tagged Rust library over HTTPS and
-compiles it for the host. No sibling checkout is required.
+owns the numerical solver, WebAssembly bindings, reference fixtures and
+[analytical tests](https://github.com/gooey-audio/boundary-element-solver/blob/main/FORMULATION.md).
+WaveOpt keeps the `horn_bem` Rust imports and the `horn-bem` streaming JSON
+command used by the Python studio. The [stereo study](../../docs/stereo.md)
+uses the same library for independent drives and mirrored systems.
 
-The browser worker imports `@gooey-audio/boundary-element-solver-web` from a
-[GitHub release](https://github.com/gooey-audio/boundary-element-solver/releases).
-The npm and pnpm lockfiles pin the tarball by SHA-512. Vite bundles the Wasm
-file as a local asset, so solving in the browser makes no requests to GitHub.
-Only geometry and FEM are compiled to Wasm in this repository.
+## Following upstream
+
+Both Cargo dependencies track the solver's `main` branch over HTTPS. Cargo
+records their exact commit in the workspace `Cargo.lock`. No release, tag,
+browser tarball or adjacent checkout is needed.
+
+- `scripts/studio.sh` refreshes just the solver packages before compiling the
+  native CLI and browser modules. Both builds then use the locked revision.
+- `scripts/headless.sh`, standalone `npm run wasm` in `web/` and Vercel builds
+  also refresh the solver before compiling. A new upstream commit takes
+  effect on the next build.
+- For direct Cargo commands, run `scripts/update-bem.sh` to advance the lockfile.
+  Plain Cargo builds, tests and Docker builds reuse the existing lock. Commit the updated
+  `Cargo.lock` to make that revision the baseline for other checkouts.
+- Set `WAVEOPT_BEM_LOCKED=1` to reproduce the lockfile without refreshing.
+  For an offline build with cached dependencies, set `CARGO_NET_OFFLINE=true`.
+
+The web build compiles `boundary-element-solver-wasm` from the same Git
+source as `boundary-element-solver`. It generates the bindings in
+`web/src/pkg-bem` alongside WaveOpt's geometry and FEM modules. Vite bundles
+the Wasm file as a local asset. The browser makes no requests to GitHub.
 
 ## Verify
 
-From the Waveopt root, run the CLI integration tests and the browser parity suite.
+With the wasm32 target and the wasm-bindgen CLI matching Cargo.lock installed,
+run the following from the WaveOpt root.
 
 ```sh
-cargo test --locked --release -p horn-bem
+scripts/update-bem.sh
+cargo test --locked --release -p horn-bem -p horn-cli
+cargo test --locked --release -p horn-mesh cabinet_bem
 cd web
 npm ci
-npm run wasm
+WAVEOPT_BEM_LOCKED=1 npm run wasm
 npm test -- tests/parity.test.ts tests/bem_setup.test.ts tests/acoustic_wasm.test.ts
 npm run build
 ```
 
-## Upgrade the solver
-
-1. Pick a release with a tested web tarball. Set the Git tag in this crate's
-   `Cargo.toml` and run `cargo check -p horn-bem` to update `Cargo.lock`.
-2. In `web/`, update the dependency URL in `package.json` to the same release.
-   Regenerate both locks with `npm install --package-lock-only` and
-   `pnpm install --lockfile-only` (pnpm 10).
-3. Run the checks above. The parity suite checks the installed web package's
-   version and source commit against Cargo's lockfile, then compares pressure
-   levels and complex impedance with the native reference sweep.
+The parity suite checks the generated module's revision against both Cargo
+entries, then compares pressure levels and complex impedance with the native
+reference sweep. Run the numerical solver's own tests in its repository.
