@@ -393,6 +393,18 @@ def stage_sample(build: str) -> None:
                 draws.append(rec)
             if valid >= N_VALID:
                 break
+        # Hand-picked starting points (S.SEEDS): solved with the samples and used as extra local-search starts.
+        for si, seed in enumerate(getattr(S, "SEEDS", {}).get(fam, [])):
+            vals = {k: float(seed["values"][k]) for k, _, _ in ks}
+            d = build_design(build, fam, vals)
+            d["name"] = f"{build}-{fam}-S{si}"
+            reasons, chk = validity(build, d)
+            draws.append({"id": d["name"], "batch": -1, "seed": seed["why"],
+                          "unit": [round((vals[k] - lo) / (hi - lo), 6) for k, lo, hi in ks],
+                          "values": {k: round(v, 5) for k, v in vals.items()}, "design": d, "valid": not reasons,
+                          "rejected": reasons, "selected": not reasons,
+                          "check": {k: chk.get(k) for k in ("plate_size_mm", "overall_depth_mm", "coverage_deg")}})
+            log(f"[{build}] {fam}: seed {d['name']} ({seed['why']}) {'valid' if not reasons else reasons}")
         reasons_count: dict[str, int] = {}
         for r in draws:
             for x in r["rejected"]:
@@ -494,7 +506,11 @@ def stage_localsearch(build: str) -> None:
         ks = knobs_for(build, fam)
         by_id = {r["id"]: r for r in samples[fam]}
         runs = []
-        for tag, (sid, why) in zip("ab", finalists_for([(i, r) for i, r in rows])):
+        starts = finalists_for([(i, r) for i, r in rows])
+        starts += [(r["id"], f"quality-leaning from seed: {r['seed']}") for r in samples[fam]
+                   if r.get("seed") and r["id"] in screen["results"] and "error" not in screen["results"][r["id"]]
+                   and r["id"] not in [s for s, _ in starts]]
+        for ti, (tag, (sid, why)) in enumerate(zip("abcdef", starts)):
             kind = "coverage" if why.startswith("coverage") else "quality"
 
             def objective(score: float, cov: float) -> float:  # lower is better
@@ -507,7 +523,7 @@ def stage_localsearch(build: str) -> None:
             cur_obj = objective(start["score"], start["coverage"]["error_oct"])
             run = {"start": sid, "kind": kind, "why": why, "median_score": med_s, "median_coverage_oct": med_c,
                    "start_objective": cur_obj, "best": sid, "best_objective": cur_obj, "evals": [], "rejected": 0}
-            rng = random.Random(SEED + 1000 * S.seed_offset(build) + 100 * fi + (0 if tag == "a" else 1))
+            rng = random.Random(SEED + 1000 * S.seed_offset(build) + 100 * fi + ti)
             steps = [LOCAL_STEP] * len(ks)
             solves = attempts = 0
             while solves < LOCAL_BUDGET and attempts < 8 * LOCAL_BUDGET and max(steps) >= LOCAL_MIN_STEP:

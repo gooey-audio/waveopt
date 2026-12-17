@@ -1666,9 +1666,11 @@ fn print_report(d: &WaveguideDesign, mesh: &TaggedMesh, holes: &[HoleSpec], oute
             let m = drv.thread_diameter;
             let seat = drv.seat_diameter();
             let t = zm - outer.z_bottom;
+            let spacer = drv.spacer.max(0.0);
+            let between = if spacer > 0.0 { format!(", plus the {spacer:.1} mm spacer between driver and horn") } else { String::new() };
             notes.push(format!(
-                "Driver bolts pass through a {t:.1} mm flange to M{m} nuts on Ø{seat:.0} mm flat seats. The studs or bolts must stand at least {:.0} mm proud of the driver face (flange, washer and nut).",
-                t + 1.1 * m + 1.5
+                "Driver bolts pass through a {t:.1} mm flange to M{m} nuts on Ø{seat:.0} mm flat seats. The studs or bolts must stand at least {:.0} mm proud of the driver face (flange, washer and nut{between}).",
+                spacer + t + 1.1 * m + 1.5
             ));
             let r = 0.5 * drv.bolt_circle;
             let full = zm + (rm - (r - 0.5 * seat)).max(0.0) + 1.0;
@@ -2363,6 +2365,16 @@ mod tests {
         }
         assert!(p.report.notes.iter().any(|n| n.contains("8.0 mm flange to M6 nuts")), "{:?}", p.report.notes);
         assert!(!p.report.notes.iter().any(|n| n.contains("horn wall")), "{:?}", p.report.notes);
+        // A spacer (a brace between driver and horn) lengthens the studs by its thickness.
+        let proud = |notes: &[String]| -> f64 {
+            let n = notes.iter().find(|n| n.contains("proud of the driver face")).unwrap();
+            n.split("at least ").nth(1).unwrap().split(" mm").next().unwrap().parse().unwrap()
+        };
+        let mut braced = d.clone();
+        braced.print.driver.spacer = 14.7;
+        let q = print_body(&braced, &MeshSizing::quick());
+        assert!((proud(&q.report.notes) - proud(&p.report.notes) - 14.7).abs() <= 0.5, "{:?}", q.report.notes);
+        assert!(q.report.notes.iter().any(|n| n.contains("14.7 mm spacer")), "{:?}", q.report.notes);
     }
 
     #[test]

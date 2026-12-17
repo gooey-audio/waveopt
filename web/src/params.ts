@@ -188,6 +188,7 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "print.driver.thread_clearance", label: "Hole clearance", min: 0, max: 0.8, step: 0.05, unit: "mm", hint: "Extra diameter on the through holes, on top of the standard 1.1 × size clearance, for FDM shrinkage.", get: (d) => d.print?.driver?.thread_clearance ?? 0.3, when: isThrough },
       { kind: "range", path: "print.driver.hole_depth", label: "Hole depth", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Blind hole depth into the rear plate and driver boss. For printed threads, at least 1.5 × the bolt diameter.", when: (d) => isCompression(d) && !isThrough(d) },
       { kind: "range", path: "print.driver.hole_depth", label: "Flange thickness", min: 3, max: 25, step: 0.5, unit: "mm", hint: "Thickness of the flat flange the bolts pass through, from the rear face. The studs must stand this much plus about 1.1 × size + 1.5 mm (washer and nut) proud of the driver. Keep it under the rear thickness so the throat column stays slim above it.", when: isThrough },
+      { kind: "range", path: "print.driver.spacer", label: "Spacer behind the horn", min: 0, max: 60, step: 0.1, unit: "mm", hint: "A brace or gasket clamped between the driver face and the horn's rear face. The saddle moves back with the driver, and the bolts must be this much longer.", when: (d) => isThrough(d) || holdsDriver(d) },
       { kind: "range", path: "print.driver.angle_deg", label: "Bolt rotation", min: 0, max: 180, step: 1, unit: "°", hint: "Rotate the driver bolt pattern.", when: isCompression },
     ],
   },

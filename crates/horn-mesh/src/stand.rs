@@ -66,14 +66,22 @@ pub fn stand_part(d: &WaveguideDesign) -> Option<Part> {
     xs_h.extend(right);
     let body_len = drv.body_length;
     let len = if st.cradle_length > 0.0 { st.cradle_length } else { (0.6 * body_len).max(20.0) }.min(body_len.max(20.0));
-    let zc = zb - 0.5 * body_len;
-    let z1 = (zc + 0.5 * len).min(zb - 0.5);
+    // The driver face sits `spacer` behind the rear face (a brace between them).
+    let z_face = zb - drv.spacer.max(0.0);
+    let zc = z_face - 0.5 * body_len;
+    let z1 = (zc + 0.5 * len).min(z_face - 0.5);
     let z0 = z1 - len;
     let xs: Vec<f64> = xs_h.iter().map(|p| p.0).collect();
     let hs: Vec<Vec<f64>> = xs_h.iter().map(|p| vec![p.1, p.1]).collect();
     let mut solids = vec![heightfield(&xs, &[z0, z1], &hs, floor)];
 
     // Arm and pad under the horn.
+    if st.arm && drv.spacer > 0.0 {
+        notes.push(format!(
+            "The arm runs under the {:.1} mm spacer between driver and horn. A brace standing on the cabinet there needs a notch for it, or turn the arm off.",
+            drv.spacer
+        ));
+    }
     if st.arm {
         let zl = front_top_z(d);
         let z_pe = if st.pad_reach > 0.0 { zb + st.pad_reach } else { zl - 2.0 }.clamp(zb + 2.0, d.depth - 1.0);
@@ -237,6 +245,29 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn saddle_follows_the_driver_behind_a_spacer() {
+        // A brace between the driver and the horn moves the driver back; the
+        // saddle stays centred under its body and clear of the brace.
+        let mut d = presets::all().into_iter().next().unwrap();
+        d.print.base.kind = BaseKind::Stand;
+        d.print.base.stand.arm = false;
+        d.print.driver.body_length = 70.0;
+        let span = |d: &WaveguideDesign| {
+            let p = stand_part(d).unwrap();
+            let zs = p.solids[0].vertices.iter().map(|v| v[2]);
+            (zs.clone().fold(f64::INFINITY, f64::min), zs.fold(f64::NEG_INFINITY, f64::max))
+        };
+        let (a0, a1) = span(&d);
+        d.print.driver.spacer = 14.7;
+        assert!(d.validate().is_ok(), "{:?}", d.validate());
+        let (b0, b1) = span(&d);
+        assert!((a0 - 14.7 - b0).abs() < 1e-9 && (a1 - 14.7 - b1).abs() < 1e-9);
+        assert!(b1 < -d.rear_thickness() - 14.7);
+        d.print.driver.spacer = 61.0;
+        assert!(d.validate().is_err());
     }
 
     #[test]

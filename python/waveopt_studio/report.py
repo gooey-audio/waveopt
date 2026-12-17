@@ -596,7 +596,7 @@ def build(
             (
                 f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} bolts for the driver, straight into the printed threads ({drv['hole_depth']:g} mm deep). Run a bolt in to clean each thread after gluing."
                 if drv.get("hole_style") == "thread"
-                else f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} studs or bolts in the driver, through the {drv['hole_depth']:g} mm flange, each with a washer and nut on the horn side."
+                else f"{drv['bolt_count']} × M{drv.get('thread_diameter', 6):g} studs or bolts in the driver, through {f'the {spacer:g} mm spacer and ' if (spacer := drv.get('spacer') or 0) else ''}the {drv['hole_depth']:g} mm flange, each with a washer and nut on the horn side."
                 if drv.get("hole_style") == "through"
                 else f"{drv['bolt_count']} × M6 heat-set inserts (Ø{drv['hole_diameter']:g} mm holes, {drv['hole_depth']:g} mm deep) and M6 bolts for the driver. Install them after gluing."
             ),
