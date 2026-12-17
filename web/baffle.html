@@ -1,0 +1,223 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Baffle lab — WaveOpt Studio</title>
+    <meta name="description" content="Arrange loudspeaker drivers, explore off-axis cancellation and compare acoustic designs using BEM in your browser." />
+    <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 6 L14 13 L14 19 L4 26 Z' fill='%233987e5'/><path d='M14 13 L28 4 L28 28 L14 19 Z' fill='%2386b6ef'/></svg>" />
+  </head>
+  <body id="baffle">
+    <header class="topbar">
+      <a class="brand" href="/start" title="All WaveOpt modellers"><span class="logo"></span>WaveOpt Studio</a>
+      <h1>Baffle lab</h1>
+      <select id="layouts" aria-label="Load example layout" title="Load cabinet and driver settings, keeping the current listening test">
+        <option value="">Layouts…</option>
+        <option value="single">Single driver</option>
+        <option value="pair">Horizontal pair · 100% Side</option>
+        <option value="wide">Wide pair · 150% Side</option>
+        <option value="ms">Mid/Side trio</option>
+        <option value="vertical">Vertical pair</option>
+        <option value="three">Three drivers</option>
+        <option value="four">Four in a row</option>
+      </select>
+      <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+      <button id="redo" title="Redo (Ctrl+Shift+Z)" disabled>Redo</button>
+      <span class="spacer"></span>
+      <a class="back" href="/">Waveguide studio</a>
+      <button id="share">Copy link</button>
+      <button id="pin" title="Save the current response as a comparison trace">Pin reference</button>
+      <button id="solve" class="primary">Run BEM</button>
+    </header>
+    <main class="workspace">
+      <aside class="editor pane" aria-label="Baffle and drivers">
+        <section>
+          <h2>Cabinet <small>mm</small></h2>
+          <div class="fields triple">
+            <label>Width<input id="width" type="number" min="40" max="2000" /></label>
+            <label>Height<input id="height" type="number" min="40" max="2000" /></label>
+            <label>Depth<input id="depth" type="number" min="40" max="2000" /></label>
+          </div>
+        </section>
+        <section>
+          <h2><span>Drivers <small id="count"></small></span><button id="add">+ Add driver</button></h2>
+          <div id="drivers" aria-label="Select a driver"></div>
+          <div id="spacing-control">
+            <label class="slider-row">Spacing <input id="spacing" type="range" min="1" max="1000" step="1" />
+              <input id="spacing-mm" aria-label="Centre spacing in mm" type="number" min="1" max="2000" step="0.5" />
+            </label>
+          </div>
+        </section>
+        <section>
+          <h2><span id="current"></span><button id="remove">Remove</button></h2>
+          <label class="slider-row">Diameter <input id="size-slider" type="range" min="10" max="500" />
+            <input id="diameter" type="number" min="10" max="500" step="0.5" aria-label="Effective diameter in mm" />
+          </label>
+          <div class="fields">
+            <label>X position<input id="x" type="number" min="-1000" max="1000" step="0.5" /></label>
+            <label>Y position<input id="y" type="number" min="-1000" max="1000" step="0.5" /></label>
+          </div>
+          <p class="note" id="area"></p>
+          <p class="note">Use active piston diameter. Coordinates are in mm from the baffle centre, positive right and up.</p>
+        </section>
+        <section>
+          <h2>Drive &amp; DSP
+            <select id="route" aria-label="Mix preset">
+              <option value="Left">Left · M + S</option><option value="Right">Right · M − S</option>
+              <option value="Mid">Mid only</option><option value="Side">+Side only</option>
+              <option value="NegativeSide">−Side only</option><option value="Custom" disabled>Custom mix</option>
+            </select>
+          </h2>
+          <label class="slider-row">Mid %
+            <input id="mid-slider" type="range" min="-200" max="200" step="1" />
+            <input id="mid" type="number" min="-200" max="200" step="any" aria-label="Mid gain in percent" />
+          </label>
+          <label class="slider-row">Side %
+            <input id="side-slider" type="range" min="-200" max="200" step="1" />
+            <input id="side" type="number" min="-200" max="200" step="any" aria-label="Side gain in percent" />
+          </label>
+          <label id="mirror-row">Mirror mix
+            <select id="mirror" aria-label="Mirror mix with opposite Side"></select>
+          </label>
+          <div id="mix-info" class="note"><output id="mix-equivalent" for="mid side"></output><span id="mix-hint"></span>
+            <button id="test-stereo">Try stereo</button>
+          </div>
+          <div class="fields">
+            <label>Gain · dB<input id="gain" type="number" min="-60" max="12" step="0.5" /></label>
+            <label>Delay · ms<input id="delay" type="number" min="0" max="20" step="0.01" /></label>
+          </div>
+          <div class="toggles">
+            <label><input type="checkbox" id="invert" /> Invert polarity</label>
+            <label><input type="checkbox" id="mute" /> Mute</label>
+          </div>
+          <details>
+            <summary>LR4 crossover</summary>
+            <div class="fields">
+              <label>High-pass · Hz<input id="high" type="number" min="0" max="40000" step="10" /></label>
+              <label>Low-pass · Hz<input id="low" type="number" min="0" max="40000" step="10" /></label>
+            </div>
+            <p class="note">0 disables a filter. Minimum active cutoff is 10 Hz.</p>
+          </details>
+          <details>
+            <summary>How to mix Mid and Side</summary>
+            <p class="note">Mid is the shared signal (L + R) / 2. Side is the difference (L − R) / 2. Each percentage sets an independent amplitude gain. They needn't add to 100%.</p>
+            <p class="note">For a stereo pair, use 100% Mid on both drivers. Set Side to +100% left and −100% right. Try ±50% to narrow or ±150% to widen. Extra Side needs more headroom.</p>
+            <p class="note">Mirroring copies Mid and reverses Side on the linked driver. Gain, delay, polarity and filters act on each driver's whole mix independently.</p>
+          </details>
+        </section>
+        <section>
+          <h2><label><input type="checkbox" id="guide" /> Recessed waveguide</label></h2>
+          <div id="guide-fields" hidden>
+            <div class="fields">
+              <label>Mouth Ø · mm<input id="mouth" type="number" min="10" max="1000" /></label>
+              <label>Depth · mm<input id="guide-depth" type="number" min="1" max="500" /></label>
+              <label>Offset X · mm<input id="offset" type="number" min="-500" max="500" /></label>
+              <label>Tilt · °<input id="tilt" type="number" min="-60" max="60" /></label>
+            </div>
+            <label class="slider-row">Flare <input id="flare" type="range" min="0" max="1" step="0.05" /><output id="flare-value"></output></label>
+            <p class="note">Positive tilt and offset aim right. Flare runs from straight to quadratic. Run BEM to include the walls.</p>
+          </div>
+        </section>
+      </aside>
+      <div class="stage">
+        <section class="drawing">
+          <div class="stage-head">
+            <span class="seg" id="views">
+              <button id="front" class="on" aria-pressed="true">Front baffle</button>
+              <button id="mesh" aria-pressed="false">3D mesh</button>
+            </span>
+            <span id="dimensions"></span>
+            <span class="spacer"></span>
+            <label id="grid-options"><input type="checkbox" id="snap" checked /> Snap 5 mm</label>
+            <button id="reframe" hidden>Reset view</button>
+          </div>
+          <svg id="plan" aria-label="Baffle drawing. Drag a driver to move it or edit its coordinates in the driver panel."></svg>
+          <div id="mesh-view" hidden><div id="mesh-canvas"></div><div id="mesh-message" role="status"></div></div>
+          <div class="stage-foot">
+            <span id="coordinates"></span>
+            <span id="drawing-help">Drag to move · Pull the handle to resize</span>
+          </div>
+          <div id="warning" role="alert" hidden></div>
+        </section>
+        <section class="spectrum">
+          <h2>Cancellation map <small>Live estimate</small></h2>
+          <div id="map-wrap">
+            <canvas id="map" width="181" height="121" aria-label="Estimated interference loss by angle and frequency"></canvas>
+            <div id="map-grid"></div>
+            <div id="map-x"></div><div id="map-y"></div>
+          </div>
+          <div class="caption"><span>Click to set frequency and mic angle</span><span class="scale">0 <i></i> 30+ dB loss</span></div>
+        </section>
+      </div>
+      <aside class="analysis pane" aria-label="Acoustic analysis">
+        <section>
+          <h2>Listening arc <span class="seg" id="planes">
+            <button data-plane="horizontal">Horizontal</button><button data-plane="vertical">Vertical</button>
+          </span></h2>
+          <div class="fields">
+            <label>Test signal<select id="signal">
+              <option value="stereo">Stereo · RMS</option>
+              <option value="mono">Mono · L = R</option><option value="side">Side · L = −R</option>
+              <option value="left">Left only</option><option value="right">Right only</option>
+            </select></label>
+            <label>Distance · m<input id="distance" type="number" min="0.5" max="10" step="0.1" /></label>
+          </div>
+          <div id="stereo-input" hidden>
+            <label class="slider-row">L/R corr.
+              <input id="corr-slider" type="range" min="-1" max="1" step="0.01" aria-label="Left and right correlation" />
+              <input id="correlation" type="number" min="-1" max="1" step="0.01" aria-label="Left and right correlation value" />
+            </label>
+            <p class="note" id="corr-hint"></p>
+          </div>
+          <label class="slider-row">Hz <input id="freq-slider" type="range" min="100" max="4000" step="1" />
+            <input id="frequency" type="number" min="100" max="4000" aria-label="Frequency in Hz" />
+          </label>
+          <label class="slider-row">Mic · ° <input id="angle-slider" type="range" min="-90" max="90" step="1" />
+            <input id="angle" type="number" min="-90" max="90" aria-label="Mic angle in degrees" />
+          </label>
+        </section>
+        <section>
+          <h2><span id="model"></span><span class="seg" id="metrics">
+            <button data-metric="spl" class="on">Level</button><button data-metric="loss">Cancellation</button>
+          </span></h2>
+          <div id="chart"><svg id="curve" aria-label="Response across the listening arc"></svg></div>
+          <div id="reference" hidden>
+            <span id="ref-text"></span>
+            <button id="restore">Restore</button>
+            <button id="clear" aria-label="Clear reference">×</button>
+          </div>
+          <div id="dips"></div>
+          <div class="readings">
+            <div>Mic angle<strong id="mic"></strong></div>
+            <div>Level<strong id="level"></strong></div>
+            <div><span id="loss-label">Cancellation</span><strong id="loss"></strong></div>
+            <div id="mono-check" hidden title="Cancellation with the same drivers playing a mono test"><span>Mono loss</span><strong id="mono-loss"></strong></div>
+          </div>
+          <table>
+            <thead><tr><th>Driver mix</th><th id="level-header">dB SPL</th><th id="phase-header">Phase</th></tr></thead>
+            <tbody id="contributions"></tbody>
+          </table>
+          <p class="note" id="reading-note"></p>
+        </section>
+        <section>
+          <h2>Cabinet BEM <select id="edge" aria-label="BEM mesh edge length">
+            <option value="44">Coarse · 44 mm</option><option value="32">Quick · 32 mm</option>
+            <option value="24">Standard · 24 mm</option><option value="20">Fine · 20 mm</option>
+          </select></h2>
+          <div id="status" role="status"></div>
+          <button id="toggle-model" hidden>Show estimate</button>
+          <button id="export">Export response CSV</button>
+          <details>
+            <summary>About the models</summary>
+            <p class="note">The estimate uses circular pistons and spherical path lengths. It includes piston diameter, depth and tilt. It omits cabinet diffraction and guide walls. The map always shows this estimate.</p>
+            <p class="note">BEM solves the closed rigid cabinet at the selected frequency on both arcs. Each piston is solved separately. DSP edits remix those complex fields instantly. Check a finer mesh near a null.</p>
+            <p class="note">Mid = (L + R) / 2, Side = (L − R) / 2. Positive angles point right or up. These direct-field models exclude room reflections, cone breakup and driver sensitivity.</p>
+            <p class="note">Stereo uses equal L/R power with the same correlation at every frequency. +1 is mono, 0 is uncorrelated and −1 is pure Side. The level combines Mid and Side power. Stereo cancellation compares this with the upper bound from aligning each correlated driver pair.</p>
+          </details>
+        </section>
+      </aside>
+    </main>
+    <div id="notice" role="status" hidden></div>
+    <script type="module" src="/src/baffle/main.ts"></script>
+  </body>
+</html>

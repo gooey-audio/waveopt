@@ -15,6 +15,7 @@ python/waveopt_studio (FastAPI)                   jobs, metrics, STL export, clo
         └─ explore.py                               "Suggest tweaks" search
 ```
 
+The **Baffle lab** page (`/baffle`) provides [multi-driver placement, interference analysis and cabinet BEM in the browser](stereo.md#baffle-lab-in-the-browser).
 The **Enclosure** mode (driver + box, with optional BEM of the cabinet) is described in [enclosure.md](enclosure.md).
 The **Design** page (`/design`, generative styling and contact sheets) is described in [design.md](design.md).
 
@@ -78,7 +79,7 @@ target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 ### Hosted build (Vercel)
 
 `vercel.json` deploys the waveguide studio at `/` (the old `/studio` URL is rewritten to it), the modeller picker at
-`/start`, the design sheets at `/design`, the search
+`/start`, the baffle lab at `/baffle`, the design sheets at `/design`, the search
 findings explorer at `/findings` (static data in `web/public/findings`, see
 [waveguide-search.md](waveguide-search.md)) and the preset scores at `/presets` (static data in `web/public/presets`,
 see [Preset scores](#preset-scores)). The build
@@ -99,7 +100,8 @@ Two other pieces deploy alongside the static site:
 
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
-| Geometry, 3D view, instant checks, profile editor, design links | Cabinet BEM, uploaded cabinets |
+| Geometry, 3D view, instant checks, profile editor, design links | Enclosure mode cabinet BEM, uploaded cabinets |
+| Baffle lab, including single-frequency cabinet BEM (`/baffle`) | |
 | **Export STL**: whole body, halves and quarters (holes and seam keys) | Reference horns, mesh imports |
 | **Simulate** (waveguides, Quick and Full) in the browser | BEAT CPU and the RunPod GPU |
 | **Suggest tweaks** in the browser | |
@@ -146,7 +148,7 @@ count on other machines.
 The tab must stay open while a run is going. Results are cached in memory for the session.
 
 **Accounts.** The hosted site is public and lands on the waveguide studio: the studio, the browser
-solver, design links (Copy link), STL export, `/presets` and `/findings` work signed out. Accounts
+solver, design links (Copy link), STL export, `/baffle`, `/presets` and `/findings` work signed out. Accounts
 are not public yet, so a signed-out visitor sees no Save, Load or Delete and no sign-in button.
 Sign in at `/signin` (a `vercel.json` redirect to `/api/auth/google`); signed in, the studio shows
 Save, Load and Delete and the account control. Nothing a signed-out visitor can reach costs more

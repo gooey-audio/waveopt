@@ -5,6 +5,103 @@ piston. You can compare spacings, recessed guides and signal routing, then
 inspect whether a dip comes from cancellation or low individual levels.
 The examples are synthetic controls. Neither requires a driver database.
 
+## Baffle lab in the browser
+
+Open **Baffle lab** from Studio or the modeller picker at `/start`. The page
+at `/baffle` runs entirely in the browser. It supports one to ten independent
+circular pistons on a rectangular cabinet. The command line examples below
+cover paired studies, larger sweeps and more complex routing.
+
+1. Choose **Horizontal pair**. The centres are one wavelength apart at
+   1,400 Hz. Select **Mono** and click the +30° dip. The individual signals
+   are nearly opposite in phase. Switch to **Left only** to remove the
+   interference, then return to **Mono**.
+2. Drag a driver or enter its centre coordinates in mm. X increases right,
+   Y increases up. Drag the selected rim handle to resize the active disk.
+   Hold Alt to bypass the 5 mm grid. Two drivers aligned on either axis
+   have a shared spacing control. **Add driver** looks for free space and
+   may reduce the new diameter to fit. Existing drivers stay put.
+3. Set the test frequency and angle on the cancellation map. Its colour is
+   the loss from adding the individual complex contributions compared with
+   aligning their phases. The map always uses the live estimate. That
+   estimate uses spherical distances and circular-piston directivity
+   `2 J₁(u) / u`, where `u = k a sin θ` and θ is relative to the piston
+   normal. This is a far-field approximation for each disk. It accounts
+   for piston depth and tilt but omits guide walls and cabinet diffraction.
+4. Choose **3D mesh** to inspect the actual closed acoustic surface. Each
+   recessed guide has a separate mouth, depth, flare, horizontal offset
+   and tilt. Positive tilt and offset point right. For outward splay use
+   negative values on the left and positive values on the right.
+5. Click **Run BEM** to calculate the horizontal and vertical cuts at the
+   selected frequency and radius. The plot and table switch to the solved
+   field. Check mesh convergence near dips. The browser caps the mesh at
+   6,000 triangles and solves each driver separately in a cancellable worker.
+6. Click **Pin reference**. Change a gain, delay, polarity, Mid/Side percentage
+   or LR4 cutoff and compare the solid trace with the dashed reference.
+   DSP edits reuse the complex fields. Changing cabinet geometry, frequency,
+   mesh resolution or distance requires a matching solve. The reference hides
+   when the test signal, stereo correlation, plane, frequency or distance differs. **Restore**
+   brings back the pinned setup.
+
+**Copy link** shares the setup. Edits are saved locally in this browser.
+The reference and recent BEM fields last for this page session. **Export
+response CSV** includes the selected model, test settings, mix percentages
+and each driver's complex contribution after DSP for every angle on the cut.
+
+### Mix stereo in Drive & DSP
+
+All layouts start with **Mono** in a fresh session. The **Layouts** menu
+and short example links replace the cabinet and driver settings while
+keeping the current test signal, correlation, frequency, distance, plane and
+mesh setting. A full **Copy link** URL restores the saved test settings too.
+
+For a matched comparison choose **Horizontal pair · 100% Side** (`/baffle#pair`).
+Select **Stereo · RMS**, run BEM, then **Pin reference**. Switch to
+**Wide pair · 150% Side** (`/baffle#wide`). The two layouts use the same
+geometry, so the solved fields stay available. At 1,400 Hz, 2 m and −30°
+with correlation 0.5 and a 24 mm mesh, **Stereo loss** falls from about
+4.5 to 1.2 dB. **Mono loss** stays near 16.1 dB. This second reading always
+uses a separate L = R test at the same mic, even for a stereo input with
+no Mid. It shows whether centred content benefits from a change.
+
+For a custom baffle, vary **Side %** directly to keep your geometry.
+Set D1's **Side %** to 100 for ordinary stereo on the wide pair.
+Drag it down to 0 or up to 150. **Mirror mix**
+keeps D2's Mid gain equal and its Side gain opposite. Set it to **Independent**
+to adjust each driver separately. You can link any two independent drivers.
+Linking copies the selected driver's mix to its partner with Side reversed.
+
+The two percentages are independent amplitude gains. For example, 100% Mid
+and 50% Side gives `M + 0.5 S = 0.75 L + 0.25 R`. They needn't add to 100%.
+With both drivers at 100% Mid, ±100% Side restores L and R. ±150% Side
+boosts difference signals and requires additional output headroom. Each
+driver's gain, delay, polarity and crossover act on its whole mix.
+
+**Mid/Side trio** (`/baffle#ms`) sends 100% Mid to the centre and ±50% Side to the outer
+pair. On a **Mono** test, only the centre plays because L equals R. On a
+**Side** test, the two outer drivers play in opposite polarity and cancel
+at the centre microphone on a symmetric baffle. Use **Left only** or
+**Right only** to inspect coherent combinations and their relative phase.
+These examples use ideal pistons and omit crossover settings.
+
+**Stereo · RMS** assumes equal-power left and right inputs with a real
+correlation ρ shared across frequencies. The default +0.5 is an example.
+Input **power** is (1 + ρ)/2 Mid and (1 − ρ)/2 Side. A correlation of +1
+gives mono, 0 gives uncorrelated channels and −1 gives pure Side. Within
+each component the driver pressures add coherently. The two resulting
+powers add to give the total mean-square pressure. The table and CSV keep
+the power-weighted Mid and Side contributions separate because the total
+has no single phase.
+
+The stereo cancellation reference is an upper bound. For each driver pair
+it uses the magnitude of their cross spectrum in place of its real part
+in the total power. Uncorrelated drivers therefore contribute no
+cancellation. With three or more drivers, the pairwise maxima may not be
+simultaneously achievable. Inspect **Mono** separately, since boosting
+Side can raise stereo RMS in a dip while leaving a centred voice unchanged.
+These plots predict direct sound. Perceived stereo width also depends on
+the listener, position, programme material and room.
+
 ## Reproduce a known null
 
 Run from the repository root.

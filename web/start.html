@@ -86,10 +86,35 @@
               </ul>
               <div class="meta">
                 <span class="tag">Live geometry &amp; meshes in your browser</span>
-                <span class="tag dim">Cabinet BEM + reference horns need the local server</span>
+                <span class="tag dim">Reference horns need the local server</span>
               </div>
             </div>
             <span class="go">Open waveguide modeller <span aria-hidden="true">→</span></span>
+          </a>
+
+          <a class="card" href="/baffle">
+            <div class="art waveguide" aria-hidden="true">
+              <svg viewBox="0 0 240 170" fill="none" stroke="currentColor">
+                <rect x="22" y="33" width="196" height="104" rx="5" stroke-opacity=".55" />
+                <path d="M10 85h220M120 20v130" stroke-dasharray="4 5" stroke-opacity=".3" />
+                <g stroke-opacity=".75">
+                  <circle cx="71" cy="85" r="31"/><circle cx="71" cy="85" r="25"/><circle cx="71" cy="85" r="10"/>
+                  <circle cx="169" cy="85" r="31"/><circle cx="169" cy="85" r="25"/><circle cx="169" cy="85" r="10"/>
+                </g>
+                <path d="M71 15v11m0-5h98m0-6v11" stroke-opacity=".5"/>
+              </svg>
+            </div>
+            <div class="body">
+              <h2>Baffle lab</h2>
+              <p>Arrange drivers on a cabinet and inspect the radiation at different angles. Follow cancellation dips as you change spacing and drive signals.</p>
+              <ul>
+                <li>Drag, resize and position up to ten drivers</li>
+                <li>Compare waveguides, delays and crossover settings</li>
+                <li>Check the live estimate with a cabinet BEM solve</li>
+              </ul>
+              <div class="meta"><span class="tag ok">Runs fully in your browser</span></div>
+            </div>
+            <span class="go">Open baffle lab <span aria-hidden="true">→</span></span>
           </a>
         </div>
 
@@ -117,8 +142,8 @@
         <p class="note">
           The hosted build runs the geometry engine and the waveguide BEM solver as WebAssembly, and exports
           whole bodies, halves and quarters (with mounting holes and dowel sockets) in a Vercel function.
-          Cabinet BEM, uploaded cabinets and reference horns need the local studio server:
-          <code>scripts/studio.sh</code>.
+          The enclosure modeller’s cabinet BEM, uploaded cabinets and reference horns need the local studio server
+          started with <code>scripts/studio.sh</code>.
         </p>
       </main>
 

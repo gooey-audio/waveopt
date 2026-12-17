@@ -192,6 +192,7 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
+.topbar .baffle-link,
 .topbar .preset-scores {
   flex-shrink: 0;
   color: var(--text-muted);
@@ -199,6 +200,9 @@ input:focus-visible {
   text-decoration: none;
 }
 
+.topbar .baffle-link { color: var(--text-secondary); }
+
+.topbar .baffle-link:hover,
 .topbar .preset-scores:hover {
   color: var(--text-primary);
 }
