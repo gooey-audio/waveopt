@@ -38,6 +38,7 @@ const TAG_COLORS: Record<number, number> = {
   9: 0xc89a64, // cradle stand (separate part)
   30: 0x6f7780, // steel bracket (preview only)
   31: 0xb08d57, // acoustic lens plates
+  32: 0x4b5d78, // phase plug (separate part)
 };
 
 /** Colour for a tag; cabinet BEM meshes use 10+i for cones, 20+j for ports. */

@@ -5,7 +5,7 @@ Waveopt is a web app for designing and analyzing acoustic shapes using the Bound
 ## WaveOpt Studio (browser designer)
 
 Shape baffle-mounted waveguides by dragging parameters inside a fixed rim (rectangle, oval
-or superellipse). Add Tritonia-style creases, ridges and flutes, check the result with a
+or superellipse). Add Tritonia-style creases, ridges and flutes or a Funktion-One-style phase plug, check the result with a
 BEM solve (local CPU or a RunPod GPU), get a 0–100 "sounds decent?" score, and export a
 watertight STL with driver and faceplate holes: a slim shell body (or a support-free 45°
 one), halves or quarters with printed seam keys, and an optional flat bottom, plinth, legs, cradle stand, box block or steel bracket drawings for sitting on a cabinet.

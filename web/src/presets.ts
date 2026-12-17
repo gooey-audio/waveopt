@@ -27,6 +27,9 @@ interface Solve {
   notes_bad: string[];
   triangles?: number;
   symmetry?: string;
+  /** Phase plug comparisons only: on-axis SPL (dB) and normalised Re(Z) per frequency. */
+  on_axis?: number[];
+  impedance_re?: number[];
 }
 
 interface Row {
@@ -43,6 +46,8 @@ interface Row {
   full: Solve;
   thumb: string;
   design: Design;
+  /** Phase plug presets: the same design solved with the plug switched off. */
+  plug_off?: { quick: Solve; full: Solve };
 }
 
 interface Record_ {
@@ -68,10 +73,27 @@ const MOUNT_LABEL: Record<string, string> = { baffle: "In a baffle", free: "Free
 const SHAPE_LABEL: Record<string, string> = { rectangle: "Rounded rectangle", oval: "Oval", superellipse: "Superellipse" };
 const H_COLOR = "#3987e5";
 const V_COLOR = "#e8a33d";
+const OFF_DASH = "5 4";
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const f0 = (x?: number | null) => (x == null || !Number.isFinite(x) ? "–" : x.toFixed(0));
 const f1 = (x?: number | null) => (x == null || !Number.isFinite(x) ? "–" : x.toFixed(1));
+
+/** The design with its phase plug switched off. */
+function plugOff(d: Design): Design {
+  const o = structuredClone(d);
+  o.phase_plug.enabled = false;
+  return o;
+}
+
+/** Score change from switching the plug on, at the current tier (null when either solve is missing). */
+function plugDelta(r: Row): number | null {
+  const on = r[state.tier];
+  const off = r.plug_off?.[state.tier];
+  return off && solved(on) && solved(off) ? on.score - off.score : null;
+}
+
+const signed = (x: number, d = 1) => `${x >= 0 ? "+" : "−"}${Math.abs(x).toFixed(d)}`;
 
 function studioUrl(d: Design): string {
   const enc = btoa(unescape(encodeURIComponent(JSON.stringify(d))));
@@ -147,6 +169,7 @@ function rowHtml(r: Row): string {
     `<em class="t-driver-${esc(r.driver)}">${esc(DRIVER_LABEL[r.driver] ?? r.driver)}</em>`,
     `<em class="t-mount">${esc(MOUNT_LABEL[r.mount] ?? r.mount)}</em>`,
     `<em>${esc(SHAPE_LABEL[r.shape] ?? r.shape)}</em>`,
+    r.plug_off ? plugTag(r) : "",
     !r.lens ? "" : solved(s) ? `<em class="warn" title="Lens presets are solved on the lens tiers, so the score covers a lower band">lens · to ${state.tier === "full" ? "8" : "5"} kHz</em>` : "<em>lens</em>",
   ].join("");
   return `<article class="ps-row${open ? " open" : ""}" data-i="${r.index}">
@@ -163,6 +186,43 @@ function rowHtml(r: Row): string {
   </article>`;
 }
 
+function plugTag(r: Row): string {
+  const dlt = plugDelta(r);
+  const p = r.design.phase_plug;
+  const title = `Ø${f1(p.diameter)} mm phase plug, tip ${f1(p.length)} mm in front of the throat. Score with the plug switched off: ${dlt == null ? "–" : f1(r[state.tier].score - dlt)}`;
+  return `<em class="${dlt != null && dlt > 0 ? "good" : "warn"}" title="${esc(title)}">phase plug${dlt == null ? "" : ` · ${signed(dlt)} vs off`}</em>`;
+}
+
+/** With / without the phase plug: sub-scores side by side and the curves a plug is meant to improve. */
+function plugHtml(r: Row, s: Solve): string {
+  const off = r.plug_off?.[state.tier];
+  if (!off || !solved(off)) return "";
+  const p = r.design.phase_plug;
+  const rows = Object.keys(SUB_LABEL)
+    .map((k) => {
+      const a = (off.subscores[k] ?? 0) * SUB_POINTS[k];
+      const b = (s.subscores[k] ?? 0) * SUB_POINTS[k];
+      const d = b - a;
+      return `<tr><td>${esc(SUB_LABEL[k])}</td><td>${f1(a)}</td><td>${f1(b)}</td><td class="${d > 0.05 ? "good" : d < -0.05 ? "bad" : ""}">${signed(d)}</td></tr>`;
+    })
+    .join("");
+  const d = s.score - off.score;
+  return `<div class="ps-plug">
+    <h3>Phase plug on vs off</h3>
+    <p class="hint">The same design solved twice: with its Ø${f1(p.diameter)} mm ${esc(p.nose)}-nosed plug (tip ${f1(p.length)} mm
+      in front of the throat) and with the plug switched off. Dashed curves are without the plug.
+      <a href="${esc(studioUrl(plugOff(r.design)))}">Open without the plug</a></p>
+    <div class="ps-plug-grid">
+      <table class="data ps-plug-table">
+        <thead><tr><th>Sub-score</th><th>Off</th><th>On</th><th>Change</th></tr></thead>
+        <tbody>${rows}<tr class="ps-plug-total"><td>Score</td><td>${f1(off.score)}</td><td>${f1(s.score)}</td><td class="${d > 0 ? "good" : "bad"}">${signed(d)}</td></tr></tbody>
+      </table>
+      <div class="ps-chart" data-plug-chart="onaxis:${r.index}"></div>
+      <div class="ps-chart" data-plug-chart="z:${r.index}"></div>
+    </div>
+  </div>`;
+}
+
 function detailHtml(r: Row, s: Solve): string {
   if (s.skipped) return `<div class="ps-detail"><p class="hint">Not precomputed: ${esc(s.skipped)}.</p></div>`;
   if (s.error) return `<div class="ps-detail"><p class="bad">The ${esc(s.tier)} solve failed: ${esc(s.error)}</p></div>`;
@@ -177,6 +237,7 @@ function detailHtml(r: Row, s: Solve): string {
       <ul class="ps-notes">${notes}</ul>
       <p class="hint">Throat ${f1(r.throat[0])} mm at ${f1(r.throat[1])}° · ${esc(s.tier)} tier${s.triangles ? ` · ${s.triangles.toLocaleString()} triangles (${esc(s.symmetry ?? "")} model)` : ""}</p>
     </div>
+    ${plugHtml(r, s)}
   </div>`;
 }
 
@@ -190,7 +251,39 @@ function drawCharts(rec: Record_) {
       { name: "Horizontal", color: H_COLOR, points: s.freqs.map((f, i) => [f, s.beamwidth_h[i]]) },
       { name: "Vertical", color: V_COLOR, points: s.freqs.map((f, i) => [f, s.beamwidth_v[i]]) },
     ];
+    const off = r.plug_off?.[state.tier];
+    if (off && solved(off)) {
+      series.push(
+        { name: "H, plug off", color: H_COLOR, dash: OFF_DASH, points: off.freqs.map((f, i) => [f, off.beamwidth_h[i]]) },
+        { name: "V, plug off", color: V_COLOR, dash: OFF_DASH, points: off.freqs.map((f, i) => [f, off.beamwidth_v[i]]) },
+      );
+    }
     lineChart(host, series, { height: 200, yLabel: "−6 dB beamwidth (°)", yUnit: "°", yDigits: 0, yDomain: [0, 200] });
+  });
+  document.querySelectorAll<HTMLElement>("[data-plug-chart]").forEach((host) => {
+    const [kind, idx] = host.dataset.plugChart!.split(":");
+    const r = rec.presets.find((x) => x.index === Number(idx));
+    const on = r?.[state.tier];
+    const off = r?.plug_off?.[state.tier];
+    if (!on || !off || !on.on_axis || !off.on_axis || !on.impedance_re || !off.impedance_re) return;
+    const sorted = (s: Solve, ys: number[]) => s.freqs.map((f, i): [number, number] => [f, ys[i]]).sort((a, b) => a[0] - b[0]);
+    if (kind === "onaxis") {
+      // Relative to each one's level near 1 kHz: the shape, not the absolute level (the plug shrinks the driven area).
+      const rel = (s: Solve) => {
+        const pts = sorted(s, s.on_axis!);
+        const ref = pts.reduce((a, p) => (Math.abs(Math.log(p[0] / 1000)) < Math.abs(Math.log(a[0] / 1000)) ? p : a))[1];
+        return pts.map(([f, y]): [number, number] => [f, y - ref]);
+      };
+      lineChart(host, [
+        { name: "On axis, plug on", color: H_COLOR, points: rel(on) },
+        { name: "plug off", color: H_COLOR, dash: OFF_DASH, points: rel(off) },
+      ], { height: 180, yLabel: "On-axis SPL re 1 kHz (dB)", yUnit: " dB", yDigits: 1 });
+    } else {
+      lineChart(host, [
+        { name: "Re(Z) throat load, plug on", color: V_COLOR, points: sorted(on, on.impedance_re) },
+        { name: "plug off", color: V_COLOR, dash: OFF_DASH, points: sorted(off, off.impedance_re) },
+      ], { height: 180, yLabel: "Normalised Re(Z)", yDigits: 2 });
+    }
   });
 }
 

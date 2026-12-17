@@ -173,3 +173,35 @@ def test_slim_shell_body_rear_is_the_driver_boss():
     assert all(abs(w - boss) < 1.0 for w in rep["rear_footprint_mm"])
     d["print"]["max_overhang_deg"] = 45
     assert geometry.print_body(d)["report"]["volume_cm3"] > rep["volume_cm3"]
+
+
+def test_phase_plug_ships_as_its_own_stl_and_shrinks_the_driven_area():
+    import io
+    import zipfile
+
+    from waveopt_studio import jobs
+
+    d = preset("Dome tweeter round 150 · phase plug")
+    data, rep = export.export_stl(d, tier="quick", stem="tw")
+    with zipfile.ZipFile(io.BytesIO(data)) as zf:
+        assert sorted(zf.namelist()) == ["tw-plug.stl", "tw.stl"]
+    plug = rep["extras"]["plug"]
+    assert plug["genus"] == 0
+    pp = d["phase_plug"]
+    # Ø16 body standing on the dome, up to its tip 8 mm in front of the throat.
+    assert plug["size_mm"][0] == pytest.approx(pp["diameter"], abs=0.5)  # faceted
+    tw = d["print"]["tweeter"]
+    a, h, rp = 0.5 * tw["dome_diameter"], tw["dome_height"], 0.5 * pp["diameter"]
+    rs = (a * a + h * h) / (2 * h)
+    z_base = -tw["land"] - tw["dome_recess"] + h - rs + np.sqrt(rs * rs - rp * rp)
+    assert plug["size_mm"][2] == pytest.approx(pp["length"] - z_base, abs=1e-3)
+    # The throat impedance is normalised by the ring left around the plug.
+    bem = geometry.bem_mesh(d, "quick")
+    a, rp = bem["source_radius"], 0.5 * pp["diameter"]
+    assert jobs.bem_source_area_m2(bem) == pytest.approx(np.pi * (a * a - rp * rp) * 1e-6)
+    # Without a plug: the plain dome base, and a single STL.
+    plain = preset("Dome tweeter round 150")
+    assert "phase_plug" not in plain
+    assert jobs.bem_source_area_m2(geometry.bem_mesh(plain, "quick")) == pytest.approx(np.pi * a * a * 1e-6)
+    data, rep = export.export_stl(plain, tier="quick")
+    assert "extras" not in rep

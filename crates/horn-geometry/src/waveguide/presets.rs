@@ -26,6 +26,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         sb26adc_rounded_square(),
         sb26adc_round(),
         sb26adc_soma_like(),
+        dome_tweeter_plug(),
         es800_approx(),
         biradial_flat(),
         biradial_box(),
@@ -91,6 +92,7 @@ pub fn tritonia_like() -> WaveguideDesign {
         morph: Morph { fixed_part: 0.0, rate: 3.0 },
         flutes: Flutes::default(),
         organic: super::organic::Organic::default(),
+        phase_plug: super::phase_plug::PhasePlug::default(),
         faceplate: Faceplate::default(),
         mount: Mount::default(),
         print: Print::default(),
@@ -476,6 +478,17 @@ pub fn sb26adc_soma_like() -> WaveguideDesign {
     }
 }
 
+/// The round dome-tweeter guide with a phase plug on the dome (a ring
+/// radiator in effect): Ø16 mm, round nose, tip 8 mm in front of the
+/// throat. The best of a small plug sweep on that guide (full tier): it
+/// smooths the throat load and lifts the top octave on axis.
+pub fn dome_tweeter_plug() -> WaveguideDesign {
+    let mut d = dome_tweeter_round();
+    d.name = "Dome tweeter round 150 · phase plug".into();
+    d.phase_plug = super::phase_plug::PhasePlug { enabled: true, diameter: 16.0, length: 8.0, nose_length: 8.0, nose: super::phase_plug::PlugNose::Round };
+    d
+}
+
 /// Parametric stand-in for the Joseph Crowe ES-800 bi-radial wood horn:
 /// published 300 W × 152 H mm outline, 1" throat, 4 × M6 on a 76 mm bolt
 /// circle, free-standing. The real horn (a slot between two rolled lips) is
@@ -501,6 +514,7 @@ pub fn es800_approx() -> WaveguideDesign {
         morph: Morph { fixed_part: 0.0, rate: 3.0 },
         flutes: Flutes::default(),
         organic: super::organic::Organic::default(),
+        phase_plug: super::phase_plug::PhasePlug::default(),
         faceplate: Faceplate { margin: 18.0, thickness: 18.0, corner_radius: 30.0, hole_count: 0, ..Faceplate::default() },
         mount: Mount { mode: MountMode::Free, ..Mount::default() },
         print: Print {

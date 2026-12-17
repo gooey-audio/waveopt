@@ -97,6 +97,34 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         );
     }
 
+    if let Some(p) = d.plug() {
+        // Tightest annular gap between the plug and the wall in front of
+        // the throat (the bore behind it is round at the throat radius).
+        let n_z = 60;
+        let gap = (0..=n_z)
+            .map(|i| p.length * i as f64 / n_z as f64)
+            .flat_map(|z| (0..36).map(move |j| (z, j as f64 * PI / 18.0)))
+            .map(|(z, th)| s.radius(z, th) - p.radius_at(z, d.plug_base_z()))
+            .fold(d.throat_radius() - p.radius(), f64::min);
+        let r0 = d.throat_radius();
+        let throat_frac = 1.0 - (p.radius() / r0).powi(2);
+        let src_frac = 1.0 - (p.radius() / d.source_radius()).powi(2);
+        if gap < 1.0 {
+            push(Level::Error, "plug_gap", format!("The phase plug comes within {gap:.1} mm of the horn wall: keep at least 1 mm (smaller diameter or shorter plug)."));
+        }
+        let source = if d.is_dome() { "the dome becomes a ring around the plug (a ring radiator)" } else { "the piston becomes a ring around the plug's base" };
+        let mut msg = format!(
+            "Phase plug Ø{:.1} mm: {source}, {:.0}% of the driven area, and the throat channel is {:.0}% of the open throat.",
+            p.diameter,
+            100.0 * src_frac,
+            100.0 * throat_frac
+        );
+        if !d.is_dome() {
+            msg += " On a flat piston there are no path differences to equalise, so a plug mostly narrows the top octaves; it pays off on a dome.";
+        }
+        push(Level::Info, "phase_plug", msg);
+    }
+
     // Nominal coverage: twice the OS-SE asymptotic half-angle, including
     // crease layers. Rule-of-thumb only; BEM gives the real beamwidth.
     let half = |theta: f64| s.alpha(theta, 1.0).to_degrees();

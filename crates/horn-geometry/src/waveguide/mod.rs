@@ -8,6 +8,7 @@ pub mod lens;
 pub mod lip;
 pub mod presets;
 pub mod organic;
+pub mod phase_plug;
 pub mod shapes;
 pub mod surface;
 pub mod symmetry;

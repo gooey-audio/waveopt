@@ -3,16 +3,18 @@
 // Pure (no wasm, no DOM): fed by horn-wasm `bem_mesh` info and the design.
 
 import { fmtHz } from "../charts";
-import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, tagName } from "./pipeline";
+import { ARC_DISTANCE_M, C_SOUND, PLUG_TAG, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, tagName } from "./pipeline";
 import { RHO_C } from "./metrics";
 import { fmtArea, fmtDist, fmtLen, fmtSize } from "../units";
 
 /** horn-wasm `bem_mesh` info (mm). */
 export interface BemMeshInfo {
-  summary: { symmetry: "off" | "x" | "xy"; triangles: number; vertices: number; source_triangles: number; max_edge_mm_by_tag: Record<string, number> };
+  summary: { symmetry: "off" | "x" | "xy"; triangles: number; vertices: number; source_triangles: number; max_edge_mm_by_tag: Record<string, number>; triangles_by_tag?: Record<string, number> };
   depth: number;
   throat_radius: number;
   source_radius: number;
+  /** Driven area (mm²), less a phase plug's footprint. */
+  source_area?: number;
   sizing: { throat: number; mouth: number; baffle: number; rear: number; lens?: number };
 }
 
@@ -76,7 +78,7 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
     ["Target edge", `throat ${mm(info.sizing.throat)} · mouth ${mm(info.sizing.mouth)} · baffle ${mm(info.sizing.baffle)} · rear ${mm(info.sizing.rear)}${design.lens?.enabled && info.sizing.lens ? ` · lens ${mm(info.sizing.lens)}` : ""}`, "Requested element sizes along the body; actual longest edges are below."],
     ["Symmetry", `${model} (${planes})`, "Mirror images stand in for the missing parts, so the solve is cheaper."],
     ...definedCoverage(design),
-    ["Triangles", `${s.triangles.toLocaleString()} (= unknowns) · ${s.source_triangles} on the source`],
+    ["Triangles", `${s.triangles.toLocaleString()} (= unknowns) · ${s.source_triangles} on the source${s.triangles_by_tag?.[PLUG_TAG] ? ` · ${s.triangles_by_tag[PLUG_TAG]} on the phase plug` : ""}`],
     ...res.tags.map((r: any): SetupRow => [
       `Longest edge · ${r.name}`,
       `${mm(r.max_edge_mm)} → 6/λ up to ${fmtHz(r.guideline_frequency_hz)} Hz${r.underresolved ? " ⚠" : ""}`,
@@ -85,12 +87,22 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
   ];
 
   const dome = design.print?.driver?.kind === "dome_tweeter";
-  const area = Math.PI * (info.source_radius / 1000) ** 2;
+  const plug = design.phase_plug?.enabled ? design.phase_plug : null;
+  const area = info.source_area != null ? info.source_area * 1e-6 : Math.PI * (info.source_radius / 1000) ** 2;
+  const ring = plug ? ` around a Ø ${mm(plug.diameter)} phase plug` : "";
+  const plugTris = s.triangles_by_tag?.[PLUG_TAG] ?? 0;
   const source: SetupRow[] = [
-    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * info.source_radius)}, recessed in the throat` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)`],
+    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * info.source_radius)}, recessed in the throat${ring}` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)${ring}`],
     ["Velocity", `${SOURCE_VELOCITY} m/s normal, in phase`],
     ["Driven area", fmtArea(area * 1e4, 2), "Normalises the throat impedance (ρc·S)."],
   ];
+  if (plug) {
+    source.push([
+      `Phase plug · ${tagName(PLUG_TAG)}`,
+      plugTris ? `Ø ${mm(plug.diameter)}, tip ${mm(plug.length)} in front of the throat · ${plugTris} rigid triangles in the solve` : "⚠ no plug triangles in this mesh",
+      "Part of the closed body the solver sees, with ∂p/∂n = 0; it takes the centre of the source, which is the ring around it.",
+    ]);
+  }
 
   const ang = arcAngles(t.step);
   const obs: SetupRow[] = [

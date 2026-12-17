@@ -9,6 +9,8 @@ export const C_SOUND = 343.0;
 /** Observation arcs: radius (m) from the mouth-plane centre, and the driven source tag and velocity (m/s). */
 export const ARC_DISTANCE_M = 2.0;
 export const SOURCE_TAG = 2;
+/** Phase plug surface (rigid). */
+export const PLUG_TAG = 32;
 export const SOURCE_VELOCITY = 1.0;
 export const PRECISION = "F32";
 
@@ -36,12 +38,14 @@ export interface BemBody {
   depth: number;
   throat_radius: number;
   source_radius?: number;
+  /** Driven area (mm²), less a phase plug's footprint. */
+  source_area?: number;
   sizing: any;
   summary: any;
   mesh: { vertices: number[][]; triangles: number[][]; tags: number[]; symmetry: "off" | "x" | "xy" };
 }
 
-const TAG_NAMES: Record<number, string> = { 1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port", 31: "lens" };
+const TAG_NAMES: Record<number, string> = { 1: "horn", 2: "source", 3: "enclosure", 4: "front", 5: "outer", 6: "cone", 7: "port", 31: "lens", 32: "plug" };
 
 export function tagName(tag: number): string {
   if (TAG_NAMES[tag]) return TAG_NAMES[tag];
@@ -159,8 +163,9 @@ export function bemProblem(bem: BemBody, step: number, distance = ARC_DISTANCE_M
   });
 }
 
-/** Driven area (m²): the throat piston, or the dome base. */
+/** Driven area (m²): the throat piston or the dome base, less a phase plug's footprint. */
 export function throatArea(bem: BemBody): number {
+  if (bem.source_area != null) return bem.source_area * 1e-6;
   return Math.PI * ((bem.source_radius ?? bem.throat_radius) / 1000) ** 2;
 }
 

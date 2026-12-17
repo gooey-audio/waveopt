@@ -127,7 +127,7 @@ def build_part(part: dict):
 
 
 def extra_files(pb: dict, stem: str) -> tuple[dict[str, bytes], dict]:
-    """Files that go with the body: separate parts as STL and the bracket drawings."""
+    """Files that go with the body: separate parts (stand, phase plug) as STL and the bracket drawings."""
     files: dict[str, bytes] = {}
     reports: dict = {}
     for part in pb.get("parts") or []:
@@ -141,6 +141,14 @@ def extra_files(pb: dict, stem: str) -> tuple[dict[str, bytes], dict]:
             "pieces": len(solid.decompose()),
             "triangles": solid.num_tri(),
         }
+    plug = pb.get("plug")
+    if plug:
+        # Printed base down: the plug's lowest z goes to the bed.
+        solid = _manifold_from(plug)
+        solid = solid.translate((0.0, 0.0, -solid.bounding_box()[2]))
+        files[f"{stem}-plug.stl"] = stl_bytes(solid)
+        lo, hi = np.asarray(solid.bounding_box()[:3]), np.asarray(solid.bounding_box()[3:])
+        reports["plug"] = {"size_mm": (hi - lo).tolist(), "volume_cm3": solid.volume() / 1000.0, "genus": solid.genus(), "triangles": solid.num_tri()}
     br = pb.get("brackets")
     if br:
         files[f"{stem}-brackets.svg"] = br["svg"].encode()
@@ -150,7 +158,7 @@ def extra_files(pb: dict, stem: str) -> tuple[dict[str, bytes], dict]:
 
 
 def export_stl(design: dict, tier: str = "preview", stem: str = "waveguide") -> tuple[bytes, dict]:
-    """One STL, or a kit zip (body STL plus the stand STL / bracket drawings) when the base has extras."""
+    """One STL, or a kit zip (body STL plus the stand or phase plug STL / bracket drawings) when there are extras."""
     solid, pb = build_solid(design, tier)
     report = dict(pb["report"])
     report["tier"] = tier

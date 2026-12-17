@@ -74,7 +74,7 @@ pub fn print_mesh(design_json: &str, detail: f64, tier: Option<String>) -> Resul
         Some(t) => return Err(JsValue::from_str(&format!("unknown tier {t}"))),
     };
     let p = print_body(&d, &sizing);
-    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets, "lens": p.lens })))
+    Ok(buffers(&p.mesh, json!({ "report": p.report, "holes": p.holes, "cuts": p.cuts, "parts": p.parts, "brackets": p.brackets, "lens": p.lens, "plug": p.plug })))
 }
 
 /// Compression-driver dummy (cylinder behind the rear plate) for the 3D view.
@@ -101,6 +101,7 @@ pub fn bem_mesh(design_json: &str, tier: &str, scale: f64) -> Result<MeshBuffers
             "depth": d.depth,
             "throat_radius": d.throat_radius(),
             "source_radius": d.source_radius(),
+            "source_area": d.source_area(),
             "sizing": sizing,
         }),
     ))

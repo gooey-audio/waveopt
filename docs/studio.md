@@ -253,6 +253,7 @@ These presets reuse the same model. They are starting points, not tuned designs;
 | C4 · Square Twister, C4 · Cross Ribs | The C4 example designs from `examples/designs/` as presets: four identical quarters, so one print or mould file serves every quadrant. |
 | Defined coverage · Keele-like 110°→38° | A 260 × 160 rectangle, 100 mm deep, in the spirit of the JBL 4660: H 74° with a 72° taper (110° at the bottom, 38° at the top), V 70° with a 30° skew (20° up, 50° down) and the mouth 20 mm below the throat axis. Half model. |
 | DE250 validation · Round 130 | A free-standing Ø130 × 46 mm axisymmetric 90° OS guide that prints support-free on one plate with its DE250 adapter ring, for checking the BEM on a workbench (`docs/validation.md`). |
+| Dome tweeter round 150 · phase plug | The dome-tweeter guide with a Ø16 mm round-nosed phase plug on the dome, tip 8 mm in front of the throat (see Phase plug). |
 
 ### Symmetry and cost
 
@@ -637,6 +638,39 @@ In the simulation the source becomes a spherical-cap dome (`dome_diameter` inclu
 - estimated grams
 - overhang area, split into the horn surface and everything else
 - watertightness and genus
+
+### Phase plug
+
+The **Phase plug** group (`phase_plug`) puts a fixed, round body on the driver's axis. It follows the "central member" of Funktion-One's cone-driven horns (EP 1 069 803, Andrews, Newsham and Hunt, 1999, an upper-bass/low-mid horn for about 75–750 Hz). In the patent the member is fixed to the pole piece and reaches into the cone, so the channel in front of the cone is an annulus. The housing then squeezes that annulus (the patent credits this constriction with the extended low end). The member's section is constant through the throat, and it ends in a hemispherical nose that reaches into the horn. This option models the body through the throat and the nose; the cone and the constriction are not modelled. The same idea appears as the stationary plug of a ring-radiator tweeter, or the bullet in front of a woofer's dust cap.
+
+The plug takes the centre of the source. On a flat throat piston, the source becomes a ring around the plug's base. On a dome, the plug stands on the dome and the dome becomes a ring around it (a ring radiator). The throat becomes an annular channel. The plug is rigid surface in the BEM with its own tag (32, `plug`), and the throat impedance is normalised by the ring's area (`source_area` in the BEM payload).
+
+**Checking that the solver sees it.** Sim mesh draws the plug in slate, and BEM setup lists its triangle count and its own longest-edge row. `bem_summary` reports `triangles_by_tag`. The test `horn_bem_sees_the_phase_plug` (horn-mesh) solves the plug preset at 10 kHz and checks three things. The plug carries pressure (its mean |p| is over 30 % of the source's, about 70–80 % in practice) and a non-zero force. And the field differs by more than 1 dB at 60° from the same body with only the source's centre made rigid (the ring source without the body).
+
+| Field | Meaning |
+|---|---|
+| `enabled` | Off by default. An untouched plug is left out of the design JSON, so existing designs keep their cache keys. |
+| `diameter` | Body diameter (mm). It must leave at least 1 mm all round on the source and in the throat. |
+| `length` | Length: the tip's distance in front of the throat plane z = 0 (mm). It must be less than the depth. On a dome the plug starts on the dome, so the tip must be at least 1 mm above that point. |
+| `nose_length` | Length of the tapered front (mm). Equal to the radius gives a hemisphere (the patent). A nose longer than the plug makes the whole plug a bullet. |
+| `nose` | `round` (elliptical), `ogive` (tangent ogive, a pointed bullet) or `cone`. |
+
+The /presets page solves each plug preset twice, with the plug on and off, and shows the score change, the sub-scores side by side, and the beamwidth, on-axis and throat-load curves overlaid (`plug_off` in `scores.json`). The instant checks report the driven and throat areas left around the plug, and flag a plug within 1 mm of the wall. The print preview shows the plug in slate. Export adds `<name>-plug.stl` (base down) to a kit zip. The plug is a separate part: fix it on the driver's centre (the pole piece of a cone or ring radiator) or hold it with thin vanes. The BEM does not model supports.
+
+**What the BEM shows** (Rust horn-bem, full tier; scores repeated at mesh × 0.7 moved by under 1.5 points except where noted):
+
+| Design | No plug | With plug | What changes |
+|---|---|---|---|
+| Dome tweeter round 150 | 57.6 | 62.3 (Ø16, round, tip 8 mm) | The throat load smooths (sub-score 0.57 → 0.89). On axis, relative to 1 kHz: +1.3 dB at 7.4 kHz, +2 to +3 dB at 8.6–13 kHz, +4 to +5 dB at 15–20 kHz. The beam narrows by up to 7° at 8.6–11 kHz and up to 9° at 17–20 kHz. |
+| same, sweep | | 55–62 | Ø16–20 with the tip 4–8 mm in front of the throat is best. A tip 14 mm out costs 2–10 points (the load turns ragged). Ø8 gains little. |
+| Round OS (1" piston) | 67.8 | 56–59 (Ø12–18, tip 20–30 mm) | From 8 kHz the beam narrows to 55–60° (it was 80–95°), and constant directivity drops to 0. |
+| Six more dome presets (Ø12–24, tip 2–11 mm above the dome's apex) | 52–93 | | Dome · Rounded square 230, Superellipse 220, Round 216 and SB26ADC · Rounded square / Round 160 lose 6–30 points. Removing the dome's centre makes a ring source that beams at 10–15 kHz (with the centre made rigid and no body, the field is within about 1 dB of the full plug), and their constant beamwidth goes. SB26ADC · Soma Sonus-like gains 1 point (noise). |
+| Round OS, short plug | | 67.3–69.1 (Ø6–10, tip 3–8 mm) | Within mesh noise. |
+| Tritonia-like · tuned | 76.7 | 64–66 (Ø12–18, tip 10–30 mm) | The same narrowing from 7 kHz. The Ø18 bullet's impedance sub-score is mesh-sensitive (0.91 at × 1, 0.70 at × 0.7). |
+
+This is the textbook picture. A dome's centre sits closer to the throat than its edge, so the paths differ, and a plug that removes the centre and fills the space evens them out. A flat piston has no path differences to equalise. There, an annular source is a larger effective radiator for its area, so the plug narrows the top octaves; the area ratio (ring ÷ throat) also acts as a mild compression. A plug is therefore worth trying on domes whose guide does not already control the top octave, and on cone sources (as Funktion-One uses it); on a well-tuned dome guide it costs more than it gains. On compression drivers it is a beam-narrowing tool, not a fix. The on-axis gains assume a constant-velocity diaphragm, so take absolute levels with care. The dome is still a uniform-velocity cap (see Dome tweeter mount), and the top octave is approximate.
+
+Not modelled yet: a cone (concave) source, which is the patent's own case, and the wedge-shaped plugs of rectangular mid horns. The first would need a cone driver mount.
 
 ### Split kits and identical quadrants
 

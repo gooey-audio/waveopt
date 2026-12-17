@@ -29,6 +29,11 @@ pub struct WaveguideDesign {
     pub flutes: Flutes,
     /// Optional organic deformation of creases/flutes and botanical wall relief.
     pub organic: super::organic::Organic,
+    /// Optional fixed central body in front of the diaphragm (off by
+    /// default). Left out of the JSON while it is at its defaults, so
+    /// designs without one keep their JSON and cache keys.
+    #[serde(skip_serializing_if = "super::phase_plug::PhasePlug::is_default")]
+    pub phase_plug: super::phase_plug::PhasePlug,
     pub faceplate: Faceplate,
     pub mount: Mount,
     pub print: Print,
@@ -800,6 +805,33 @@ impl WaveguideDesign {
         if self.is_dome() { 0.5 * self.print.tweeter.dome_diameter } else { self.throat_radius() }
     }
 
+    /// The phase plug, when it is enabled.
+    pub fn plug(&self) -> Option<&super::phase_plug::PhasePlug> {
+        self.phase_plug.enabled.then_some(&self.phase_plug)
+    }
+
+    /// Height of the phase plug's base (mm): the throat plane on a flat
+    /// piston, the dome surface at the plug radius on a dome tweeter.
+    pub fn plug_base_z(&self) -> f64 {
+        if !self.is_dome() {
+            return 0.0;
+        }
+        let tw = &self.print.tweeter;
+        let (a, h) = (self.source_radius(), tw.dome_height);
+        let rs = (a * a + h * h) / (2.0 * h);
+        let z_apex = -tw.land - tw.dome_recess + h;
+        let rp = self.phase_plug.radius().min(rs);
+        z_apex - rs + (rs * rs - rp * rp).sqrt()
+    }
+
+    /// Area of the driven surface projected on the throat plane (mm²): the
+    /// piston or the dome base, less the plug's footprint.
+    pub fn source_area(&self) -> f64 {
+        let a = self.source_radius();
+        let rp = self.plug().map_or(0.0, |p| p.radius());
+        std::f64::consts::PI * (a * a - rp * rp)
+    }
+
     /// Material behind the throat plane (mm): the rear plate, or the tweeter
     /// pocket plus land (just the land for a pegged tweeter).
     pub fn rear_thickness(&self) -> f64 {
@@ -901,6 +933,19 @@ impl WaveguideDesign {
         let f = &self.flutes;
         errs.extend(self.organic.validation_errors());
         errs.extend(self.lens.validation_errors(self));
+        errs.extend(self.phase_plug.validation_errors());
+        if let Some(pp) = self.plug() {
+            // The source ring and the throat channel each keep at least 1 mm.
+            if pp.radius() > r0.min(self.source_radius()) - 1.0 {
+                errs.push("phase_plug.diameter must leave at least 1 mm all round in the throat and on the source".into());
+            }
+            if pp.length >= self.depth {
+                errs.push("phase_plug.length must keep the tip inside the horn (less than depth)".into());
+            }
+            if pp.length < self.plug_base_z() + 1.0 {
+                errs.push(format!("phase_plug.length must put the tip at least 1 mm in front of the plug's base (z = {:.1} mm on the dome)", self.plug_base_z()));
+            }
+        }
         if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
             errs.push("flutes window must satisfy 0 <= start < end <= 1".into());
         }
@@ -1124,6 +1169,20 @@ impl WaveguideDesign {
 mod tests {
     use super::*;
     use crate::waveguide::{presets, HornSurface};
+
+    #[test]
+    fn phase_plug_stays_out_of_the_json_until_it_is_used() {
+        let d = presets::round_os();
+        assert!(serde_json::to_value(&d).unwrap().get("phase_plug").is_none());
+        let d = presets::dome_tweeter_plug();
+        let json = serde_json::to_value(&d).unwrap();
+        assert_eq!(json["phase_plug"]["diameter"], 16.0);
+        assert_eq!(serde_json::from_value::<WaveguideDesign>(json).unwrap(), d);
+        // Switched off with custom sizes, the sizes are kept.
+        let mut d = d;
+        d.phase_plug.enabled = false;
+        assert!(serde_json::to_value(&d).unwrap().get("phase_plug").is_some());
+    }
 
     #[test]
     fn json_without_defined_coverage_fields_is_unchanged() {

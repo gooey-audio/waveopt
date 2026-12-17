@@ -6,7 +6,9 @@ and the studio score (metrics.py), and renders a thumbnail of its printable body
 minutes and several GB each), so they are listed unscored unless --lens is given; they then use the lens tiers, as the
 studio does. Writes
 
-    web/public/presets/scores.json     one row per preset: scores, sub-scores, beamwidth curves, design, hash
+    web/public/presets/scores.json     one row per preset: scores, sub-scores, beamwidth curves, design, hash; a
+                                       phase plug preset also gets `plug_off` (the same design with the plug off)
+                                       and on-axis and Re(Z) curves for both
     web/public/presets/thumbs/H.webp   thumbnail of the preset with hash H
 
 Solves are cached by design hash under runs/preset-scores, so a rerun only solves what changed. Rerun after
@@ -54,7 +56,18 @@ def tiers_for(design: dict) -> dict[str, str]:
     return {"quick": "lens-quick" if lens else "quick", "full": "lens-full" if lens else "full"}
 
 
-def solve(mgr: JobManager, design: dict, tier: str) -> dict:
+def has_plug(design: dict) -> bool:
+    return bool((design.get("phase_plug") or {}).get("enabled"))
+
+
+def without_plug(design: dict) -> dict:
+    d = json.loads(json.dumps(design))
+    d["phase_plug"]["enabled"] = False
+    return d
+
+
+def solve(mgr: JobManager, design: dict, tier: str, curves: bool = False) -> dict:
+    """One tier's score and beamwidth; `curves` adds the on-axis response and Re(Z) (phase plug comparisons)."""
     t0 = time.time()
     job = mgr.submit(design, tier, "rust", supersede=False)
     while job.state not in ("done", "error", "cancelled"):
@@ -77,7 +90,10 @@ def solve(mgr: JobManager, design: dict, tier: str) -> dict:
         "triangles": mesh.get("triangles"),
         "symmetry": mesh.get("symmetry"),
         "elapsed_s": round(time.time() - t0, 1),
-    }
+    } | ({
+        "on_axis": [round(v, 2) for v in a["spin"]["on_axis"]],
+        "impedance_re": [round(v, 3) for v in a["impedance_norm"]["re"]],
+    } if curves else {})
 
 
 def thumbnail(design: dict) -> bytes:
@@ -115,11 +131,15 @@ def main() -> None:
             "depth_mm": round(d["depth"], 1),
             "throat": [round(d["throat"]["diameter"], 1), round(d["throat"]["angle_deg"], 1)],
             "lens": t["full"] != "full",
-            "quick": solve(mgr, d, t["quick"]) if skip is None else {"tier": t["quick"], "skipped": skip},
-            "full": solve(mgr, d, t["full"]) if skip is None else {"tier": t["full"], "skipped": skip},
+            "quick": solve(mgr, d, t["quick"], has_plug(d)) if skip is None else {"tier": t["quick"], "skipped": skip},
+            "full": solve(mgr, d, t["full"], has_plug(d)) if skip is None else {"tier": t["full"], "skipped": skip},
             "thumb": f"thumbs/{h}.webp",
             "design": d,
         }
+        if has_plug(d) and skip is None:
+            # The same design with the plug switched off, for the page's with/without comparison.
+            off = without_plug(d)
+            row["plug_off"] = {"quick": solve(mgr, off, t["quick"], True), "full": solve(mgr, off, t["full"], True)}
         (OUT / row["thumb"]).write_bytes(thumbnail(d))
         q, f = row["quick"], row["full"]
         print(f"{i:2d} {d['name'][:44]:44} quick {q.get('score', q.get('error', 'skip'))!s:>6}  full {f.get('score', f.get('error', 'skip'))!s:>6}"
