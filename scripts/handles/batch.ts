@@ -8,7 +8,8 @@
 //   smooth    water-worn river forms and bucket jugs
 //   mutate    --per mutations of each design picked from --base (a designs JSON), --amount 0..1,
 //             --lock "Size,Grip" keeps groups: "more options like these"
-//   variants  graded undercling adjustments of picked designs
+//   variants  graded undercling adjustments of picked designs (the old brow + pocket)
+//   overhang  graded overhangs of picked designs: the stone's own lower edge lifted off the panel
 // Fast drafts: --cell 1.1 --budget 300000 (about 0.4 s a design). --check plans and checks
 // without meshing. --only 0,3 (0-based) re-makes a few and keeps the rest of designs.json.
 //
@@ -36,6 +37,8 @@ const ONLY = opt("only", "");
 const CHECK = argv.includes("--check");
 /** Also write <slug>-section.stl (the half at x ≤ 0) for a cross-section view. */
 const SECTION = argv.includes("--section");
+/** Smallest surface detail in mm (default two cells); see export.ts. */
+const DETAIL = opt("detail", "");
 
 /** Which holds each rock makes in the wild (or on a setter's bench). */
 const AFFINITY: Record<Exclude<Lithology, "custom">, Archetype[]> = {
@@ -131,11 +134,13 @@ const BASE = opt("base", "smooth");
 const PICK = opt("pick", "44,32,18").split(",").map(Number);
 const PER = +opt("per", "10");
 const AMOUNT = +opt("amount", "0.25");
+/** Styles that work from designs picked out of --base. */
+const PICKED = STYLE === "variants" || STYLE === "mutate" || STYLE === "overhang";
 const LOCK = new Set(opt("lock", "").split(",").filter(Boolean));
 /** --base: a designs JSON file, or the name of a batch under runs/handles/. */
 const basePath = BASE.endsWith(".json") ? path.resolve(BASE) : path.resolve(OUT, "..", BASE, "designs.json");
 const baseDesigns: { index: number; params: HandleParams }[] =
-  STYLE === "variants" || STYLE === "mutate" ? JSON.parse(readFileSync(basePath, "utf8")).designs : [];
+  STYLE === "variants" || STYLE === "mutate" || STYLE === "overhang" ? JSON.parse(readFileSync(basePath, "utf8")).designs : [];
 
 /** Mutations around picked designs: same rock and mounting, new seed and moved sliders. */
 function mutant(i: number, attempt: number): HandleParams {
@@ -166,7 +171,42 @@ function variant(i: number, attempt: number): HandleParams {
   });
 }
 
+/**
+ * Overhang: graded lifts of the picked designs' own lower edge (--base, --pick, --per 10), from a
+ * short wedge to a long flat roof. Each retry opens the gap and adds bulk to the lip.
+ */
+const OVERHANG: { o: number; g: number; r: number; s: number; b: number; t: number }[] = [
+  { o: 0.5, g: 13, r: 0.4, s: 0.7, b: 2, t: 0.5 },
+  { o: 0.6, g: 15, r: 0.6, s: 0.75, b: 3, t: 0.3 },
+  { o: 0.7, g: 16, r: 0.5, s: 0.85, b: 3, t: 0.6 },
+  { o: 0.7, g: 18, r: 0.9, s: 0.7, b: 4, t: 0.2 },
+  { o: 0.8, g: 17, r: 0.2, s: 0.9, b: 3, t: 0.4 },
+  { o: 0.8, g: 20, r: 0.7, s: 0.85, b: 5, t: 0.3 },
+  { o: 0.9, g: 18, r: 1, s: 0.75, b: 4, t: 0.5 },
+  { o: 0.6, g: 19, r: 1, s: 0.7, b: 6, t: 0.35 },
+  { o: 1, g: 22, r: 0.6, s: 0.95, b: 5, t: 0.4 },
+  { o: 1, g: 22, r: 0.9, s: 0.8, b: 7, t: 0.45 },
+];
+function overhang(i: number, attempt: number): HandleParams {
+  const base = baseDesigns.find((d) => d.index === PICK[Math.floor(i / PER)]);
+  if (!base) throw new Error(`no design ${PICK[Math.floor(i / PER)]} in ${basePath}`);
+  const v = OVERHANG[(i % PER) % OVERHANG.length];
+  const p = normalize(base.params);
+  return normalize({
+    ...p,
+    undercut: 0,
+    overhang: v.o,
+    overhangGap: v.g + attempt * 2,
+    overhangRoof: Math.min(1, v.r + attempt * 0.1),
+    overhangSpan: v.s,
+    overhangBulk: v.b + attempt * 1.5,
+    overhangTilt: Math.min(1, v.t + attempt * 0.1),
+    name: `${p.name} ${String.fromCharCode(97 + (i % PER))}`,
+  });
+}
+
 function plan(i: number, attempt: number): HandleParams {
+  if (STYLE === "overhang") return overhang(i, attempt);
   if (STYLE === "variants") return variant(i, attempt);
   if (STYLE === "mutate") return mutant(i, attempt);
   if (STYLE === "smooth") return smooth(i, attempt);
@@ -230,7 +270,7 @@ for (let i = 0; i < N; i++) {
     const p = plan(i, attempt);
     const b = buildHandle(p, { minFeature: 2.5 });
     const bad = fatal(b.warnings);
-    if (STYLE !== "variants" && STYLE !== "mutate" && heightOf(b.pre, p) < p.height * 0.7) bad.push("lost its projection");
+    if (!PICKED && heightOf(b.pre, p) < p.height * 0.7) bad.push("lost its projection");
     if (!best || bad.length < best.bad) best = { p, w: b.warnings, bad: bad.length };
     if (!bad.length) break;
   }
@@ -242,7 +282,7 @@ for (let i = 0; i < N; i++) {
     continue;
   }
   const t0 = performance.now();
-  const b = buildHandle(p, { minFeature: Math.max(1, CELL * 2) });
+  const b = buildHandle(p, DETAIL ? { minFeature: +DETAIL, smoothGrain: true } : { minFeature: Math.max(1, CELL * 2) });
   const [min, max] = tighten(b.outer, b.min, b.max, b.outerLipschitz);
   const m = meshField(b.field, { min, max, h: cellFor(min, max, CELL, BUDGET), lipschitz: b.lipschitz, slack: b.slack });
   const islands = dropIslands(m);
@@ -254,7 +294,7 @@ for (let i = 0; i < N; i++) {
       lo[a] = Math.min(lo[a], m.positions[k + a]);
       hi[a] = Math.max(hi[a], m.positions[k + a]);
     }
-  const slug = STYLE === "variants" || STYLE === "mutate" ? `${String(PICK[Math.floor(i / PER)]).padStart(2, "0")}${String.fromCharCode(97 + (i % PER))}-${p.archetype}` : `${String(i + 1).padStart(2, "0")}-${p.rock}-${p.archetype}`;
+  const slug = PICKED ? `${String(PICK[Math.floor(i / PER)]).padStart(2, "0")}${String.fromCharCode(97 + (i % PER))}-${p.archetype}` : `${String(i + 1).padStart(2, "0")}-${p.rock}-${p.archetype}`;
   writeFileSync(path.join(OUT, `${slug}.stl`), new Uint8Array(toStl(m, `${p.name} ${p.rock} ${p.archetype}`)));
   if (SECTION) {
     // The half at x ≤ 0, so a camera on +x sees the cut through the middle of the hold.
@@ -263,7 +303,7 @@ for (let i = 0; i < N; i++) {
     dropIslands(hm);
     writeFileSync(path.join(OUT, `${slug}-section.stl`), new Uint8Array(toStl(hm, `${p.name} section`)));
   }
-  designs.push({ index: i + 1, base: STYLE === "variants" || STYLE === "mutate" ? PICK[Math.floor(i / PER)] : undefined, undercling: b.undercling, slug, link: `/handles#h=${encodeParams(p)}`, params: p, size: hi.map((v, a) => +(v - lo[a]).toFixed(1)), volume_cm3: +(m.volume / 1000).toFixed(1), tris: m.indices.length / 3, cell: +m.cell.toFixed(2), bolts: b.bolts, warnings: b.warnings, notes: b.notes });
+  designs.push({ index: i + 1, base: PICKED ? PICK[Math.floor(i / PER)] : undefined, undercling: b.undercling, slug, link: `/handles#h=${encodeParams(p)}`, params: p, size: hi.map((v, a) => +(v - lo[a]).toFixed(1)), volume_cm3: +(m.volume / 1000).toFixed(1), tris: m.indices.length / 3, cell: +m.cell.toFixed(2), bolts: b.bolts, warnings: b.warnings, notes: b.notes });
   console.log(`${slug.padEnd(28)} ${(hi[0] - lo[0]).toFixed(0)}×${(hi[1] - lo[1]).toFixed(0)}×${(hi[2] - lo[2]).toFixed(0)} mm  ${(m.indices.length / 3 / 1000).toFixed(0)}k tris  ${((performance.now() - t0) / 1000).toFixed(1)} s${b.warnings.length ? "  ⚠ " + b.warnings.join(" | ") : ""}`);
 }
 const merged = [...prior.filter((d) => !designs.some((e) => e.index === d.index)), ...designs].sort((a, b) => a.index - b.index);
