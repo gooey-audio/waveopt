@@ -2,8 +2,12 @@
 // positive y is up and the front face is z = 0.
 export const MAX_DRIVERS = 10;
 export const COLORS = ["#67b1ff", "#ff9d68", "#51d2ad", "#c89aff", "#eaca60", "#f484ad", "#66d7e5", "#c1db79", "#abaafe", "#f6b7ac"];
-export const SIGNALS = ["mono", "side", "left", "right"] as const;
-export const ROUTES = ["Left", "Right", "Mid", "Side"] as const;
+export const SIGNALS = ["mono", "side", "left", "right", "stereo"] as const;
+// Signed amplitude percentages, independent of the post-mix amplifier gain.
+export const ROUTES = {
+  Left: [100, 100], Right: [100, -100], Mid: [100, 0], Side: [0, 100], NegativeSide: [0, -100],
+} as const;
+export type Route = keyof typeof ROUTES;
 export type Signal = typeof SIGNALS[number];
 export type Plane = "horizontal" | "vertical";
 export interface Guide {
@@ -18,7 +22,9 @@ export interface Driver {
   y: number;
   diameter: number;
   guide: Guide | null;
-  route: typeof ROUTES[number];
+  mid: number;
+  side: number;
+  mirror?: number;
   gain: number;
   delay: number;
   invert: boolean;
@@ -38,11 +44,53 @@ export interface Setup {
   distance: number;
   edge: number;
   signal: Signal;
+  correlation: number;
   plane: Plane;
 }
 
-export function driver(x: number, y: number, diameter: number, route: Driver["route"] = "Mid"): Driver {
-  return { x, y, diameter, guide: null, route, gain: 0, delay: 0, invert: false, mute: false, high: 0, low: 0 };
+export function driver(x: number, y: number, diameter: number, route: Route = "Mid"): Driver {
+  const [mid, side] = ROUTES[route];
+  return { x, y, diameter, guide: null, mid, side, gain: 0, delay: 0, invert: false, mute: false, high: 0, low: 0 };
+}
+
+export function mixPreset(d: Driver): Route | "Custom" {
+  return (Object.keys(ROUTES) as Route[]).find(k => d.mid === ROUTES[k][0] && d.side === ROUTES[k][1]) ?? "Custom";
+}
+
+export function mixLabel(d: Driver) {
+  const name = mixPreset(d);
+  if (name === "NegativeSide") return "−Side";
+  if (name !== "Custom") return name;
+  if (!d.mid && !d.side) return "Off";
+  return [d.mid && d.mid + "% M", d.side && (d.mid && d.side > 0 ? "+" : "") + d.side + "% S"]
+    .filter(Boolean).join(" ").replaceAll("-", "−");
+}
+
+/** Copy just the two coefficients. Each driver keeps its own gain, filters and timing. */
+export function setMix(d: Design, i: number, mid: number, side: number) {
+  const driver = d.drivers[i];
+  Object.assign(driver, { mid, side });
+  if (driver.mirror !== undefined) Object.assign(d.drivers[driver.mirror], { mid, side: -side });
+}
+
+export function linkMix(d: Design, i: number, partner?: number) {
+  const driver = d.drivers[i];
+  if (partner === driver.mirror) return;
+  if (partner !== undefined && (partner === i || d.drivers[partner].mirror !== undefined)) return;
+  if (driver.mirror !== undefined) delete d.drivers[driver.mirror].mirror;
+  delete driver.mirror;
+  if (partner !== undefined) {
+    driver.mirror = partner;
+    d.drivers[partner].mirror = i;
+    setMix(d, i, driver.mid, driver.side);
+  }
+}
+
+export function removeDriver(design: Design, i: number) {
+  if (design.drivers.length === 1) return;
+  linkMix(design, i);
+  design.drivers.splice(i, 1);
+  for (const d of design.drivers) if (d.mirror !== undefined && d.mirror > i) d.mirror--;
 }
 
 export function preset(name: string): Setup {
@@ -55,6 +103,7 @@ export function preset(name: string): Setup {
       Object.assign(design, { width: 220, height: 400 });
       design.drivers = [driver(0, 122.5, 100, "Left"), driver(0, -122.5, 100, "Right")];
       break;
+    case "ms":
     case "three":
       design.height = 260;
       design.drivers = [driver(-117, -42, 122, "Left"), driver(117, -42, 122, "Right"), driver(0, 55, 80)];
@@ -65,7 +114,13 @@ export function preset(name: string): Setup {
     default:
       design.drivers = [driver(-122.5, 0, 100, "Left"), driver(122.5, 0, 100, "Right")];
   }
-  return { design, frequency: 1400, distance: 2, edge: 24, signal: "mono", plane: name === "vertical" ? "vertical" : "horizontal" };
+  const stereo = name === "wide" || name === "ms";
+  if (stereo) {
+    linkMix(design, 0, 1);
+    setMix(design, 0, name === "wide" ? 100 : 0, name === "wide" ? 150 : 50);
+  }
+  return { design, frequency: 1400, distance: 2, edge: 24, signal: stereo ? "stereo" : "mono",
+    correlation: 0.5, plane: name === "vertical" ? "vertical" : "horizontal" };
 }
 
 const inRange = (n: number, min: number, max: number) => Number.isFinite(n) && n >= min && n <= max;
@@ -77,14 +132,27 @@ export function decodeSetup(raw: string): Setup | null {
     if (raw.length > 16000) return null;
     const s: Setup = JSON.parse(raw);
     const { width, height, depth, drivers } = s.design;
+    // Version 1 links and saved layouts contained a source name per driver.
+    if (s.correlation === undefined) s.correlation = 0.5;
     if (![width, height, depth].every(x => inRange(x, 40, 2000))
       || !Array.isArray(drivers) || !inRange(drivers.length, 1, MAX_DRIVERS)
       || !inRange(s.frequency, 100, 4000) || !inRange(s.distance, 0.5, 10) || ![20, 24, 32, 44].includes(s.edge)
-      || !SIGNALS.includes(s.signal) || !["horizontal", "vertical"].includes(s.plane)) return null;
-    for (const d of drivers) {
+      || !inRange(s.correlation, -1, 1) || !SIGNALS.includes(s.signal) || !["horizontal", "vertical"].includes(s.plane)) return null;
+    for (const [i, d] of drivers.entries()) {
+      if ("route" in d) {
+        if (d.mid !== undefined || d.side !== undefined || typeof d.route !== "string" || !Object.hasOwn(ROUTES, d.route)) return null;
+        [d.mid, d.side] = ROUTES[d.route as Route];
+        delete d.route;
+      }
       if (!inRange(d.diameter, 10, 500) || !inRange(d.x, -1000, 1000) || !inRange(d.y, -1000, 1000)
-        || !ROUTES.includes(d.route) || !inRange(d.gain, -60, 12) || !inRange(d.delay, 0, 20)
+        || !inRange(d.mid, -200, 200) || !inRange(d.side, -200, 200)
+        || !inRange(d.gain, -60, 12) || !inRange(d.delay, 0, 20)
         || typeof d.invert !== "boolean" || typeof d.mute !== "boolean" || !filterOK(d.high) || !filterOK(d.low)) return null;
+      if (d.mirror !== undefined) {
+        const other = drivers[d.mirror];
+        if (!Number.isInteger(d.mirror) || d.mirror === i || other?.mirror !== i ||
+          other.mid !== d.mid || other.side !== -d.side) return null;
+      }
       const g = d.guide;
       if (g !== null && (!inRange(g.mouth, 10, 1000) || !inRange(g.depth, 1, 500) || !inRange(g.tilt, -60, 60)
         || !inRange(g.offset, -500, 500) || !inRange(g.flare, 0, 1))) return null;

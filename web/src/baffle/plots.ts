@@ -16,8 +16,7 @@ export function mapGrid(grid: HTMLElement, legend: HTMLElement) {
   ).join("");
 }
 
-// Each row is a separate coherent calculation. The colour represents loss
-// against the same drivers, at the same observation point, aligned in phase.
+// Each row uses the same input mix and cancellation reference as the angle cut.
 export function paintMap(canvas: HTMLCanvasElement, s: Setup) {
   const ctx = canvas.getContext("2d")!;
   const image = ctx.createImageData(canvas.width, canvas.height);

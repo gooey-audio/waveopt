@@ -57,6 +57,17 @@
 #baffle .slider-row input[type=range] { width: 100%; min-width: 0; }
 #baffle .slider-row + .fields { margin-top: 10px; }
 #baffle .slider-row output { text-align: right; }
+#baffle #mirror-row {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-top: 11px; font-size: 12px; color: var(--text-secondary);
+}
+#baffle #mirror, #baffle #route { font-size: 12px; padding: 4px 6px; }
+#baffle #mix-info { margin-bottom: 12px; }
+#baffle #mix-equivalent { display: block; color: var(--ink); margin-bottom: 3px; }
+#baffle #mix-hint.silent { color: #ffc17e; }
+#baffle #test-stereo { font-size: 11px; padding: 2px 6px; color: #8ec6ff; }
+#baffle #side-slider { accent-color: #51d2ad; }
+#baffle #corr-hint { margin-top: 5px; }
 #baffle #size-slider { accent-color: var(--driver); }
 #baffle .note, #status { font-size: 12px; color: var(--quiet); line-height: 1.5; margin: 9px 0 0; }
 #baffle details { margin-top: 14px; color: var(--text-secondary); font-size: 12px; }

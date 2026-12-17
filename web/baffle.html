@@ -15,6 +15,8 @@
         <option value="">Layouts…</option>
         <option value="single">Single driver</option>
         <option value="pair">Horizontal pair</option>
+        <option value="wide">Wide pair · 150% Side</option>
+        <option value="ms">Mid/Side trio</option>
         <option value="vertical">Vertical pair</option>
         <option value="three">Three drivers</option>
         <option value="four">Four in a row</option>
@@ -59,9 +61,28 @@
           <p class="note">Use active piston diameter. Coordinates are in mm from the baffle centre, positive right and up.</p>
         </section>
         <section>
-          <h2>Drive &amp; DSP</h2>
-          <div class="fields triple">
-            <label>Source<select id="route"><option>Left</option><option>Right</option><option>Mid</option><option>Side</option></select></label>
+          <h2>Drive &amp; DSP
+            <select id="route" aria-label="Mix preset">
+              <option value="Left">Left · M + S</option><option value="Right">Right · M − S</option>
+              <option value="Mid">Mid only</option><option value="Side">+Side only</option>
+              <option value="NegativeSide">−Side only</option><option value="Custom" disabled>Custom mix</option>
+            </select>
+          </h2>
+          <label class="slider-row">Mid %
+            <input id="mid-slider" type="range" min="-200" max="200" step="1" />
+            <input id="mid" type="number" min="-200" max="200" step="any" aria-label="Mid gain in percent" />
+          </label>
+          <label class="slider-row">Side %
+            <input id="side-slider" type="range" min="-200" max="200" step="1" />
+            <input id="side" type="number" min="-200" max="200" step="any" aria-label="Side gain in percent" />
+          </label>
+          <label id="mirror-row">Mirror mix
+            <select id="mirror" aria-label="Mirror mix with opposite Side"></select>
+          </label>
+          <div id="mix-info" class="note"><output id="mix-equivalent" for="mid side"></output><span id="mix-hint"></span>
+            <button id="test-stereo">Try stereo</button>
+          </div>
+          <div class="fields">
             <label>Gain · dB<input id="gain" type="number" min="-60" max="12" step="0.5" /></label>
             <label>Delay · ms<input id="delay" type="number" min="0" max="20" step="0.01" /></label>
           </div>
@@ -76,6 +97,12 @@
               <label>Low-pass · Hz<input id="low" type="number" min="0" max="40000" step="10" /></label>
             </div>
             <p class="note">0 disables a filter. Minimum active cutoff is 10 Hz.</p>
+          </details>
+          <details>
+            <summary>How to mix Mid and Side</summary>
+            <p class="note">Mid is the shared signal (L + R) / 2. Side is the difference (L − R) / 2. Each percentage sets an independent amplitude gain. They needn't add to 100%.</p>
+            <p class="note">For a stereo pair, use 100% Mid on both drivers. Set Side to +100% left and −100% right. Try ±50% to narrow or ±150% to widen. Extra Side needs more headroom.</p>
+            <p class="note">Mirroring copies Mid and reverses Side on the linked driver. Gain, delay, polarity and filters act on each driver's whole mix independently.</p>
           </details>
         </section>
         <section>
@@ -129,10 +156,18 @@
           </span></h2>
           <div class="fields">
             <label>Test signal<select id="signal">
+              <option value="stereo">Stereo · RMS</option>
               <option value="mono">Mono · L = R</option><option value="side">Side · L = −R</option>
               <option value="left">Left only</option><option value="right">Right only</option>
             </select></label>
             <label>Distance · m<input id="distance" type="number" min="0.5" max="10" step="0.1" /></label>
+          </div>
+          <div id="stereo-input" hidden>
+            <label class="slider-row">L/R corr.
+              <input id="corr-slider" type="range" min="-1" max="1" step="0.01" aria-label="Left and right correlation" />
+              <input id="correlation" type="number" min="-1" max="1" step="0.01" aria-label="Left and right correlation value" />
+            </label>
+            <p class="note" id="corr-hint"></p>
           </div>
           <label class="slider-row">Hz <input id="freq-slider" type="range" min="100" max="4000" step="1" />
             <input id="frequency" type="number" min="100" max="4000" aria-label="Frequency in Hz" />
@@ -158,10 +193,10 @@
             <div>Cancellation<strong id="loss"></strong></div>
           </div>
           <table>
-            <thead><tr><th>Source</th><th>dB SPL</th><th id="phase-header">Phase</th></tr></thead>
+            <thead><tr><th>Driver mix</th><th id="level-header">dB SPL</th><th id="phase-header">Phase</th></tr></thead>
             <tbody id="contributions"></tbody>
           </table>
-          <p class="note">Each unit drive is 1 L/s RMS. Cancellation compares the complex sum with the sum of individual magnitudes.</p>
+          <p class="note" id="reading-note"></p>
         </section>
         <section>
           <h2>Cabinet BEM <select id="edge" aria-label="BEM mesh edge length">
@@ -176,6 +211,7 @@
             <p class="note">The estimate uses circular pistons and spherical path lengths. It includes piston diameter, depth and tilt. It omits cabinet diffraction and guide walls. The map always shows this estimate.</p>
             <p class="note">BEM solves the closed rigid cabinet at the selected frequency on both arcs. Each piston is solved separately. DSP edits remix those complex fields instantly. Check a finer mesh near a null.</p>
             <p class="note">Mid = (L + R) / 2, Side = (L − R) / 2. Positive angles point right or up. These direct-field models exclude room reflections, cone breakup and driver sensitivity.</p>
+            <p class="note">Stereo uses equal L/R power with the same correlation at every frequency. +1 is mono, 0 is uncorrelated and −1 is pure Side. The level combines Mid and Side power. Stereo cancellation compares this with the upper bound from aligning each correlated driver pair.</p>
           </details>
         </section>
       </aside>

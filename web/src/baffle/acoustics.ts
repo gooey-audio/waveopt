@@ -9,9 +9,14 @@ export const FREQ_MIN = 100, FREQ_MAX = 4000;
 export const mapFrequency = (t: number) => FREQ_MIN * (FREQ_MAX / FREQ_MIN) ** t;
 export const mapFraction = (hz: number) => Math.log(hz / FREQ_MIN) / Math.log(FREQ_MAX / FREQ_MIN);
 
-export interface Response {
+interface Component {
   pressure: Cx;
   parts: Cx[];
+}
+export interface Response extends Component {
+  // In an RMS stereo test the main phasors carry Mid and these carry Side.
+  // Independent components have no single combined phase.
+  side?: Component;
   spl: number;
   // Null means no signal. The ratio is undefined when all contributions vanish.
   loss: number | null;
@@ -32,10 +37,18 @@ function lr4(x: number, high: boolean): Cx {
   return polar(gain, -2 * Math.atan2(Math.SQRT2 * x, 1 - x * x));
 }
 
-export function weight(d: Driver, signal: Signal, f: number): Cx {
-  const l = signal === "right" ? 0 : 1;
-  const r = signal === "left" ? 0 : signal === "side" ? -1 : 1;
-  const input = { Left: l, Right: r, Mid: (l + r) / 2, Side: (l - r) / 2 }[d.route];
+type Coherent = Exclude<Signal, "stereo">;
+export function inputMix(d: Driver, signal: Coherent) {
+  switch (signal) {
+    case "mono": return d.mid / 100;
+    case "side": return d.side / 100;
+    case "left": return (d.mid + d.side) / 200;
+    case "right": return (d.mid - d.side) / 200;
+  }
+}
+
+export function weight(d: Driver, signal: Coherent, f: number, amplitude = 1): Cx {
+  const input = inputMix(d, signal) * amplitude;
   const gain = d.mute ? 0 : input * (d.invert ? -1 : 1) * 10 ** (d.gain / 20);
   let w = polar(gain, -TAU * f * d.delay / 1000);
   if (d.high) w = mul(w, lr4(f / d.high, true));
@@ -43,16 +56,57 @@ export function weight(d: Driver, signal: Signal, f: number): Cx {
   return w;
 }
 
-export function combine(parts: Cx[]): Response {
-  let re = 0, im = 0, coherent = 0;
+function sum(parts: Cx[]): Component {
+  let re = 0, im = 0;
   for (const [x, y] of parts) {
     re += x;
     im += y;
-    coherent += Math.hypot(x, y);
   }
-  const pressure: Cx = [re, im];
-  const loss = coherent ? -20 * Math.log10(Math.max(1e-6, Math.min(1, Math.hypot(re, im) / coherent))) : null;
-  return { pressure, parts, spl: splOf(pressure), loss };
+  return { pressure: [re, im], parts };
+}
+
+function lossDb(rms: number, reference: number) {
+  return reference ? -20 * Math.log10(Math.max(1e-6, Math.min(1, rms / reference))) : null;
+}
+
+export function combine(parts: Cx[]): Response {
+  const c = sum(parts);
+  const reference = parts.reduce((acc, p) => acc + Math.hypot(...p), 0);
+  return { ...c, spl: splOf(c.pressure), loss: lossDb(Math.hypot(...c.pressure), reference) };
+}
+
+// Equal-power L/R with real correlation rho gives independent Mid and Side
+// powers (1±rho)/2. Keep the cross terms between drivers within each component.
+function mixer(s: Setup, f: number) {
+  const { signal, correlation } = s, drivers = s.design.drivers;
+  if (signal !== "stereo") {
+    const gains = drivers.map(d => weight(d, signal, f));
+    return (h: Cx[]) => combine(h.map((p, i) => mul(p, gains[i])));
+  }
+  const midPower = (1 + correlation) / 2, sidePower = (1 - correlation) / 2;
+  const midGains = drivers.map(d => weight(d, "mono", f, Math.sqrt(midPower)));
+  const sideGains = drivers.map(d => weight(d, "side", f, Math.sqrt(sidePower)));
+  // Bound the power by aligning each pair's cross spectrum. Independent
+  // drivers have a zero cross term, so decorrelation alone costs no dB.
+  const cross = midGains.map(([a, b], i) => {
+    const [c, d] = sideGains[i];
+    return midGains.slice(0, i + 1).map(([x, y], j) => {
+      const [u, v] = sideGains[j];
+      return Math.hypot(a*x + b*y + c*u + d*v, b*x - a*y + d*u - c*v);
+    });
+  });
+  return (h: Cx[]): Response => {
+    const mid = sum(h.map((p, i) => mul(p, midGains[i])));
+    const side = sum(h.map((p, i) => mul(p, sideGains[i])));
+    const rms = Math.hypot(...mid.pressure, ...side.pressure);
+    const amps = h.map(p => Math.hypot(...p));
+    let reference = 0;
+    for (let i = 0; i < amps.length; ++i) {
+      reference += amps[i] ** 2 * cross[i][i];
+      for (let j = 0; j < i; ++j) reference += 2 * amps[i] * amps[j] * cross[i][j];
+    }
+    return { ...mid, side, spl: splOf([rms, 0]), loss: lossDb(rms, Math.sqrt(reference)) };
+  };
 }
 
 // 2 J1(x) / x. The supported 500 mm, 4 kHz maximum gives x <= 18.32.
@@ -91,19 +145,19 @@ export function paths(s: Setup): Path[][] {
 // spherical path lengths. Diffraction and guide walls require the BEM solve.
 export function estimate(s: Setup, rays = paths(s), f = s.frequency): Response[] {
   const k = TAU * f / C_SOUND;
-  const gains = s.design.drivers.map(d => weight(d, s.signal, f));
-  return rays.map(ray => combine(ray.map(({ distance, radial }, j) => {
+  const apply = mixer(s, f);
+  return rays.map(ray => apply(ray.map(({ distance, radial }) => {
     const p = f * RHO_C / C_SOUND * FLOW * directivity(k * radial) / distance;
-    return mul(gains[j], polar(p, Math.PI / 2 - k * distance));
+    return polar(p, Math.PI / 2 - k * distance);
   })));
 }
 
 // [driver][horizontal followed by vertical], complex Pa per 1 L/s
 export type Fields = Cx[][];
 export function mix(s: Setup, fields: Fields): Response[] {
-  const gains = s.design.drivers.map(d => weight(d, s.signal, s.frequency));
+  const apply = mixer(s, s.frequency);
   const start = s.plane === "horizontal" ? 0 : ANGLES.length;
-  return ANGLES.map((_, i) => combine(fields.map((field, j) => mul(gains[j], field[start + i]))));
+  return ANGLES.map((_, i) => apply(fields.map(field => field[start + i])));
 }
 
 export function phaseDifference(a: Cx, b: Cx): number | null {

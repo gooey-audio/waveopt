@@ -61,8 +61,9 @@ scores a cabinet headless (`--shard i/n` spreads it over machines), and `horn-cl
 specs/ehr1.toml` runs a whole enclosure search: see [docs/enclosure-headless.md](docs/enclosure-headless.md).
 
 **Baffle lab** (`/baffle`) lets you place up to ten independent drivers, inspect their
-3D mesh and compare cancellation across listening angles. Pin a response, edit spacing,
-guides or DSP, and run a single-frequency cabinet BEM solve in the browser. See the
+3D mesh and compare cancellation across listening angles. Adjust Mid and Side percentages,
+link driver pairs and vary the stereo input correlation. Pin a response, edit spacing
+or guides and run a single-frequency cabinet BEM solve in the browser. See the
 [baffle lab guide](docs/stereo.md#baffle-lab-in-the-browser).
 
 **Headless stereo coverage.** Compare spacing, recessed waveguides and Mid/Side routing with

@@ -1,8 +1,10 @@
 import "./style.css";
 import { MeshView } from "./mesh_view";
-import { splOf } from "../bem/metrics";
-import { ANGLES, dips, estimate, mapFraction, mapFrequency, mix, phaseDifference, planeLabel, type Response } from "./acoustics";
-import { addDriver, COLORS, decodeSetup, fieldKey, MAX_DRIVERS, preset, problem, type Driver, type Plane, type Setup, type Signal } from "./model";
+import { splOf, type Cx } from "../bem/metrics";
+import { ANGLES, dips, estimate, inputMix, mapFraction, mapFrequency, mix, phaseDifference, planeLabel, type Response } from "./acoustics";
+import { addDriver, COLORS, decodeSetup, fieldKey, linkMix, MAX_DRIVERS, mixLabel, mixPreset, preset,
+  problem, removeDriver, ROUTES, setMix, type Plane, type Route, type Setup, type Signal } from "./model";
+import { responseCsv } from "./csv";
 import { drawPlan, frame } from "./drawing";
 import { chartAngle, degrees, drawCurve, mapGrid, paintMap } from "./plots";
 import { solve, type Solution } from "./solver";
@@ -16,7 +18,9 @@ const curve = document.querySelector<SVGSVGElement>("#curve")!;
 const map = el<HTMLCanvasElement>("map");
 const meshView = new MeshView(el("mesh-canvas"), el("mesh-message"), el("coordinates"));
 let showMesh = false;
-const storageKey = "waveopt.baffle.v1";
+const storageKey = "waveopt.baffle.v2";
+const exampleLink = () => location.hash === "#wide" || location.hash === "#ms";
+const sharedLink = () => exampleLink() || /^#v[12]=/.test(location.hash);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const round = (v: number) => +v.toFixed(2);
 let noticeTimer = 0;
@@ -28,7 +32,8 @@ function notice(message: string) {
 }
 
 function load() {
-  if (location.hash.startsWith("#v1=")) {
+  if (exampleLink()) return preset(location.hash.slice(1));
+  if (sharedLink()) {
     try {
       const shared = decodeSetup(atob(location.hash.slice(4)));
       if (shared) return shared;
@@ -36,7 +41,7 @@ function load() {
     notice("This link is invalid. Opened the horizontal pair.");
     return preset("pair");
   }
-  try { return decodeSetup(localStorage.getItem(storageKey) ?? "") ?? preset("pair"); }
+  try { return decodeSetup(localStorage.getItem(storageKey) ?? localStorage.getItem("waveopt.baffle.v1") ?? "") ?? preset("pair"); }
   catch { return preset("pair"); }
 }
 
@@ -71,7 +76,7 @@ function syncHistory() {
   button("redo").disabled = !future.length;
   try {
     localStorage.setItem(storageKey, JSON.stringify(setup));
-    if (location.hash.startsWith("#v1=")) history.replaceState(null, "", location.pathname + location.search);
+    if (sharedLink()) history.replaceState(null, "", location.pathname + location.search);
   } catch { /* storage is optional */ }
 }
 function edit(fn: () => void) {
@@ -92,7 +97,7 @@ function undo(from: State[], to: State[]) {
 // Pasting another setup link into an already open tab changes only the hash.
 // Handle it as an undoable layout change, without reloading the worker pool.
 window.addEventListener("hashchange", () => {
-  if (location.hash.startsWith("#v1=")) edit(() => { setup = load(); selected = 0; });
+  if (sharedLink()) edit(() => { setup = load(); selected = 0; });
 });
 button("undo").onclick = () => undo(past, future);
 button("redo").onclick = () => undo(future, past);
@@ -150,7 +155,18 @@ numberField("frequency", v => { setup.frequency = Math.round(v); });
 numberField("angle", v => { angle = Math.round(v); });
 numberField("spacing-mm", spread);
 for (const key of ["mute", "invert"] as const) input(key).onchange = () => edit(() => { current()[key] = input(key).checked; });
-select("route").onchange = () => edit(() => { current().route = select("route").value as Driver["route"]; });
+select("route").onchange = () => edit(() => {
+  const [mid, side] = ROUTES[select("route").value as Route];
+  setMix(setup.design, selected, mid, side);
+});
+select("mirror").onchange = () => edit(() => {
+  const partner = select("mirror").value;
+  linkMix(setup.design, selected, partner === "" ? undefined : Number(partner));
+});
+button("test-stereo").onclick = () => edit(() => {
+  setup.signal = "stereo";
+  if (Math.abs(setup.correlation) === 1) setup.correlation = 0.5;
+});
 select("signal").onchange = () => edit(() => { setup.signal = select("signal").value as Signal; });
 select("edge").onchange = () => edit(() => { setup.edge = +select("edge").value; });
 input("guide").onchange = () => edit(() => {
@@ -174,6 +190,13 @@ function slider(id: string, apply: (n: number) => void) {
   field.onchange = () => { if (start) remember(start); start = null; };
 }
 slider("spacing", spread);
+for (const key of ["mid", "side"] as const) {
+  const change = (n: number) => setMix(setup.design, selected, key === "mid" ? n : current().mid, key === "side" ? n : current().side);
+  slider(key + "-slider", change);
+  numberField(key, change);
+}
+slider("corr-slider", n => { setup.correlation = n; });
+numberField("correlation", n => { setup.correlation = n; });
 slider("size-slider", n => { current().diameter = n; });
 slider("freq-slider", n => { setup.frequency = n; });
 slider("flare", n => { if (current().guide) current().guide!.flare = n; });
@@ -198,7 +221,7 @@ button("add").onclick = () => edit(() => {
 });
 button("remove").onclick = () => edit(() => {
   if (setup.design.drivers.length < 2) return;
-  setup.design.drivers.splice(selected, 1);
+  removeDriver(setup.design, selected);
   selected = Math.min(selected, setup.design.drivers.length - 1);
 });
 el("drivers").onclick = e => {
@@ -304,17 +327,14 @@ button("restore").onclick = () => edit(() => {
 });
 button("share").onclick = async () => {
   const url = new URL(location.href);
-  url.hash = "v1=" + btoa(JSON.stringify(setup));
+  url.hash = "v2=" + btoa(JSON.stringify(setup));
   try { await navigator.clipboard.writeText(url.href); notice("Copied setup link. BEM results stay in this tab."); }
   catch { window.prompt("Copy this setup link", url.href); }
 };
 button("export").onclick = () => {
-  const columns = setup.design.drivers.flatMap((_, i) => [`D${i+1}_real_pa`, `D${i+1}_imag_pa`]);
-  const lines = [["model", "plane", "frequency_hz", "distance_m", "signal", "angle_deg", "level_db_spl", "loss_db", "sum_real_pa", "sum_imag_pa", ...columns].join(",")];
-  rows.forEach((r, i) => lines.push([result ? "bem" : "estimate", setup.plane, setup.frequency, setup.distance, setup.signal, ANGLES[i],
-    r.loss === null ? "" : r.spl, r.loss ?? "", ...r.pressure, ...r.parts.flat()].join(",")));
+  const csv = responseCsv(setup, rows, result ? "bem" : "estimate");
   const a = document.createElement("a");
-  a.href = URL.createObjectURL(new Blob([lines.join("\n") + "\n"], { type: "text/csv" }));
+  a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
   a.download = `baffle-${result ? "bem" : "estimate"}-${setup.frequency}Hz.csv`;
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -371,18 +391,22 @@ function showStatus() {
   else status.textContent = `Run BEM at ${setup.frequency} Hz to include cabinet diffraction and guide walls. The estimate uses circular pistons only.`;
 }
 
+const levelText = (p: Cx) => Math.hypot(...p) ? splOf(p).toFixed(1) : "—";
+
 function setMic(value: number) {
   angle = clamp(Math.round(value), -90, 90);
   input("angle").value = input("angle-slider").value = String(angle);
   el("map-x").style.left = (angle + 90) / 1.8 + "%";
   el("map-y").style.bottom = 100 * mapFraction(setup.frequency) + "%";
   const comparable = pinned && pinned.setup.frequency === setup.frequency && pinned.setup.plane === setup.plane
-    && pinned.setup.distance === setup.distance && pinned.setup.signal === setup.signal;
+    && pinned.setup.distance === setup.distance && pinned.setup.signal === setup.signal
+    && (setup.signal !== "stereo" || pinned.setup.correlation === setup.correlation);
   drawCurve(curve, rows, comparable ? pinned!.rows : undefined, metric, angle, !!result);
   el("reference").hidden = !pinned;
   if (pinned) {
     const p = pinned.setup;
-    el("ref-text").textContent = `${comparable ? "┄" : "Hidden ·"} ${pinned.result ? "BEM" : "Estimate"} · ${p.frequency} Hz · ${p.distance} m · ${planeLabel(p.plane)} · ${p.signal}`;
+    const signal = p.signal === "stereo" ? "stereo " + p.correlation : p.signal;
+    el("ref-text").textContent = `${comparable ? "┄" : "Hidden ·"} ${pinned.result ? "BEM" : "Estimate"} · ${p.frequency} Hz · ${p.distance} m · ${planeLabel(p.plane)} · ${signal}`;
   }
   const mic = rows[angle + 90];
   el("mic").textContent = degrees(angle);
@@ -390,21 +414,62 @@ function setMic(value: number) {
   el("loss").textContent = mic?.loss == null ? "—" : mic.loss >= 120 ? "≥120 dB" : mic.loss.toFixed(1) + " dB";
   el("loss").classList.toggle("severe", (mic?.loss ?? 0) >= 10);
   const first = mic?.parts.findIndex(p => Math.hypot(...p) > 0) ?? -1;
-  el("phase-header").textContent = first < 0 ? "Phase" : "Phase vs D" + (first + 1);
+  const stereo = setup.signal === "stereo";
+  el("level-header").textContent = stereo ? "Mid dB" : "dB SPL";
+  el("phase-header").textContent = stereo ? "Side dB" : first < 0 ? "Phase" : "Phase vs D" + (first + 1);
   el("contributions").innerHTML = mic?.parts.map((p, i) => {
-    const delta = first < 0 ? null : phaseDifference(p, mic.parts[first]);
-    return `<tr><td>${dot(i)}D${i+1} · ${setup.design.drivers[i].route}</td>
-      <td>${delta === null ? "—" : splOf(p).toFixed(1)}</td><td>${delta === null ? "—" : degrees(Math.round(delta))}</td></tr>`;
+    const d = setup.design.drivers[i];
+    const side = mic.side?.parts[i];
+    const delta = first < 0 || stereo ? null : phaseDifference(p, mic.parts[first]);
+    const last = side ? levelText(side) : delta === null ? "—" : degrees(Math.round(delta));
+    return `<tr><td>${dot(i)}D${i+1} · ${d.mute ? "Muted" : mixLabel(d)}</td>
+      <td>${levelText(p)}</td><td>${last}</td></tr>`;
   }).join("") ?? "";
 }
 
 function dot(i: number) { return `<i class="dot" style="--driver:${COLORS[i]}"></i>`; }
 
+function syncMix() {
+  const { design, signal, correlation } = setup;
+  const d = current();
+  const stereo = signal === "stereo";
+  select("route").value = mixPreset(d);
+  for (const key of ["mid", "side"] as const) input(key).value = input(key + "-slider").value = String(d[key]);
+  const mirror = select("mirror");
+  el("mirror-row").hidden = design.drivers.length < 2;
+  mirror.innerHTML = '<option value="">Independent</option>' + design.drivers.map((other, i) => {
+    if (i === selected) return "";
+    const linked = other.mirror !== undefined && other.mirror !== selected;
+    return `<option value="${i}" ${linked ? "disabled" : ""}>D${i+1} · ${linked ? "already linked" : "opposite Side"}</option>`;
+  }).join("");
+  mirror.value = String(d.mirror ?? "");
+  const left = +(100 * inputMix(d, "left")).toFixed(3);
+  const right = +(100 * inputMix(d, "right")).toFixed(3);
+  el("mix-equivalent").textContent = `D${selected+1} input = ${left}% L ${right < 0 ? "−" : "+"} ${Math.abs(right)}% R`.replace("-", "−");
+  const mono = signal === "mono" || (stereo && correlation === 1);
+  const sideOnly = signal === "side" || (stereo && correlation === -1);
+  const silent = d.mute || (!d.mid && !d.side) || (mono && !d.mid) || (sideOnly && !d.side)
+    || (!stereo && !inputMix(d, signal));
+  const hint = d.mute ? "Muted." : !d.mid && !d.side ? "Both gains are zero." :
+    mono ? "Mono has no Side." : sideOnly ? "Pure Side has no Mid." :
+    silent ? "Mid and Side cancel in this input mix." :
+    "100% keeps the full signal. Negative gains flip polarity.";
+  el("mix-hint").textContent = (silent ? `D${selected+1} silent · ` : "") + hint;
+  el("mix-hint").classList.toggle("silent", silent);
+  button("test-stereo").hidden = d.mute || (!d.mid && !d.side) || !(mono || sideOnly || silent);
+  el("stereo-input").hidden = !stereo;
+  input("correlation").value = input("corr-slider").value = String(correlation);
+  el("corr-hint").textContent = `Input power · ${round(50 * (1 + correlation))}% Mid · ${round(50 * (1 - correlation))}% Side`;
+  el("reading-note").textContent = "Unit drive is 1 L/s RMS. " + (stereo
+    ? "Stereo adds Mid and Side power. Select a single test signal to see phase."
+    : "Cancellation compares the complex sum with the sum of individual magnitudes.");
+}
+
 function syncControls() {
   const { design } = setup;
   const d = current();
   for (const key of ["width", "height", "depth"] as const) input(key).value = String(design[key]);
-  select("route").value = d.route;
+  syncMix();
   for (const key of ["x", "y", "diameter", "gain", "delay", "high", "low"] as const)
     input(key).value = String(d[key]);
   for (const key of ["distance", "frequency"] as const) input(key).value = String(setup[key]);
@@ -435,7 +500,7 @@ function syncControls() {
   const list = el("drivers");
   list.innerHTML = design.drivers.map((driver, i) =>
     `<button data-index="${i}" aria-pressed="${i === selected}" style="--driver:${COLORS[i]}">
-      <span>${dot(i)}D${i+1}</span><small>${driver.mute ? "Muted" : driver.route}${driver.guide ? " · guide" : ""}</small>
+      <span>${dot(i)}D${i+1}</span><small>${driver.mute ? "Muted" : mixLabel(driver)}${driver.guide ? " · guide" : ""}</small>
       <span>Ø ${driver.diameter} mm</span></button>`
   ).join("");
   // Keep newly added drivers visible inside the list without scrolling the page.
@@ -484,7 +549,7 @@ function render() {
     links.appendChild(b);
   }
   setMic(angle);
-  const mapKey = JSON.stringify([setup.design, setup.distance, setup.plane, setup.signal]);
+  const mapKey = JSON.stringify([setup.design, setup.distance, setup.plane, setup.signal, setup.correlation]);
   if (mapKey !== lastMap) {
     lastMap = mapKey;
     clearTimeout(mapTimer);

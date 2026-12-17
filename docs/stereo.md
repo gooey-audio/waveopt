@@ -36,17 +36,56 @@ cover paired studies, larger sweeps and more complex routing.
    selected frequency and radius. The plot and table switch to the solved
    field. Check mesh convergence near dips. The browser caps the mesh at
    6,000 triangles and solves each driver separately in a cancellable worker.
-6. Click **Pin reference**. Change a gain, delay, polarity, Mid/Side assignment
+6. Click **Pin reference**. Change a gain, delay, polarity, Mid/Side percentage
    or LR4 cutoff and compare the solid trace with the dashed reference.
    DSP edits reuse the complex fields. Changing cabinet geometry, frequency,
    mesh resolution or distance requires a matching solve. The reference hides
-   when the test signal, plane, frequency or distance differs. **Restore**
+   when the test signal, stereo correlation, plane, frequency or distance differs. **Restore**
    brings back the pinned setup.
 
 **Copy link** shares the setup. Edits are saved locally in this browser.
 The reference and recent BEM fields last for this page session. **Export
-response CSV** includes the selected model, test settings, pressure and
-each driver's complex contribution after DSP for every angle on the cut.
+response CSV** includes the selected model, test settings, mix percentages
+and each driver's complex contribution after DSP for every angle on the cut.
+
+### Mix stereo in Drive & DSP
+
+Choose **Wide pair · 150% Side** (`/baffle#wide`). Set D1's **Side %** to 100 for ordinary
+stereo, then **Pin reference**. Drag it down to 0 or up to 150. **Mirror mix**
+keeps D2's Mid gain equal and its Side gain opposite. Set it to **Independent**
+to adjust each driver separately. You can link any two independent drivers.
+Linking copies the selected driver's mix to its partner with Side reversed.
+
+The two percentages are independent amplitude gains. For example, 100% Mid
+and 50% Side gives `M + 0.5 S = 0.75 L + 0.25 R`. They needn't add to 100%.
+With both drivers at 100% Mid, ±100% Side restores L and R. ±150% Side
+boosts difference signals and requires additional output headroom. Each
+driver's gain, delay, polarity and crossover act on its whole mix.
+
+**Mid/Side trio** (`/baffle#ms`) sends 100% Mid to the centre and ±50% Side to the outer
+pair. On a **Mono** test, only the centre plays because L equals R. On a
+**Side** test, the two outer drivers play in opposite polarity and cancel
+at the centre microphone on a symmetric baffle. Use **Left only** or
+**Right only** to inspect coherent combinations and their relative phase.
+These examples use ideal pistons and omit crossover settings.
+
+**Stereo · RMS** assumes equal-power left and right inputs with a real
+correlation ρ shared across frequencies. The default +0.5 is an example.
+Input **power** is (1 + ρ)/2 Mid and (1 − ρ)/2 Side. A correlation of +1
+gives mono, 0 gives uncorrelated channels and −1 gives pure Side. Within
+each component the driver pressures add coherently. The two resulting
+powers add to give the total mean-square pressure. The table and CSV keep
+the power-weighted Mid and Side contributions separate because the total
+has no single phase.
+
+The stereo cancellation reference is an upper bound. For each driver pair
+it uses the magnitude of their cross spectrum in place of its real part
+in the total power. Uncorrelated drivers therefore contribute no
+cancellation. With three or more drivers, the pairwise maxima may not be
+simultaneously achievable. Inspect **Mono** separately, since boosting
+Side can raise stereo RMS in a dip while leaving a centred voice unchanged.
+These plots predict direct sound. Perceived stereo width also depends on
+the listener, position, programme material and room.
 
 ## Reproduce a known null
 
