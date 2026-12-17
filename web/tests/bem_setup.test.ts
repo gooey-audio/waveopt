@@ -3,13 +3,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import initGeom, { bem_mesh, bem_problem, presets_json } from "../src/pkg/horn_wasm";
-import initBem, { Solver } from "../src/pkg-bem/horn_bem_wasm";
+import { Solver } from "./bem_solver";
 import { ARC_DISTANCE_M, bemProblem } from "../src/bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "../src/bem/setup";
 import { fmtDist, setUnits } from "../src/units";
 
 await initGeom({ module_or_path: readFileSync(new URL("../src/pkg/horn_wasm_bg.wasm", import.meta.url)) });
-await initBem({ module_or_path: readFileSync(new URL("../src/pkg-bem/horn_bem_wasm_bg.wasm", import.meta.url)) });
 const presets: any[] = JSON.parse(presets_json());
 setUnits("mm");
 

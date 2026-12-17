@@ -143,6 +143,30 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
+name = "boundary-element-solver"
+version = "0.1.0"
+source = "git+https://github.com/gooey-audio/boundary-element-solver?branch=main#0e869334179cce6760deecd6a7a34b755db079bc"
+dependencies = [
+ "faer",
+ "num-complex",
+ "rayon",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.18",
+ "web-time",
+]
+
+[[package]]
+name = "boundary-element-solver-wasm"
+version = "0.1.0"
+source = "git+https://github.com/gooey-audio/boundary-element-solver?branch=main#0e869334179cce6760deecd6a7a34b755db079bc"
+dependencies = [
+ "boundary-element-solver",
+ "serde_json",
+ "wasm-bindgen",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -763,22 +787,11 @@ checksum = "e17592d60ebacc7d5e169f4663c5f84f9161cc90328abcfe8456f41e4dfcb284"
 name = "horn-bem"
 version = "0.1.0"
 dependencies = [
- "faer",
- "num-complex",
+ "boundary-element-solver",
+ "boundary-element-solver-wasm",
  "rayon",
  "serde",
  "serde_json",
- "thiserror 2.0.18",
- "web-time",
-]
-
-[[package]]
-name = "horn-bem-wasm"
-version = "0.1.0"
-dependencies = [
- "horn-bem",
- "serde_json",
- "wasm-bindgen",
 ]
 
 [[package]]

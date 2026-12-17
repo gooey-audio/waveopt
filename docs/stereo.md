@@ -10,6 +10,7 @@ The examples are synthetic controls. Neither requires a driver database.
 Run from the repository root.
 
 ```sh
+scripts/update-bem.sh
 cargo build --release --locked -p horn-cli
 
 # Two ideal point sources in free space, using exact source-to-listener distances
@@ -169,9 +170,10 @@ Both methods keep independent source fields. Ordinary X image symmetry
 would suppress the odd field. See the [solver notes](../crates/horn-bem/README.md).
 
 Each frequency has a separate cache entry under `fields/`, keyed by the
-tagged mesh, observers, fluid, solver options and normalisation. Changing
-DSP, ranking sector or adding frequencies reuses existing transfers.
-Use a fresh directory after changes to the numerical implementation.
+tagged mesh, observers, fluid, solver options, normalisation and the solver
+Git commit. The BEM report records this commit in `study.json` as
+`solver_revision`. Upgrading the solver invalidates old transfers automatically.
+Changing DSP, ranking sector or adding frequencies reuses matching transfers.
 A dense f32 matrix takes about 8 N² bytes for N triangles, plus scratch
 space. Parity halves matrix storage. The command limits concurrent solves
 using estimated physical memory. Use `-j 2` to limit the worker threads.

@@ -259,6 +259,7 @@ struct Study {
     kind: &'static str,
     version: u32,
     model: &'static str,
+    solver_revision: Option<&'static str>,
     sound_speed_m_s: f64,
     volume_velocity_m3_s: f64,
     x_parity: bool,
@@ -396,6 +397,11 @@ pub fn run(args: Args) -> Result<()> {
         kind: "stereo_study",
         version: 1,
         model,
+        solver_revision: if args.points {
+            None
+        } else {
+            field::solver_revision()
+        },
         sound_speed_m_s: horn_lem::C,
         volume_velocity_m3_s: field::FLOW,
         x_parity: args.parity,

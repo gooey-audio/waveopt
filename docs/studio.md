@@ -85,8 +85,9 @@ see [Preset scores](#preset-scores)). The build
 command, `scripts/vercel-build.sh`, does the following:
 
 - installs Rust when the build image has none and adds the `wasm32-unknown-unknown` target
-- downloads the wasm-bindgen CLI that matches `Cargo.lock`
-- compiles `horn-wasm` (geometry, checks, lumped model) and `horn-bem-wasm` (the BEM solver)
+- refreshes the solver Git dependencies and downloads the wasm-bindgen CLI that matches `Cargo.lock`
+- compiles the upstream BEM module, `horn-wasm` (geometry, checks, lumped model) and `horn-fem-wasm` (cabinet vibration)
+- installs the web dependencies with `npm ci`
 - runs `npm run build` in `web/`, which writes `web/dist`
 
 Two other pieces deploy alongside the static site:
@@ -119,7 +120,8 @@ the surface mesh as on the local server (the dialog sends `print` by default). T
 booleans (about 16 s on an M-series laptop), and the response is streamed, because Vercel caps
 buffered function responses at 4.5 MB and print-tier files are 10–30 MB.
 
-**Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
+**Browser solver.** The worker builds from the [same solver commit](../crates/horn-bem/README.md)
+as the native CLI. Vite bundles its WebAssembly file with the site. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
 Workers, up to six, each holding its own solver, and the workers share out the frequencies.
 That code is a TypeScript port of the job pipeline, `metrics.py` and `explore.py`. It emits the
@@ -308,6 +310,26 @@ These are requested solve ranges, **not validated accuracy ranges**. Neither tie
 A finer mesh is not proof of convergence. Run the same design twice at different scales (same tier) and the **Mesh convergence** card shows how far the results moved: beamwidth change per frequency, polar RMS change (normalized SPL, dB) and throat-impedance change, plus the score change. Small changes mean the coarser mesh was already adequate there. For complex-pressure comparisons over several levels, use `scripts/dev/bem_convergence.py --scales 1 0.7 0.5 0.35`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
 Measured times are in `docs/benchmarks.md`.
+
+### 3D pressure
+
+After a waveguide simulation, choose **Pressure** above the model or **Show 3D pressure** beside the verdict.
+Drag to orbit the radiation pattern and scroll to zoom. The surface extends farther in louder directions.
+The angular grid is spaced every 15°, and the white contour traces −6 dB relative to the on-axis level.
+The H and V readings give the first −6 dB crossing on each side of the axis for the two solved sweeps.
+
+**Azimuth** moves the mic left or right and **Elevation** moves it up or down. The mic stays 2 m
+(6.56 ft) from the mouth-plane centre. The graduated ring marks the horizontal orbit at this distance.
+**Reset view** restores the camera and puts the mic on axis.
+
+To find a narrowing beam, set an off-axis mic position and scrub **Frequency**. Its coloured strip
+shows the response at that position across the sweep. Colour and surface radius encode relative
+level from −24 to +6 dB. The readouts give the unclipped difference and simulated SPL.
+
+The solver samples horizontal and vertical arcs every 5°. The 3D view uses the completed run,
+blending neighbouring horizontal and vertical levels in dB at the same angle off axis. Values
+marked **≈** are estimates. Features between the sampled arcs can be missed. Editing the model
+closes the overlay until you restore the simulated design or run a new simulation.
 
 ### Acoustic field
 

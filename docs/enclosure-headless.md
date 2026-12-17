@@ -16,8 +16,12 @@ Contents: [Quick start](#quick-start-macos-or-linux) · [What it does](#what-it-
 
 ## Quick start (macOS or Linux)
 
+The headless build script follows [the solver's main branch](../crates/horn-bem/README.md).
+For a distributed search, use the same `Cargo.lock` on all machines and run
+`WAVEOPT_BEM_LOCKED=1 scripts/headless.sh` so every shard uses the same solver.
+
 ```bash
-cargo build --release -p horn-cli
+scripts/headless.sh
 target/release/horn-cli box bem examples/enclosures/ehr-01.json            # lf-quick, flat scorer
 target/release/horn-cli box bem examples/enclosures/ehr-03.json --tier lf-screen --scorer preference
 target/release/horn-cli box bem "preset:Vented 20 L" -o run.json           # built-in preset

@@ -78,12 +78,29 @@ pub fn points(spec: &Spec, layout: &Layout, observers: &[[f64; 3]]) -> Field {
     }
 }
 
+/// Embed the resolved source, so a new solver build cannot silently reuse
+/// transfers computed with an older revision of the same package version.
+pub fn solver_revision() -> Option<&'static str> {
+    include_str!("../../../../Cargo.lock")
+        .split("[[package]]")
+        .find(|block| {
+            block
+                .trim_start()
+                .starts_with(r#"name = "boundary-element-solver""#)
+        })?
+        .lines()
+        .find_map(|line| line.strip_prefix("source = "))?
+        .trim_matches('"')
+        .rsplit_once('#')
+        .map(|(_, revision)| revision)
+}
+
 /// Cache one frequency at a time so adding samples or interrupting a sweep
 /// does not invalidate completed work. Hash the actual tagged mesh, probes,
-/// normalisation and solver options. Bump the revision for solver changes.
+/// normalisation, solver options and upstream commit.
 fn cache_id(problem: &Problem, options: SolveOptions) -> Result<String> {
     let mut hash = DefaultHasher::new();
-    serde_json::to_vec(&(1, FLOW, problem, options))?.hash(&mut hash);
+    serde_json::to_vec(&(1, solver_revision(), FLOW, problem, options))?.hash(&mut hash);
     Ok(format!("{:016x}", hash.finish()))
 }
 
@@ -256,6 +273,13 @@ fn save(path: &Path, arcs: &[&Cut]) -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn solver_revision_is_a_full_git_commit() {
+        let revision = solver_revision().unwrap();
+        assert_eq!(revision.len(), 40);
+        assert!(revision.bytes().all(|c| c.is_ascii_hexdigit()));
+    }
 
     #[test]
     fn cabinet_dip_is_a_phase_cancellation_and_guide_changes_the_field() {

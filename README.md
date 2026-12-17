@@ -1,9 +1,6 @@
-# Horn Optimizer — Parametric Waveguide Optimization with BEM++
+# Waveopt – Parametric Waveguide Optimization with BEM
 
-An open-source experimental toolchain that generates horn/waveguide geometries from
-Rust-defined CAD parameters, evaluates their acoustic behavior with BEM++/Helmholtz
-solvers, and iteratively optimizes the shape for target frequency response, directivity,
-and manufacturability.
+Waveopt is a web app for designing and analyzing acoustic shapes using the Boundary Element Method. It uses a [rust based BEM implementation](https://github.com/gooey-audio/boundary-element-solver) to score the directivity of waveguides and horns 3d meshes. 
 
 ## WaveOpt Studio (browser designer)
 
@@ -27,6 +24,12 @@ whole bodies, halves and quarters with mounting holes and seam keys — runs in 
 Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cabinet BEM,
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
+
+After **Simulate**, select **Show 3D pressure** beside the verdict to explore the
+waveguide’s radiation pattern. Move the mic in azimuth and elevation at 2 m
+and scrub frequencies to see where the level drops by 6 dB. The
+[3D pressure view](docs/studio.md#3d-pressure) interpolates between the completed
+horizontal and vertical sweeps without another solve.
 
 The Acoustic field is a private admin preview for the signed-in account
 `brian@brianhurlow.com` only. After a waveguide simulation with
@@ -75,7 +78,10 @@ refinement measurements and remaining numerical work.
 [docs/research/jbl-waveguides.md](docs/research/jbl-waveguides.md) catalogs JBL's horn and waveguide
 families, with links, as a menu of wall shapes to model next.
 BEAT Engine (GPL-3.0, the Boundary Lab solver) is installed at runtime and driven as a
-separate process. `crates/horn-bem` is the default local solver: native Rust, no Julia, cross-checked against BEAT.
+separate process. The native CLI and browser worker build from the same commit on
+[Boundary Element Solver’s main branch](https://github.com/gooey-audio/boundary-element-solver).
+Studio startup, headless and web build scripts refresh both together. See [BEM integration](crates/horn-bem/README.md)
+for locked builds and offline use.
 
 > The legacy `simulate`/`optimize` commands below still use `python/bem_solver/solve.py`.
 > That solver is not physically valid: it shines a plane wave on an open shell with no
@@ -134,7 +140,7 @@ Export best design for printing/testing
 | `horn-optimize` | Optimization engine, Python solver bridge, metrics |
 | `horn-cli` | CLI interface (`wg` subcommands drive the studio geometry) |
 | `horn-wasm` | Browser bindings for live preview |
-| `horn-bem` | Native Rust Burton–Miller BEM solver (studio default) |
+| `horn-bem` | Rust API and JSON CLI for the external BEM solver (studio default) |
 
 ## Supported Features
 
