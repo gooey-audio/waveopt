@@ -11,10 +11,10 @@
     <header class="topbar">
       <a class="brand" href="/start" title="All WaveOpt modellers"><span class="logo"></span>WaveOpt Studio</a>
       <h1>Baffle lab</h1>
-      <select id="layouts" aria-label="Load example layout">
+      <select id="layouts" aria-label="Load example layout" title="Load cabinet and driver settings, keeping the current listening test">
         <option value="">Layouts…</option>
         <option value="single">Single driver</option>
-        <option value="pair">Horizontal pair</option>
+        <option value="pair">Horizontal pair · 100% Side</option>
         <option value="wide">Wide pair · 150% Side</option>
         <option value="ms">Mid/Side trio</option>
         <option value="vertical">Vertical pair</option>
@@ -190,7 +190,8 @@
           <div class="readings">
             <div>Mic angle<strong id="mic"></strong></div>
             <div>Level<strong id="level"></strong></div>
-            <div>Cancellation<strong id="loss"></strong></div>
+            <div><span id="loss-label">Cancellation</span><strong id="loss"></strong></div>
+            <div id="mono-check" hidden title="Cancellation with the same drivers playing a mono test"><span>Mono loss</span><strong id="mono-loss"></strong></div>
           </div>
           <table>
             <thead><tr><th>Driver mix</th><th id="level-header">dB SPL</th><th id="phase-header">Phase</th></tr></thead>

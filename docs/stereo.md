@@ -50,8 +50,23 @@ and each driver's complex contribution after DSP for every angle on the cut.
 
 ### Mix stereo in Drive & DSP
 
-Choose **Wide pair · 150% Side** (`/baffle#wide`). Set D1's **Side %** to 100 for ordinary
-stereo, then **Pin reference**. Drag it down to 0 or up to 150. **Mirror mix**
+All layouts start with **Mono** in a fresh session. The **Layouts** menu
+and short example links replace the cabinet and driver settings while
+keeping the current test signal, correlation, frequency, distance, plane and
+mesh setting. A full **Copy link** URL restores the saved test settings too.
+
+For a matched comparison choose **Horizontal pair · 100% Side** (`/baffle#pair`).
+Select **Stereo · RMS**, run BEM, then **Pin reference**. Switch to
+**Wide pair · 150% Side** (`/baffle#wide`). The two layouts use the same
+geometry, so the solved fields stay available. At 1,400 Hz, 2 m and −30°
+with correlation 0.5 and a 24 mm mesh, **Stereo loss** falls from about
+4.5 to 1.2 dB. **Mono loss** stays near 16.1 dB. This second reading always
+uses a separate L = R test at the same mic, even for a stereo input with
+no Mid. It shows whether centred content benefits from a change.
+
+For a custom baffle, vary **Side %** directly to keep your geometry.
+Set D1's **Side %** to 100 for ordinary stereo on the wide pair.
+Drag it down to 0 or up to 150. **Mirror mix**
 keeps D2's Mid gain equal and its Side gain opposite. Set it to **Independent**
 to adjust each driver separately. You can link any two independent drivers.
 Linking copies the selected driver's mix to its partner with Side reversed.

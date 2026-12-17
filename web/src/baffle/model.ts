@@ -93,7 +93,8 @@ export function removeDriver(design: Design, i: number) {
   for (const d of design.drivers) if (d.mirror !== undefined && d.mirror > i) d.mirror--;
 }
 
-export function preset(name: string): Setup {
+/** A layout changes the cabinet and drive settings, never the test stimulus. */
+export function preset(name: string, current?: Setup): Setup {
   const design: Design = { width: 400, height: 220, depth: 140, drivers: [] };
   switch (name) {
     case "single":
@@ -114,12 +115,12 @@ export function preset(name: string): Setup {
     default:
       design.drivers = [driver(-122.5, 0, 100, "Left"), driver(122.5, 0, 100, "Right")];
   }
-  const stereo = name === "wide" || name === "ms";
-  if (stereo) {
+  if (name === "wide" || name === "ms") {
     linkMix(design, 0, 1);
     setMix(design, 0, name === "wide" ? 100 : 0, name === "wide" ? 150 : 50);
   }
-  return { design, frequency: 1400, distance: 2, edge: 24, signal: stereo ? "stereo" : "mono",
+  if (current) return { ...current, design };
+  return { design, frequency: 1400, distance: 2, edge: 24, signal: "mono",
     correlation: 0.5, plane: name === "vertical" ? "vertical" : "horizontal" };
 }
 

@@ -136,6 +136,8 @@
 #reference button { padding: 3px 6px; font-size: 11px; }
 #baffle .readings { display: grid; grid-template-columns: 1fr 1.2fr 1.2fr; color: var(--quiet); font-size: 11.5px; border-block: 1px solid var(--line); padding: 12px 0; }
 #baffle .readings strong { display: block; font-size: clamp(16px, 1.3vw, 20px); font-weight: 520; letter-spacing: -.02em; margin-top: 4px; color: white; }
+#baffle .readings:has(#mono-check:not([hidden])) { grid-template-columns: .8fr 1fr 1fr 1fr; gap: 6px; }
+#baffle .readings:has(#mono-check:not([hidden])) strong { font-size: clamp(14px, 1.13vw, 17px); }
 #baffle .readings strong.severe, #baffle #status.caution { color: #ffc17e; }
 #baffle table { width: 100%; margin-top: 9px; border-collapse: collapse; font-size: 12px; color: var(--ink); }
 #baffle th { color: var(--quiet); font-weight: 400; }

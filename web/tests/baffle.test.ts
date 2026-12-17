@@ -8,6 +8,21 @@ import { responseCsv } from "../src/baffle/csv";
 import { prepare } from "../src/baffle/solver";
 
 describe("free baffle layouts", () => {
+  it("compares normal and wide pairs with the same stimulus and listening conditions", () => {
+    const pair = preset("pair");
+    const wide = preset("wide");
+    expect(wide.signal).toBe("mono");
+    expect(wide.signal).toBe(pair.signal);
+    expect(estimate(wide)).toEqual(estimate(pair));
+    const custom = { ...pair, signal: "stereo" as const, correlation: 0.9, frequency: 1170,
+      distance: 3, edge: 20, plane: "vertical" as const };
+    const compared = preset("wide", custom);
+    expect(compared).toEqual({ ...custom, design: wide.design });
+    expect(fieldKey(compared)).toBe(fieldKey(custom));
+    expect(preset("pair", compared)).toEqual(custom);
+    expect(preset("ms", compared)).toEqual({ ...custom, design: preset("ms").design });
+  });
+
   it("places additional drivers without moving the existing ones", () => {
     const s = preset("pair");
     const first = structuredClone(s.design.drivers);
@@ -139,6 +154,7 @@ describe("Mid/Side gain controls", () => {
 
   it("combines the two complex cuts in power, separates input silence from acoustic cancellation and exports both", () => {
     const s = preset("ms");
+    s.signal = "stereo";
     const fields = s.design.drivers.map(() => microphones(s.distance).map((): [number, number] => [1, 0]));
     const rows = mix(s, fields);
     expect(rows[0].parts[0][0]).toBe(0);

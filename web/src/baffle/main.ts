@@ -19,8 +19,8 @@ const map = el<HTMLCanvasElement>("map");
 const meshView = new MeshView(el("mesh-canvas"), el("mesh-message"), el("coordinates"));
 let showMesh = false;
 const storageKey = "waveopt.baffle.v2";
-const exampleLink = () => location.hash === "#wide" || location.hash === "#ms";
-const sharedLink = () => exampleLink() || /^#v[12]=/.test(location.hash);
+const exampleLink = () => ["#pair", "#wide", "#ms"].includes(location.hash);
+const setupLink = () => /^#v[12]=/.test(location.hash);
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const round = (v: number) => +v.toFixed(2);
 let noticeTimer = 0;
@@ -31,9 +31,8 @@ function notice(message: string) {
   noticeTimer = window.setTimeout(() => { el("notice").hidden = true; }, 3500);
 }
 
-function load() {
-  if (exampleLink()) return preset(location.hash.slice(1));
-  if (sharedLink()) {
+function load(current?: Setup) {
+  if (setupLink()) {
     try {
       const shared = decodeSetup(atob(location.hash.slice(4)));
       if (shared) return shared;
@@ -41,14 +40,19 @@ function load() {
     notice("This link is invalid. Opened the horizontal pair.");
     return preset("pair");
   }
-  try { return decodeSetup(localStorage.getItem(storageKey) ?? localStorage.getItem("waveopt.baffle.v1") ?? "") ?? preset("pair"); }
-  catch { return preset("pair"); }
+  // Short example URLs behave like the layout selector, including across tabs.
+  if (!current) {
+    try { current = decodeSetup(localStorage.getItem(storageKey) ?? localStorage.getItem("waveopt.baffle.v1") ?? "") ?? undefined; }
+    catch { /* storage is optional */ }
+  }
+  return exampleLink() ? preset(location.hash.slice(1), current) : current ?? preset("pair");
 }
 
 let setup = load();
 let selected = 0, angle = 30;
 let metric: "spl" | "loss" = "spl";
 let rows: Response[] = [];
+let monoRows: Response[] = [];
 let pinned: { setup: Setup; result?: Solution; rows: Response[] } | null = null;
 let busy: { key: string; controller: AbortController; status: string } | null = null;
 const cache = new Map<string, Solution>();
@@ -76,7 +80,7 @@ function syncHistory() {
   button("redo").disabled = !future.length;
   try {
     localStorage.setItem(storageKey, JSON.stringify(setup));
-    if (sharedLink()) history.replaceState(null, "", location.pathname + location.search);
+    if (setupLink() || exampleLink()) history.replaceState(null, "", location.pathname + location.search);
   } catch { /* storage is optional */ }
 }
 function edit(fn: () => void) {
@@ -97,7 +101,7 @@ function undo(from: State[], to: State[]) {
 // Pasting another setup link into an already open tab changes only the hash.
 // Handle it as an undoable layout change, without reloading the worker pool.
 window.addEventListener("hashchange", () => {
-  if (sharedLink()) edit(() => { setup = load(); selected = 0; });
+  if (setupLink() || exampleLink()) edit(() => { setup = load(setup); selected = 0; });
 });
 button("undo").onclick = () => undo(past, future);
 button("redo").onclick = () => undo(future, past);
@@ -174,7 +178,7 @@ input("guide").onchange = () => edit(() => {
   d.guide = input("guide").checked ? { mouth: d.diameter + 30, depth: 20, offset: 0, tilt: 0, flare: 0 } : null;
 });
 select("layouts").onchange = () => edit(() => {
-  setup = preset(select("layouts").value);
+  setup = preset(select("layouts").value, setup);
   selected = 0;
   select("layouts").value = "";
 });
@@ -393,6 +397,11 @@ function showStatus() {
 
 const levelText = (p: Cx) => Math.hypot(...p) ? splOf(p).toFixed(1) : "—";
 
+function showLoss(id: string, loss: number | null | undefined) {
+  el(id).textContent = loss == null ? "—" : loss >= 120 ? "≥120 dB" : loss.toFixed(1) + " dB";
+  el(id).classList.toggle("severe", (loss ?? 0) >= 10);
+}
+
 function setMic(value: number) {
   angle = clamp(Math.round(value), -90, 90);
   input("angle").value = input("angle-slider").value = String(angle);
@@ -411,8 +420,8 @@ function setMic(value: number) {
   const mic = rows[angle + 90];
   el("mic").textContent = degrees(angle);
   el("level").textContent = mic?.loss == null ? "—" : mic.spl < -120 ? "< −120 dB" : mic.spl.toFixed(1) + " dB";
-  el("loss").textContent = mic?.loss == null ? "—" : mic.loss >= 120 ? "≥120 dB" : mic.loss.toFixed(1) + " dB";
-  el("loss").classList.toggle("severe", (mic?.loss ?? 0) >= 10);
+  showLoss("loss", mic?.loss);
+  showLoss("mono-loss", monoRows[angle + 90]?.loss);
   const first = mic?.parts.findIndex(p => Math.hypot(...p) > 0) ?? -1;
   const stereo = setup.signal === "stereo";
   el("level-header").textContent = stereo ? "Mid dB" : "dB SPL";
@@ -458,10 +467,12 @@ function syncMix() {
   el("mix-hint").classList.toggle("silent", silent);
   button("test-stereo").hidden = d.mute || (!d.mid && !d.side) || !(mono || sideOnly || silent);
   el("stereo-input").hidden = !stereo;
+  el("mono-check").hidden = !stereo;
+  el("loss-label").textContent = stereo ? "Stereo loss" : signal === "mono" ? "Mono loss" : "Cancellation";
   input("correlation").value = input("corr-slider").value = String(correlation);
   el("corr-hint").textContent = `Input power · ${round(50 * (1 + correlation))}% Mid · ${round(50 * (1 - correlation))}% Side`;
   el("reading-note").textContent = "Unit drive is 1 L/s RMS. " + (stereo
-    ? "Stereo adds Mid and Side power. Select a single test signal to see phase."
+    ? "Stereo includes Mid and Side. Mono loss checks centred content at the same mic with L = R."
     : "Cancellation compares the complex sum with the sum of individual magnitudes.");
 }
 
@@ -532,7 +543,11 @@ function render() {
   el("warning").textContent = error;
   el("warning").hidden = !error;
   showStatus();
-  rows = error ? [] : result ? mix(setup, result.fields) : estimate(setup);
+  const cut = (s: Setup) => error ? [] : result ? mix(s, result.fields) : estimate(s);
+  rows = cut(setup);
+  // The input may contain no Mid at all (correlation −1). Evaluate an
+  // independent mono stimulus using the same transfer fields even then.
+  monoRows = setup.signal === "stereo" ? cut({ ...setup, signal: "mono" }) : [];
   el("model").textContent = result ? "Cabinet BEM" : "Live estimate";
   el("model").classList.toggle("solved", !!result);
   button("pin").disabled = button("export").disabled = !!error;
