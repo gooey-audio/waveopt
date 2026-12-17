@@ -37,7 +37,7 @@ use spade::{AngleLimit, ConstrainedDelaunayTriangulation, Point2, RefinementPara
 mod stereo;
 pub use stereo::{
     stereo_bem_mesh, stereo_bem_mesh_with_centre, validate_stereo, validate_stereo_with_centre,
-    Guide, Piston,
+    baffle_bem_mesh, BaffleDriver, Guide, Piston,
 };
 
 const CLEARANCE_MM: f64 = 0.5;

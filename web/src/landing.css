@@ -122,9 +122,11 @@ h1 {
   display: none;
 }
 
-/* One modeller on offer (the enclosure modeller is behind a flag). */
-.cards:has(> .card[hidden]) {
-  grid-template-columns: minmax(0, 560px);
+/* Two public modellers, plus the enclosure modeller when enabled. */
+@media (min-width: 990px) {
+  .cards:not(:has(> .card[hidden])) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 
 .card {

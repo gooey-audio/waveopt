@@ -21,7 +21,7 @@ solver, design links and STL export all work signed out. Saved designs are hidde
 in, and nothing offers sign-in yet: go to `/signin`. The geometry engines and the horn-bem solver (Simulate, Suggest tweaks) run as
 WebAssembly in the browser. Saved designs live in the Vercel Blob store, per account, and STL export —
 whole bodies, halves and quarters with mounting holes and seam keys — runs in a Vercel
-Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cabinet BEM,
+Function (horn-wasm plus manifold3d, the same pipeline as the local server). The Enclosure mode’s cabinet BEM,
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
@@ -60,7 +60,12 @@ cabinet BEM, scoring and search pipeline that runs on any server. `horn-cli box 
 scores a cabinet headless (`--shard i/n` spreads it over machines), and `horn-cli box search
 specs/ehr1.toml` runs a whole enclosure search: see [docs/enclosure-headless.md](docs/enclosure-headless.md).
 
-**Stereo coverage.** Compare spacing, recessed waveguides and Mid/Side routing with
+**Baffle lab** (`/baffle`) lets you place up to ten independent drivers, inspect their
+3D mesh and compare cancellation across listening angles. Pin a response, edit spacing,
+guides or DSP, and run a single-frequency cabinet BEM solve in the browser. See the
+[baffle lab guide](docs/stereo.md#baffle-lab-in-the-browser).
+
+**Headless stereo coverage.** Compare spacing, recessed waveguides and Mid/Side routing with
 `target/release/horn-cli box stereo specs/stereo-pair.toml --points`. Open
 `runs/stereo/stereo-pair-points/index.html` for phase and cancellation plots.
 Omit `--points` to solve the finite cabinet. The [stereo study guide](docs/stereo.md)

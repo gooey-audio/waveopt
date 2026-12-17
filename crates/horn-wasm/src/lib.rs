@@ -13,6 +13,26 @@ fn parse(design_json: &str) -> Result<WaveguideDesign, JsValue> {
     serde_json::from_str(design_json).map_err(|e| JsValue::from_str(&format!("design JSON: {e}")))
 }
 
+/// A closed cabinet in mm with independent, conforming piston tags and areas.
+#[wasm_bindgen]
+pub fn baffle_mesh(layout_json: &str) -> Result<String, JsValue> {
+    use horn_mesh::cabinet_bem::{baffle_bem_mesh, BaffleDriver};
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Layout {
+        size_mm: [f64; 3],
+        drivers: Vec<BaffleDriver>,
+        edge_mm: f64,
+    }
+
+    let layout: Layout = serde_json::from_str(layout_json)
+        .map_err(|e| JsValue::from_str(&format!("baffle JSON: {e}")))?;
+    let mesh = baffle_bem_mesh(layout.size_mm, &layout.drivers, layout.edge_mm)
+        .map_err(|e| JsValue::from_str(&e))?;
+    serde_json::to_string(&mesh).map_err(|e| JsValue::from_str(&e.to_string()))
+}
+
 /// Indexed triangle mesh handed to three.js.
 #[wasm_bindgen]
 pub struct MeshBuffers {

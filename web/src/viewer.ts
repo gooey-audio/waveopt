@@ -14,6 +14,8 @@ export interface MeshData {
   positions: Float32Array;
   indices: Uint32Array;
   tags: Uint8Array;
+  /** Optional colours for independently labelled acoustic sources. */
+  tagColors?: Record<number, number>;
 }
 
 export interface Hole {
@@ -413,7 +415,7 @@ export class Viewer {
     for (let f = 0; f < nFaces; f++) {
       // The finish tints the part; enclosure cone/port tags keep their colours.
       if (tint && mesh.tags[f] < 6) c.copy(tint);
-      else c.setHex(tagColor(mesh.tags[f]));
+      else c.setHex(mesh.tagColors?.[mesh.tags[f]] ?? tagColor(mesh.tags[f]));
       if (this.opts.overhang && this.mode === "print") {
         a.fromBufferAttribute(pos, 3 * f);
         b.fromBufferAttribute(pos, 3 * f + 1).sub(a);

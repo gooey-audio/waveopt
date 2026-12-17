@@ -1,0 +1,140 @@
+// npm run build, then CHROME=/path/to/chrome node tests/baffle_smoke.mjs.
+// Fulfil requests directly from the production bundle, including worker assets.
+import { chromium } from "playwright-core";
+import { strict as assert } from "node:assert";
+import { readFileSync } from "node:fs";
+
+const browser = await chromium.launch({ executablePath: process.env.CHROME, args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader"] });
+try {
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+  const errors = [];
+  page.on("pageerror", e => errors.push(String(e)));
+  page.on("console", m => { if (m.type() === "error") errors.push(m.text()); });
+  await page.context().route("**/*", route => {
+    const url = new URL(route.request().url());
+    const path = url.pathname === "/baffle" ? "baffle.html" : url.pathname.slice(1);
+    if (url.origin !== "https://waveopt.test" || !(path === "baffle.html" || path.startsWith("assets/"))) return route.abort();
+    return route.fulfill({ path: "dist/" + path });
+  });
+  await page.context().grantPermissions(["clipboard-read", "clipboard-write"], { origin: "https://waveopt.test" });
+  await page.goto("https://waveopt.test/baffle");
+  const text = id => page.locator("#" + id).innerText();
+  const fill = async (id, value) => {
+    const field = page.locator("#" + id);
+    await field.fill(String(value));
+    await field.press("Enter");
+  };
+  const shot = async name => {
+    if (process.env.SHOTS) await page.screenshot({ path: process.env.SHOTS + "/" + name + ".png", fullPage: true });
+  };
+  await page.waitForSelector("[data-driver]");
+  await page.waitForTimeout(240);
+  await shot("pair");
+  assert.match(await text("dips"), /30°/);
+  assert.equal(await page.locator("[data-driver]").count(), 2);
+  await page.click("#add");
+  assert.equal(await page.locator("[data-driver]").count(), 3);
+  assert.equal(await page.inputValue("#x"), "0");
+  await fill("diameter", 60);
+  await fill("y", 50);
+  await page.check("#guide");
+  await fill("tilt", 10);
+  await shot("guide");
+  await page.click("#share");
+  const shared = await page.evaluate(() => navigator.clipboard.readText());
+  assert.match(shared, /^https:\/\/waveopt\.test\/baffle#v1=/);
+  await page.click("#mesh");
+  await page.waitForSelector("#mesh-canvas canvas");
+  await page.waitForFunction(() => document.querySelector("#coordinates").textContent.includes("triangles"));
+  await page.waitForTimeout(200);
+  await shot("mesh");
+  await page.click("#front");
+  await page.click("#remove");
+  assert.equal(await page.locator("[data-driver]").count(), 2);
+  await page.click("#undo");
+  assert.equal(await page.inputValue("#y"), "50");
+  await page.click("#redo");
+  await page.selectOption("#layouts", "pair");
+
+  const move = async (selector, x, y) => {
+    const rect = await page.locator(selector).boundingBox();
+    const cx = rect.x + rect.width/2, cy = rect.y + rect.height/2;
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    await page.mouse.move(cx + x, cy + y, { steps: 5 });
+    await page.mouse.up();
+  };
+  await move('[data-driver="1"]', -30, 16);
+  assert.ok(+await page.inputValue("#x") < 122.5 && +await page.inputValue("#y") < 0);
+  await move("[data-resize]", 12, 0);
+  assert.ok(+await page.inputValue("#diameter") > 100);
+  await fill("x", -122.5);
+  assert.ok(await page.isDisabled("#solve"));
+  assert.match(await text("warning"), /clearance/);
+  await page.selectOption("#layouts", "pair");
+  await page.click("#pin");
+  await fill("spacing-mm", 190);
+  assert.equal(await page.inputValue("#x"), "-95");
+  assert.ok(await page.isVisible("#reference"));
+  await page.click("#restore");
+  assert.equal(await page.inputValue("#x"), "-122.5");
+  await page.click("#solve");
+  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Solving"));
+  await page.click("#solve");
+  assert.equal(await text("model"), "Live estimate");
+  await page.click("#solve");
+  await page.waitForFunction(() => document.querySelector("#solve").textContent !== "Cancel BEM", null, { timeout: 180000 });
+  console.log(await text("status"));
+  assert.equal(await text("model"), "Cabinet BEM");
+  await shot("bem");
+  await page.click("#toggle-model");
+  assert.equal(await text("model"), "Live estimate");
+  await page.click("#toggle-model");
+  assert.equal(await text("model"), "Cabinet BEM");
+  const loss = await text("loss");
+  await fill("delay", 0.15);
+  assert.equal(await text("model"), "Cabinet BEM");
+  assert.notEqual(await text("loss"), loss);
+  await page.click('[data-plane="vertical"]');
+  assert.equal(await text("model"), "Cabinet BEM");
+  const download = page.waitForEvent("download");
+  await page.click("#export");
+  const csv = readFileSync(await (await download).path(), "utf8").trim().split("\n");
+  assert.equal(csv.length, 182);
+  assert.match(csv[1], /^bem,vertical,1400,2,mono,-90,/);
+  await fill("x", -90);
+  assert.equal(await text("model"), "Live estimate");
+  await page.click("#undo");
+  assert.equal(await text("model"), "Cabinet BEM");
+  await page.selectOption("#layouts", "vertical");
+  await page.reload();
+  await page.waitForSelector("[data-driver]");
+  assert.equal(await page.inputValue("#y"), "122.5");
+  for (const width of [1024, 820, 390]) {
+    await page.setViewportSize({ width, height: 840 });
+    await page.waitForTimeout(120);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), width);
+    await shot("width-" + width);
+  }
+  await page.goto(shared);
+  await page.waitForSelector('[data-driver="2"]');
+  await page.reload();
+  await page.waitForSelector('[data-driver="2"]');
+  await page.click('[data-index="2"]');
+  assert.equal(await page.inputValue("#diameter"), "60");
+  assert.equal(await page.inputValue("#tilt"), "10");
+  await page.click("#map-wrap", { position: { x: 50, y: 50 } });
+  assert.notEqual(await page.inputValue("#frequency"), "1400");
+  await page.selectOption("#signal", "side");
+  await page.selectOption("#layouts", "single");
+  assert.ok(await page.isDisabled("#remove"));
+  await page.click("#solve");
+  await page.waitForFunction(() => document.querySelector("#status").textContent.includes("Solving"));
+  await fill("diameter", 90);
+  assert.equal(await text("solve"), "Run BEM");
+  assert.equal(await text("model"), "Live estimate");
+  assert.deepEqual(errors, []);
+  console.log("Baffle interactions and production BEM worker passed.");
+} finally {
+  await browser.close();
+}

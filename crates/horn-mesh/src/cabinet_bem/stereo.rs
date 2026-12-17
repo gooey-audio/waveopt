@@ -1,4 +1,4 @@
-//! Flush or recessed piston sources for a full, rigid stereo cabinet.
+//! Independently driven flush or recessed pistons on a rigid cabinet.
 
 use super::{
     clip_x, mesh_box, outline, BemCabinet, Clipped, Model, Rad, Shape, Welder, CLEARANCE_MM,
@@ -9,7 +9,7 @@ use std::f64::consts::PI;
 
 /// Fixed centre of a circular piston, in mm from the baffle centre. Radius
 /// refers to the active area (sqrt(Sd / π)), excluding the mounting flange.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Piston {
     pub x_mm: f64,
@@ -17,17 +17,17 @@ pub struct Piston {
     pub radius_mm: f64,
 }
 
-/// A matched pair of recesses, or an independent centre recess. Depth is
+/// A circular recess. For stereo pairs, positive offset and tilt point outward. Depth is
 /// measured at the piston centre, including when the piston is splayed.
-#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Guide {
     pub depth_mm: f64,
     pub mouth_radius_mm: f64,
-    /// Mouth displacement from throat, positive outwards (left −x, right +x).
+    /// Mouth displacement from the throat along the horizontal axis.
     #[serde(default)]
     pub offset_mm: f64,
-    /// Outward rotation of the piston normal from +z (0–60 degrees).
+    /// Rotation of the piston normal from +z (up to 60 degrees).
     #[serde(default)]
     pub splay_deg: f64,
     /// Horizontal interpolation from throat to mouth at axial fraction u
@@ -44,14 +44,27 @@ pub(super) struct Recess {
     flare: f64,
 }
 
-fn apertures(
-    [w, h, d]: [f64; 3],
+/// A free-layout driver. Offset and tilt are signed toward +x (right).
+#[derive(Clone, Copy, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BaffleDriver {
+    pub piston: Piston,
+    pub guide: Option<Guide>,
+}
+
+fn reflect(mut guide: Guide) -> Guide {
+    guide.offset_mm *= -1.0;
+    guide.splay_deg *= -1.0;
+    guide
+}
+
+fn stereo_drivers(
     pistons: &[Piston],
     guide: Option<Guide>,
     centre_guide: Option<Guide>,
-) -> Result<Vec<Rad>, String> {
-    if ![w, h, d].iter().all(|x| x.is_finite() && *x > 0.0) {
-        return Err("cabinet width, height and depth must be finite and positive".into());
+) -> Result<Vec<BaffleDriver>, String> {
+    if guide.is_some_and(|g| g.splay_deg < 0.0) {
+        return Err("stereo pair splay must point outward".into());
     }
     if !(2..=3).contains(&pistons.len()) || pistons[0].x_mm >= pistons[1].x_mm {
         return Err(
@@ -67,8 +80,31 @@ fn apertures(
             return Err("centre guide requires zero offset and splay".into());
         }
     }
-    let mut rads: Vec<Rad> = Vec::with_capacity(pistons.len());
-    for (i, &p) in pistons.iter().enumerate() {
+    Ok(pistons
+        .iter()
+        .enumerate()
+        .map(|(i, &piston)| BaffleDriver {
+            piston,
+            guide: match i {
+                0 => guide.map(reflect),
+                1 => guide,
+                _ => centre_guide,
+            },
+        })
+        .collect())
+}
+
+fn apertures([w, h, d]: [f64; 3], drivers: &[BaffleDriver]) -> Result<Vec<Rad>, String> {
+    if ![w, h, d].iter().all(|x| x.is_finite() && *x > 0.0) {
+        return Err("cabinet width, height and depth must be finite and positive".into());
+    }
+    // Reserve tag 20 for the enclosure mesher's port.
+    if drivers.is_empty() || drivers.len() > (super::TAG_PORT - TAG_CONE_BASE) as usize {
+        return Err("expected 1 to 10 independent drivers".into());
+    }
+    let mut rads: Vec<Rad> = Vec::with_capacity(drivers.len());
+    for (i, driver) in drivers.iter().enumerate() {
+        let p = driver.piston;
         if !(p.x_mm.is_finite()
             && p.y_mm.is_finite()
             && p.radius_mm.is_finite()
@@ -78,18 +114,17 @@ fn apertures(
                 "piston {i} needs finite coordinates and a finite positive radius"
             ));
         }
-        let selected = if i < 2 { guide } else { centre_guide };
-        let (x, radius, recess) = if let Some(g) = selected {
+        let (x, radius, recess) = if let Some(g) = driver.guide {
             if !g.mouth_radius_mm.is_finite() || !g.offset_mm.is_finite() {
                 return Err(format!("guide {i} radius and offset must be finite"));
             }
-            if !(0.0..=60.0).contains(&g.splay_deg) || !(0.0..=1.0).contains(&g.flare) {
+            if !(-60.0..=60.0).contains(&g.splay_deg) || !(0.0..=1.0).contains(&g.flare) {
                 return Err(format!(
-                    "guide {i} needs splay_deg in 0–60 and flare in 0–1"
+                    "guide {i} needs splay_deg in −60 to 60 and flare in 0–1"
                 ));
             }
             let (sin, cos) = g.splay_deg.to_radians().sin_cos();
-            let rise = p.radius_mm * sin;
+            let rise = p.radius_mm * sin.abs();
             if !(g.depth_mm > rise && g.depth_mm + rise < d) {
                 return Err(format!("guide {i} depth must keep the entire piston behind the baffle and clear of the rear (rim excursion ±{rise:.2} mm)"));
             }
@@ -101,11 +136,11 @@ fn apertures(
             {
                 return Err(format!("guide {i} must flare and its mouth must contain the piston (reduce offset or increase radius)"));
             }
-            let x = p.x_mm + if i == 0 { -g.offset_mm } else { g.offset_mm };
+            let x = p.x_mm + g.offset_mm;
             let throat = Recess {
                 centre: [p.x_mm, p.y_mm, -g.depth_mm],
                 scale: p.radius_mm / g.mouth_radius_mm,
-                normal: [if i == 0 { -sin } else { sin }, 0.0, cos],
+                normal: [sin, 0.0, cos],
                 flare: g.flare,
             };
             (x, g.mouth_radius_mm, Some(throat))
@@ -158,7 +193,7 @@ pub fn validate_stereo_with_centre(
     guide: Option<Guide>,
     centre_guide: Option<Guide>,
 ) -> Result<(), String> {
-    apertures(size_mm, pistons, guide, centre_guide).map(|_| ())
+    apertures(size_mm, &stereo_drivers(pistons, guide, centre_guide)?).map(|_| ())
 }
 
 /// Mesh a cabinet of external [width, height, depth] in mm. Tags 10 and 11
@@ -182,7 +217,21 @@ pub fn stereo_bem_mesh_with_centre(
     centre_guide: Option<Guide>,
     edge_mm: f64,
 ) -> Result<BemCabinet, String> {
-    let rads = apertures(size_mm, pistons, guide, centre_guide)?;
+    baffle_bem_mesh(
+        size_mm,
+        &stereo_drivers(pistons, guide, centre_guide)?,
+        edge_mm,
+    )
+}
+
+/// Full cabinet with arbitrary driver positions, independent sizes and guides.
+/// The driver at index i has its own velocity tag 10 + i, even on mirrored meshes.
+pub fn baffle_bem_mesh(
+    size_mm: [f64; 3],
+    drivers: &[BaffleDriver],
+    edge_mm: f64,
+) -> Result<BemCabinet, String> {
+    let rads = apertures(size_mm, drivers)?;
     if !(edge_mm.is_finite() && edge_mm > 0.5) {
         return Err("edge_mm must be finite and > 0.5".into());
     }
@@ -200,10 +249,17 @@ pub fn stereo_bem_mesh_with_centre(
     }
     // Preserve exact mirror symmetry of the discretisation (in particular
     // the on-axis Side null), without imposing symmetry on the solution.
-    let mirrored = pistons[0].x_mm == -pistons[1].x_mm
-        && pistons[0].y_mm == pistons[1].y_mm
-        && pistons[0].radius_mm == pistons[1].radius_mm
-        && pistons.get(2).is_none_or(|p| p.x_mm == 0.0);
+    let mirrored = matches!(drivers.len(), 2 | 3)
+        && drivers[0].piston.x_mm < 0.0
+        && drivers[0].piston
+            == Piston {
+                x_mm: -drivers[1].piston.x_mm,
+                ..drivers[1].piston
+            }
+        && drivers[0].guide == drivers[1].guide.map(reflect)
+        && drivers
+            .get(2)
+            .is_none_or(|d| d.piston.x_mm == 0.0 && d.guide == d.guide.map(reflect));
     let model = if mirrored {
         Model::MirroredPair
     } else {
@@ -371,6 +427,40 @@ mod tests {
         splay_deg: 0.0,
         flare: 0.0,
     };
+
+    #[test]
+    fn free_layout_keeps_independent_tags_and_signed_guide_geometry() {
+        let mut drivers = Vec::new();
+        for (x, y, radius) in [
+            (0., 84., 28.),
+            (0., -84., 42.),
+            (-112., 10., 30.),
+            (110., 8., 34.),
+        ] {
+            drivers.push(BaffleDriver {
+                piston: Piston {
+                    x_mm: x,
+                    y_mm: y,
+                    radius_mm: radius,
+                },
+                guide: (x < 0.).then_some(Guide {
+                    splay_deg: -15.,
+                    offset_mm: -8.,
+                    ..GUIDE
+                }),
+            });
+            let mesh = baffle_bem_mesh(SIZE, &drivers, 40.).unwrap();
+            bem_check(&mesh);
+            for (i, r) in mesh.radiators.iter().enumerate() {
+                assert_eq!(r.tag, TAG_CONE_BASE + i as u32);
+                assert!(r.conforming && (r.area_mesh_m2 / r.area_design_m2 - 1.).abs() < 0.01);
+                assert_eq!(r.normal[0] < 0., i == 2);
+            }
+        }
+        assert!(baffle_bem_mesh(SIZE, &[], 40.).is_err());
+        drivers.push(drivers[0]);
+        assert!(baffle_bem_mesh(SIZE, &drivers, 40.).is_err());
+    }
 
     #[test]
     fn asymmetric_flush_pair_agrees_with_standard_cabinet() {

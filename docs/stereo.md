@@ -5,6 +5,49 @@ piston. You can compare spacings, recessed guides and signal routing, then
 inspect whether a dip comes from cancellation or low individual levels.
 The examples are synthetic controls. Neither requires a driver database.
 
+## Baffle lab in the browser
+
+Open **Baffle lab** from Studio or the modeller picker at `/start`. The page
+at `/baffle` runs entirely in the browser. It supports one to ten independent
+circular pistons on a rectangular cabinet. The command line examples below
+cover paired studies, larger sweeps and more complex routing.
+
+1. Choose **Horizontal pair**. The centres are one wavelength apart at
+   1,400 Hz. Select **Mono** and click the +30° dip. The individual signals
+   are nearly opposite in phase. Switch to **Left only** to remove the
+   interference, then return to **Mono**.
+2. Drag a driver or enter its centre coordinates in mm. X increases right,
+   Y increases up. Drag the selected rim handle to resize the active disk.
+   Hold Alt to bypass the 5 mm grid. Two drivers aligned on either axis
+   have a shared spacing control. **Add driver** looks for free space and
+   may reduce the new diameter to fit. Existing drivers stay put.
+3. Set the test frequency and angle on the cancellation map. Its colour is
+   the loss from adding the individual complex contributions compared with
+   aligning their phases. The map always uses the live estimate. That
+   estimate uses spherical distances and circular-piston directivity
+   `2 J₁(u) / u`, where `u = k a sin θ` and θ is relative to the piston
+   normal. This is a far-field approximation for each disk. It accounts
+   for piston depth and tilt but omits guide walls and cabinet diffraction.
+4. Choose **3D mesh** to inspect the actual closed acoustic surface. Each
+   recessed guide has a separate mouth, depth, flare, horizontal offset
+   and tilt. Positive tilt and offset point right. For outward splay use
+   negative values on the left and positive values on the right.
+5. Click **Run BEM** to calculate the horizontal and vertical cuts at the
+   selected frequency and radius. The plot and table switch to the solved
+   field. Check mesh convergence near dips. The browser caps the mesh at
+   6,000 triangles and solves each driver separately in a cancellable worker.
+6. Click **Pin reference**. Change a gain, delay, polarity, Mid/Side assignment
+   or LR4 cutoff and compare the solid trace with the dashed reference.
+   DSP edits reuse the complex fields. Changing cabinet geometry, frequency,
+   mesh resolution or distance requires a matching solve. The reference hides
+   when the test signal, plane, frequency or distance differs. **Restore**
+   brings back the pinned setup.
+
+**Copy link** shares the setup. Edits are saved locally in this browser.
+The reference and recent BEM fields last for this page session. **Export
+response CSV** includes the selected model, test settings, pressure and
+each driver's complex contribution after DSP for every angle on the cut.
+
 ## Reproduce a known null
 
 Run from the repository root.
