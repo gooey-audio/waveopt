@@ -1,5 +1,5 @@
-//! Path-length acoustic lens in front of the mouth (JBL HL89 / HL91 /
-//! 537-500 style), `lens.enabled`.
+//! Path-length acoustic lens in front of the mouth (JBL HL89 / HL91
+//! style), `lens.enabled`.
 //!
 //! A stack of thin plates forces the sound between them along a path longer
 //! than the lens depth, which slows the wave down by the path index n. A

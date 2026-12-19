@@ -310,7 +310,7 @@ export const GROUPS: Group[] = [
         kind: "toggle",
         path: "lens.enabled",
         label: "Enable lens",
-        hint: "Stack of thin plates in front of the mouth (JBL HL89 / HL91 / 537-500 style). The sound travels between the plates on a longer path, and a lens deeper at its ends than in the middle delays the edges and spreads the beam horizontally. Plates are simulated as thin closed slabs; the lens forces a half model and uses the lens tiers (to 5 or 8 kHz).",
+        hint: "Stack of thin plates in front of the mouth (JBL HL89 / HL91 style). The sound travels between the plates on a longer path, and a lens deeper at its ends than in the middle delays the edges and spreads the beam horizontally. Plates are simulated as thin closed slabs; the lens forces a half model and uses the lens tiers (to 5 or 8 kHz).",
         set: (d, v) => {
           if (v && !d.lens) d.lens = lensWasm.defaults(d) ?? { enabled: true };
           else setPath(d, "lens.enabled", !!v);

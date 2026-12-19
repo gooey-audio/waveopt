@@ -390,7 +390,11 @@ other accounts and failed identity lookups cannot see or load the feature.
 
 ## Acoustic lens
 
-A waveguide can carry a path-length lens in front of its mouth (**Acoustic lens** group, `lens` in the design JSON). The lens follows the classic JBL designs: HL89 "Gold Wing" (serpentine), and HL91 and 537-500 (slant plate). The geometry lives in `crates/horn-geometry/src/waveguide/lens.rs` and the plate mesher in `crates/horn-mesh/src/lens_mesh.rs`.
+For large, multi-part horn lenses, see the [wide-coverage build study](../scripts/design/arrays/README.md).
+
+For direct radiators, see the [diaphragm grille study](research/diaphragm-grilles.md) and its [native BEM scripts](../scripts/design/grilles). The browser editor below covers horn-mounted plates.
+
+A waveguide can carry a path-length lens in front of its mouth (**Acoustic lens** group, `lens` in the design JSON). The lens follows the classic JBL designs: HL89 "Gold Wing" (serpentine), and HL91 (slant plate). The geometry lives in `crates/horn-geometry/src/waveguide/lens.rs` and the plate mesher in `crates/horn-mesh/src/lens_mesh.rs`.
 
 **How it works.** A stack of plates forces the sound between them along a longer path than the lens depth. The path index n is the path length per unit of depth:
 
