@@ -76,12 +76,12 @@ export class BoxSketch {
     const side = document.createElement("div");
     const info = document.createElement("div");
     host.append(front, side, info);
-    this.front(front, d);
+    BoxSketch.front(front, d, this);
     this.side(side, d, lem);
     this.info(info, d, lem);
   }
 
-  private frame(host: HTMLElement, title: string, wmm: number, hmm: number) {
+  private static frame(host: HTMLElement, title: string, wmm: number, hmm: number) {
     const W = host.clientWidth || 300, H = host.clientHeight || 230;
     const pad = 22;
     const scale = Math.min((W - 2 * pad) / wmm, (H - 2 * pad - 10) / hmm);
@@ -89,15 +89,20 @@ export class BoxSketch {
     host.appendChild(svg);
     const t = document.createElement("div");
     t.className = "ptitle";
-    t.textContent = title;
+    t.textContent = W < 210 ? title.split(" · ")[0] : title;
+    t.title = title;
     host.appendChild(t);
     const cx = W / 2, cy = H / 2 + 6;
     return { svg, scale, X: (x: number) => cx + x * scale, Y: (y: number) => cy - y * scale };
   }
 
-  private front(host: HTMLElement, d: Design) {
+  static thumbnail(d: Design) {
+    return BoxSketch.front(document.createElement("div"), d);
+  }
+
+  private static front(host: HTMLElement, d: Design, editor?: BoxSketch) {
     const c = d.cabinet;
-    const { svg, scale, X, Y } = this.frame(host, "Front · drag driver and port", c.width, c.height);
+    const { svg, scale, X, Y } = BoxSketch.frame(host, "Front · drag driver and port", c.width, c.height);
     const r = Math.min(c.edge_radius ?? 0, 0.5 * Math.min(c.width, c.height)) * scale;
     el("rect", { x: X(-c.width / 2), y: Y(c.height / 2), width: c.width * scale, height: c.height * scale, rx: r, fill: "#1f1f1d", stroke: LINE, "stroke-width": 1.5 }, svg);
     // Inside of the walls: the driver and ports must stay within it.
@@ -108,7 +113,8 @@ export class BoxSketch {
     cones(d).forEach((k, i) => {
       const cone = el("circle", { cx: X(k.x), cy: Y(k.y), r: k.r * scale, fill: i ? "rgba(57,135,229,0.12)" : "rgba(57,135,229,0.25)", stroke: CONE, "stroke-width": 2, class: i ? "" : "handle" }, svg);
       el("circle", { cx: X(k.x), cy: Y(k.y), r: k.r * 0.35 * scale, fill: "none", stroke: CONE, "stroke-width": 1, "pointer-events": "none" }, svg);
-      if (i === 0) this.grab(cone, ["drivers.0.x", "drivers.0.y"], [k.x, k.y], scale);
+      if (!editor) return;
+      if (i === 0) editor.grab(cone, ["drivers.0.x", "drivers.0.y"], [k.x, k.y], scale);
       else cone.appendChild(el("title")).textContent = `Driver ${i + 1} (read-only here)`;
     });
     const rear = d.box.port?.position === "rear";
@@ -118,14 +124,15 @@ export class BoxSketch {
         ? el("circle", { cx: X(p.x), cy: Y(p.y), r: (p.w / 2) * scale, ...attrs }, svg)
         : el("rect", { x: X(p.x - p.w / 2), y: Y(p.y + p.h / 2), width: p.w * scale, height: p.h * scale, rx: 3, ...attrs }, svg);
       if (rear) e.appendChild(el("title")).textContent = "On the rear panel (seen through)";
-      this.grab(e, ["cabinet.port_x", "cabinet.port_y"], [c.port_x ?? 0, c.port_y], scale);
+      editor?.grab(e, ["cabinet.port_x", "cabinet.port_y"], [c.port_x ?? 0, c.port_y], scale);
     }
-    el("text", { x: X(0), y: Y(-c.height / 2) + 14, fill: MUTED, "font-size": 11, "text-anchor": "middle" }, svg).textContent = fmtSize([c.width, c.height]);
+    if (editor) el("text", { x: X(0), y: Y(-c.height / 2) + 14, fill: MUTED, "font-size": 11, "text-anchor": "middle" }, svg).textContent = fmtSize([c.width, c.height]);
+    return svg;
   }
 
   private side(host: HTMLElement, d: Design, lem: LemResponse | null) {
     const c = d.cabinet;
-    const { svg, scale, X, Y } = this.frame(host, "Side · port to scale", c.depth, c.height);
+    const { svg, scale, X, Y } = BoxSketch.frame(host, "Side · port to scale", c.depth, c.height);
     const wall = c.wall ?? 18;
     // Front of the cabinet on the right (z = 0), rear on the left.
     const Z = (z: number) => X(c.depth / 2 + z);

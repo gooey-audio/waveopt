@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Multi-source exterior · WaveOpt Studio</title>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="/"><span class="logo"></span>WaveOpt Studio</a><strong>Multi-source exterior</strong
+      ><span class="spacer"></span> <button id="open">Open case</button><input hidden id="case" type="file" accept=".json" />
+      <button id="save" disabled>Save case</button><button id="export" disabled>Export complex JSON</button>
+    </header>
+    <main>
+      <div class="stack">
+        <section>
+          <h2>Tagged exterior</h2>
+          <div class="line">
+            <select aria-label="Fixture" id="fixture">
+              <option value="smoke">015cd · Smoke</option>
+              <option value="full">015cd · Full</option>
+              <option value="upload" disabled>Imported STL</option>
+            </select>
+            <button id="load">Import STL + map</button><input type="file" multiple hidden id="files" accept=".stl,.json" />
+          </div>
+          <div id="view"></div>
+          <div class="line">
+            <button id="reset">Reset view</button><label><input type="checkbox" id="ghost" /> See through</label>
+          </div>
+          <p id="mesh"></p>
+          <details>
+            <summary>Maximum edge by region</summary>
+            <p id="regions"></p>
+          </details>
+        </section>
+        <section id="native">
+          <h2>Native solve</h2>
+          <label>Frequencies (Hz)<input id="hz" value="500, 2600, 4700" /></label>
+          <div class="line"><button id="screen">LF + HF screen</button><button id="fine">4–5.5 kHz · 25 Hz</button></div>
+          <div class="line">
+            <label>Max edge (mm)<input id="edge" type="number" min="0" value="0" title="0 keeps original facets" /></label
+            ><label>Origin XYZ (mm)<input id="origin" value="0, 0, 0" /></label>
+          </div>
+          <p>0 mm keeps the original mesh. Full body, F64, no symmetry. H/V orbits at 2, 1.1 and 2.5 m.</p>
+          <div class="line">
+            <button id="run" class="primary" disabled>Solve basis</button
+            ><button id="stop" hidden>Stop after frequency</button>
+          </div>
+        </section>
+        <section id="replay" hidden>
+          <h2>Recorded native solve</h2>
+          <p>Mix nine saved frequencies on the smoke mesh. The full mesh is available for inspection. Import, case editing and new solves require local Studio.</p>
+        </section>
+        <p id="status" role="status"></p>
+      </div>
+      <div class="stack">
+        <section>
+          <h2>Patch velocities <small>m/s · exp(+iωt)</small></h2>
+          <div id="presets" class="line"></div>
+          <div class="scroll">
+            <table>
+              <thead>
+                <tr>
+                  <th>Physical patch</th>
+                  <th>cm²</th>
+                  <th>Real</th>
+                  <th>Imag</th>
+                  <th>dB</th>
+                  <th>ms</th>
+                  <th>Invert</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody id="drives"></tbody>
+            </table>
+          </div>
+          <p>
+            HF sum and difference use ±1 per disk, without gain compensation. The two ports are passive outlets. Solo
+            prescribes motion with all other patches rigid.
+          </p>
+        </section>
+        <section>
+          <div class="line">
+            <h2>Coverage</h2>
+            <select aria-label="Frequency" id="freq"></select
+            ><select aria-label="Distance" id="distance">
+              <option>2 m</option>
+              <option>1.1 m</option>
+              <option>2.5 m</option></select
+            ><select aria-label="Plane" id="plane">
+              <option>Horizontal XZ</option>
+              <option>Vertical YZ</option>
+            </select>
+          </div>
+          <div id="empty">
+            Solve the unit fields to compare drives. Mixing uses the stored complex pressure at each observer.
+          </div>
+          <div id="results" hidden>
+            <div class="line">
+              <select aria-label="Plot" id="metric">
+                <option>Level · dB re 1 Pa</option>
+                <option>Relative to centre · dB</option>
+                <option>Phase · °</option>
+                <option>Physical HF L/R · dB</option>
+                <option>Uncorrelated HF · dB re 1 Pa</option>
+                <option>Stereo HF · dB re 1 Pa</option></select
+              ><span id="readout"></span>
+            </div>
+            <div id="cross" hidden>
+              <div class="line">
+                <label
+                  >Unit-power HF coherence<input type="number" id="coherence" min="0" max="1" step=".05" value="0.5"
+                /></label>
+                <label>Phase of E[L R*] (°)<input type="number" id="crossphase" value="0" /></label>
+              </div>
+            </div>
+            <div class="line">
+              <h3 style="margin:0 auto 0 0">Coverage by frequency</h3>
+              <select aria-label="Map angle range" id="map-range">
+                <option value="window">Listening window</option>
+                <option value="90">Front ±90°</option>
+                <option value="180">Full ±180°</option>
+              </select>
+              <span id="map-readout"></span>
+            </div>
+            <div class="map-frame">
+              <div id="map-y"></div>
+              <canvas id="coverage-map" aria-label="Frequency columns and angle rows. Choose a frequency above for its detailed curve."></canvas>
+              <i id="map-selection"></i><i id="map-cursor" hidden></i>
+              <div id="map-x"></div>
+            </div>
+            <div class="line map-legend">
+              <span id="map-count"></span>
+              <span id="map-low"></span><canvas width="256" height="1" id="map-scale"></canvas><span id="map-high"></span>
+            </div>
+            <p>Each column is one solved frequency, equally spaced by sample. Select a column to inspect its curve. The dashed line marks 0°.</p>
+            <div id="polar"></div>
+            <div id="stats"></div>
+            <h3>Listening window by frequency</h3>
+            <div id="window"></div>
+            <h3>Absolute response by frequency · dB re 1 Pa</h3>
+            <div id="absolute"></div>
+            <p id="limits"></p>
+          </div>
+          <p>
+            Free-space simulation · Ideal velocity disks. No electrical transfer, rear chamber, room or measured SPL. Levels
+            use a common 1 Pa reference. Positive angles point right or up.
+          </p>
+        </section>
+      </div>
+    </main>
+    <script type="module" src="/src/exterior.ts"></script>
+  </body>
+</html>

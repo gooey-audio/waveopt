@@ -2,6 +2,7 @@
 // plates in the print and sim-mesh views, edit the lens, and run a
 // lens-quick solve in the browser on the demo preset.
 //   node tests/lens_smoke.mjs [url] [--out dir]
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 
@@ -28,7 +29,7 @@ const openLensGroup = () => page.evaluate(() => {
   if (g) { g.open = true; g.scrollIntoView(); }
 });
 
-await page.selectOption("#preset", { label: "JBL HL91-style · slant-plate lens" });
+await selectPreset(page, "JBL HL91-style · slant-plate lens");
 await page.waitForTimeout(1500);
 await openLensGroup();
 await page.waitForTimeout(300);
@@ -39,13 +40,13 @@ console.log("HL91 sim mesh:", await page.textContent("#mesh-info"));
 await page.screenshot({ path: `${out}/02-hl91-bem.png` });
 await page.click('#view-mode button[data-mode="print"]');
 
-await page.selectOption("#preset", { label: "JBL HL89-style · serpentine lens" });
+await selectPreset(page, "JBL HL89-style · serpentine lens");
 await page.waitForTimeout(1800);
 await openLensGroup();
 await page.screenshot({ path: `${out}/03-hl89-print.png` });
 
 // Edit the lens: more spread on the demo preset, and the readouts follow.
-await page.selectOption("#preset", { label: "Lens demo · compact slant" });
+await selectPreset(page, "Lens demo · compact slant");
 await page.waitForTimeout(1200);
 await openLensGroup();
 const before = await page.evaluate(() => window.__studio.design.lens.spread_deg);
@@ -64,7 +65,7 @@ await res.evaluate((e) => (e.scrollTop = 700));
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/06-demo-results-scrolled.png` });
 // Switching the lens on fills a lens sized to the current mouth.
-await page.selectOption("#preset", { label: "Round OS" });
+await selectPreset(page, "Round OS");
 await page.waitForTimeout(1000);
 await openLensGroup();
 await page.evaluate(() => {

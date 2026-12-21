@@ -1,11 +1,12 @@
 //! `horn-bem` JSON CLI.
 //!
 //! ```text
-//! horn-bem [INPUT.json | -] [--threads N]
+//! horn-bem [INPUT.json | -] [--threads N] [--basis-tags 10,20,...]
 //! ```
 //!
 //! Reads one JSON problem (from the file, or stdin when the path is `-` or
 //! omitted) and streams one JSON object per line to stdout per frequency.
+//! With --basis-tags, emit one line per tag in argument order for each frequency.
 //! See the crate README for the schema. On error a single line
 //! `{"error": "..."}` is written to stdout, the message is repeated on
 //! stderr and the exit code is 1 (2 for usage errors).
@@ -20,7 +21,7 @@ struct ErrorLine<'a> {
     error: &'a str,
 }
 
-const USAGE: &str = "usage: horn-bem [INPUT.json | -] [--threads N]\n\
+const USAGE: &str = "usage: horn-bem [INPUT.json | -] [--threads N] [--basis-tags 10,20,...]\n\
 reads a JSON problem (stdin if no file or '-') and prints one JSON line per frequency";
 
 fn fail(msg: &str, code: i32) -> ! {
@@ -33,12 +34,21 @@ fn fail(msg: &str, code: i32) -> ! {
 fn main() {
     let mut path: Option<String> = None;
     let mut threads: Option<usize> = None;
+    let mut basis = None;
     let mut args = std::env::args().skip(1);
     while let Some(a) = args.next() {
         match a.as_str() {
             "-h" | "--help" => {
                 eprintln!("{USAGE}");
                 return;
+            }
+            "--basis-tags" => {
+                let raw = args.next().unwrap_or_else(|| fail(USAGE, 2));
+                let tags: Vec<u32> = raw
+                    .split(',')
+                    .map(|s| s.parse().unwrap_or_else(|_| fail(USAGE, 2)))
+                    .collect();
+                basis = Some(tags);
             }
             "--threads" | "-j" => {
                 let v = args
@@ -80,12 +90,49 @@ fn main() {
         frequencies.unwrap_or_else(|| fail("invalid JSON input: missing field `frequencies`", 1));
     if let Some(rows) = &frequency_velocities {
         if problem.element_velocities.is_some() || rows.len() != frequencies.len() {
-            fail("frequency velocities require one row per frequency and no element_velocities", 1);
+            fail(
+                "frequency velocities require one row per frequency and no element_velocities",
+                1,
+            );
         }
-        if rows.iter().any(|row| row.len() != problem.mesh.triangles.len() || row.iter().any(|v| !v.re.is_finite() || !v.im.is_finite())) {
-            fail("frequency velocities must contain one finite complex velocity per triangle", 1);
+        if rows.iter().any(|row| {
+            row.len() != problem.mesh.triangles.len()
+                || row.iter().any(|v| !v.re.is_finite() || !v.im.is_finite())
+        }) {
+            fail(
+                "frequency velocities must contain one finite complex velocity per triangle",
+                1,
+            );
         }
     }
+    // One assembly and LU per frequency. Empty problem velocities prevent
+    // the solver from reporting impedance for inactive tags.
+    let columns = basis.as_ref().map(|tags| {
+        if options.symmetry != horn_bem::Symmetry::Off
+            || !problem.velocities.is_empty()
+            || problem.element_velocities.is_some()
+            || frequency_velocities.is_some()
+        {
+            fail(
+                "basis needs the full body, symmetry Off and no prescribed drives",
+                1,
+            );
+        }
+        tags.iter()
+            .enumerate()
+            .map(|(i, tag)| {
+                if tags[..i].contains(tag) || !problem.mesh.tags.contains(tag) {
+                    fail("duplicate or absent basis tag", 1);
+                }
+                problem
+                    .mesh
+                    .tags
+                    .iter()
+                    .map(|t| horn_bem::Complex64::new(if t == tag { 1.0 } else { 0.0 }, 0.0))
+                    .collect()
+            })
+            .collect::<Vec<_>>()
+    });
     let prep = PreparedProblem::new(problem, options).unwrap_or_else(|e| fail(&e.to_string(), 1));
     eprintln!(
         "horn-bem: {} unknowns, {} frequencies, setup {:.3} s, {} threads",
@@ -104,7 +151,14 @@ fn main() {
             std::process::exit(0);
         }
     };
-    let res: Result<(), horn_bem::BemError> = if let Some(rows) = frequency_velocities {
+    let res: Result<(), horn_bem::BemError> = if let Some(columns) = columns {
+        frequencies.iter().try_for_each(|&f| {
+            for r in horn_bem::solve_frequency_multi(&prep, f, &columns)? {
+                emit(&r);
+            }
+            Ok(())
+        })
+    } else if let Some(rows) = frequency_velocities {
         frequencies.iter().zip(rows).try_for_each(|(&f, v)| {
             let result = solve_frequency_with_velocities(&prep, f, &v)?;
             emit(&result);

@@ -1,3 +1,4 @@
+import { WarningList } from "./warnings";
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { cssGradient } from "./colormap";
@@ -135,7 +136,9 @@ export class AcousticFieldView {
     this.element.append(toolbar, frequencyRow, this.stage, phaseRow,
       el("p", "muted acoustic-hint", "Steady-state harmonic pressure; the mesh stays stationary. Outlined edges mark the solid boundary; the mouth is z = 0 and radiation travels toward +z. ← → / ↑ ↓ change frequency, Shift ×5, Home/End jump. Drag to orbit; scroll to zoom."));
     const limit = data.frames.filter((f) => !f.supported);
-    if (limit.length) this.element.append(el("p", "acoustic-warning", `${limit.map((f) => hz(f.frequency)).join(", ")} disabled: the slice grid is limited to ${hz(data.maxDisplayHz)} at 8 samples/wavelength (256 samples/axis).`));
+    const warnings = new WarningList();
+    warnings.update([data.warning, limit.length ? `${limit.map((f) => hz(f.frequency)).join(", ")} disabled: the slice grid is limited to ${hz(data.maxDisplayHz)} at 8 samples/wavelength (256 samples/axis).` : null]);
+    this.element.prepend(warnings.element);
     this.frequency.oninput = () => this.setIndex(+this.frequency.value);
     this.phase.oninput = () => {
       this.setPlaying(false);
@@ -312,7 +315,6 @@ export class AcousticFieldCard {
   private status = el("p", "muted", "Complete a browser simulation to prepare its acoustic field.");
   private progress = el("progress");
   private analyzed = el("p", "muted acoustic-analyzed");
-  private warning = el("p", "acoustic-warning");
   private stale = el("p", "acoustic-warning");
   private run: FieldRun | null = null;
   private controller: AbortController | null = null;
@@ -326,7 +328,7 @@ export class AcousticFieldCard {
     this.progress.setAttribute("aria-label", "Animation preparation progress");
     this.status.setAttribute("role", "status");
     controls.append(this.prepare, this.cancel);
-    this.element.append(heading, controls, this.progress, this.status, this.analyzed, this.stale, this.warning);
+    this.element.append(heading, controls, this.progress, this.status, this.analyzed, this.stale);
     this.prepare.onclick = () => void this.start();
     this.cancel.onclick = () => this.stop();
   }
@@ -366,9 +368,8 @@ export class AcousticFieldCard {
       // Construct successfully before replacing the previous prepared run.
       const view = new AcousticFieldView(data);
       this.view?.dispose(); this.view = view; this.element.append(view.element);
-      view.element.prepend(this.analyzed, this.stale, this.warning);
+      view.element.prepend(this.analyzed, this.stale);
       this.analyzed.textContent = `Analyzed: ${run.design.name || "Waveguide"} · ${run.tier} mesh × ${run.meshScale} · ${data.body.mesh.triangles.length.toLocaleString()} triangles · symmetry ${data.body.mesh.symmetry} · ${run.frequencies.length} frequencies`;
-      this.warning.textContent = data.warning ?? "";
       this.status.textContent = `Animation ready · preparation ${(data.preparationMs / 1000).toFixed(1)} s · frequency and phase playback use prepared results.`;
       this.designChanged();
     } catch (e: any) {

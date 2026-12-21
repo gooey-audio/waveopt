@@ -3,6 +3,7 @@
 // optionally run the BEM cabinet model and upload a cabinet, save
 // screenshots. --no-server skips the server-side BEM mesh view (Vite dev).
 //   node tests/box_smoke.mjs [url] [--simulate] [--upload] [--no-server] [--backend rust] [--out dir]
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import path from "node:path";
@@ -47,10 +48,10 @@ await page.waitForTimeout(600);
 check(await page.evaluate(() => window.__studio.design.kind === "enclosure"), "switched to enclosure mode");
 await page.screenshot({ path: `${out}/box-01-vented.png` });
 
-await page.selectOption("#preset", { label: "Closed 10 L" });
+await selectPreset(page, "Closed 10 L");
 await page.waitForTimeout(500);
 check(await page.evaluate(() => window.__studio.lem.derived.qtc > 0.5), "closed preset solved (Qtc)");
-await page.selectOption("#preset", { label: "Vented 20 L" });
+await selectPreset(page, "Vented 20 L");
 await page.waitForTimeout(500);
 
 // The net volume follows the cabinet: drag the depth up, Vb grows and Fb drops.

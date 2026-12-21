@@ -132,7 +132,9 @@ export class ProfileEditor {
     host.appendChild(svg);
     const t = document.createElement("div");
     t.className = "ptitle";
-    t.textContent = title;
+    const short = title.split(" · ")[0];
+    t.textContent = W < 210 ? short : title.replace(/ · drag .+$/, "");
+    t.title = title;
     host.appendChild(t);
     return [svg, W, H];
   }
@@ -231,7 +233,7 @@ export class ProfileEditor {
   }
 
   private renderCoverage(d: Design, p: ProfileData) {
-    const [svg, W, H] = this.svgFor(this.cov, "Coverage angle vs direction · drag creases");
+    const [svg, W, H] = this.svgFor(this.cov, "Coverage · angle vs direction · drag creases");
     const m = { l: 34, r: 10, t: 24, b: 18 };
     const ys = p.coverage.map((q) => q[1]);
     const lo = Math.floor(Math.min(...ys) / 10) * 10 - 10, hi = Math.ceil(Math.max(...ys) / 10) * 10 + 10;

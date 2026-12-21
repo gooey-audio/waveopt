@@ -16,13 +16,14 @@ from fastapi.staticfiles import StaticFiles
 from . import __version__, blob, designs, enclosure_score, export, geometry, imports, references, uploads
 from .config import WEB_DIST
 from .explore import Explorer
+from .exterior_api import router as exterior_router
 from .jobs import TIERS, JobManager
 from .solvers import LocalBeat
 
 log = logging.getLogger(__name__)
 
 # What /api/health advertises; the hosted build lists only what it supports.
-FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics"]
+FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics", "tagged-exterior"]
 
 
 def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
@@ -49,6 +50,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
                 b.start(warm_mesh=warm_mesh)
 
     app = FastAPI(title="WaveOpt Studio", version=__version__, lifespan=lifespan)
+    app.include_router(exterior_router)
     if backends is None:
         # Order = UI preference: native Rust first (fast, no Julia), BEAT CPU as
         # the reference solver, then the RunPod GPU (BEAT CUDA).

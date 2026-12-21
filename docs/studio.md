@@ -20,6 +20,8 @@ The **Design** page (`/design`, generative styling and contact sheets) is descri
 
 The geometry exists once, in Rust (`crates/horn-geometry/src/waveguide`, `crates/horn-mesh/src/waveguide_mesh.rs`). It is compiled to WASM for the instant browser preview, and the server runs the same code through `horn-cli`. The mesh you see is the mesh that gets simulated and printed.
 
+Use **Model** in the left sidebar to edit the part and **Simulation** to set the waveguide boundary or enclosure listening conditions. Click **2D profiles** (or **Cabinet sketches**) below the model to collapse or restore the drawings.
+
 The finish menu in the viewer toolbar shows the print part as matte or silk PLA, translucent PETG/resin, cast concrete or cast epoxy, with a colour picker. It is view-only: the choice is kept in the browser (localStorage), not in the design. The sim mesh always keeps its per-surface colours.
 
 The **in | mm** switch in the top bar sets the display units. Inches are the default; the imperial view also shows volumes in ft³, areas in in² and the listening distance in ft. Driver and passive-radiator datasheet values (Xmax, Cms, Sd, Vas, Sp, Vap) and the excursion chart stay metric. Like the finish, the choice is view-only and kept in localStorage: designs, share links, STL exports and the API stay in mm.
@@ -27,7 +29,7 @@ The **in | mm** switch in the top bar sets the display units. Inches are the def
 ## Organic flow
 
 Choose **Petal · botanical swell**, **Current · mirrored flow**, or **Shell · spiral growth**
-in the preset menu, or enable **Organic flow** on an existing waveguide. These are sculptural
+in **Presets**, or enable **Organic flow** on an existing waveguide. These are sculptural
 starting points, not acoustically optimized designs.
 
 - **Petal** adds broad botanical lobes to the middle cross-sections and blends back into the fixed rim.
@@ -281,7 +283,7 @@ All parts are meshed by a contour loft. Rings are sampled at equal arc length, n
 
 These are target spacings, not maximum triangle edges or frequency-validity guarantees. Studio reports the **actual longest triangle edge per physical tag** (horn, source, enclosure) and, at the requested maximum frequency, `elements/wavelength = c/(f h)` and `kh = 2 pi f h/c`, where `h` is that edge in metres and `c = 343 m/s`. It also reports `c/(6 h)` as a conservative **6 elements/wavelength guideline frequency**, not a validated accuracy ceiling. Meeting this guideline does not establish convergence; exceeding it flags potential underresolution, including on the enclosure even when the horn is finer.
 
-An underresolution warning stays visible during and after simulation, including cached runs, and is included with the score/report. Adaptive or high-order quadrature improves integral evaluation on the existing mesh; **quadrature accuracy is not discretization accuracy**. Reliable high-frequency plots and scores require mesh-convergence checks. Studio neither truncates the requested frequency range nor silently increases mesh sizes/cost to satisfy the guideline.
+The **Sound check** card shows a warning count during and after simulation, including cached runs. Click the count to read mesh and simulation warnings. The score report retains the full warning text. Adaptive or high-order quadrature improves integral evaluation on the existing mesh; **quadrature accuracy is not discretization accuracy**. Reliable high-frequency plots and scores require mesh-convergence checks. Studio neither truncates the requested frequency range nor silently increases mesh sizes/cost to satisfy the guideline.
 
 **Solvers.** Three backends share one request/response shape (`jobs.Backend`):
 
@@ -462,7 +464,9 @@ The verdict is Excellent (≥ 80), Good (≥ 65), Fair (≥ 50) or Problematic. 
 
 ## Preset scores
 
-`/presets` (linked as **Scores** next to the preset menu) lists every built-in waveguide preset with its score solved
+Open **Presets** in the top bar to search by name and load a design. Waveguide thumbnails show the saved Full BEM score when available. Enclosure presets show the front view and cabinet dimensions.
+
+`/presets` (linked as **Preset scores** next to **Presets**) lists every built-in waveguide preset with its score solved
 ahead of time, so you can see which land in the Good or Excellent range without simulating each one. Filter by score
 (65+, 70+, 80+), driver and mount, switch between the Full and Quick tier, and click a row for its beamwidth curves and
 score notes. **Open** loads the preset in the modeller.
@@ -478,7 +482,7 @@ python/.venv/bin/python scripts/dev/preset_scores.py
 
 ## Reference horns (real geometry)
 
-The presets menu has a **References (compare)** group. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
+The **Presets** dialog has a **References** group on the local server. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
 
 Reference meshes are third-party designs, some proprietary, so they are **not in git**. They live in the private Gooey Vercel Blob store under `waveopt/references/`:
 
@@ -506,7 +510,7 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 *Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm by default (`plug_r`, `plug_len` on `POST /api/imports`; a B&C DE250 is 60 / 62).
 
-Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in the presets menu. Simulate, view and **Pin as reference** work as they do for reference horns. **Delete import** in the banner removes one. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
+Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in the **Presets** dialog. Simulate, view and **Pin as reference** work as they do for reference horns. **Delete import** in the banner removes one. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
 
 A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 

@@ -1,5 +1,6 @@
 // Results panel: run controls, instant checks, score card, plots, print report.
 
+import { WarningList } from "./warnings";
 import { api, followJob, type JobEvent } from "./api";
 import { FLAGS, hasFlag, isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
@@ -104,6 +105,9 @@ export class ResultsPanel {
   private printBody!: HTMLDivElement;
   private exploreBody!: HTMLDivElement;
   private meshNote!: HTMLSpanElement;
+  private warnings = new WarningList();
+  private checksWarnings = new WarningList("design");
+  private printWarnings = new WarningList("print");
   private meshResolution = h("div", "mesh-resolution");
   private listenNote = h("p", "muted listen-note");
   private polarSub!: HTMLSpanElement;
@@ -179,7 +183,7 @@ export class ResultsPanel {
     auto.title = "Re-run a Quick simulation 1.5 s after you stop editing (cancels the previous run)";
     auto.append(this.autoChk, document.createTextNode(" Auto-run quick check after edits"));
     this.bar.appendChild(h("div"));
-    runBody.append(row, this.status, auto, this.bar, this.msg, this.listenNote, this.meshResolution);
+    runBody.append(row, this.status, auto, this.bar, this.msg, this.listenNote, this.warnings.element, this.meshResolution);
     this.backendSel.addEventListener("change", () => this.renderStatus());
 
     const [scoreCard, sb] = card("Verdict", "heuristic score");
@@ -389,6 +393,7 @@ export class ResultsPanel {
       }
       case "analysis":
         this.run.analysis = e.analysis;
+        this.updateWarnings();
         this.setProgress(1, `Done${e.cached ? " (cached)" : e.solve_s ? ` in ${e.solve_s} s` : ""}`);
         this.renderResults();
         this.renderScore();
@@ -427,19 +432,17 @@ export class ResultsPanel {
     this.msg.textContent = text;
   }
 
+  private updateWarnings() {
+    // Both the browser and server copy the resolution warning into notes_bad.
+    this.warnings.update([this.run.meshSummary?.resolution?.warning, ...(this.run.analysis?.notes_bad ?? [])]);
+  }
+
   private renderMeshResolution() {
+    this.updateWarnings();
     const b = this.meshResolution;
     b.replaceChildren();
     const r = this.run.meshSummary?.resolution;
     if (!r) return;
-    if (r.warning) {
-      const notes = h("ul", "notes");
-      const li = h("li");
-      li.setAttribute("role", "alert");
-      li.append(h("span", "icon-warn", "!"), h("span", "", r.warning));
-      notes.appendChild(li);
-      b.appendChild(notes);
-    }
     const details = h("details");
     details.appendChild(h("summary", "muted", `Mesh resolution at ${fmtHz(r.max_frequency_hz)} Hz`));
     for (const t of r.tags) {
@@ -477,14 +480,21 @@ export class ResultsPanel {
     add(rep.front_style === "roundover" ? "Outer size" : "Plate size", fmtSize([rep.plate_size_mm[0], rep.plate_size_mm[1], rep.overall_depth_mm]));
     b.appendChild(kv);
     const ul = h("ul", "notes findings");
+    const warnings: string[] = [];
     for (const f of rep.findings) {
       if (f.code === "keele") continue;
+      if (f.level === "warn") {
+        warnings.push(f.message);
+        continue;
+      }
       const li = h("li");
-      const icon = f.level === "error" ? "✕" : f.level === "warn" ? "!" : "i";
-      li.append(h("span", f.level === "error" ? "icon-bad" : f.level === "warn" ? "icon-warn" : "icon-info", icon), h("span", "", f.message));
+      const icon = f.level === "error" ? "✕" : "i";
+      li.append(h("span", f.level === "error" ? "icon-bad" : "icon-info", icon), h("span", "", f.message));
       ul.appendChild(li);
     }
     if (ul.children.length) b.appendChild(ul);
+    this.checksWarnings.update(warnings);
+    b.append(this.checksWarnings.element);
   }
 
   renderPrint(rep: any | null, bracketSvg?: string) {
@@ -508,15 +518,8 @@ export class ResultsPanel {
       img.style.cssText = "width: 100%; background: #fff; border-radius: 4px; margin-top: 8px";
       b.appendChild(img);
     }
-    if (rep.notes?.length) {
-      const ul = h("ul", "notes");
-      for (const n of rep.notes) {
-        const li = h("li");
-        li.append(h("span", "icon-warn", "!"), h("span", "", n));
-        ul.appendChild(li);
-      }
-      b.appendChild(ul);
-    }
+    this.printWarnings.update(rep.notes ?? []);
+    b.append(this.printWarnings.element);
   }
 
   // -------------------------------------------------------------- explore
@@ -705,12 +708,7 @@ export class ResultsPanel {
       li.append(h("span", "icon-good", "✓"), h("span", "", n));
       ul.appendChild(li);
     }
-    for (const n of a.notes_bad) {
-      const li = h("li");
-      li.append(h("span", "icon-bad", "!"), h("span", "", n));
-      ul.appendChild(li);
-    }
-    b.appendChild(ul);
+    if (ul.children.length) b.appendChild(ul);
     const cmp = h("div", "compare-row");
     const pin = h("button", "small-btn", "Pin as reference");
     pin.title = "Keep this result to compare the next designs against (grey curves)";

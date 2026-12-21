@@ -180,12 +180,6 @@ input:focus-visible {
   cursor: text;
 }
 
-/* Narrow windows squeeze the preset and name fields, never the actions. */
-.topbar #preset {
-  flex: 0 1 auto;
-  min-width: 90px;
-}
-
 .topbar > button,
 .topbar > .seg,
 .topbar > #load {
@@ -203,7 +197,7 @@ input:focus-visible {
   color: var(--text-primary);
 }
 
-body[data-kind="enclosure"] .topbar .preset-scores {
+body[data-kind="enclosure"] .topbar .preset-scores:not(.exterior-link) {
   display: none;
 }
 
@@ -214,6 +208,29 @@ body[data-kind="enclosure"] .topbar .preset-scores {
   border-right: 1px solid var(--border);
   background: var(--surface-1);
   padding-bottom: 40px;
+}
+
+.param-nav {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--surface-1);
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.param-nav .seg {
+  display: flex;
+}
+
+.param-nav button {
+  flex: 1;
+  padding: 5px;
+  color: var(--text-secondary);
+}
+
+.param-nav button:focus-visible {
+  outline-offset: -2px;
 }
 
 .group {
@@ -372,7 +389,8 @@ body[data-kind="enclosure"] .topbar .preset-scores {
 .center {
   grid-area: center;
   display: grid;
-  grid-template-rows: 1fr 250px;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto auto;
   min-width: 0;
   min-height: 0;
 }
@@ -382,34 +400,88 @@ body[data-kind="enclosure"] .topbar .preset-scores {
   position: relative;
   min-height: 0;
   overflow: hidden;
-}
-
-/* Pin the profile row so it stays put while the viewport is lifted out. */
-.center > .profile {
-  grid-row: 2;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr);
+  background: #121211;
 }
 
 #viewport {
-  position: absolute;
-  inset: 0;
+  position: relative;
+  grid-row: 2;
+  overflow: hidden;
 }
 
 .view-toolbar {
-  position: absolute;
-  left: 10px;
-  top: 10px;
+  grid-row: 1;
+  margin: 10px 100px 0 10px;
+  min-height: 28px;
   display: flex;
-  gap: 10px;
-  align-items: center;
-  background: rgba(26, 26, 25, 0.82);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 5px 8px;
-  backdrop-filter: blur(6px);
-  /* Stay inside the viewport, clear of Expand: wrap, and clip the status text last. */
-  max-width: calc(100% - 120px);
-  box-sizing: border-box;
   flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  font-size: 12px;
+}
+
+.view-checks {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+}
+
+.view-toolbar input[type="checkbox"] {
+  margin: 0;
+}
+
+.view-toolbar .chk[hidden] {
+  display: none;
+}
+
+/* Keep the drawings at their measured size even when editing with the panel closed. */
+.profile-bar {
+  grid-row: 2;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 10px;
+  gap: 12px;
+  font-size: 12px;
+  background: var(--surface-1);
+  border-top: 1px solid var(--border);
+}
+
+#profile-toggle {
+  flex: none;
+  padding: 3px 6px;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+}
+
+#profile-toggle:hover {
+  background: var(--surface-3);
+}
+
+#profile-toggle::before {
+  content: "▸";
+  display: inline-block;
+  margin-right: 8px;
+  color: var(--text-secondary);
+}
+
+#profile-toggle[aria-expanded="true"]::before {
+  transform: rotate(90deg);
+}
+
+.profile-wrap {
+  grid-row: 3;
+  overflow: hidden;
+}
+
+.profile-wrap[inert] {
+  height: 0;
+  visibility: hidden;
 }
 
 .view-expand {
@@ -522,27 +594,6 @@ body.viewport-open {
 /* Keep the entire mic ring clear of the toolbar and scrubbers, also in Expand. */
 .viewport-wrap.pressure-active {
   container-type: inline-size;
-  display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto;
-  background: #121211;
-}
-
-.pressure-active #viewport {
-  position: relative;
-  grid-row: 2;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.pressure-active .view-toolbar {
-  position: static;
-  grid-row: 1;
-  margin: 10px 100px 0 10px;
-  padding: 0;
-  max-width: none;
-  background: none;
-  border: none;
-  gap: 6px;
 }
 
 .pressure-active .view-toolbar > :not(#pressure-toggle, #pressure-reset, .pressure-hint),
@@ -731,6 +782,10 @@ body.viewport-open {
   font-size: 12px;
 }
 
+.bem-setup:not([open]) {
+  width: auto;
+}
+
 .bem-setup summary {
   cursor: pointer;
   color: var(--text-secondary);
@@ -795,6 +850,8 @@ body.viewport-open {
 }
 
 .profile {
+  height: clamp(175px, 23vh, 235px);
+  grid-template-rows: minmax(0, 1fr);
   border-top: 1px solid var(--border);
   background: var(--surface-1);
   display: grid;
@@ -816,11 +873,14 @@ body.viewport-open {
 
 .profile .ptitle {
   position: absolute;
+  right: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
   left: 10px;
   top: 6px;
   color: var(--text-secondary);
   font-size: 12px;
-  pointer-events: none;
 }
 
 .handle {
@@ -975,6 +1035,45 @@ body.viewport-open {
   text-align: right;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
+}
+
+.warnings {
+  margin: 8px 0;
+  font-size: 12px;
+}
+
+.warnings summary,
+.mesh-resolution summary {
+  cursor: pointer;
+  width: fit-content;
+}
+
+.warnings summary {
+  color: var(--warning);
+  background: rgba(250, 178, 25, 0.08);
+  border: 1px solid rgba(250, 178, 25, 0.24);
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-weight: 500;
+}
+
+.warnings summary:hover {
+  background: rgba(250, 178, 25, 0.15);
+}
+
+.warnings ul {
+  color: var(--text-secondary);
+  line-height: 1.45;
+  padding-left: 20px;
+  margin: 8px 0;
+}
+
+.warnings li::marker {
+  color: var(--warning);
+}
+
+.warnings li + li {
+  margin-top: 6px;
 }
 
 .notes {
@@ -1192,6 +1291,95 @@ body.viewport-open {
   margin: 0 0 12px;
   font-size: 15px;
   font-weight: 600;
+}
+
+#preset-dialog {
+  width: min(888px, calc(100vw - 32px));
+  height: min(740px, 86vh);
+  padding: 18px;
+  overflow: hidden;
+}
+
+#preset-dialog[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.preset-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.preset-heading h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+#preset-close {
+  padding: 3px 7px;
+}
+
+#preset-search {
+  background: var(--page);
+  border: 1px solid var(--border);
+  padding: 9px 12px;
+  border-radius: 6px;
+}
+
+#preset-status {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+#preset-list {
+  overflow: auto;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(184px, 1fr));
+  gap: 10px;
+  padding: 3px;
+}
+
+#preset-list h3 {
+  grid-column: 1 / -1;
+  margin: 12px 0 0;
+  font-size: 13px;
+}
+
+.preset-card:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  text-align: left;
+  padding: 8px;
+  gap: 6px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.preset-card:hover {
+  border-color: var(--accent);
+}
+
+.preset-card img:not([src]) {
+  display: none;
+}
+
+.preset-card img,
+.preset-card svg {
+  width: 100%;
+  height: 128px;
+  object-fit: contain;
+  border-radius: 4px;
+  background: #121211;
+  pointer-events: none;
+}
+
+.preset-card span {
+  margin-top: auto;
+  color: var(--text-secondary);
+  font-size: 12px;
 }
 
 .export-group {

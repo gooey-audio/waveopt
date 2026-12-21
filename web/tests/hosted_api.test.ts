@@ -1061,3 +1061,34 @@ duringExport("TPU box mould", () => {
     expect(text).toMatch(/puck/);
   }, 120_000);
 });
+
+describe("private multi-source exterior preview", () => {
+  beforeEach(resetAccounts);
+  afterEach(() => vi.unstubAllEnvs());
+  const paths = ["/exterior", "/exterior.html", "/exterior/", "/exterior-preview.json", "/assets/exterior-abc.js", "/assets/exterior-abc.css"];
+
+  it("protects the HTML, recorded data and entry assets even with a design or acoustic field grant", async () => {
+    expect(middlewareConfig.matcher).toEqual(expect.arrayContaining([
+      "/exterior", "/exterior.html", "/exterior/:path*", "/exterior-preview.json", "/assets/exterior-:file",
+    ]));
+    const other = await signIn("other");
+    mem.flags.set(other.id, new Set(["design", "acoustic-field", "tagged-exterior"]));
+    for (const path of paths) {
+      for (const init of [{}, as(other)]) {
+        const result = await middleware(req(path, init));
+        expect(result?.status, path).toBe(404);
+        expect(result?.headers.get("cache-control")).toBe("no-store");
+      }
+    }
+  });
+
+  it("allows only the owner and fails closed after logout or configuration loss", async () => {
+    const owner = await signIn("brian", "brian@brianhurlow.com");
+    for (const path of paths) expect(await middleware(req(path, as(owner))), path).toBeUndefined();
+    vi.stubEnv("GOOGLE_CLIENT_ID", "");
+    for (const path of paths) expect((await middleware(req(path, as(owner))))?.status, path).toBe(404);
+    vi.stubEnv("GOOGLE_CLIENT_ID", ACCOUNTS.GOOGLE_CLIENT_ID);
+    mem.sessions.clear();
+    for (const path of paths) expect((await middleware(req(path, as(owner))))?.status, path).toBe(404);
+  });
+});

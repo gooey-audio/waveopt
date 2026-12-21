@@ -29,7 +29,7 @@ interface Solve {
   symmetry?: string;
 }
 
-interface Row {
+export interface Row {
   index: number;
   name: string;
   driver: string;

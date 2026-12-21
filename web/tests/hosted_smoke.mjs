@@ -7,6 +7,7 @@
 // button, while the studio, simulation and export still work. Enclosure
 // modelling stays hidden unless the account has the enclosure flag (--enclosure).
 //   npm run build && node tests/hosted_smoke.mjs [--no-designs] [--signed-out] [--enclosure] [--full-explore] [--out dir]
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 import http from "node:http";
@@ -136,12 +137,43 @@ check(!(await page.isVisible("#import-mesh")), "Import shown although the deploy
 const backends = await page.$$eval(".run-row select:nth-of-type(2) option", (os) => os.map((o) => o.value));
 check(backends.join() === "browser", `backends: ${backends}`);
 
+// The model has a dedicated viewport, including on narrow desktops.
+await page.setViewportSize({ width: 1280, height: 800 });
+const viewport = page.locator("#viewport");
+const before = await viewport.boundingBox();
+const toolbar = await page.locator(".view-toolbar").boundingBox();
+check(toolbar.y + toolbar.height <= before.y + 1, "view options overlap the model");
+await page.click("#profile-toggle");
+check(!(await page.isVisible("#profile")) && (await viewport.boundingBox()).height > before.height, "collapsing profiles did not enlarge the viewport");
+await page.click("#profile-toggle");
+check(await page.isVisible("#profile svg"), "profiles did not return");
+await page.click('[aria-controls="simulation-settings"]');
+check(await page.isVisible("#simulation-settings select") && !(await page.isVisible("#model-settings")), "simulation settings not isolated");
+await page.click('[aria-controls="model-settings"]');
+await page.setViewportSize({ width: 1680, height: 1000 });
+
+await page.click("#preset");
+await page.waitForFunction(() => document.querySelector("#preset-list img")?.naturalWidth > 0);
+check(/BEM [0-9]/.test(await page.locator(".preset-card").first().textContent()), "missing saved score");
+await page.screenshot({ path: `${out}/00-presets.png` });
+await page.fill("#preset-search", "no matches here");
+check(!(await page.isVisible(".preset-card")), "preset search left unrelated results");
+await page.fill("#preset-search", "lens demo");
+check(await page.locator(".preset-card:visible").count() === 1 && /No saved BEM score/.test(await page.innerText(".preset-card:visible")), "unscored preset missing");
+await page.click("#preset-close");
+
 // Quick simulation in the browser.
 let t0 = Date.now();
 await page.click(".card .run-row button.primary");
 await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 300000 });
 console.log("quick score:", await page.textContent(".score .hero"), "· wall", ((Date.now() - t0) / 1000).toFixed(1), "s");
 await page.screenshot({ path: `${out}/01-quick-result.png` });
+
+const warnings = page.locator("#results .card").first().locator(".warnings");
+check(await warnings.isVisible() && !(await warnings.locator("ul").isVisible()), "expected collapsed simulation warnings");
+await warnings.locator("summary").click();
+check(await warnings.locator("li").filter({ hasText: "Mesh underresolved" }).count() === 1, "missing or repeated mesh warning");
+check(await warnings.locator("ul").isVisible(), "simulation warnings failed to open");
 
 // Second run of the same design comes from the in-memory cache.
 await page.click(".card .run-row button.primary");
@@ -229,7 +261,7 @@ if (signedIn && withDesigns) {
   const opts = await page.$$eval("#load option", (os) => os.map((o) => o.textContent));
   check(opts.includes("Smoke test horn"), `load options: ${opts}`);
   check(!(await page.isDisabled("#delete-design")), "delete disabled");
-  await page.selectOption("#preset", { index: 2 });
+  await selectPreset(page, "Tritonia formula (Ath) 180×156");
   await page.waitForTimeout(400);
   await page.selectOption("#load", "Smoke test horn");
   await page.waitForTimeout(400);
@@ -247,6 +279,8 @@ if (enclosure) {
   check(await page.isVisible("#kind-mode"), "design-family switch hidden with the enclosure flag");
   await page.click('#kind-mode button[data-kind="enclosure"]');
   await page.waitForTimeout(800);
+  await selectPreset(page, "Closed 10 L");
+  check((await page.inputValue("#design-name")) === "Closed 10 L", "did not load enclosure preset");
   console.log("box run note:", await page.evaluate(() => document.querySelector("#box-results .muted")?.textContent));
   await page.screenshot({ path: `${out}/04-enclosure.png` });
   check(await page.isDisabled("#export"), "export left enabled for an enclosure design");

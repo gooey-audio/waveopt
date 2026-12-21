@@ -76,5 +76,10 @@ mv api/_lib/wasm/horn_wasm.js api/_lib/wasm/horn_wasm.cjs
 
 cd web
 npm ci
-npm run build
+if [[ "${VERCEL_ENV:-}" == preview ]]; then
+  VITE_EXTERIOR_PREVIEW=1 npm run build
+  gzip -dc ../examples/framed/preview.json.gz > dist/exterior-preview.json
+else
+  VITE_OMIT_EXTERIOR=1 npm run build
+fi
 echo "vercel-build: site in web/dist"

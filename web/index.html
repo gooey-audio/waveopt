@@ -22,7 +22,7 @@
           <button data-units="in" title="Inches, ft³, in², ft">in</button>
           <button data-units="mm" title="Millimetres, litres, cm², m">mm</button>
         </div>
-        <select id="preset" title="Start from a preset"></select>
+        <button id="preset" aria-haspopup="dialog" aria-controls="preset-dialog">Presets…</button>
         <a id="preset-scores" class="preset-scores" href="/presets" target="_blank" rel="noopener" title="Every waveguide preset's precomputed BEM score">Preset scores</a>
         <input id="design-name" class="name" spellcheck="false" title="Design name" />
         <div class="spacer"></div>
@@ -38,7 +38,16 @@
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
         <div id="account" hidden></div>
       </header>
-      <aside id="params" class="params"></aside>
+      <aside id="params" class="params">
+        <div class="param-nav">
+          <div class="seg" role="group" aria-label="Settings">
+            <button class="on" aria-controls="model-settings" aria-pressed="true">Model</button>
+            <button aria-controls="simulation-settings" aria-pressed="false">Simulation</button>
+          </div>
+        </div>
+        <section id="model-settings" aria-label="Model settings"></section>
+        <section id="simulation-settings" aria-label="Simulation settings" hidden></section>
+      </aside>
       <main class="center">
         <div class="viewport-wrap">
           <div id="viewport"></div>
@@ -50,18 +59,19 @@
             <button id="pressure-toggle" hidden aria-pressed="false" aria-controls="pressure-controls" title="Show the simulated mic levels on the model">Pressure</button>
             <button id="pressure-reset" hidden title="Reset the camera and put the mic on axis">Reset view</button>
             <span class="pressure-hint">Drag to orbit · Scroll to zoom</span>
-            <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
-            <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
-            <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
-            <label class="chk" title="Show a grey stand-in for the compression driver body behind the throat"><input type="checkbox" id="driver" checked /> Driver</label>
-            <label class="chk" title="Show a ~180 mm banana next to the part for scale"><input type="checkbox" id="banana" /> Banana</label>
-            <label class="chk bem-only off" title="Show where the solver listens: the horizontal and vertical observation arcs at true scale, centred on the mouth plane"><input type="checkbox" id="mics" /> Mics</label>
             <span class="finish" title="How the printed or cast part would look (view only)">
               <select id="finish"></select>
               <input type="color" id="finish-color" list="finish-swatches" title="Colour" />
               <datalist id="finish-swatches"></datalist>
             </span>
-            <span id="mesh-info" class="muted"></span>
+            <div class="view-checks">
+              <label class="chk" title="Cut the model in half to see the profile"><input type="checkbox" id="clip" /> Section</label>
+              <label class="chk" title="Shade downward-facing faces steeper than 45° (printed mouth-up)"><input type="checkbox" id="overhang" /> Overhang</label>
+              <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
+              <label class="chk" title="Show a grey stand-in for the compression driver body behind the throat"><input type="checkbox" id="driver" checked /> Driver</label>
+              <label class="chk" title="Show a ~180 mm banana next to the part for scale"><input type="checkbox" id="banana" /> Banana</label>
+              <label class="chk bem-only off" title="Show where the solver listens: the horizontal and vertical observation arcs at true scale, centred on the mouth plane"><input type="checkbox" id="mics" /> Mics</label>
+            </div>
           </div>
           <section id="pressure-controls" hidden aria-label="3D pressure">
             <div class="pressure-reading" aria-live="polite" aria-atomic="true">
@@ -99,12 +109,27 @@
           <button id="expand-view" class="view-expand" title="Open the 3D view in a full-screen lightbox (F; Esc to close)" aria-pressed="false">⤢ Expand</button>
         </div>
         <div id="viewport-backdrop" class="lightbox-backdrop" hidden></div>
-        <div id="profile" class="profile"></div>
+        <div class="profile-bar">
+          <button id="profile-toggle" aria-controls="profile" aria-expanded="true">2D profiles</button>
+          <span id="mesh-info" class="muted"></span>
+        </div>
+        <div class="profile-wrap">
+          <div id="profile" class="profile"></div>
+        </div>
       </main>
       <section id="results" class="results"></section>
       <section id="box-results" class="results" hidden></section>
     </div>
     <div id="toast" class="toast" hidden></div>
+    <dialog id="preset-dialog" class="dialog" aria-labelledby="preset-title">
+      <div class="preset-heading">
+        <h2 id="preset-title"></h2>
+        <button id="preset-close" aria-label="Close presets">✕</button>
+      </div>
+      <input type="search" id="preset-search" placeholder="Search presets…" aria-label="Search presets" autofocus />
+      <div id="preset-status" role="status"></div>
+      <div id="preset-list"></div>
+    </dialog>
     <dialog id="export-dialog" class="dialog" aria-labelledby="export-dialog-title">
       <form method="dialog">
         <h2 id="export-dialog-title">Export</h2>
