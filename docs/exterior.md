@@ -141,3 +141,13 @@ For an HF accuracy study start with at least six elements per wavelength
 Refine twice more. Require less than 0.5 dB change across both listening
 windows away from nulls and less than 2% notch drift. The CSV reports
 the maximum absolute level change including nulls. No band is certified.
+
+## Vercel PR review
+
+Open `/exterior` on a Vercel preview deployment. Preview builds bundle both
+meshes and nine previously solved smoke frequencies. Drive controls, plots
+and complex export run in the browser. Native solves and imports still
+require local Studio. Production builds omit the recorded data.
+Regenerate it with `PYTHONPATH=python python3 examples/framed/preview.py`
+after building the native solver. Test the preview from `web/` with
+`node tests/exterior_preview.mjs` after the preview build.

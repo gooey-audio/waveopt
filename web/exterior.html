@@ -33,7 +33,7 @@
             <p id="regions"></p>
           </details>
         </section>
-        <section>
+        <section id="native">
           <h2>Native solve</h2>
           <label>Frequencies (Hz)<input id="hz" value="500, 2600, 4700" /></label>
           <div class="line"><button id="screen">LF + HF screen</button><button id="fine">4–5.5 kHz · 25 Hz</button></div>
@@ -46,8 +46,12 @@
             <button id="run" class="primary" disabled>Solve basis</button
             ><button id="stop" hidden>Stop after frequency</button>
           </div>
-          <p id="status" role="status"></p>
         </section>
+        <section id="replay" hidden>
+          <h2>Recorded native solve</h2>
+          <p>Mix nine saved frequencies on the smoke mesh. The full mesh is available for inspection. Import, case editing and new solves require local Studio.</p>
+        </section>
+        <p id="status" role="status"></p>
       </div>
       <div class="stack">
         <section>

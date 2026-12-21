@@ -168,10 +168,18 @@ async function load(g: Geometry, saved?: Saved) {
     }
   clear();
   geometry = g;
-  body = next;
   $("edge").value = String(g.edge_mm);
   $("origin").value = g.origin_mm.join(", ");
   if (saved) $("hz").value = saved.frequencies.join(", ");
+  showBody(next, saved?.drives);
+  status(
+    body.matrix_bytes > 512e6
+      ? "Preview only. One matrix exceeds the 512 MB local solve budget. Select Smoke to solve."
+      : "Geometry verified. Ready for a native basis solve.",
+  );
+}
+function showBody(next: Body, saved?: Program) {
+  body = next;
   view?.dispose();
   view = preview($("view"), body);
   view.ghost($("ghost").checked);
@@ -180,12 +188,7 @@ async function load(g: Geometry, saved?: Saved) {
   $("regions").textContent = Object.entries(body.max_edges_mm)
     .map(([k, v]) => k + " " + v.toFixed(2) + " mm")
     .join(" · ");
-  controls(saved?.drives);
-  status(
-    body.matrix_bytes > 512e6
-      ? "Preview only. One matrix exceeds the 512 MB local solve budget. Select Smoke to solve."
-      : "Geometry verified. Ready for a native basis solve.",
-  );
+  controls(saved);
 }
 function numbers(id: string) {
   const values = $(id)
@@ -315,5 +318,33 @@ $("fine").onclick = () => {
 function fixture() {
   return task(async () => load(await request("example/" + select("fixture").value)));
 }
-$("fixture").onchange = fixture;
-fixture();
+async function replay() {
+  for (const id of ["native", "load", "open", "save"]) $(id).hidden = true;
+  $("replay").hidden = false;
+  $("fixture").disabled = true;
+  status("Loading recorded fields…");
+  const response = await fetch("/exterior-preview.json");
+  if (!response.ok) throw new Error("Recorded fields unavailable");
+  const data = await response.json();
+  settings = data.settings;
+  function selectMesh() {
+    clear();
+    const full = select("fixture").value === "full";
+    showBody(full ? data.full : data.smoke);
+    status("");
+    $("empty").textContent = "Select Smoke to experiment with the recorded fields.";
+    if (full) return;
+    rows = data.rows;
+    for (const row of rows) select("freq").add(new Option(row.hz + " Hz", String(row.hz), false, row.hz === 2600));
+    update();
+  }
+  selectMesh();
+  $("fixture").disabled = false;
+  $("fixture").onchange = selectMesh;
+}
+if (import.meta.env.VITE_EXTERIOR_PREVIEW === "1") {
+  replay().catch((e) => status(String(e)));
+} else {
+  $("fixture").onchange = fixture;
+  fixture();
+}
