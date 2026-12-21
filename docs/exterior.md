@@ -144,10 +144,17 @@ the maximum absolute level change including nulls. No band is certified.
 
 ## Vercel PR review
 
-Open `/exterior` on a Vercel preview deployment. Preview builds bundle both
+On Vercel preview deployments, sign in to Studio with the verified owner
+account used for the private acoustic field preview. Only this account sees
+the link or can load the page, its assets and the recorded fields. Other
+accounts and signed-out requests receive a 404, including when authentication
+is unavailable. Production builds omit the page and its data. Local Studio
+remains available on a trusted development machine.
+
+Preview builds bundle both
 meshes and nine previously solved smoke frequencies. Drive controls, plots
 and complex export run in the browser. Native solves and imports still
-require local Studio. Production builds omit the recorded data.
+require local Studio.
 Regenerate it with `PYTHONPATH=python python3 examples/framed/preview.py`
 after building the native solver. Test the preview from `web/` with
 `node tests/exterior_preview.mjs` after the preview build.

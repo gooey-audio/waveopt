@@ -429,7 +429,22 @@ function updateServerUi() {
     "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
   const imp = $("import-mesh") as HTMLButtonElement;
-  $("exterior-link").hidden = !hasFeature("tagged-exterior") && import.meta.env.VITE_EXTERIOR_PREVIEW !== "1";
+  if (import.meta.env.VITE_OMIT_EXTERIOR !== "1") {
+    const allowed = import.meta.env.VITE_EXTERIOR_PREVIEW === "1"
+      ? hasFlag(FLAGS.acousticField)
+      : isServerAvailable() && hasFeature("tagged-exterior");
+    const link = document.getElementById("exterior-link");
+    if (!allowed) link?.remove();
+    else if (!link) {
+      const a = document.createElement("a");
+      a.id = "exterior-link";
+      a.className = "preset-scores exterior-link";
+      a.href = "/exterior.html";
+      a.target = "_blank";
+      a.textContent = "Multi-source ↗";
+      imp.before(a);
+    }
+  }
   // Imports are stored by the local studio server: hidden where it is absent.
   imp.hidden = kind() !== "waveguide" || !hasFeature("imports");
   imp.title = hasFeature("imports") ? "Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" : `Importing meshes ${featureNote("imports")}`;

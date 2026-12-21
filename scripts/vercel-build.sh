@@ -80,6 +80,6 @@ if [[ "${VERCEL_ENV:-}" == preview ]]; then
   VITE_EXTERIOR_PREVIEW=1 npm run build
   gzip -dc ../examples/framed/preview.json.gz > dist/exterior-preview.json
 else
-  npm run build
+  VITE_OMIT_EXTERIOR=1 npm run build
 fi
 echo "vercel-build: site in web/dist"
