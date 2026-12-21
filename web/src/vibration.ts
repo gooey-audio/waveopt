@@ -1,3 +1,4 @@
+import { WarningList } from "./warnings";
 import { api, followJob } from "./api";
 import { lineChart, type Series } from "./charts";
 import { hasFeature, isServerAvailable } from "./server";
@@ -250,12 +251,12 @@ export class VibrationPanel {
     modeSelect.onchange=draw;variantSelect.onchange=options;
     this.output.append(el("h4","Panel modes"),el("p","Normalized shapes, not physical displacement. Orange/blue show opposite motion; dots mark braces. Modes can change order between designs.","muted"),variantSelect,modeSelect,maps);
     options();
-    const assumptions=el("details");assumptions.append(el("summary","Model assumptions & convergence"));
-    for(const warning of braced.warnings)assumptions.append(el("p",warning,"muted"));
+    const warnings = new WarningList("vibration");
+    warnings.update(braced.warnings);
     const download=el("button","Download analysis JSON");download.onclick=()=>{
       const url=URL.createObjectURL(new Blob([JSON.stringify(this.result,null,2)],{type:"application/json"}));
       const a=el("a");a.href=url;a.download="cabinet-vibration.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
     };
-    this.output.append(assumptions,download);this.refresh();
+    this.output.append(warnings.element,download);this.refresh();
   }
 }

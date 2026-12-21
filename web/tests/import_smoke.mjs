@@ -2,6 +2,7 @@
 // export the Cross Ribs Mini as one STL, import it through the dialog, view
 // it, and (with --simulate) solve it.
 //   node tests/import_smoke.mjs [http://127.0.0.1:8765/studio] [--simulate]
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -23,7 +24,7 @@ try {
   await page.goto(url);
   await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
 
-  await page.selectOption("#preset", { label: "C4 · Cross Ribs Mini" });
+  await selectPreset(page, "C4 · Cross Ribs Mini");
   await page.waitForTimeout(800);
   await page.screenshot({ path: `${out}/01-mini.png` });
   await page.click("#export");
@@ -45,7 +46,10 @@ try {
   await page.waitForFunction(() => window.__studio.design.reference?.startsWith("import-"), null, { timeout: 120000 });
   await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
   console.log("import:", await page.locator("#toast").textContent());
-  assert.ok(await page.locator('#preset optgroup[label="Imported meshes"] option', { hasText: "Mini (printed STL)" }).count());
+  await page.click("#preset");
+  assert.ok(await page.getByRole("heading", { name: "Imported meshes" }).isVisible());
+  assert.ok(await page.locator("#preset-list").getByText("Mini (printed STL)", { exact: true }).isVisible());
+  await page.click("#preset-close");
   assert.match(await page.locator("#ref-banner").textContent(), /imported mesh/);
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${out}/03-imported.png` });

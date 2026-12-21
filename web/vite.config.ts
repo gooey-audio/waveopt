@@ -15,6 +15,7 @@ export default defineConfig({
       input: {
         // The studio is the home page; the modeller picker lives at /start.
         index: resolve(__dirname, "index.html"),
+        exterior: resolve(__dirname, "exterior.html"),
         start: resolve(__dirname, "start.html"),
         findings: resolve(__dirname, "findings.html"),
         design: resolve(__dirname, "design.html"),

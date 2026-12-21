@@ -1,5 +1,9 @@
 # Enclosure modelling
 
+For a closed STL that already contains labelled velocity disks, use
+[Multi-source exterior](exterior.md) in local Studio. This keeps angled disks and
+individual port flows intact and bypasses driver cutouts and enclosure scoring.
+
 On the hosted site the enclosure modeller is behind the `enclosure` feature flag, on per
 account (see [Feature flags](studio.md)). The local studio always has it.
 

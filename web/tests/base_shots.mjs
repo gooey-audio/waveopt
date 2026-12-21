@@ -1,6 +1,7 @@
 // Screenshots for the slim-mount / base / preset work (not part of CI).
 //   node tests/base_shots.mjs [url] [--out dir] [--mounts]
 // --mounts only shoots the cabinet mounts (stand, box, brackets).
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 
@@ -24,7 +25,7 @@ await page.waitForFunction(() => window.__studio && document.querySelector("#mes
 
 const settle = () => page.waitForTimeout(1500);
 async function preset(name) {
-  await page.selectOption("#preset", { label: name });
+  await selectPreset(page, name);
   await settle();
 }
 async function select(label, value) {

@@ -1,5 +1,6 @@
 // Start the studio with npm run dev, then run node tests/pressure_smoke.mjs [url].
 import assert from "node:assert/strict";
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import { mkdirSync } from "node:fs";
 
@@ -45,7 +46,7 @@ try {
     assert.equal(await page.textContent("#pressure-relative"), `${db > 0 ? "+" : ""}${db.toFixed(1).replace("-", "−")} dB vs 0°`);
   };
   assert.equal(await toggle.isVisible(), false);
-  await page.selectOption("#preset", { label: "Biradial · box" });
+  await selectPreset(page, "Biradial · box");
   const simulate = page.getByRole("button", { name: "Simulate", exact: true });
   await simulate.click();
   await toggle.waitFor({ timeout: 120000 });
@@ -116,7 +117,7 @@ try {
   assert.equal(await page.isVisible("#bem-setup"), true);
   assert.equal(await page.isChecked("#mics"), true);
   await toggle.click();
-  await page.selectOption("#preset", { label: "Six-petal flower" });
+  await selectPreset(page, "Six-petal flower");
   await toggle.waitFor({ state: "hidden" });
   assert.equal(await page.isVisible("#pressure-controls"), false);
   assert.equal(await page.isDisabled(".pressure-shortcut"), true);

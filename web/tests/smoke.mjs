@@ -1,6 +1,7 @@
 // Headless smoke test: load the studio, drag a slider, switch views,
 // optionally run a quick simulation, export an STL, save screenshots.
 //   node tests/smoke.mjs [url] [--simulate] [--out dir]
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import fs from "node:fs";
 
@@ -41,7 +42,7 @@ console.log("crease amplitude after drag:", amp);
 await page.screenshot({ path: `${out}/02-dragged.png` });
 
 // Preset with sculpted creases
-await page.selectOption("#preset", { label: "Six-petal flower" });
+await selectPreset(page, "Six-petal flower");
 await page.waitForTimeout(800);
 await page.locator("#clip").check();
 await page.waitForTimeout(500);
@@ -52,7 +53,7 @@ await page.click('#view-mode button[data-mode="bem"]');
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/04-bem-mesh.png` });
 await page.click('#view-mode button[data-mode="print"]');
-await page.selectOption("#preset", { label: "Tritonia-like · tuned" });
+await selectPreset(page, "Tritonia-like · tuned");
 await page.waitForTimeout(600);
 
 // Export STL
@@ -73,7 +74,7 @@ for (const f of finishes) {
 await page.selectOption("#finish", "studio");
 
 // Dome tweeter mount: pocket and screw holes on the back, dome in the sim mesh.
-await page.selectOption("#preset", { label: "Dome tweeter round 150" });
+await selectPreset(page, "Dome tweeter round 150");
 await page.waitForTimeout(800);
 const kind = await page.evaluate(() => window.__studio.design.print.driver.kind);
 if (kind !== "dome_tweeter") errors.push(`dome preset driver kind is ${kind}`);

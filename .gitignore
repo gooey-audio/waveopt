@@ -47,3 +47,4 @@ references/
 !web/tests/fixtures/*.stl
 .context/
 .vercel
+!examples/framed/**/*.stl

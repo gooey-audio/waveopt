@@ -240,6 +240,7 @@ export class Viewer {
   private group = new THREE.Group();
   private clipPlane = new THREE.Plane(new THREE.Vector3(-1, 0, 0), 0);
   private framedSize = 0;
+  private frameSpan = new THREE.Vector2(1, 1);
   private framedBanana = false;
   private framedMics = false;
   private bemScene: BemScene | null = null;
@@ -305,9 +306,35 @@ export class Viewer {
     this.renderer.domElement.style.width = w + "px";
     this.renderer.domElement.style.height = h + "px";
     this.camera.aspect = w / h;
-    this.pressure?.resize(this.camera, w, h, ratio);
+    if (this.pressure) this.pressure.resize(this.camera, w, h, ratio);
+    else this.fitZoom();
     this.camera.updateProjectionMatrix();
     this.needsRender = true;
+  }
+
+  // Fit the original view in either orientation without changing the user's
+  // orbit or scroll zoom (OrbitControls changes the camera distance).
+  private fitZoom() {
+    this.camera.zoom = 0.86 * Math.min(this.camera.aspect / this.frameSpan.x, 1 / this.frameSpan.y);
+  }
+
+  /** Centre the projected silhouette, including the depth of the driver. */
+  private framePart(positions: Float32Array) {
+    const camera = this.camera;
+    camera.lookAt(this.controls.target);
+    camera.updateMatrixWorld();
+    const bounds = new THREE.Box2();
+    const p = new THREE.Vector3();
+    const xy = new THREE.Vector2();
+    for (let i = 0; i < positions.length; i += 3) {
+      p.fromArray(positions, i).applyMatrix4(camera.matrixWorldInverse);
+      bounds.expandByPoint(xy.set(p.x / -p.z, p.y / -p.z));
+    }
+    bounds.getSize(this.frameSpan).divideScalar(2 * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)));
+    bounds.getCenter(xy).multiplyScalar(camera.position.distanceTo(this.controls.target));
+    const offset = p.set(xy.x, xy.y, 0).applyQuaternion(camera.quaternion);
+    this.controls.target.add(offset);
+    camera.position.add(offset);
   }
 
   /** Show a mesh. `mirror` replicates a symmetry-reduced BEM body as ghosts. */
@@ -490,6 +517,7 @@ export class Viewer {
     // Frame on first show or when the size changes a lot.
     geo.computeBoundingSphere();
     const sphere = geo.boundingSphere!.clone();
+    if (mirror !== "off") new THREE.Box3().setFromObject(this.group).getBoundingSphere(sphere);
     if (this.opts.banana) {
       const banana = bananaFor(geo, mirror);
       this.group.add(banana);
@@ -519,6 +547,10 @@ export class Viewer {
       this.camera.position.copy(center).addScaledVector(dir, r * 3.2);
       this.camera.near = r / 50;
       this.camera.far = r * 50;
+      // Use the enclosing sphere when there are extra objects beyond the mesh.
+      if (mirror === "off" && !mics && !this.opts.banana) this.framePart(mesh.positions);
+      else this.frameSpan.set(1.05, 1.05);
+      this.fitZoom();
       this.camera.updateProjectionMatrix();
     }
     this.needsRender = true;

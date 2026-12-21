@@ -33,6 +33,7 @@ import { setupMeshImport } from "./mesh_import";
 import type { LemResponse } from "./lem";
 import { CREASE_FIELDS, GROUPS, getField, lensWasm, setField, setPath, type Design, type Field, type Group } from "./params";
 import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
+import { showPresets, type RefInfo } from "./preset_dialog";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { PressureView } from "./pressure";
 import { ResultsPanel } from "./results";
@@ -105,7 +106,10 @@ function commit() {
 }
 
 function restore(s: string) {
+  const previous = design;
   design = JSON.parse(s);
+  // Undoing a preset change can restore a very different shape at a similar radius.
+  if (previous.name !== design.name || previous.reference !== design.reference) viewer.resetFrame();
   lastCommitted = s;
   ensureKindUi();
   syncInputs();
@@ -304,8 +308,10 @@ function schema(): Group[] {
 }
 
 function buildParams() {
-  const host = $("params");
-  host.replaceChildren();
+  const model = $("model-settings");
+  const simulation = $("simulation-settings");
+  model.replaceChildren();
+  simulation.replaceChildren();
   bound.length = 0;
   groupEls.length = 0;
   creaseHost = null;
@@ -315,7 +321,8 @@ function buildParams() {
   for (const g of schema()) {
     const det = document.createElement("details");
     det.className = "group";
-    det.open = !!g.open;
+    const isSimulation = g.id === "mount" || g.id === "sim";
+    det.open = isSimulation || !!g.open;
     groupEls.push({ group: g, el: det });
     const sum = document.createElement("summary");
     sum.textContent = g.title;
@@ -365,7 +372,7 @@ function buildParams() {
       fitRow = btns;
       body.append(btns, freeNote);
     }
-    host.appendChild(det);
+    (isSimulation ? simulation : model).appendChild(det);
   }
   buildCreases();
   if (cabinetHost) upload.mount(cabinetHost);
@@ -386,7 +393,7 @@ function ensureKindUi() {
   if (builtKind !== k) {
     lem = null;
     buildParams();
-    fillPresets();
+    $("profile-toggle").textContent = k === "enclosure" ? "Cabinet sketches" : "2D profiles";
     viewer.resetFrame();
   }
   ($("results") as HTMLElement).hidden = k !== "waveguide";
@@ -422,6 +429,7 @@ function updateServerUi() {
     "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
   const imp = $("import-mesh") as HTMLButtonElement;
+  $("exterior-link").hidden = !hasFeature("tagged-exterior");
   // Imports are stored by the local studio server: hidden where it is absent.
   imp.hidden = kind() !== "waveguide" || !hasFeature("imports");
   imp.title = hasFeature("imports") ? "Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" : `Importing meshes ${featureNote("imports")}`;
@@ -870,7 +878,6 @@ function render(fine: boolean, redraw = false) {
 }
 
 // -------------------------------------------------------------------- boot
-type RefInfo = { id: string; name: string; available: boolean; description: string; author?: string; license?: string; imported?: boolean };
 let references: RefInfo[] = [];
 
 async function loadReferences() {
@@ -882,9 +889,8 @@ async function loadReferences() {
   }
 }
 
-/** Show a reference horn or an imported mesh (fixed geometry). */
-function openReference(id: string, name: string) {
-  design = { reference: id, name };
+function loadPreset(preset: Design) {
+  design = structuredClone(preset);
   ensureKindUi();
   buildCreases();
   syncInputs();
@@ -903,50 +909,10 @@ async function deleteImport(id: string) {
   }
   for (const k of Array.from(refMeshCache.keys())) if (k.startsWith(`${id}:`)) refMeshCache.delete(k);
   await loadReferences();
-  fillPresets();
-  design = structuredClone(presets[0]);
-  ensureKindUi();
-  buildCreases();
-  syncInputs();
-  viewer.resetFrame();
-  update(true);
-  commit();
+  loadPreset(presets[0]);
   toast("Import deleted");
 }
 
-/** Preset dropdown for the current design family. */
-function fillPresets() {
-  const presetSel = $("preset") as HTMLSelectElement;
-  presetSel.replaceChildren();
-  const o0 = document.createElement("option");
-  o0.textContent = "Presets…";
-  o0.value = "";
-  presetSel.appendChild(o0);
-  const list = kind() === "enclosure" ? boxPresets : presets;
-  list.forEach((p, i) => {
-    const o = document.createElement("option");
-    o.value = String(i);
-    o.textContent = p.name;
-    presetSel.appendChild(o);
-  });
-  if (kind() !== "waveguide") return;
-  for (const [label, refs] of [
-    ["References (compare)", references.filter((r) => !r.imported)],
-    ["Imported meshes", references.filter((r) => r.imported)],
-  ] as const) {
-    if (!refs.length) continue;
-    const g = document.createElement("optgroup");
-    g.label = label;
-    for (const r of refs) {
-      const o = document.createElement("option");
-      o.value = `ref:${r.id}`;
-      o.textContent = r.name;
-      o.title = [r.description, r.author && `by ${r.author}`, r.license && `license: ${r.license}`].filter(Boolean).join("\n");
-      g.appendChild(o);
-    }
-    presetSel.appendChild(g);
-  }
-}
 let savedNames = new Set<string>();
 
 async function loadSavedList() {
@@ -1085,9 +1051,7 @@ async function main() {
   };
   ensureKindUi();
 
-  const presetSel = $("preset") as HTMLSelectElement;
   await loadReferences();
-  fillPresets();
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#kind-mode button"))) {
     b.addEventListener("click", () => switchKind(b.dataset.kind as Kind));
   }
@@ -1101,23 +1065,26 @@ async function main() {
     // Redraw only: a unit change is not a design change, so no auto-simulate.
     render(true, true);
   });
-  presetSel.addEventListener("change", () => {
-    if (presetSel.value === "") return;
-    if (presetSel.value.startsWith("ref:")) {
-      const id = presetSel.value.slice(4);
-      const name = presetSel.selectedOptions[0].textContent ?? id;
-      presetSel.value = "";
-      openReference(id, name);
-      return;
-    }
-    design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[+presetSel.value]);
-    presetSel.value = "";
-    ensureKindUi();
-    buildCreases();
-    syncInputs();
-    viewer.resetFrame();
-    update(true);
-    commit();
+  $("preset").addEventListener("click", () => {
+    const enclosure = kind() === "enclosure";
+    showPresets(enclosure ? boxPresets : presets, enclosure ? [] : references, loadPreset);
+  });
+  const settings = document.querySelectorAll<HTMLButtonElement>(".param-nav button");
+  for (const button of settings) {
+    button.addEventListener("click", () => {
+      for (const tab of settings) {
+        tab.classList.toggle("on", tab === button);
+        tab.setAttribute("aria-pressed", String(tab === button));
+        $(tab.getAttribute("aria-controls")!).hidden = tab !== button;
+      }
+      $("params").scrollTop = 0;
+    });
+  }
+  const toggle = $("profile-toggle");
+  const panel = $("profile").parentElement!;
+  toggle.addEventListener("click", () => {
+    panel.inert = !panel.inert;
+    toggle.setAttribute("aria-expanded", String(!panel.inert));
   });
   ($("design-name") as HTMLInputElement).addEventListener("change", (e) => {
     design.name = (e.target as HTMLInputElement).value;
@@ -1138,6 +1105,7 @@ async function main() {
     buildCreases();
   });
   window.addEventListener("keydown", (e) => {
+    if ($<HTMLDialogElement>("preset-dialog").open) return;
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !(e.target instanceof HTMLInputElement && e.target.type === "number")) {
       e.preventDefault();
       $(e.shiftKey ? "redo" : "undo").click();
@@ -1210,8 +1178,7 @@ async function main() {
     design: () => design,
     imported: async (entry) => {
       await loadReferences();
-      fillPresets();
-      openReference(entry.id, entry.name);
+      loadPreset({ reference: entry.id, name: entry.name });
       const sym = { xy: "quarter model", x: "half model", off: "full model" }[entry.symmetry];
       const notes = entry.notes.length ? ` · ${entry.notes.join("; ")}` : "";
       toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · throat Ø${fmtLen(2 * entry.throat_radius, 1)} · ${sym}${notes}`, 7000);

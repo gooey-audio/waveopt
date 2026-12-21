@@ -1,5 +1,6 @@
 // Run against Vite: node tests/organic_smoke.mjs [http://127.0.0.1:5173/studio] [--simulate]
 // API discovery is stubbed; geometry, controls and saved links use real WASM/UI.
+import { selectPreset } from "./select_preset.mjs";
 import { chromium } from "playwright-core";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -40,7 +41,7 @@ try {
     assert.equal(await page.locator("#view-error").isVisible(), false);
     await page.screenshot({ path: `${out}/${name}.png` });
   };
-  await page.selectOption("#preset", { label: "Round OS" });
+  await selectPreset(page, "Round OS");
   await capture("baseline");
   assert.equal(await row("Flow amount").isVisible(), false);
   for (const [name, label, symmetry] of [
@@ -48,7 +49,7 @@ try {
     ["current", "Current · mirrored flow", "xy"],
     ["shell", "Shell · spiral growth", "off"],
   ]) {
-    await page.selectOption("#preset", { label });
+    await selectPreset(page, label);
     await capture(name);
     const report = await page.evaluate(async () => {
       const wasm = await import("/src/pkg/horn_wasm.js");
@@ -94,7 +95,7 @@ try {
   await row("Enable shaping").locator("input").check();
   assert.equal(await row("Flow amount").isVisible(), true);
   if (process.argv.includes("--simulate")) {
-    await page.selectOption("#preset", { label: "Current · mirrored flow" });
+    await selectPreset(page, "Current · mirrored flow");
     await page.click(".card .run-row button.primary");
     await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 120000 });
     console.log("Current Quick BEM completed; score:", await page.locator(".score .hero").textContent());

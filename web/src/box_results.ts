@@ -1,6 +1,7 @@
 // Results panel for enclosure designs: lumped-model figures and curves
 // (instant, from wasm), plus the BEM cabinet radiation run (server).
 
+import { WarningList } from "./warnings";
 import { api, followJob, type JobEvent } from "./api";
 import { featureNote, isServerAvailable } from "./server";
 import { fmtHz, lineChart, polarChart, type Series } from "./charts";
@@ -78,6 +79,7 @@ export class BoxResultsPanel {
   private msg = h("div", "muted");
   private bemNote = h("div", "muted");
   private sumBody!: HTMLDivElement;
+  private warnings = new WarningList();
   private warnBody!: HTMLDivElement;
   private splBody!: HTMLDivElement;
   private maxBody!: HTMLDivElement;
@@ -316,14 +318,16 @@ export class BoxResultsPanel {
       li.append(h("span", cls, icon), h("span", "", s));
       ul.appendChild(li);
     };
-    for (const w of r.warnings) item("icon-warn", "!", w);
+    const warnings = [...r.warnings];
     for (const n of r.notes) item("icon-info", "i", n);
     if (a) {
       // The BEM analysis repeats the lumped warnings of its own run.
-      for (const n of a.notes_bad ?? []) if (!a.lem?.warnings?.includes(n)) item("icon-warn", "!", n);
+      for (const n of a.notes_bad ?? []) if (!a.lem?.warnings?.includes(n)) warnings.push(n);
       for (const n of a.notes_good ?? []) item("icon-good", "✓", n);
     }
-    if (!ul.children.length) item("icon-good", "✓", "No excursion, port velocity or power problems at this drive level.");
+    this.warnings.update(warnings);
+    b.append(this.warnings.element);
+    if (!warnings.length && !ul.children.length) item("icon-good", "✓", "No excursion, port velocity or power problems at this drive level.");
     b.appendChild(ul);
   }
 

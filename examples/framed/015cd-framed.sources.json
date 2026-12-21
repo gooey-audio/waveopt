@@ -1,0 +1,112 @@
+{
+  "stl": "015cd-framed.stl",
+  "sha256": "710a8782a70cab19613d83631d34fa889987c2e11fd8550aff4a97780cd02e60",
+  "units": "mm",
+  "front": "+Z",
+  "origin": "horn mouth center",
+  "triangles": 34838,
+  "groups": [
+    {
+      "tag": 1,
+      "id": "waveguide_and_flares",
+      "start": 0,
+      "count": 21312
+    },
+    {
+      "tag": 3,
+      "id": "cabinet",
+      "start": 21312,
+      "count": 12800
+    },
+    {
+      "tag": 10,
+      "id": "woofer",
+      "start": 34112,
+      "count": 486,
+      "center_mm": [
+        -0.0,
+        -236.000001,
+        0.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius_mm": 99.0,
+      "area_m2": 0.030768771039316124
+    },
+    {
+      "tag": 20,
+      "id": "port_left",
+      "start": 34598,
+      "count": 48,
+      "center_mm": [
+        -145.999999,
+        -338.0,
+        -14.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius_mm": 25,
+      "area_m2": 0.0019578934672342145
+    },
+    {
+      "tag": 21,
+      "id": "port_right",
+      "start": 34646,
+      "count": 48,
+      "center_mm": [
+        145.999999,
+        -338.0,
+        -14.0
+      ],
+      "normal": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "radius_mm": 25,
+      "area_m2": 0.0019578934672342145
+    },
+    {
+      "tag": 101,
+      "id": "hf_left",
+      "start": 34694,
+      "count": 72,
+      "center_mm": [
+        -38.435029,
+        -0.0,
+        -93.435029
+      ],
+      "normal": [
+        0.7071068,
+        -0.0,
+        0.7071068
+      ],
+      "radius_mm": 12.5,
+      "area_m2": 0.0004901017123438785
+    },
+    {
+      "tag": 102,
+      "id": "hf_right",
+      "start": 34766,
+      "count": 72,
+      "center_mm": [
+        38.435029,
+        -0.0,
+        -93.435029
+      ],
+      "normal": [
+        -0.7071068,
+        -0.0,
+        0.7071068
+      ],
+      "radius_mm": 12.5,
+      "area_m2": 0.0004901017123438785
+    }
+  ]
+}
