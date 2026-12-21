@@ -13,6 +13,20 @@ This is a test input. No internal duct, rear volume, driver, amplifier,
 crossover, room or termination model is fitted. The two HF drivers have
 separate physical identities even when swapping their program drives.
 
+## Read the coverage map
+
+Each column is a solved frequency, ordered from low to high with equal width
+per sample. The horizontal spacing follows sample count, not Hz. The map
+shows no interpolated frequencies. Positive angles are above the centre line.
+Hover or tap for the exact sample and click a column to select its curve.
+Switch between the listening window, front hemisphere and full orbit.
+
+**Level** uses one colour scale across the sweep with a 50 dB display range
+ending at the peak rounded up to 5 dB. The scale follows changes in the mix,
+plane and distance. **Relative to centre** subtracts each column's axis level.
+Check absolute level whenever a centre null makes the relative plot look broad.
+Signed level and contrast maps saturate at ±24 dB. Readouts remain unclipped.
+
 ## Reproduce
 
 From a checkout with the Studio Python dependencies installed, run

@@ -295,7 +295,7 @@ $("run").onclick = () => task(run);
 $("stop").onclick = () => {
   stopping = true;
 };
-for (const id of ["freq", "plane", "distance", "metric"])
+for (const id of ["freq", "plane", "distance", "metric", "map-range"])
   $(id).onchange = () => {
     if (body) update();
   };

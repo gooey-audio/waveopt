@@ -1,3 +1,4 @@
+import { coverageMap } from "./exterior_map";
 import { db, mix, stereoPower, velocity, windowStats, type Row, type Program, type Source } from "./exterior_mix";
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -74,26 +75,27 @@ export function plot(rows: Row[], sources: Source[], drives: Program) {
     );
     const level = field.map((p) => db(Math.hypot(...p)));
     const stats = windowStats(level, width);
+    const l = columns[left],
+      r = columns[right];
+    const values = [
+      () => level,
+      () => level.map((y) => y - stats.centre),
+      () => field.map(([a, b]) => (Math.atan2(b, a) * 180) / Math.PI),
+      () => l.map((p, i) => db(Math.hypot(...p)) - db(Math.hypot(...r[i]))),
+      () => l.map((p, i) => db(Math.sqrt(stereoPower(p, r[i], [0, 0])))),
+      () =>
+        l.map((p, i) => db(Math.sqrt(stereoPower(p, r[i], [coherence * Math.cos(phase), coherence * Math.sin(phase)])))),
+    ][metric]();
     if (row === selected) {
-      const l = columns[left],
-        r = columns[right];
-      const values = [
-        () => level,
-        () => level.map((y) => y - stats.centre),
-        () => field.map(([a, b]) => (Math.atan2(b, a) * 180) / Math.PI),
-        () => l.map((p, i) => db(Math.hypot(...p)) - db(Math.hypot(...r[i]))),
-        () => l.map((p, i) => db(Math.sqrt(stereoPower(p, r[i], [0, 0])))),
-        () =>
-          l.map((p, i) => db(Math.sqrt(stereoPower(p, r[i], [coherence * Math.cos(phase), coherence * Math.sin(phase)])))),
-      ][metric]();
       chart($("polar"), angles, [values], [metric >= 3 ? "Unit HF pair" : "Current mix"], metric === 2 ? "°" : "dB", width);
       $("stats").textContent =
         `Current mix · ±${width}°   |   Centre ${stats.centre.toFixed(2)} dB re 1 Pa   ·   Peak +${stats.peak.toFixed(2)} dB   ·   Dip ${stats.dip.toFixed(2)} dB at ${stats.angle}°   ·   Span ${stats.span.toFixed(2)} dB`;
       $("limits").textContent =
         `Unresolved · ${row.elements_per_wavelength.toFixed(2)} elements per wavelength at longest edge (start at 6). Worst mutual reciprocity error ${(100 * Math.max(...row.reciprocity_relative.flat())).toFixed(1)}%. ${row.direct_error != null ? "Direct check " + row.direct_error.toExponential(2) + "." : ""} No convergence claim.`;
     }
-    return { ...stats, edge: level[180 + width] };
+    return { ...stats, values, edge: level[180 + width] };
   });
+  coverageMap(summary.map((s) => s.values), rows.map((r) => r.hz), selector("freq"), metric, width);
   chart(
     $("absolute"),
     rows.map((r) => r.hz),

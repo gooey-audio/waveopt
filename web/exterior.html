@@ -114,6 +114,26 @@
                 <label>Phase of E[L R*] (°)<input type="number" id="crossphase" value="0" /></label>
               </div>
             </div>
+            <div class="line">
+              <h3 style="margin:0 auto 0 0">Coverage by frequency</h3>
+              <select aria-label="Map angle range" id="map-range">
+                <option value="window">Listening window</option>
+                <option value="90">Front ±90°</option>
+                <option value="180">Full ±180°</option>
+              </select>
+              <span id="map-readout"></span>
+            </div>
+            <div class="map-frame">
+              <div id="map-y"></div>
+              <canvas id="coverage-map" aria-label="Frequency columns and angle rows. Choose a frequency above for its detailed curve."></canvas>
+              <i id="map-selection"></i><i id="map-cursor" hidden></i>
+              <div id="map-x"></div>
+            </div>
+            <div class="line map-legend">
+              <span id="map-count"></span>
+              <span id="map-low"></span><canvas width="256" height="1" id="map-scale"></canvas><span id="map-high"></span>
+            </div>
+            <p>Each column is one solved frequency, equally spaced by sample. Select a column to inspect its curve. The dashed line marks 0°.</p>
             <div id="polar"></div>
             <div id="stats"></div>
             <h3>Listening window by frequency</h3>
