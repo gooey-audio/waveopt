@@ -1,0 +1,470 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stereo coverage · WaveOpt Studio</title>
+<style>
+:root {
+  color-scheme: dark;
+  font: 14px/1.5 system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: #fafaf9;
+  background: #0d0d0d;
+  --line: #363634;
+  --muted: #b5b5af;
+  --blue: #85baff;
+  --gold: #ffcb78;
+}
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+body { max-width: 1370px; margin: auto; padding: 16px 3vw 48px }
+header, .row, .key { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap }
+header { border-bottom: 1px solid var(--line); padding-bottom: 14px; gap: 9px }
+header span { color: var(--blue); margin-left: auto; font-weight: 600 }
+h1, h2, p { margin: 0 }
+h1 { font-size: 26px; font-weight: 600; letter-spacing: -.03em }
+h2 { font-size: 16px; font-weight: 600; margin-bottom: 6px }
+p, label, .key, .note { color: var(--muted); font-size: 13px }
+.intro { margin: 18px 0 12px; justify-content: space-between }
+.panel { min-width: 0; border: 1px solid var(--line); background: #1a1a19; border-radius: 10px; padding: 16px }
+.controls, .readouts { display: grid; gap: 14px; grid-template-columns: 1.4fr 1.3fr 1fr .8fr }
+.charts { display: grid; gap: 12px; grid-template-columns: 1.15fr 1fr; margin: 12px 0 }
+label { display: block; min-width: 0 }
+select, button {
+  font: inherit; color: inherit; background: #262624; padding: 7px 9px;
+  border: 1px solid #50504d; border-radius: 6px; cursor: pointer;
+}
+select { display: block; width: 100%; margin-top: 4px; color: white }
+button:hover { border-color: var(--blue) }
+:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px }
+input { display: block; width: 100%; margin: 6px 0 0; accent-color: #569ff5; cursor: pointer }
+output { color: white; float: right }
+.sliders { margin-top: 14px }
+.sliders label { flex: 1 1 170px }
+#warning, #edited { color: var(--gold) }
+#warning { margin-top: 8px; white-space: pre-line }
+canvas { width: 100%; height: 270px; display: block; cursor: crosshair; touch-action: pan-y }
+.key { font-size: 12px; min-height: 20px; margin-top: 8px; gap: 6px 12px }
+.key span { display: inline-flex; align-items: center; gap: 5px }
+.swatch { width: 13px; height: 3px; background: currentColor }
+#scale { flex: 1; height: 8px; border-radius: 2px }
+.readouts { grid-template-columns: repeat(4, 1fr); margin-bottom: 18px }
+.readouts strong { display: block; font-size: 21px; font-weight: 550; color: white }
+.readouts div:first-child strong { color: var(--blue) }
+#explain { border-top: 1px solid var(--line); padding-top: 10px; grid-column: 1 / -1 }
+#peaks { grid-column: 1 / -1 }
+#peaks button { padding: 4px 8px; font-variant-numeric: tabular-nums }
+.scroll { overflow-x: auto; margin: 10px 0 }
+table { width: 100%; white-space: nowrap; border-collapse: collapse; font-size: 13px }
+th, td { text-align: right; padding: 7px 11px; border-bottom: 1px solid var(--line) }
+th { color: var(--muted); font-weight: 500 }
+th:first-child, td:first-child, td:nth-child(2), th:nth-child(2) { text-align: left }
+tr.selected { background: #20344e }
+td button { background: transparent; border: 0; padding: 2px 0; color: var(--blue); text-decoration: underline; text-underline-offset: 3px }
+details { margin-top: 12px; color: var(--muted); font-size: 13px }
+summary { cursor: pointer; color: white }
+details p { margin-top: 8px; max-width: 90ch }
+#layout .row { margin-top: 10px }
+#layout svg { width: min(100%, 270px); height: 200px }
+#layout p { flex: 1 1 220px; white-space: pre-line }
+@media (max-width: 920px) {
+  .charts { grid-template-columns: 1fr }
+  .controls, .readouts { grid-template-columns: repeat(2, minmax(0, 1fr)) }
+  canvas { height: 235px }
+}
+@media (max-width: 500px) {
+  .panel { padding: 12px }
+  .controls { grid-template-columns: 1fr }
+  .readouts strong { font-size: 18px }
+  header span { width: 100% }
+}
+</style>
+</head>
+<body>
+<header>
+  <svg width="22" height="22" viewBox="0 0 32 32" aria-hidden="true">
+    <path d="M4 6 L14 13 L14 19 L4 26 Z" fill="#3987e5"/><path d="M14 13 L28 4 L28 28 L14 19 Z" fill="#86b6ef"/>
+  </svg>
+  <b>WaveOpt Studio</b><span id="model"></span>
+</header>
+<main>
+  <div class="row intro">
+    <h1>Stereo coverage</h1>
+    <p id="summary"></p>
+  </div>
+  <section class="panel" aria-label="Study controls">
+    <div class="controls">
+      <label>Spacing and guide<select id="geometry"></select></label>
+      <label>DSP mix<select id="mix"></select></label>
+      <label>Input<select id="input">
+        <option value="mid">Mid · L = R</option>
+        <option value="side">Side · L = −R</option>
+        <option value="left">Left only</option>
+        <option value="right">Right only</option>
+        <option value="independent">Uncorrelated L / R</option>
+      </select></label>
+      <label>Listening radius<select id="distance"></select></label>
+    </div>
+    <div class="row sliders">
+      <label>Frequency <output id="hz" for="freq"></output><input id="freq" type="range" min="0" step="1"></label>
+      <label>Listener angle <output id="deg" for="angle"></output><input id="angle" type="range" min="0" step="1"></label>
+      <label>Extra right delay <output id="us" for="delay"></output><input id="delay" type="range" min="0" max="1000" step="5" value="0"></label>
+      <label>Side gain multiplier <output id="gain" for="side"></output><input id="side" type="range" min="0" max="2" step=".05" value="1"></label>
+      <button type="button" id="reset">Reset DSP edits</button>
+    </div>
+    <p id="edited" hidden>Live edits affect the plots and readouts only. Side gain has no effect on a Mid signal.</p>
+    <p id="warning" hidden></p>
+    <details id="layout">
+      <summary>Baffle and active surfaces</summary>
+      <div class="row">
+        <svg id="face" role="img" aria-label="Baffle from the front, with coloured piston outlines and guide mouths in gold"></svg>
+        <p id="sizes"></p>
+      </div>
+    </details>
+  </section>
+  <div class="charts">
+    <section class="panel">
+      <h2>Horizontal coverage</h2>
+      <p>One row per frequency in Hz. Select a sample in either plot.</p>
+      <canvas id="map" role="img" aria-label="Level by horizontal angle and frequency. Use the frequency and angle sliders to read samples."></canvas>
+      <div class="key"><span>≤ −30 dB</span><i id="scale"></i><span>≥ +6 dB</span></div>
+    </section>
+    <section class="panel">
+      <h2 id="cutTitle"></h2>
+      <p>Levels in dB reference the unprocessed pair on axis at this radius.</p>
+      <canvas id="cut" role="img" aria-label="Level versus horizontal angle for individual drivers and their combined field at the selected frequency."></canvas>
+      <div class="key" id="legend"></div>
+    </section>
+  </div>
+  <section class="panel readouts note" aria-label="Selected sample" aria-live="polite">
+    <div>Level vs. reference<strong id="level"></strong></div>
+    <div>Cancellation loss<strong id="loss"></strong></div>
+    <div>Right − left phase<strong id="phase"></strong></div>
+    <div>Ideal pair first null<strong id="ideal"></strong></div>
+    <p id="explain"></p>
+    <div class="row" id="peaks">Jump to strongest cancellation at this frequency
+      <button id="minus" type="button"></button>
+      <button id="plus" type="button"></button>
+    </div>
+  </section>
+  <section class="panel">
+    <h2>Coverage comparison</h2>
+    <p id="criteria"></p>
+    <div class="scroll">
+      <table>
+        <thead><tr><th scope="col">Spacing and guide</th><th scope="col">DSP mix</th><th scope="col">Spread ↓</th><th scope="col">Worst drop</th><th scope="col">Peak loss</th><th scope="col">Side / Mid</th><th scope="col">Mid SPL</th></tr></thead>
+        <tbody id="rankings"></tbody>
+      </table>
+    </div>
+    <p>Spread averages the difference between peak and 10th percentile Mid levels. Worst drop uses the largest peak-to-minimum difference. Peak loss shows the deepest coherent Mid cancellation. All values are in dB.</p>
+    <details>
+      <summary>How to read the study</summary>
+      <p>Zero degrees faces forward. Positive angles point toward the right driver. The reference for each frequency is the sum of the two raw on-axis pressure magnitudes at 1 L/s RMS per piston. The plots clip levels outside −30 to +6 dB. The readout extends down to −120 dB. The comparison limits drops and cancellation loss to 120 dB.</p>
+      <p>Cancellation loss compares the sum of individual pressure magnitudes with the magnitude of their complex sum. Similar levels and a phase difference near 180° cause a deep dip. The gold marks show the far-field prediction for two identical in-phase point sources, before DSP. The prediction stays fixed when you change input or delay.</p>
+      <p>Mid = (L + R) / 2 and Side = (L − R) / 2. With independent unit-power inputs, Mid and Side powers each contribute half. This case has no single phase difference. Extra delay applies to the right piston after routing. The Side slider scales all Side routes.</p>
+      <p>Mid SPL assumes ideal piston volume velocities and a 20 µPa reference. Side / Mid compares pooled acoustic energies. These direct-field results cannot predict perceived stereo width, reflections or actual playback SPL.</p>
+    </details>
+    <details id="rejections" hidden><summary>Skipped layouts</summary></details>
+  </section>
+</main>
+<script id="study" type="application/json">__STEREO_JSON__</script>
+<script>
+'use strict';
+const el = id => document.getElementById(id);
+const read = id => Number(el(id).value);
+const {model, matrix_precision, x_parity, spec, angles_deg: angles, geometries, mixes, rankings, skipped} = JSON.parse(el('study').textContent);
+const {frequencies_hz: frequencies, distances_m: distances} = spec;
+const closest = (xs, x) => xs.reduce((best, v, i) => Math.abs(v - x) < Math.abs(xs[best] - x) ? i : best, 0);
+const axis = closest(angles, 0);
+const number = x => +x.toFixed(2);
+const db = x => 20 * Math.log10(x);
+const label = (x, unit = ' dB') => x == null || Number.isNaN(x) ? '—' :
+  (unit === ' dB' && x <= -120 ? '≤ −120' : x.toFixed(1)) + unit;
+const guideName = g => 'Ø' + g.mouth_radius_mm * 2 + ' × ' + g.depth_mm + ' mm' +
+  (g.offset_mm ? ', offset ' + g.offset_mm + ' mm' : '') +
+  (g.splay_deg ? ', ' + g.splay_deg + '°' : '') + (g.flare ? ', flare ' + g.flare : '');
+const geometryName = ({spacing_mm, guide, centre_guide}) => spacing_mm + ' mm · ' +
+  (guide ? guideName(guide) : 'flush pair') + (centre_guide ? ' · centre ' + guideName(centre_guide) : '');
+
+const addOptions = (id, options) => options.forEach((text, index) => el(id).add(new Option(text, index)));
+addOptions('geometry', geometries.map(geometryName));
+addOptions('mix', mixes.map(m => m.name));
+addOptions('distance', distances.map(d => d + ' m'));
+el('distance').value = distances.length - 1;
+el('freq').max = frequencies.length - 1;
+el('freq').value = frequencies.length - 1;
+el('angle').max = angles.length - 1;
+el('angle').value = closest(angles, geometries[0].first_null_deg[read('freq')] ?? 0);
+el('model').textContent = model === 'bem' ? 'Cabinet BEM · ' + matrix_precision.toLowerCase() + (x_parity ? ' · X parity' : '') : 'Ideal point sources · no cabinet';
+el('summary').textContent = spec.size_mm.join(' × ') + ' mm  ·  ' + frequencies.length +
+  (frequencies.length === 1 ? ' frequency' : ' frequencies') + '  ·  ' + angles.length + ' angles' +
+  (spec.listener_y_mm ? '  ·  Listener y = ' + spec.listener_y_mm + ' mm' : '');
+el('criteria').textContent = 'Original mixes across all frequencies and radii within ±' + spec.sector_deg + '°. Select a spacing to load its mix and reset live edits.';
+for (const skippedLayout of skipped) {
+  const p = document.createElement('p');
+  p.textContent = geometryName(skippedLayout) + ' · ' + skippedLayout.reason;
+  el('rejections').append(p);
+  el('rejections').hidden = false;
+}
+
+// Each driver contributes one complex pressure per statistically independent input.
+// Add coherently across drivers first, then combine the independent inputs by power.
+const scale = ([x, y], s) => [x * s, y * s];
+const add = ([x, y], [u, v]) => [x + u, y + v];
+const mul = ([x, y], [u, v]) => [x * u - y * v, x * v + y * u];
+const mag = z => Math.hypot(...z);
+function drive([m, s], driver, hz) {
+  const phase = driver === 1 ? -2 * Math.PI * hz * read('delay') * 1e-6 : 0;
+  const shift = [Math.cos(phase), Math.sin(phase)];
+  m = mul(m, shift);
+  s = scale(mul(s, shift), read('side'));
+  switch (el('input').value) {
+    case 'mid': return [m];
+    case 'side': return [s];
+    case 'left': return [scale(add(m, s), .5)];
+    case 'right': return [scale(add(m, scale(s, -1)), .5)];
+    case 'independent': return [scale(m, Math.SQRT1_2), scale(s, Math.SQRT1_2)];
+  }
+}
+
+function sample(pressures, drives, reference) {
+  const fields = pressures.map((p, i) => drives[i].map(w => mul(p, w)));
+  const total = fields[0].map((_, j) => fields.map(f => f[j]).reduce(add));
+  const amplitude = field => Math.hypot(...field.map(mag));
+  const parts = fields.map(amplitude);
+  const sum = amplitude(total);
+  const coherent = total.length === 1;
+  const phase = fields.map(([z]) => Math.atan2(z[1], z[0]));
+  const available = parts.reduce((s, x) => s + x);
+  return {
+    levels: [sum, ...parts].map(x => db(x / reference)),
+    loss: coherent && available ? Math.max(0, db(available / sum)) : null,
+    phase: coherent && parts[0] && parts[1] ? ((phase[1] - phase[0]) * 180 / Math.PI + 540) % 360 - 180 : null,
+  };
+}
+
+const palette = ['#11121a', '#242e50', '#294c82', '#3273a8', '#37abc4', '#a4edd6', '#ffcc79'];
+const series = ['#f9faf6', '#77b7ff', '#ff926d', '#4ed89f'];
+const gold = '#ffcb78';
+function layout({pistons, guide, centre_guide, mesh}) {
+  el('layout').hidden = !mesh;
+  if (!mesh) return;
+  const [w, h] = spec.size_mm, face = el('face');
+  face.setAttribute('viewBox', [-w/2, -h/2, w, h].join(' '));
+  face.replaceChildren();
+  function shape(tag, attributes) {
+    const node = document.createElementNS(face.namespaceURI, tag);
+    for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
+    face.append(node);
+  }
+  shape('rect', {x: -w/2, y: -h/2, width: w, height: h, fill: '#292928', stroke: '#888'});
+  const lines = pistons.map(({x_mm: x, y_mm: y, radius_mm: r}, i) => {
+    const g = i < 2 ? guide : centre_guide;
+    if (g) {
+      const cx = x + (i ? 1 : -1) * g.offset_mm;
+      shape('circle', {cx, cy: -y, r: g.mouth_radius_mm, fill: '#45392a', stroke: gold, 'stroke-width': 2});
+    }
+    shape('ellipse', {cx: x, cy: -y, rx: r * Math.cos((g?.splay_deg || 0) * Math.PI / 180), ry: r, fill: '#171717', stroke: series[i+1], 'stroke-width': 3});
+    return ['Left', 'Right', 'Centre'][i] + '   Ø' + number(2*r) + ' mm at (' + x + ', ' + y + ') mm';
+  });
+  lines.push('Coordinates from the baffle centre, positive up and right. Check mounting frames separately.');
+  if (guide) lines.push('Gold outlines show the mouths. The two pistons sit ' + guide.depth_mm + ' mm behind the front.');
+  if (centre_guide) lines.push('Centre recess ' + guideName(centre_guide));
+  lines.push(mesh.triangles.toLocaleString() + ' elements  ·  longest edge ' + number(mesh.max_edge_mm) + ' mm');
+  el('sizes').textContent = lines.join('\n');
+}
+el('scale').style.background = 'linear-gradient(to right,' + palette.join(',') + ')';
+['Combined', 'Left', 'Right', 'Centre', 'Ideal null'].forEach((name, i) => {
+  if (i === 3 && geometries[0].pistons.length < 3) return;
+  const span = document.createElement('span');
+  const swatch = document.createElement('i');
+  swatch.className = 'swatch';
+  swatch.style.color = series[i] || gold;
+  span.append(swatch, name);
+  el('legend').append(span);
+});
+function colour(level) {
+  const t = Math.max(0, Math.min(6, (level + 30) / 6)) || 0;
+  const i = Math.min(5, Math.floor(t));
+  const rgb = [1, 3, 5].map(k => {
+    const v = j => parseInt(palette[j].slice(k, k + 2), 16);
+    return Math.round(v(i) + (v(i+1) - v(i)) * (t - i));
+  });
+  return 'rgb(' + rgb.join(',') + ')';
+}
+
+let rows;
+function draw(canvas, map) {
+  const ctx = canvas.getContext('2d');
+  const w = canvas.clientWidth, h = canvas.clientHeight, dpr = window.devicePixelRatio || 1;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.scale(dpr, dpr);
+  ctx.textBaseline = 'middle';
+  ctx.font = '12px system-ui';
+  const l = 48, r = w - 18, t = 12, b = h - 26;
+  const x = deg => l + (r - l) * (deg - angles[0]) / (angles.at(-1) - angles[0]);
+  const y = level => b - (b - t) * Math.max(0, Math.min(1, (level + 30) / 36));
+  const f = read('freq'), a = read('angle'), column = x(angles[a]);
+  const rowHeight = (b - t) / rows.length;
+  function line(x1, y1, x2, y2, colour, width = 1) {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = width;
+    ctx.beginPath();
+    ctx.moveTo(x1, y1);
+    ctx.lineTo(x2, y2);
+    ctx.stroke();
+  }
+  ctx.fillStyle = '#141414';
+  ctx.fillRect(l, t, r - l, b - t);
+  ctx.textAlign = 'right';
+  if (map) {
+    const step = Math.ceil(16 / rowHeight);
+    const pixel = x => Math.round(x * dpr) / dpr;
+    rows.forEach((row, i) => {
+      const top = pixel(b - (i + 1) * rowHeight);
+      row.forEach((s, j) => {
+        const left = j ? pixel(x((angles[j - 1] + angles[j]) / 2)) : l;
+        const right = j + 1 < angles.length ? pixel(x((angles[j] + angles[j + 1]) / 2)) : r;
+        ctx.fillStyle = s.colour;
+        ctx.fillRect(left, top, right - left, pixel(b - i * rowHeight) - top);
+      });
+      if (i % step === 0) {
+        ctx.fillStyle = '#c6c6c0';
+        ctx.fillText(Math.round(frequencies[i]), l - 7, top + rowHeight / 2, l - 10);
+      }
+    });
+    line(l, b - (f + .5) * rowHeight, r, b - (f + .5) * rowHeight, '#fff');
+  } else {
+    for (let d = -30; d <= 6; d += 6) {
+      line(l, y(d), r, y(d), d ? '#333332' : '#777775');
+      ctx.fillStyle = '#c6c6c0';
+      ctx.fillText(d, l - 8, y(d));
+    }
+    // Dashed right trace over the left, then the combined field on top.
+    const n = rows[f][0].levels.length;
+    for (let j = 1; j <= n; j++) {
+      const k = j % n;
+      ctx.beginPath();
+      ctx.strokeStyle = series[k];
+      ctx.lineWidth = k === 0 ? 2.5 : 1.5;
+      ctx.setLineDash(k === 2 ? [6, 3] : []);
+      rows[f].forEach((sample, i) => ctx.lineTo(x(angles[i]), y(sample.levels[k])));
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    const ideal = geometries[read('geometry')].first_null_deg[f];
+    if (ideal != null) {
+      ctx.setLineDash([3, 4]);
+      for (const angle of [-ideal, ideal]) {
+        if (angle >= angles[0] && angle <= angles.at(-1)) line(x(angle), t, x(angle), b, gold, 1.5);
+      }
+      ctx.setLineDash([]);
+    }
+  }
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#c6c6c0';
+  for (let angle = -90; angle <= 90; angle += w < 390 ? 45 : 30) {
+    if (angle >= angles[0] && angle <= angles.at(-1)) ctx.fillText(angle + '°', x(angle), b + 16);
+  }
+  line(column, t, column, b, '#ffffffb0');
+  ctx.beginPath();
+  ctx.arc(column, map ? b - (f + .5) * rowHeight : y(rows[f][a].levels[0]), 4, 0, Math.PI * 2);
+  ctx.fillStyle = '#181818';
+  ctx.fill();
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = '#fff';
+  ctx.stroke();
+  canvas.onclick = event => {
+    const deg = angles[0] + (event.offsetX - l) / (r - l) * (angles.at(-1) - angles[0]);
+    el('angle').value = closest(angles, deg);
+    if (map) el('freq').value = Math.floor((b - event.offsetY) / rowHeight);
+    inspect();
+  };
+}
+
+function inspect() {
+  const f = read('freq'), a = read('angle');
+  const s = rows[f][a];
+  const {first_null_deg, first_null_hz} = geometries[read('geometry')];
+  const ideal = first_null_deg[f];
+  el('hz').textContent = number(frequencies[f]) + ' Hz';
+  el('deg').textContent = number(angles[a]) + '°';
+  el('cutTitle').textContent = 'Horizontal cut · ' + el('hz').textContent;
+  el('level').textContent = label(s.levels[0]);
+  el('loss').textContent = s.loss >= 120 ? '≥ 120 dB' : label(s.loss);
+  el('phase').textContent = label(s.phase, '°');
+  el('ideal').textContent = ideal == null ? 'None' : '±' + label(ideal, '°');
+  el('peaks').hidden = !rows[f].some(p => p.loss > 0.01);
+  for (const [id, sign] of [['minus', -1], ['plus', 1]]) {
+    let peak = axis;
+    for (let i = axis + sign; i >= 0 && i < angles.length; i += sign) {
+      if (rows[f][i].loss > rows[f][peak].loss) peak = i;
+    }
+    el(id).textContent = (sign < 0 ? 'Left ' : 'Right ') + number(angles[peak]) + '°';
+    el(id).onclick = () => { el('angle').value = peak; inspect(); };
+  }
+  const radius = distances[read('distance')], theta = angles[a] * Math.PI / 180;
+  const listener = 'Listener x = ' + number(radius * Math.sin(theta)) + ' m, z = ' + number(radius * Math.cos(theta)) + ' m';
+  el('explain').textContent = listener + '  ·  ' + s.levels.slice(1).map((v, i) => ['Left', 'Right', 'Centre'][i] + ' ' + label(v)).join('  ·  ') +
+    (el('input').value === 'independent' ? '. Independent channels combine by power after coherent summation within each channel.' :
+    '. Cancellation loss compares the sum of magnitudes with the actual combined pressure.') +
+    ' The first ideal null appears at ' + number(first_null_hz) + ' Hz.';
+  draw(el('map'), true);
+  draw(el('cut'), false);
+}
+
+function update() {
+  const geometry = geometries[read('geometry')];
+  layout(geometry);
+  const mix = mixes[read('mix')];
+  rows = geometry.pressure[read('distance')].map((row, f) => {
+    const drives = mix.weights[f].map((w, i) => drive(w, i, frequencies[f]));
+    const reference = mag(row[axis][0]) + mag(row[axis][1]);
+    return row.map(pressures => {
+      const s = sample(pressures, drives, reference);
+      s.colour = colour(s.levels[0]);
+      return s;
+    });
+  });
+  el('warning').textContent = geometry.warnings.join('\n');
+  el('warning').hidden = !geometry.warnings.length;
+  el('us').textContent = read('delay') + ' µs';
+  el('gain').textContent = read('side').toFixed(2) + '×';
+  el('edited').hidden = read('delay') === 0 && read('side') === 1;
+  rankings.forEach(({geometry, mix}, i) => {
+    const active = geometry === read('geometry') && mix === read('mix');
+    el('rankings').rows[i].classList.toggle('selected', active);
+  });
+  inspect();
+}
+function reset() {
+  el('delay').value = 0;
+  el('side').value = 1;
+  update();
+}
+for (const row of rankings) {
+  const tr = el('rankings').insertRow();
+  const button = document.createElement('button');
+  button.textContent = geometryName(geometries[row.geometry]);
+  button.onclick = () => {
+    el('geometry').value = row.geometry;
+    el('mix').value = row.mix;
+    reset();
+    el('geometry').focus();
+  };
+  tr.insertCell().append(button);
+  tr.insertCell().textContent = mixes[row.mix].name;
+  for (const key of ['spread_db', 'worst_drop_db', 'cancellation_db', 'side_mid_db', 'mid_level_db']) {
+    tr.insertCell().textContent = label(row[key], '');
+  }
+}
+for (const id of ['geometry', 'mix', 'distance', 'input', 'delay', 'side']) el(id).oninput = update;
+el('angle').oninput = el('freq').oninput = inspect;
+el('reset').onclick = reset;
+window.addEventListener('resize', inspect);
+reset();
+</script>
+</body>
+</html>

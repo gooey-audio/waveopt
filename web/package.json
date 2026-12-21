@@ -12,7 +12,6 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@gooey-audio/boundary-element-solver-web": "https://github.com/gooey-audio/boundary-element-solver/releases/download/v0.1.0/gooey-audio-boundary-element-solver-web-0.1.0.tgz",
     "three": "^0.170.0"
   },
   "devDependencies": {

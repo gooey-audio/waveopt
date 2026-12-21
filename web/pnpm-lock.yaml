@@ -8,9 +8,6 @@ importers:
 
   .:
     dependencies:
-      '@gooey-audio/boundary-element-solver-web':
-        specifier: https://github.com/gooey-audio/boundary-element-solver/releases/download/v0.1.0/gooey-audio-boundary-element-solver-web-0.1.0.tgz
-        version: https://github.com/gooey-audio/boundary-element-solver/releases/download/v0.1.0/gooey-audio-boundary-element-solver-web-0.1.0.tgz
       three:
         specifier: ^0.170.0
         version: 0.170.0
@@ -188,10 +185,6 @@ packages:
     engines: {node: '>=18'}
     cpu: [x64]
     os: [win32]
-
-  '@gooey-audio/boundary-element-solver-web@https://github.com/gooey-audio/boundary-element-solver/releases/download/v0.1.0/gooey-audio-boundary-element-solver-web-0.1.0.tgz':
-    resolution: {integrity: sha512-zAe2ZNFu7NCrD9lrW19jysTcifZaQvTA28ez5HK23yHTzAUjSiGdMzqI3nGMd7WKKKLMGWBuo6aqyGhiEbiDCw==, tarball: https://github.com/gooey-audio/boundary-element-solver/releases/download/v0.1.0/gooey-audio-boundary-element-solver-web-0.1.0.tgz}
-    version: 0.1.0
 
   '@jridgewell/sourcemap-codec@1.6.0':
     resolution: {integrity: sha512-T7jf+5zgsZHwNJ4lvQ7/aezbyk0nNX+zJVWpmHA7VYsEx7a7qr5Rg5IbtJFqkgze5Y2sruq1RUY8Q837Od7iFw==}
@@ -692,8 +685,6 @@ snapshots:
 
   '@esbuild/win32-x64@0.25.12':
     optional: true
-
-  '@gooey-audio/boundary-element-solver-web@https://github.com/gooey-audio/boundary-element-solver/releases/download/v0.1.0/gooey-audio-boundary-element-solver-web-0.1.0.tgz': {}
 
   '@jridgewell/sourcemap-codec@1.6.0': {}
 

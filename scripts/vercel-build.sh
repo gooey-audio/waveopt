@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build the static WaveOpt Studio site for Vercel (or locally):
-#   local geometry and FEM WebAssembly plus the released BEM package from npm ci.
+#   geometry, FEM and upstream BEM WebAssembly built from Cargo.lock.
 # Vercel runs this from the repo root; the output lands in web/dist.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,7 +19,8 @@ fi
 rustup target add wasm32-unknown-unknown >/dev/null 2>&1 || true
 
 # ---------------------------------------------------------------- wasm-bindgen CLI
-# The CLI must match the wasm-bindgen crate version in Cargo.lock exactly.
+# Refresh before choosing the CLI so it matches the resolved wasm-bindgen crate.
+scripts/update-bem.sh
 WB_VERSION="$(grep -m1 -A1 '^name = "wasm-bindgen"$' Cargo.lock | awk -F'"' '/^version/ { print $2; exit }')"
 if [ -z "${WB_VERSION}" ]; then
   echo "vercel-build: could not read the wasm-bindgen version from Cargo.lock" >&2
@@ -64,7 +65,7 @@ wasm-bindgen --version
 # the whole repo into serverless functions, so a few hundred MB of target/ would
 # blow the function size limit if one ever gets created.
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-${TMPDIR:-/tmp}/waveopt-cargo-target}"
-bash scripts/build-web-wasm.sh
+WAVEOPT_BEM_LOCKED=1 bash scripts/build-web-wasm.sh
 
 # The same horn-wasm build for the Node export function (api/export/stl.ts).
 # wasm-bindgen emits CommonJS here; call it .cjs so the root package's

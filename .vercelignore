@@ -10,6 +10,8 @@ api/__pycache__/
 web/node_modules/
 web/dist/
 web/src/pkg/
+web/src/pkg-fem/
+web/src/pkg-bem/
 # Root-anchored: an unanchored `designs/` also matches api/designs/, which
 # silently dropped the design save/list functions from the deployment.
 /runs/

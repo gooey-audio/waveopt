@@ -24,6 +24,7 @@ if ! command -v cc >/dev/null 2>&1; then
   exit 1
 fi
 
+scripts/update-bem.sh
 RUSTFLAGS="${RUSTFLAGS:--C target-cpu=native}" cargo build --release --locked -p horn-cli
 BIN="$ROOT/target/release/horn-cli"
 THREADS="$(getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu)"

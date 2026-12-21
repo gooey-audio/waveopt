@@ -62,8 +62,8 @@ Decisions taken on 2026-11-08:
   - `python/.venv/bin/python -m pytest python/tests -q -k "not beat and not runpod"`
   - `cd web && npm run typecheck && npx vitest run`
 
-  Run `cd web && npm ci && npm run wasm` before checking the web app. This installs
-  the BEM release and generates the geometry and FEM bindings in `src/pkg` and `src/pkg-fem`.
+  Run `cd web && npm ci && npm run wasm` before checking the web app. This builds
+  the geometry, BEM and FEM bindings in `src/pkg`, `src/pkg-bem` and `src/pkg-fem`.
 - <a id="compatibility-gate"></a>**Compatibility gate (M1–M6).** Every preset in
   `crates/horn-geometry/src/enclosure/presets.rs`, every `python/tests/fixtures/vibration/*.json` and everything
   in `examples/` must parse, validate and solve. Single-driver numbers stay the same to 1e-9 relative unless

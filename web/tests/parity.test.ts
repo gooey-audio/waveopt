@@ -1,4 +1,4 @@
-// The in-browser solver path (horn-wasm mesh → released BEM Wasm → TS metrics)
+// The in-browser solver path (horn-wasm mesh → upstream BEM Wasm → TS metrics)
 // against the native studio pipeline (horn-cli → horn-bem → metrics.py).
 // Regenerate the fixture with scripts/dev/browser_parity_fixture.py.
 
@@ -6,7 +6,6 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import initGeom, { bem_problem } from "../src/pkg/horn_wasm";
 import { Solver } from "./bem_solver";
-import bemPackage from "@gooey-audio/boundary-element-solver-web/package.json";
 import { TIERS, analyzeSweep, arcAngles, bemProblem, meshResolution, parseResult, throatArea, type SolvedFreq } from "../src/bem/pipeline";
 import { beamEdges, beamwidth } from "../src/bem/metrics";
 
@@ -29,10 +28,16 @@ function expectClose(a: any, b: any, tol: number, path = "analysis"): void {
 }
 
 describe("browser solver parity", () => {
-  it("uses the same solver release and commit as native Waveopt", () => {
+  it("builds the browser and native solver from the same main commit", () => {
     const lock = readFileSync(new URL("../../Cargo.lock", import.meta.url), "utf8");
-    expect(bemPackage.gitHead).toMatch(/^[0-9a-f]{40}$/);
-    expect(lock).toContain(`git+https://github.com/gooey-audio/boundary-element-solver?tag=v${bemPackage.version}#${bemPackage.gitHead}`);
+    const revision = readFileSync(new URL("../src/pkg-bem/revision.txt", import.meta.url), "utf8").trim();
+    expect(revision).toMatch(/^[0-9a-f]{40}$/);
+    const source = `git+https://github.com/gooey-audio/boundary-element-solver?branch=main#${revision}`;
+    for (const name of ["boundary-element-solver", "boundary-element-solver-wasm"]) {
+      const entry = lock.split("[[package]]").filter(block => block.includes(`name = "${name}"`));
+      expect(entry).toHaveLength(1);
+      expect(entry[0]).toContain(`source = "${source}"`);
+    }
   });
 
   it("metrics.ts reproduces metrics.py on the same polars", () => {
@@ -59,7 +64,7 @@ describe("browser solver parity", () => {
     expect(up - down).toBeCloseTo(beamwidth(row, ang), 9);
   });
 
-  it("released BEM Wasm matches native horn-bem", async () => {
+  it("upstream BEM Wasm matches native horn-bem", async () => {
     await initGeom({ module_or_path: readFileSync(new URL("../src/pkg/horn_wasm_bg.wasm", import.meta.url)) });
     const bem = JSON.parse(bem_problem(JSON.stringify(fx.design), tier.mesh, 1));
     expect(bem.summary.triangles).toBe(fx.mesh.triangles);
