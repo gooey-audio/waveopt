@@ -15,8 +15,8 @@ describe("lens tiers", () => {
 
   it("are offered first for lens designs only", () => {
     expect(tiersFor({ lens: { enabled: true } })[0]).toBe("lens-quick");
-    expect(tiersFor({ lens: { enabled: false } })).toEqual(["quick", "full"]);
-    expect(tiersFor({})).toEqual(["quick", "full"]);
+    expect(tiersFor({ lens: { enabled: false } })).toEqual(["quick", "full", "blab"]);
+    expect(tiersFor({})).toEqual(["quick", "full", "blab"]);
   });
 
   it("name the lens tag", () => {

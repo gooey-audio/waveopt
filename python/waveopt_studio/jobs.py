@@ -39,6 +39,10 @@ METRICS_VERSION = 8  # enclosure jobs: flat and preference scores
 MESH_VERSION = 5  # free-standing waveguides: zero-width flanges and ledges
 
 
+#: Centre of the observation arcs on the horn axis: the mouth plane or the throat plane (design z = 0).
+POLAR_ORIGINS = ("mouth", "throat")
+
+
 def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:
     return [float(f) for f in np.geomspace(lo, hi, n)]
 
@@ -46,6 +50,8 @@ def tier_frequencies(lo: float, hi: float, n: int) -> list[float]:
 TIERS: dict[str, dict] = {
     "quick": {"kind": "waveguide", "mesh": "quick", "freqs": tier_frequencies(400, 16000, 16), "step": 5.0, "label": "Quick (16 freqs to 16 kHz)"},
     "full": {"kind": "waveguide", "mesh": "full", "freqs": tier_frequencies(250, 20000, 32), "step": 5.0, "label": "Full (32 freqs to 20 kHz)"},
+    # Boundary Lab's default sweep, for point-by-point comparisons.
+    "blab": {"kind": "waveguide", "mesh": "full", "freqs": tier_frequencies(200, 20000, 41), "step": 5.0, "label": "Boundary Lab (41 freqs, 200 Hz–20 kHz)"},
     # Lens plates add unknowns over their whole area, so lens tiers stop lower.
     "lens-quick": {"kind": "waveguide", "mesh": "lens-quick", "freqs": tier_frequencies(300, 5000, 16), "step": 5.0, "label": "Lens quick (16 freqs to 5 kHz)", "f_top": 5000.0},
     "lens-full": {"kind": "waveguide", "mesh": "lens-full", "freqs": tier_frequencies(250, 8000, 24), "step": 5.0, "label": "Lens full (24 freqs to 8 kHz)", "f_top": 8000.0},
@@ -135,6 +141,7 @@ class Job:
     backend: str
     key: str
     mesh_scale: float = 1.0
+    polar_origin: str = "mouth"
     state: str = "queued"  # queued | meshing | solving | done | error | cancelled
     created: float = field(default_factory=time.time)
     events: list[dict] = field(default_factory=list)
@@ -158,6 +165,7 @@ class Job:
             "state": self.state,
             "tier": self.tier,
             "mesh_scale": self.mesh_scale,
+            "polar_origin": self.polar_origin,
             "backend": self.backend,
             "cached": self.cached,
             "error": self.error,
@@ -215,7 +223,10 @@ class JobManager:
         mesh_scale: float = 1.0,
         scorer: str = "flat",
         target: dict | None = None,
+        polar_origin: str = "mouth",
     ) -> Job:
+        if polar_origin not in POLAR_ORIGINS:
+            raise ValueError(f"polar_origin must be one of {', '.join(POLAR_ORIGINS)}")
         if tier not in TIERS:
             raise ValueError(f"unknown tier {tier}")
         if scorer not in enclosure_score.SCORERS:
@@ -228,10 +239,14 @@ class JobManager:
         if TIERS[tier].get("kind", "waveguide") != kind:
             raise ValueError(f"tier {tier} is for {TIERS[tier].get('kind')} designs, not {kind}")
         family = getattr(self.backends[backend], "family", backend)
+        if kind == "enclosure" and polar_origin != "mouth":
+            raise ValueError("polar_origin applies to waveguides only")
         what = radiation_key(design) if kind == "enclosure" else design
         extra = () if mesh_scale == 1.0 else (mesh_scale,)  # keeps existing cache keys valid
+        if polar_origin != "mouth":
+            extra += (f"polar_origin:{polar_origin}",)
         key = geometry.design_hash(what, tier, family, METRICS_VERSION, MESH_VERSION, TIERS[tier], *extra)
-        job = Job(id=uuid.uuid4().hex[:12], design=design, tier=tier, backend=backend, key=key, mesh_scale=mesh_scale, scorer=scorer, target=target)
+        job = Job(id=uuid.uuid4().hex[:12], design=design, tier=tier, backend=backend, key=key, mesh_scale=mesh_scale, polar_origin=polar_origin, scorer=scorer, target=target)
         with self._lock:
             if supersede:
                 for other in self.jobs.values():
@@ -356,6 +371,8 @@ class JobManager:
                 freq=r["freq"],
                 spl_h=spl_h,
                 spl_v=spl_v,
+                p_h=_encode_complex(r["h"]),
+                p_v=_encode_complex(r["v"]),
                 z_norm=None if z is None else [z.real / (metrics.RHO_C * throat_area), z.imag / (metrics.RHO_C * throat_area)],
                 done=len(job.results),
                 total=len(freqs),
@@ -363,7 +380,9 @@ class JobManager:
             )
 
         try:
-            summary = backend.solve(bem, spec, on_result, job.cancel)
+            # Backends put z = depth at the arc centre, so depth 0 centres the arcs on the throat plane.
+            body = {**bem, "depth": 0.0} if job.polar_origin == "throat" else bem
+            summary = backend.solve(body, spec, on_result, job.cancel)
         except Exception:
             if job.cancel.is_set():
                 job.state = "cancelled"
@@ -585,6 +604,8 @@ class JobManager:
                 freq=rr["freq"],
                 spl_h=metrics.spl(rr["h"]).round(2).tolist(),
                 spl_v=metrics.spl(rr["v"]).round(2).tolist(),
+                p_h=r["h"],
+                p_v=r["v"],
                 z_norm=[rr["z"].real / (metrics.RHO_C * throat_area), rr["z"].imag / (metrics.RHO_C * throat_area)],
                 done=len(job.results),
                 total=len(data["results"]),
