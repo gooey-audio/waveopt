@@ -551,6 +551,25 @@ Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** 
 
 A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 
+## Labelled analysis meshes (`.msh` + `.waveopt`)
+
+An analysis mesh can be stored as two files that sit next to each other. This is a file format with a
+reader and writer so far: the studio does not export or solve these files yet.
+
+- `horn.msh` says which triangles belong to which surface: ASCII Gmsh 2.2, triangles only, in mm, wound
+  outwards, one named physical group per triangle. Boundary Lab uses the same layout.
+- `horn.waveopt` (JSON) says what each surface does: `rigid` or `moving`, which surfaces move together (an
+  excitation, driven at 1 m/s along the surface normal), the mirror symmetry, and the observation origin
+  and axes. It holds the SHA-256 of the mesh, so editing the mesh makes the pair invalid.
+
+Loading fails with an error that names the surface when a group has no boundary or a boundary no group, when
+a moving surface has no triangles or is not in exactly one excitation, or when the mesh is open away from its
+symmetry planes or wound inwards. Unknown fields and versions are rejected.
+
+`crates/horn-mesh/src/msh.rs` writes the pair. `python/waveopt_studio/msh.py` and `case.py` read, check and
+write it. Both sides are tested against `python/tests/fixtures/msh`; after a deliberate format change,
+rewrite those files with `UPDATE_FIXTURES=1 cargo test -p horn-mesh msh`.
+
 ## Reference matrix (solver regression check)
 
 `matrix` simulates every reference horn and compares the run with an earlier one. Use it after changing the BEM solver:
