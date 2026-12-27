@@ -33,11 +33,11 @@ await page.waitForTimeout(1500);
 await openLensGroup();
 await page.waitForTimeout(300);
 await page.screenshot({ path: `${out}/01-hl91-print.png` });
-await page.click('#view-mode button[data-mode="bem"]');
+await page.click('#workspace [data-workspace="analysis"]');
 await page.waitForTimeout(1500);
 console.log("HL91 sim mesh:", await page.textContent("#mesh-info"));
 await page.screenshot({ path: `${out}/02-hl91-bem.png` });
-await page.click('#view-mode button[data-mode="print"]');
+await page.click('#workspace [data-workspace="design"]');
 
 await page.selectOption("#preset", { label: "JBL HL89-style · serpentine lens" });
 await page.waitForTimeout(1800);
@@ -53,6 +53,7 @@ const tier = await page.inputValue(".run-row select");
 console.log("demo spread", before, "· tier", tier);
 await page.screenshot({ path: `${out}/04-demo-params.png` });
 
+await page.click('#workspace [data-workspace="analysis"]');
 const t0 = Date.now();
 await page.click(".card .run-row button.primary");
 await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 600000 });
@@ -64,6 +65,7 @@ await res.evaluate((e) => (e.scrollTop = 700));
 await page.waitForTimeout(400);
 await page.screenshot({ path: `${out}/06-demo-results-scrolled.png` });
 // Switching the lens on fills a lens sized to the current mouth.
+await page.click('#workspace [data-workspace="design"]');
 await page.selectOption("#preset", { label: "Round OS" });
 await page.waitForTimeout(1000);
 await openLensGroup();

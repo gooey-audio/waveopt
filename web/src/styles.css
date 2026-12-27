@@ -180,11 +180,21 @@ input:focus-visible {
   cursor: text;
 }
 
-/* Narrow windows squeeze the preset and name fields, never the actions. */
-.topbar #preset {
-  flex: 0 1 auto;
-  min-width: 90px;
+.design-picker {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px;
+  padding: 14px;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
 }
+#kind-mode, body[data-kind="enclosure"] #preset {
+  grid-column: 1 / -1;
+}
+#kind-mode button { flex: 1; padding: 6px; }
+#preset { min-width: 0; }
+.brand { white-space: nowrap; }
+#load { max-width: 14vw; }
 
 .topbar > button,
 .topbar > .seg,
@@ -192,18 +202,18 @@ input:focus-visible {
   flex-shrink: 0;
 }
 
-.topbar .preset-scores {
+.design-picker .preset-scores {
   flex-shrink: 0;
   color: var(--text-muted);
   font-size: 12px;
   text-decoration: none;
 }
 
-.topbar .preset-scores:hover {
+.design-picker .preset-scores:hover {
   color: var(--text-primary);
 }
 
-body[data-kind="enclosure"] .topbar .preset-scores {
+body[data-kind="enclosure"] .design-picker .preset-scores {
   display: none;
 }
 
@@ -546,8 +556,7 @@ body.viewport-open {
 }
 
 .pressure-active .view-toolbar > :not(#pressure-toggle, #pressure-reset, .pressure-hint),
-.pressure-hint,
-.pressure-active #bem-setup {
+.pressure-hint {
   display: none;
 }
 
@@ -716,18 +725,6 @@ body.viewport-open {
 }
 
 .bem-setup {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  width: min(380px, calc(100% - 20px));
-  max-height: calc(100% - 70px);
-  overflow: auto;
-  box-sizing: border-box;
-  background: rgba(26, 26, 25, 0.88);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 6px 10px;
-  backdrop-filter: blur(6px);
   font-size: 12px;
 }
 
@@ -1367,24 +1364,6 @@ details.table-view > summary {
   color: var(--text-secondary);
 }
 
-.params.locked {
-  opacity: 0.35;
-  pointer-events: none;
-}
-
-.ref-banner {
-  grid-area: params;
-  align-self: start;
-  z-index: 2;
-  margin: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #262624;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
 /* Cabinet panel vibration */
 .vibration-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
 .vibration-controls label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted, #898781); }
@@ -1400,10 +1379,6 @@ details.table-view > summary {
 .vibration-mode-maps > div { text-align: center; min-width: 0; font-size: 11px; }
 .vibration-mode-maps canvas { width: 100%; display: block; }
 /* ------------------------------------------------------------ enclosures */
-.topbar #kind-mode {
-  margin-right: 6px;
-}
-
 .box-sketch > .sketch-info {
   padding: 28px 12px 10px;
   overflow-y: auto;
@@ -1582,3 +1557,92 @@ body.vib3d-open { overflow: hidden; }
 .acoustic-view.expanded .acoustic-stage { flex: 1 1 auto; min-height: 280px; }
 .acoustic-view.expanded .acoustic-toolbar select { flex: 0 1 auto; }
 body.acoustic-open { overflow: hidden; }
+
+/* Workspace-specific tools share one viewport and an editable design. */
+#workspace button {
+  padding: 5px 13px;
+  font-weight: 600;
+}
+#workspace button.on {
+  background: var(--accent);
+}
+body[data-workspace="design"] :is(.box-analysis, #pressure-toggle, #view-mode),
+body[data-kind="waveguide"]:not(.fixed-source) #view-mode,
+body[data-workspace="analysis"] :is(#profile, #design-name, #load, #save, #delete-design, #export, #style-design, .finish, .chk:has(#overhang, #driver, #banana, #wire)),
+body.fixed-source :is(.auto-run, .mesh-scale-label, .tweaks, #undo, #redo) {
+  display: none;
+}
+body[data-workspace="analysis"] .center {
+  grid-template-rows: 1fr;
+}
+body[data-workspace="design"][data-kind="waveguide"] #app {
+  grid-template-columns: 330px minmax(360px, 1fr) min(32vw, 410px);
+}
+.source-panel, #analysis .card {
+  padding: 14px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  margin: 0;
+}
+.source-panel h2 {
+  margin: 0 0 14px;
+  font-size: 16px;
+}
+.source-panel label, #analysis .mesh-scale-label {
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+#analysis-source, #import-mesh {
+  width: 100%;
+  margin-top: 6px;
+}
+#import-actions:not([hidden]) {
+  display: flex;
+  gap: 6px;
+  align-items: baseline;
+}
+#delete-import {
+  color: var(--serious);
+  white-space: nowrap;
+}
+#source-note:not(:empty), .run-label {
+  margin-top: 8px;
+  line-height: 1.5;
+}
+#analysis .run-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#analysis .run-row select {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+#analysis .mesh-scale-label {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+}
+#analysis .chk {
+  margin-top: 10px;
+}
+#analysis .backend-state {
+  align-items: baseline;
+}
+.run-label {
+  margin: 0 0 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.run-label.stale {
+  color: var(--warning);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 6px;
+  background: var(--surface-1);
+}
+@media (max-width: 1150px) {
+  body[data-workspace][data-kind] #app {
+    grid-template-columns: 282px minmax(300px, 1fr) 350px;
+  }
+}

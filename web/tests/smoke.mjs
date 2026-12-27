@@ -48,10 +48,10 @@ await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/03-flower-section.png` });
 await page.locator("#clip").uncheck();
 
-await page.click('#view-mode button[data-mode="bem"]');
+await page.click('#workspace [data-workspace="analysis"]');
 await page.waitForTimeout(800);
 await page.screenshot({ path: `${out}/04-bem-mesh.png` });
-await page.click('#view-mode button[data-mode="print"]');
+await page.click('#workspace [data-workspace="design"]');
 await page.selectOption("#preset", { label: "Tritonia-like · tuned" });
 await page.waitForTimeout(600);
 
@@ -85,7 +85,7 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/dome-rear.png` });
-await page.click('#view-mode button[data-mode="bem"]');
+await page.click('#workspace [data-workspace="analysis"]');
 await page.waitForTimeout(800);
 await page.evaluate(() => {
   const v = window.__studio.viewer;
@@ -96,9 +96,10 @@ await page.evaluate(() => {
 });
 await page.waitForTimeout(500);
 await page.screenshot({ path: `${out}/dome-sim-throat.png` });
-await page.click('#view-mode button[data-mode="print"]');
+await page.click('#workspace [data-workspace="design"]');
 
 if (simulate) {
+  await page.click('#workspace [data-workspace="analysis"]');
   if (backend) {
     await page.waitForFunction((b) => [...document.querySelectorAll(".run-row select option")].some((o) => o.value === b), backend, { timeout: 30000 });
     await page.selectOption(".run-row select:nth-of-type(2)", backend);

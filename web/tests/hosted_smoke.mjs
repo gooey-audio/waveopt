@@ -137,6 +137,7 @@ const backends = await page.$$eval(".run-row select:nth-of-type(2) option", (os)
 check(backends.join() === "browser", `backends: ${backends}`);
 
 // Quick simulation in the browser.
+await page.click('#workspace [data-workspace="analysis"]');
 let t0 = Date.now();
 await page.click(".card .run-row button.primary");
 await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 300000 });
@@ -145,8 +146,9 @@ await page.screenshot({ path: `${out}/01-quick-result.png` });
 
 // Second run of the same design comes from the in-memory cache.
 await page.click(".card .run-row button.primary");
-await page.waitForFunction(() => document.querySelector("#results .progress + .muted")?.textContent?.includes("cached"), null, { timeout: 30000 });
+await page.waitForFunction(() => document.querySelector("#wave-run .progress + .muted")?.textContent?.includes("cached"), null, { timeout: 30000 });
 
+await page.click('#workspace [data-workspace="design"]');
 // Export: whole body, splits and the TPU mould all work on the hosted build,
 // picked in the Export dialog.
 check(!(await page.isDisabled("#export")), "export button disabled although /api/health advertises export");

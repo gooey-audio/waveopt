@@ -490,7 +490,7 @@ export class Viewer {
     // Frame on first show or when the size changes a lot.
     geo.computeBoundingSphere();
     const sphere = geo.boundingSphere!.clone();
-    if (this.opts.banana) {
+    if (this.opts.banana && this.mode === "print") {
       const banana = bananaFor(geo, mirror);
       this.group.add(banana);
       sphere.union(new THREE.Box3().setFromObject(banana).getBoundingSphere(new THREE.Sphere()));
@@ -502,6 +502,8 @@ export class Viewer {
       const box = geo.boundingBox!.clone();
       if (mirror !== "off") box.min.x = -Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
       if (mirror === "xy") box.min.y = -Math.max(Math.abs(box.min.y), Math.abs(box.max.y));
+      // Frame the full mirrored model, including the translucent quadrants.
+      box.getBoundingSphere(sphere);
       this.bemGuides = bemSceneGroup(this.bemScene, box, mirror, mics);
       this.bemGuides.visible = !this.pressure;
       this.group.add(this.bemGuides);
@@ -516,7 +518,9 @@ export class Viewer {
       this.framedMics = mics;
       this.controls.target.copy(center);
       const dir = new THREE.Vector3(0.45, 0.32, 1).normalize();
-      this.camera.position.copy(center).addScaledVector(dir, r * 3.2);
+      const aspect = this.el.clientWidth / Math.max(1, this.el.clientHeight);
+      const distance = this.mode === "bem" ? 3.4 / Math.min(1, aspect || 1) : 3.2;
+      this.camera.position.copy(center).addScaledVector(dir, r * distance);
       this.camera.near = r / 50;
       this.camera.far = r * 50;
       this.camera.updateProjectionMatrix();

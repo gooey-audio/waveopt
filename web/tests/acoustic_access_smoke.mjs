@@ -14,6 +14,7 @@ try {
     } }));
     await page.goto(process.argv[2] ?? "http://127.0.0.1:4174/");
     await page.waitForFunction(() => window.__studio);
+    await page.click('#workspace [data-workspace="analysis"]');
     if (role === "admin") await page.locator(".acoustic-card").waitFor();
     else { await page.waitForTimeout(300); assert.equal(await page.locator(".acoustic-card").count(),0); }
     assert.equal(chunks.length > 0, role === "admin", `${role}: private code only loads for eligible identity`);

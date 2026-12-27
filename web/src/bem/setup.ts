@@ -7,13 +7,13 @@ import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS,
 import { RHO_C } from "./metrics";
 import { fmtArea, fmtDist, fmtLen, fmtSize } from "../units";
 
-/** horn-wasm `bem_mesh` info (mm). */
+/** Mesh metadata shared by horn-wasm and server-prepared reference bodies (mm). */
 export interface BemMeshInfo {
-  summary: { symmetry: "off" | "x" | "xy"; triangles: number; vertices: number; source_triangles: number; max_edge_mm_by_tag: Record<string, number> };
+  summary: { symmetry: "off" | "x" | "xy"; triangles: number; mount?: string; vertices: number; source_triangles: number; max_edge_mm_by_tag: Record<string, number> };
   depth: number;
   throat_radius: number;
-  source_radius: number;
-  sizing: { throat: number; mouth: number; baffle: number; rear: number; lens?: number };
+  source_radius?: number;
+  sizing: { uniform_edge: number; far_edge: number } | { throat: number; mouth: number; baffle: number; rear: number; lens?: number };
 }
 
 export type SetupRow = [label: string, value: string, hint?: string];
@@ -47,7 +47,9 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
   const s = info.summary;
   const free = design.mount?.mode === "free";
   const m = design.mount ?? {};
-  const boundary: SetupRow[] = free
+  const boundary: SetupRow[] = design.reference
+    ? [["Body", design.name ?? design.reference], ["Mounting", s.mount === "baffle" ? "In a box baffle" : "Part alone (free)"]]
+    : free
     ? [
         ["Mounting", "Part alone (free)", "The closed body is the printed part with the driver filling the rear bore; it radiates into full space (4π). Baffle settings do not apply."],
         ["Body", "Faceplate, outer wall and rear face of the printed part"],
@@ -73,7 +75,9 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
   const res = meshResolution(s, Math.max(...t.freqs));
   const mesh: SetupRow[] = [
     ["Tier", scale === 1 ? t.label : `${t.label} · mesh × ${scale}`, scale === 1 ? undefined : "Target element sizes scaled from the tier's mesh."],
-    ["Target edge", `throat ${mm(info.sizing.throat)} · mouth ${mm(info.sizing.mouth)} · baffle ${mm(info.sizing.baffle)} · rear ${mm(info.sizing.rear)}${design.lens?.enabled && info.sizing.lens ? ` · lens ${mm(info.sizing.lens)}` : ""}`, "Requested element sizes along the body; actual longest edges are below."],
+    "uniform_edge" in info.sizing
+      ? ["Target edge", `body ${mm(info.sizing.uniform_edge)} · exterior ${mm(info.sizing.far_edge)}`]
+      : ["Target edge", `throat ${mm(info.sizing.throat)} · mouth ${mm(info.sizing.mouth)} · baffle ${mm(info.sizing.baffle)} · rear ${mm(info.sizing.rear)}${design.lens?.enabled && info.sizing.lens ? ` · lens ${mm(info.sizing.lens)}` : ""}`, "Requested element sizes along the body; actual longest edges are below."],
     ["Symmetry", `${model} (${planes})`, "Mirror images stand in for the missing parts, so the solve is cheaper."],
     ...definedCoverage(design),
     ["Triangles", `${s.triangles.toLocaleString()} (= unknowns) · ${s.source_triangles} on the source`],
@@ -85,9 +89,10 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
   ];
 
   const dome = design.print?.driver?.kind === "dome_tweeter";
-  const area = Math.PI * (info.source_radius / 1000) ** 2;
+  const radius = info.source_radius ?? info.throat_radius;
+  const area = Math.PI * (radius / 1000) ** 2;
   const source: SetupRow[] = [
-    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * info.source_radius)}, recessed in the throat` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)`],
+    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * radius)}, recessed in the throat` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)`],
     ["Velocity", `${SOURCE_VELOCITY} m/s normal, in phase`],
     ["Driven area", fmtArea(area * 1e4, 2), "Normalises the throat impedance (ρc·S)."],
   ];

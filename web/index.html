@@ -14,16 +14,14 @@
     <div id="app">
       <header class="topbar">
         <a class="brand" href="/start" title="About WaveOpt Studio: modellers, preset scores and search findings"><span class="logo"></span>WaveOpt Studio</a>
-        <div class="seg" id="kind-mode" title="Design family">
-          <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
-          <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
+        <div class="seg" id="workspace" role="group" aria-label="Workspace">
+          <button data-workspace="design" aria-pressed="true" class="on">Design</button>
+          <button data-workspace="analysis" aria-pressed="false" title="Analyze the current design or import a mesh">Analyze</button>
         </div>
         <div class="seg" id="units" title="Display units (designs and exports stay in mm)">
           <button data-units="in" title="Inches, ft³, in², ft">in</button>
           <button data-units="mm" title="Millimetres, litres, cm², m">mm</button>
         </div>
-        <select id="preset" title="Start from a preset"></select>
-        <a id="preset-scores" class="preset-scores" href="/presets" target="_blank" rel="noopener" title="Every waveguide preset's precomputed BEM score">Preset scores</a>
         <input id="design-name" class="name" spellcheck="false" title="Design name" />
         <div class="spacer"></div>
         <span id="server-note" class="server-note" hidden></span>
@@ -34,11 +32,35 @@
         <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
         <button id="style-design" title="Generate styled variations of this cabinet on the Design page (size, woofers and port stay locked)" hidden>Style ↗</button>
-        <button id="import-mesh" title="Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it">Import…</button>
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
         <div id="account" hidden></div>
       </header>
-      <aside id="params" class="params"></aside>
+      <aside id="designer" class="params" aria-label="Shape design">
+        <div class="design-picker">
+          <div class="seg" id="kind-mode" title="Design family">
+            <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
+            <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
+          </div>
+          <select id="preset" title="Start from a preset"></select>
+          <a id="preset-scores" class="preset-scores" href="/presets" target="_blank" rel="noopener" title="Every waveguide preset's precomputed BEM score">Preset scores</a>
+        </div>
+        <div id="params"></div>
+      </aside>
+      <aside id="analysis" class="params" aria-label="Analysis controls" hidden>
+        <div class="source-panel">
+          <h2>BEM playground</h2>
+          <label for="analysis-source">Geometry</label>
+          <select id="analysis-source"></select>
+          <div id="import-actions">
+            <button id="import-mesh">Import mesh…</button>
+            <button id="delete-import" hidden>Delete import</button>
+          </div>
+          <div id="source-note" class="muted"></div>
+        </div>
+        <div id="wave-run"></div>
+        <div id="box-run"></div>
+        <div id="scenario"></div>
+      </aside>
       <main class="center">
         <div class="viewport-wrap">
           <div id="viewport"></div>
@@ -91,17 +113,19 @@
             </div>
             <div class="pressure-note">3D shape interpolated between horizontal and vertical sweeps</div>
           </section>
-          <details id="bem-setup" class="bem-setup" hidden>
-            <summary>BEM setup</summary>
-            <div id="bem-setup-body"></div>
-          </details>
           <div id="view-error" class="view-error" hidden></div>
           <button id="expand-view" class="view-expand" title="Open the 3D view in a full-screen lightbox (F; Esc to close)" aria-pressed="false">⤢ Expand</button>
         </div>
         <div id="viewport-backdrop" class="lightbox-backdrop" hidden></div>
         <div id="profile" class="profile"></div>
       </main>
-      <section id="results" class="results"></section>
+      <section id="design-report" class="results" aria-label="Design checks"></section>
+      <section id="results" class="results" aria-label="Analysis results" hidden>
+        <details id="bem-setup" class="bem-setup card" open hidden>
+          <summary>BEM setup</summary>
+          <div id="bem-setup-body"></div>
+        </details>
+      </section>
       <section id="box-results" class="results" hidden></section>
     </div>
     <div id="toast" class="toast" hidden></div>
