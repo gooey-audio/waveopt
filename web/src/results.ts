@@ -6,6 +6,7 @@ import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
 import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS, tiersFor, type PolarOrigin } from "./bem/pipeline";
 import { bem_mesh } from "./pkg/horn_wasm";
 import { LocalExploration } from "./bem/explore";
+import { fmtDuration, sweepMessage, type SweepState } from "./bem/progress";
 import { beamwidth, meshDelta, normalize, type FreqRow } from "./bem/convergence";
 import { fmtHz, heatLegend, heatmap, lineChart, polarChart, type Series } from "./charts";
 import type { Design } from "./params";
@@ -399,6 +400,7 @@ export class ResultsPanel {
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
+    this.bar.classList.add("busy");
     this.cancelBtn.disabled = false;
     this.renderAll();
     if (this.isBrowser()) {
@@ -414,6 +416,7 @@ export class ResultsPanel {
     } catch (e: any) {
       if (this.run !== run) return;
       this.setProgress(0, `Error: ${e.message}`);
+      this.bar.classList.remove("busy");
       this.cancelBtn.disabled = true;
     }
   }
@@ -428,7 +431,13 @@ export class ResultsPanel {
   }
 
   private onEvent(e: JobEvent) {
+    if (["analysis", "error", "cancelled", "done"].includes(e.type)) this.bar.classList.remove("busy");
     switch (e.type) {
+      case "progress": {
+        const s = e as unknown as SweepState;
+        this.setProgress(s.frac, sweepMessage(s, fmtHz));
+        break;
+      }
       case "status":
         this.setProgress(null, e.message);
         break;
@@ -441,14 +450,17 @@ export class ResultsPanel {
       case "freq": {
         if (!this.run.angles.length) this.run.angles = Array.from({ length: e.spl_h.length }, (_, i) => -180 + (360 * i) / (e.spl_h.length - 1));
         this.run.rows.push({ freq: e.freq, spl_h: e.spl_h, spl_v: e.spl_v, z_norm: e.z_norm, p_h: e.p_h, p_v: e.p_v });
-        const eta = e.done < e.total && e.elapsed_s > 0 ? ` · ~${Math.round((e.elapsed_s / e.done) * (e.total - e.done))} s left` : "";
-        this.setProgress(e.done / e.total, `${e.done}/${e.total} frequencies · ${fmtHz(e.freq)} Hz${eta}`);
+        // Browser runs report through `progress`, which also covers the time between results.
+        if (!this.run.browser) {
+          const eta = e.done < e.total && e.elapsed_s > 0 ? ` · ~${fmtDuration((e.elapsed_s / e.done) * (e.total - e.done))} left` : "";
+          this.setProgress(e.done / e.total, `${e.done}/${e.total} frequencies · ${fmtHz(e.freq)} Hz${eta}`);
+        }
         this.renderResults();
         break;
       }
       case "analysis":
         this.run.analysis = e.analysis;
-        this.setProgress(1, `Done${e.cached ? " (cached)" : e.solve_s ? ` in ${e.solve_s} s` : ""}`);
+        this.setProgress(1, `Done${e.cached ? " (cached)" : e.solve_s ? ` in ${e.solve_s < 60 ? `${e.solve_s} s` : fmtDuration(e.solve_s)}` : ""}`);
         this.renderResults();
         this.renderScore();
         break;
@@ -483,7 +495,7 @@ export class ResultsPanel {
   }
 
   private setProgress(frac: number | null, text: string) {
-    if (frac !== null) (this.bar.firstChild as HTMLElement).style.width = `${Math.round(frac * 100)}%`;
+    if (frac !== null) (this.bar.firstChild as HTMLElement).style.width = `${(frac * 100).toFixed(1)}%`;
     this.msg.textContent = text;
   }
 

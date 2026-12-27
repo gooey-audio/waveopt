@@ -171,6 +171,11 @@ count on other machines.
 | Full sweep | about 12 s |
 | Suggest tweaks (37 solves) | about 100 s, against about 35 s natively |
 
+While frequencies are solving, the bar and message update every second with the frequencies in
+progress, elapsed time and time left. A worker cannot report from inside a solve, so movement between
+finished frequencies is an estimate (`web/src/bem/progress.ts`), calibrated by the ones already done;
+only the `n/total` count is exact.
+
 The tab must stay open while a run is going. Results are cached in memory for the session.
 
 **Accounts.** The hosted site is public and lands on the waveguide studio: the studio, the browser

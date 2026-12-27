@@ -21,14 +21,17 @@ it("drops obsolete worker outputs on cancellation and starts a queued job safely
   await Promise.resolve();
   const worker = FakeWorker.instances[0]; worker.emit("prepared");
   const staleHandler = worker.onmessage!;
-  const secondResult = vi.fn();
-  const second = solveFrequencies({problem:"second",unknowns:4,freqs:[500],onResult:secondResult,signal:new AbortController().signal});
+  const secondResult = vi.fn(), onStart = vi.fn(), onWorkers = vi.fn();
+  const second = solveFrequencies({problem:"second",unknowns:4,freqs:[500],onResult:secondResult,onStart,onWorkers,signal:new AbortController().signal});
+  expect(onWorkers).not.toHaveBeenCalled(); // still queued
   ctl.abort(); await rejected;
   staleHandler({data:{job:worker.sent[0].job,type:"result",json:"obsolete"}});
   expect(received).not.toHaveBeenCalled(); expect(worker.terminated).toBe(true);
   await Promise.resolve(); await Promise.resolve();
-  const next = FakeWorker.instances[1]; next.emit("prepared"); next.emit("result",{json:"valid"});
-  await second; expect(secondResult).toHaveBeenCalledExactlyOnceWith("valid");
+  const next = FakeWorker.instances[1]; expect(onWorkers).toHaveBeenCalledExactlyOnceWith(1); expect(onStart).not.toHaveBeenCalled();
+  next.emit("prepared"); expect(onStart).toHaveBeenCalledExactlyOnceWith(500);
+  next.emit("result",{json:"valid",freq:500});
+  await second; expect(secondResult).toHaveBeenCalledExactlyOnceWith("valid",500);
   expect(next.terminated).toBe(false);
 });
 it("does no solver work for a pre-cancelled queued preparation", async () => {
