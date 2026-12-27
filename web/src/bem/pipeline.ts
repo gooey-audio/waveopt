@@ -8,6 +8,8 @@ import { RHO_C, analyze, splOf, type Cx } from "./metrics";
 export const C_SOUND = 343.0;
 /** Observation arcs: radius (m) from the mouth-plane centre, and the driven source tag and velocity (m/s). */
 export const ARC_DISTANCE_M = 2.0;
+/** Arc centre on the horn axis: the mouth plane (default) or the throat plane (z = 0 of the design). */
+export type PolarOrigin = "mouth" | "throat";
 export const SOURCE_TAG = 2;
 export const SOURCE_VELOCITY = 1.0;
 export const PRECISION = "F32";
@@ -18,6 +20,8 @@ const geomspace = (lo: number, hi: number, n: number) =>
 export const TIERS: Record<string, { mesh: string; freqs: number[]; step: number; label: string; fTop?: number }> = {
   quick: { mesh: "quick", freqs: geomspace(400, 16000, 16), step: 5.0, label: "Quick (16 freqs to 16 kHz)" },
   full: { mesh: "full", freqs: geomspace(250, 20000, 32), step: 5.0, label: "Full (32 freqs to 20 kHz)" },
+  // Boundary Lab's default sweep, for point-by-point comparisons (polar_export.ts).
+  blab: { mesh: "full", freqs: geomspace(200, 20000, 41), step: 5.0, label: "Boundary Lab (41 freqs, 200 Hz–20 kHz)" },
   // Lens plates add unknowns over their whole area, so lens tiers stop lower.
   "lens-quick": { mesh: "lens-quick", freqs: geomspace(300, 5000, 16), step: 5.0, label: "Lens quick (16 freqs to 5 kHz)", fTop: 5000.0 },
   "lens-full": { mesh: "lens-full", freqs: geomspace(250, 8000, 24), step: 5.0, label: "Lens full (24 freqs to 8 kHz)", fTop: 8000.0 },
@@ -25,7 +29,7 @@ export const TIERS: Record<string, { mesh: string; freqs: number[]; step: number
 
 /** Tiers offered for a design: lens designs get the lens tiers first. */
 export function tiersFor(design: any): string[] {
-  return design?.lens?.enabled ? ["lens-quick", "lens-full", "quick", "full"] : ["quick", "full"];
+  return design?.lens?.enabled ? ["lens-quick", "lens-full", "quick", "full", "blab"] : ["quick", "full", "blab"];
 }
 
 /** Finest mesh scale (horn-mesh `MIN_BEM_SCALE`); memory limits bite first on big designs. */
@@ -136,20 +140,22 @@ export function arcPoints(distance: number, step: number): number[][] {
   ];
 }
 
-/** horn-bem JSON problem for a waveguide body: mm → m, mouth plane at z = 0, throat (tag 2) driven at 1 m/s. */
-export function solverVertices(bem: BemBody): number[][] {
-  return bem.mesh.vertices.map((v) => [v[0] * 1e-3, v[1] * 1e-3, v[2] * 1e-3 - bem.depth / 1000]);
+/** Body vertices mm → m, with the polar origin (mouth or throat plane) at z = 0. */
+export function solverVertices(bem: BemBody, origin: PolarOrigin = "mouth"): number[][] {
+  const z0 = origin === "throat" ? 0 : bem.depth / 1000;
+  return bem.mesh.vertices.map((v) => [v[0] * 1e-3, v[1] * 1e-3, v[2] * 1e-3 - z0]);
 }
 
 export interface VisualizationRequest {
   observationPoints: number[][];
 }
 
-export function bemProblem(bem: BemBody, step: number, distance = ARC_DISTANCE_M, visualization?: VisualizationRequest): string {
+/** horn-bem JSON problem for a waveguide body, throat (tag 2) driven at 1 m/s. */
+export function bemProblem(bem: BemBody, step: number, distance = ARC_DISTANCE_M, visualization?: VisualizationRequest, origin: PolarOrigin = "mouth"): string {
   const sym = { off: "Off", x: "X", xy: "XY" }[bem.mesh.symmetry];
   return JSON.stringify({
     mesh: {
-      vertices: solverVertices(bem),
+      vertices: solverVertices(bem, origin),
       triangles: bem.mesh.triangles,
       tags: bem.mesh.tags,
     },
@@ -164,11 +170,13 @@ export function throatArea(bem: BemBody): number {
   return Math.PI * ((bem.source_radius ?? bem.throat_radius) / 1000) ** 2;
 }
 
-/** One solved frequency: SPL on both arcs and the throat impedance. */
+/** One solved frequency: SPL and complex pressure on both arcs, and the throat impedance. */
 export interface SolvedFreq {
   freq: number;
   splH: number[];
   splV: number[];
+  pH: Cx[];
+  pV: Cx[];
   z: Cx;
   visualization?: { surface: Cx[]; points: Cx[] };
 }
@@ -179,10 +187,14 @@ export function parseResult(json: string, nArc: number): SolvedFreq {
   const p: Cx[] = r.pressure_at_points;
   const imp: Record<string, Cx> = r.impedance_by_tag ?? {};
   const z = imp["2"] ?? Object.values(imp)[0] ?? [NaN, NaN];
+  const pH = p.slice(0, nArc);
+  const pV = p.slice(nArc, 2 * nArc);
   return {
     freq: r.frequency_hz,
-    splH: p.slice(0, nArc).map(splOf),
-    splV: p.slice(nArc, 2 * nArc).map(splOf),
+    splH: pH.map(splOf),
+    splV: pV.map(splOf),
+    pH,
+    pV,
     z,
     ...(r.surface_pressure ? { visualization: { surface: r.surface_pressure, points: p.slice(2 * nArc) } } : {}),
   };
@@ -196,6 +208,8 @@ export function freqEvent(s: SolvedFreq, area: number, done: number, total: numb
     freq: s.freq,
     spl_h: s.splH.map(r2),
     spl_v: s.splV.map(r2),
+    p_h: s.pH,
+    p_v: s.pV,
     z_norm: Number.isFinite(s.z[0]) ? [s.z[0] / (RHO_C * area), s.z[1] / (RHO_C * area)] : null,
     done,
     total,

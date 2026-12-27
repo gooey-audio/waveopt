@@ -3,7 +3,7 @@
 // Pure (no wasm, no DOM): fed by horn-wasm `bem_mesh` info and the design.
 
 import { fmtHz } from "../charts";
-import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, tagName } from "./pipeline";
+import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, tagName, type PolarOrigin } from "./pipeline";
 import { RHO_C } from "./metrics";
 import { fmtArea, fmtDist, fmtLen, fmtSize } from "../units";
 
@@ -42,7 +42,7 @@ function definedCoverage(design: any): SetupRow[] {
   return parts.length ? [["Defined coverage", parts.join(" · "), "Top and bottom of the horn differ, so only the x = 0 mirror applies."]] : [];
 }
 
-export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1): SetupSection[] {
+export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1, origin: PolarOrigin = "mouth"): SetupSection[] {
   const t = TIERS[tier] ?? TIERS.quick;
   const s = info.summary;
   const free = design.mount?.mode === "free";
@@ -94,7 +94,7 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
 
   const ang = arcAngles(t.step);
   const obs: SetupRow[] = [
-    ["Reference", `Mouth-plane centre (z = ${mm(info.depth)} from the throat)`, "Angles are measured about this point; 0° is on the horn axis."],
+    ["Reference", origin === "throat" ? "Throat-plane centre (z = 0)" : `Mouth-plane centre (z = ${mm(info.depth)} from the throat)`, "Angles are measured about this point; 0° is on the horn axis."],
     ["Distance", fmtDist(ARC_DISTANCE_M), "Every point sits on a sphere of this radius; SPL is computed at this distance."],
     ["Horizontal arc", `XZ plane, ${ang[0]}° … ${ang[ang.length - 1]}° every ${t.step}°`],
     ["Vertical arc", `YZ plane, ${ang[0]}° … ${ang[ang.length - 1]}° every ${t.step}°`],

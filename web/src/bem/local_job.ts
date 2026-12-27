@@ -17,6 +17,7 @@ import {
   progressiveOrder,
   throatArea,
   type BemBody,
+  type PolarOrigin,
   type SolvedFreq,
 } from "./pipeline";
 
@@ -31,16 +32,16 @@ export const BROWSER_BACKEND = {
 
 type Emit = (type: string, payload?: Record<string, unknown>) => void;
 
-/** Finished runs by design + tier + mesh scale: replayed instantly (the server caches on disk). */
+/** Finished runs by design + tier + mesh scale + polar origin: replayed instantly (the server caches on disk). */
 const cache = new Map<string, { events: Omit<JobEvent, "seq">[]; analysis: any }>();
 const CACHE_MAX = 64;
 
-async function simulate(design: any, tier: string, emit: Emit, signal: AbortSignal, scale = 1): Promise<any> {
+async function simulate(design: any, tier: string, emit: Emit, signal: AbortSignal, scale = 1, origin: PolarOrigin = "mouth"): Promise<any> {
   if (typeof design.reference === "string") throw new Error("reference horns need the local studio server");
   if (design.kind === "enclosure") throw new Error("cabinet BEM needs the local studio server");
   const t = TIERS[tier];
   if (!t) throw new Error(`unknown tier ${tier}`);
-  const key = `${tier}\n${scale}\n${JSON.stringify(design)}`;
+  const key = `${tier}\n${scale}\n${origin}\n${JSON.stringify(design)}`;
   const hit = cache.get(key);
   if (hit) {
     for (const e of hit.events) emit(e.type, e);
@@ -71,7 +72,7 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
   const results: SolvedFreq[] = [];
   const t0 = performance.now();
   await solveFrequencies({
-    problem: bemProblem(bem, t.step),
+    problem: bemProblem(bem, t.step, undefined, undefined, origin),
     unknowns,
     freqs: ordered,
     signal,
@@ -90,14 +91,14 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
 }
 
 /** Run a job, streaming events; returns a stop function (no events follow it). */
-export function runLocalJob(design: any, tier: string, onEvent: (e: JobEvent) => void, scale = 1): () => void {
+export function runLocalJob(design: any, tier: string, onEvent: (e: JobEvent) => void, scale = 1, origin: PolarOrigin = "mouth"): () => void {
   const ctl = new AbortController();
   let seq = 0;
   const emit: Emit = (type, payload = {}) => {
     if (!ctl.signal.aborted) onEvent({ ...payload, type, seq: seq++ } as JobEvent);
   };
   emit("status", { stage: "queued", message: "Waiting for the solver…" });
-  simulate(structuredClone(design), tier, emit, ctl.signal, scale).then(
+  simulate(structuredClone(design), tier, emit, ctl.signal, scale, origin).then(
     () => emit("done"),
     (e) => emit("error", { message: String(e?.message ?? e) }),
   );

@@ -38,7 +38,7 @@ import { PressureView } from "./pressure";
 import { ResultsPanel } from "./results";
 import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
 import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
-import { ARC_DISTANCE_M, tagName } from "./bem/pipeline";
+import { ARC_DISTANCE_M, TIERS, tagName } from "./bem/pipeline";
 import { bemSetup, type BemMeshInfo } from "./bem/setup";
 import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
 
@@ -738,7 +738,7 @@ function renderBox(fine: boolean) {
 function renderBemSetup(info: BemMeshInfo, tier: string, scale = 1) {
   const body = $("bem-setup-body");
   body.replaceChildren();
-  for (const sec of bemSetup(design, info, tier, scale)) {
+  for (const sec of bemSetup(design, info, tier, scale, results.polarOrigin)) {
     const h = document.createElement("h4");
     h.textContent = sec.title;
     const dl = document.createElement("dl");
@@ -834,7 +834,7 @@ function render(fine: boolean, redraw = false) {
       // The mesh that Simulate will solve (quick, unscaled while dragging).
       const tier = dragging ? "quick" : results.tier;
       const scale = dragging ? 1 : results.meshScale;
-      const m = bem_mesh(json, tier, scale);
+      const m = bem_mesh(json, TIERS[tier]?.mesh ?? tier, scale);
       const info: BemMeshInfo = JSON.parse(m.info);
       viewer.setBemScene({ depth: info.depth, distance: 1000 * ARC_DISTANCE_M });
       viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, [], info.summary.symmetry);

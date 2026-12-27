@@ -1101,6 +1101,9 @@ body.viewport-open {
   min-width: 46px;
 }
 
+.polar-export { margin-top: 8px; }
+
+
 .tabs {
   display: flex;
   gap: 2px;

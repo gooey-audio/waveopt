@@ -302,6 +302,7 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 |---|---|---|
 | Quick | quick | 16 log-spaced, 400 Hz–16 kHz |
 | Full | full | 32 log-spaced, 250 Hz–20 kHz |
+| Boundary Lab | full | 41 log-spaced, 200 Hz–20 kHz (Boundary Lab's default sweep) |
 
 These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores.
 
@@ -310,6 +311,18 @@ These are requested solve ranges, **not validated accuracy ranges**. Neither tie
 A finer mesh is not proof of convergence. Run the same design twice at different scales (same tier) and the **Mesh convergence** card shows how far the results moved: beamwidth change per frequency, polar RMS change (normalized SPL, dB) and throat-impedance change, plus the score change. Small changes mean the coarser mesh was already adequate there. For complex-pressure comparisons over several levels, use `scripts/dev/bem_convergence.py --scales 1 0.7 0.5 0.35`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
 Measured times are in `docs/benchmarks.md`.
+
+### Comparing with Boundary Lab
+
+[Boundary Lab](https://github.com/JWSound/boundary-lab) solves the same exterior problem with a different BEM. To compare point by point:
+
+1. Pick the **Boundary Lab** tier, which solves its default 41 frequencies on the Full mesh.
+2. Pick the polar origin that matches its project. Boundary Lab measures from the mesh file's origin, so an untranslated mesh with the throat at z = 0 needs **Polars from throat** (`polar_origin: "throat"` in `/api/jobs`). The default, **Polars from mouth**, matches a mesh moved back by the horn's depth.
+3. When the run finishes, **Export polars** on the Directivity card downloads a zip in Boundary Lab's text format: `H 10.txt`, `V -20.txt` and so on, each with frequency, SPL and phase relative to 10°. REW and VituixCAD import the same files.
+
+waveopt writes every 5°; Boundary Lab writes its own polar step (10° by default). The plots also differ: the Directivity card is normalized to on-axis, and Boundary Lab's isobar to 10° by default.
+
+Expect close agreement, not identical numbers. horn-bem uses collocation with constant pressure per triangle, while Boundary Lab's BEAT engine uses linear pressure, so they converge to the same answer but differ on any finite mesh. A parametric design is also meshed differently from an STL of the same part. The 3D pressure view is only available for mouth-origin runs.
 
 ### 3D pressure
 
@@ -711,6 +724,7 @@ waveopt is MIT. BEAT Engine and Boundary Lab are GPL-3.0. BEAT is installed at r
 cargo test --workspace --release                     # geometry, meshing, watertightness, symmetry
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
+(cd web && node tests/polar_export_smoke.mjs <mesh.stl> [mouth|throat])  # Boundary Lab tier and polar export on an imported mesh
 (cd web && npm test)                                 # browser solver parity, hosted api/ and sign-in
 (cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```
