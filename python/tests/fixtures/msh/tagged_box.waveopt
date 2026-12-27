@@ -1,0 +1,54 @@
+{
+  "format": "waveopt",
+  "version": 1,
+  "mesh": {
+    "file": "tagged_box.msh",
+    "sha256": "1025d7f58e88e08c85e5d601155d5225acac8cbc1dc4e91d27bbb371fbf62a18",
+    "units": "mm",
+    "symmetry": "off"
+  },
+  "observation": {
+    "origin_mm": [
+      0.0,
+      0.0,
+      77.578
+    ],
+    "front": "+Z",
+    "up": "+Y"
+  },
+  "boundaries": {
+    "cone": "moving",
+    "cone2": "moving",
+    "cone3": "rigid",
+    "enclosure": "rigid",
+    "front": "rigid",
+    "horn": "rigid",
+    "lens": "rigid",
+    "outer": "rigid",
+    "port": "rigid",
+    "port2": "rigid",
+    "source": "moving",
+    "tag30": "rigid"
+  },
+  "excitations": [
+    {
+      "id": "hf",
+      "surfaces": [
+        "source"
+      ],
+      "motion": {
+        "kind": "normal"
+      }
+    },
+    {
+      "id": "mid",
+      "surfaces": [
+        "cone",
+        "cone2"
+      ],
+      "motion": {
+        "kind": "normal"
+      }
+    }
+  ]
+}
