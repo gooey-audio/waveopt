@@ -10,7 +10,7 @@
 //   select   FINALISTS per family by the robust score
 //   findings publish to web/public/findings/<run-id> (run.json + points), the /findings explorer
 //
-//   bun src/wgs.ts all [--backend local|modal] [--dry-run] [--yes] [--out runs/wgsearch/wgs4]
+//   bun src/wgs.ts all [--backend local|modal|modal-gpu] [--dry-run] [--yes] [--out runs/wgsearch/wgs4]
 //
 // Cloud guard: before every Modal batch the estimated cost (P2 calibration) is checked against
 // WGS_MODAL_BUDGET_USD (default $10) for the whole run; above it the run stops unless --yes.
@@ -26,6 +26,7 @@ import { knobsFor, latinHypercube, rng, valuesOf, type Spec } from "./spec.ts";
 import { REPO, sourceInfo } from "./source.ts";
 import { runDirs, statusCli, writeHeartbeat, type Heartbeat } from "./status.ts";
 import { SEARCH, SPEC, withDome } from "./specs/wgs4.ts";
+import { BACKENDS, type BackendKind } from "./types.ts";
 import type { Analysis, Design, EvalRecord, EvalRequest, Progress, Tier } from "./types.ts";
 
 // ------------------------------------------------------------------ config
@@ -152,8 +153,13 @@ const dkey = (dome: number, fine = false) => `${fine ? "fine:" : ""}${dome}`;
 class Run {
   ev: Evaluator;
   spent = 0;
-  constructor(readonly backend: "local" | "modal", readonly yes: boolean, readonly dryRun: boolean) {
+  constructor(readonly backend: BackendKind, readonly yes: boolean, readonly dryRun: boolean) {
     this.ev = new Evaluator({ backend });
+  }
+
+  /** Paid sandboxes: the budget applies. */
+  get cloud(): boolean {
+    return this.backend !== "local";
   }
 
   req(d: Design, dome: number, fine = false): EvalRequest {
@@ -169,7 +175,7 @@ class Run {
     const eta = this.backend === "local" ? `${Math.round(misses.length / LOCAL_PER_MIN)} min local` : `$${usd.toFixed(2)} on Modal`;
     log(`[${stage}] ${reqs.length} solves, ${reqs.length - misses.length} cached, ${misses.length} to run (est. ${eta})`);
     if (this.dryRun) return null;
-    if (this.backend === "modal" && this.measured() + usd > cap && !this.yes) {
+    if (this.cloud && this.measured() + usd > cap && !this.yes) {
       throw new Error(`[${stage}] spend so far $${this.measured().toFixed(2)} + this batch ~$${usd.toFixed(2)} would pass WGS_MODAL_BUDGET_USD $${cap}; stopping (the cache keeps every finished solve)`);
     }
     let last = 0;
@@ -182,7 +188,7 @@ class Run {
         }
       },
     });
-    if (this.backend !== "modal") this.spent += usd;
+    if (!this.cloud) this.spent += usd;
     return res;
   }
 
@@ -196,7 +202,7 @@ function provenance(run: Run) {
   const s = run.ev.source;
   return {
     waveopt_commit: s.commit, source: s.sourceId, dirty: s.dirty.length > 0, backend: run.backend,
-    backend_detail: run.backend === "modal" ? "horn-bem (native Rust collocation Burton-Miller), f32, in Modal sandboxes" : `horn-bem (native Rust collocation Burton-Miller), f32, ${hostname()} ${process.arch} ${cpus().length} cpu`,
+    backend_detail: run.cloud ? `horn-bem (native Rust collocation Burton-Miller), f32, in Modal ${run.backend === "modal-gpu" ? "GPU sandboxes (CUDA)" : "sandboxes"}` : `horn-bem (native Rust collocation Burton-Miller), f32, ${hostname()} ${process.arch} ${cpus().length} cpu`,
     evaluator: run.ev.reports(), tier: BUDGET.tier,
   };
 }
@@ -321,7 +327,7 @@ export async function stageLocal(run: Run): Promise<void> {
       });
       log(`[local] round ${round}: ${batch.length} proposals, ${solved} solves; ${runs.map((r) => `${r.run} ${r.best.value?.toFixed(1)}${r.done ? "✓" : ` s${r.step.toFixed(3)}`}`).join(" ")} · spent $${run.measured().toFixed(2)}`);
       const next = runs.filter((r) => !r.done).reduce((a, r) => a + localRoundSolves(r.fam), 0) * USD_PER_SOLVE.full;
-      if (run.backend === "modal" && next > 0 && run.measured() + next > cap && !run.yes)
+      if (run.cloud && next > 0 && run.measured() + next > cap && !run.yes)
         throw new Error(`[local] spend so far $${run.measured().toFixed(2)} + next round ~$${next.toFixed(2)} would pass the $${cap} cap; stopping (the cache keeps every finished solve)`);
     },
   });
@@ -478,7 +484,7 @@ export async function stageFindings(run: Run, runId: string): Promise<void> {
   const m = runJson.search;
   idx.runs = idx.runs.filter((e: any) => e.id !== runId).concat([{
     id: runId, title: runJson.title, generated: runJson.generated, builds: ["sb26"], waveopt_commit: runJson.provenance.waveopt_commit,
-    backend: run.backend === "modal" ? "rust-modal" : "rust", spec: SPEC.id, question: m.question, dates: m.dates, tags: m.tags, n_designs: points.length,
+    backend: run.backend === "local" ? "rust" : `rust-${run.backend}`, spec: SPEC.id, question: m.question, dates: m.dates, tags: m.tags, n_designs: points.length,
     builds_detail: { sb26: { title: build.title, n_points: points.length, best: cands[0]?.id } }, notes: [], constraints: m.constraints,
     limitations: m.limitations, targets: m.targets, budget: m.budget,
   }]);
@@ -525,7 +531,7 @@ export function preflight(run: Run, stages: string[]): { usd: number; solves: nu
     if (!stages.includes(stage)) return;
     usd += n * rate;
     solves += n;
-    const cost = run.backend === "modal" ? `$${(n * rate).toFixed(2)}` : `~${Math.round(n / LOCAL_PER_MIN)} min local`;
+    const cost = run.cloud ? `$${(n * rate).toFixed(2)}` : `~${Math.round(n / LOCAL_PER_MIN)} min local`;
     log(`[preflight] ${stage.padEnd(7)} ${String(n).padStart(5)} solves ${cost.padStart(8)}  ${how}`);
   };
   const screenReqs = samples().map((s) => run.req(s.design, SPEC.domes.low));
@@ -550,15 +556,15 @@ export function preflight(run: Run, stages: string[]): { usd: number; solves: nu
     add("refine", fine, USD_PER_SOLVE.fine, `exact: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
     usd += (m.length - fine) * USD_PER_SOLVE.full;
     solves += m.length - fine;
-    log(`[preflight] refine  ${String(m.length - fine).padStart(5)} solves ${(run.backend === "modal" ? `$${((m.length - fine) * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  exact: the same designs at dome ${SPEC.domes.reference}; ${reqs.length - m.length} of ${reqs.length} cached`);
+    log(`[preflight] refine  ${String(m.length - fine).padStart(5)} solves ${(run.cloud ? `$${((m.length - fine) * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  exact: the same designs at dome ${SPEC.domes.reference}; ${reqs.length - m.length} of ${reqs.length} cached`);
   } else if (stages.includes("refine")) {
     add("refine", nRef * 2, USD_PER_SOLVE.fine, `at most: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
     usd += nRef * USD_PER_SOLVE.full;
     solves += nRef;
-    log(`[preflight] refine  ${String(nRef).padStart(5)} solves ${(run.backend === "modal" ? `$${(nRef * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  at most: the same designs at dome ${SPEC.domes.reference} (reference)`);
+    log(`[preflight] refine  ${String(nRef).padStart(5)} solves ${(run.cloud ? `$${(nRef * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  at most: the same designs at dome ${SPEC.domes.reference} (reference)`);
   }
   const cap = CAP();
-  log(`[preflight] total   ${String(solves).padStart(5)} solves ${(run.backend === "modal" ? `$${usd.toFixed(2)}` : `~${Math.round(solves / LOCAL_PER_MIN)} min`).padStart(8)}  worst case${run.backend === "modal" ? `; cap WGS_MODAL_BUDGET_USD $${cap}` : ""}`);
+  log(`[preflight] total   ${String(solves).padStart(5)} solves ${(run.cloud ? `$${usd.toFixed(2)}` : `~${Math.round(solves / LOCAL_PER_MIN)} min`).padStart(8)}  worst case${run.cloud ? `; cap WGS_MODAL_BUDGET_USD $${cap}` : ""}`);
   return { usd, solves };
 }
 
@@ -587,13 +593,14 @@ async function main() {
   const order = ["sample", "screen", "rescore", "local", "refine", "select", "findings"];
   const stages = stage === "all" ? order : [stage];
   if (!stages.every((s) => order.includes(s))) throw new Error(`stage must be one of ${order.join(", ")}, all`);
+  if (!BACKENDS.includes(values.backend as BackendKind)) throw new Error(`--backend must be one of ${BACKENDS.join(", ")}`);
   sourceInfo(); // refuse a dirty solver tree before anything runs
-  const run = new Run(values.backend as "local" | "modal", values.yes!, values["dry-run"]!);
+  const run = new Run(values.backend as BackendKind, values.yes!, values["dry-run"]!);
   log(`wgs4 → ${OUT} · backend ${run.backend}${run.dryRun ? " · dry run" : ""} · source ${run.ev.source.sourceId}`);
   // Validate the whole job's worst-case cost before any solve.
   const pf = preflight(run, stages);
   if (run.dryRun) return;
-  if (run.backend === "modal" && pf.usd > CAP() && !values.yes) {
+  if (run.cloud && pf.usd > CAP() && !values.yes) {
     throw new Error(
       `worst case $${pf.usd.toFixed(2)} is above WGS_MODAL_BUDGET_USD $${CAP()}: narrow the job (WGS_LOCAL_FAMILIES, WGS_LOCAL_STARTS, ` +
         "WGS_LOCAL_BUDGET, WGS_RESCORE, WGS_REFINE, WGS_N_VALID) or run one stage at a time; nothing was solved",

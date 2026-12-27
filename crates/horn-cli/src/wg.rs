@@ -36,6 +36,8 @@ pub enum WgCommand {
     },
     /// Mesh, solve (horn-bem) and score one design: the studio's waveguide job without Python
     Evaluate(crate::wg_eval::EvaluateArgs),
+    /// `evaluate` for a stream of designs in one process: JSON lines in, JSON lines out
+    EvaluateBatch(crate::wg_eval::BatchArgs),
     /// Printable solid (no holes) + hole specs + printability report
     Print {
         design: String,
@@ -101,6 +103,7 @@ pub fn run(cmd: WgCommand) -> Result<()> {
             emit(bem_payload(&d, &sz, &m))
         }
         WgCommand::Evaluate(args) => crate::wg_eval::run(args),
+        WgCommand::EvaluateBatch(args) => crate::wg_eval::run_batch(args),
         WgCommand::Print { design, tier, stl, no_mesh } => {
             let d = read_design(&design)?;
             if let Err(e) = d.validate() {

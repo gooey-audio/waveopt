@@ -9,13 +9,13 @@ import { join } from "node:path";
 import { EvalCache, cacheKey } from "./cache.ts";
 import { LocalBackend, defaultSplit } from "./local.ts";
 import { REPO, ensureHornCli, sourceInfo } from "./source.ts";
-import type { Backend, EvalRecord, EvalRequest, EvalResult, Progress } from "./types.ts";
+import type { Backend, BackendKind, EvalRecord, EvalRequest, EvalResult, Progress } from "./types.ts";
 
 export interface EvaluateOptions {
   /** Cache directory (default: runs/wgsearch/cache). */
   cacheDir?: string;
-  /** "local" (default) or "modal", or a ready backend. */
-  backend?: "local" | "modal" | Backend;
+  /** "local" (default), "modal" (CPU sandboxes), "modal-gpu", or a ready backend. */
+  backend?: BackendKind | Backend;
   workers?: number;
   threads?: number;
   onProgress?: (p: Progress) => void;
@@ -49,7 +49,7 @@ export class Evaluator {
     });
   }
 
-  async backend(kind: "local" | "modal" | Backend = this.opts.backend ?? "local"): Promise<Backend> {
+  async backend(kind: BackendKind | Backend = this.opts.backend ?? "local"): Promise<Backend> {
     if (typeof kind !== "string") {
       this.backends.set(kind.name, kind);
       return kind;
@@ -65,6 +65,9 @@ export class Evaluator {
           source: this.source.sourceId,
           commit: this.source.commit,
         });
+      } else if (kind === "modal-gpu") {
+        const { ModalGpuBackend } = await import("./modal-gpu.ts");
+        b = await ModalGpuBackend.create({ source: this.source });
       } else {
         const { ModalBackend } = await import("./modal.ts");
         b = await ModalBackend.create({ source: this.source });

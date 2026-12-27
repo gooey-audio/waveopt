@@ -255,7 +255,7 @@ export function format(r: Report): string {
         ? `process ${p.pid} running${r.stage ? ` ${r.stage}` : ""} (heartbeat ${ago(p.heartbeat_s)})`
         : `process ${p.pid} is gone (last heartbeat ${ago(p.heartbeat_s)}): stopped or between stages`
       : "no heartbeat (started before `status` existed); progress from the cache";
-  lines.push(`  ${proc} · last solve ${ago(r.lastSolveS)}${r.rate && !allDone ? ` · ${r.rate.toFixed(1)} solves/min` : ""}${r.spent_usd !== undefined && r.backend === "modal" ? ` · spent $${r.spent_usd.toFixed(2)} of $${r.cap_usd}` : ""}`);
+  lines.push(`  ${proc} · last solve ${ago(r.lastSolveS)}${r.rate && !allDone ? ` · ${r.rate.toFixed(1)} solves/min` : ""}${r.spent_usd !== undefined && r.backend !== "local" ? ` · spent $${r.spent_usd.toFixed(2)} of $${r.cap_usd}` : ""}`);
   for (const s of r.stages) {
     const frac = s.total ? s.done / s.total : s.state === "done" ? 1 : 0;
     const prog = s.weight === 0 ? (s.note ?? "") : `${s.atMost && s.state !== "running" ? "≤ " : ""}${s.state === "pending" ? "" : `${s.done}/`}${s.total} solves${s.cached ? ` (${s.cached} cached)` : ""}${s.note && s.weight ? ` · ${s.note}` : ""}`;

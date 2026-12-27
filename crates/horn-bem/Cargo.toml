@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# NVIDIA GPU solver (`CudaSolver`), loaded at run time: no CUDA SDK to build.
+cuda = ["boundary-element-solver/cuda"]
+
 [dependencies]
 boundary-element-solver = { git = "https://github.com/gooey-audio/boundary-element-solver", branch = "main" }
 rayon.workspace = true

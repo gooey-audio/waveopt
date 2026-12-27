@@ -5,12 +5,13 @@
 // Image: a Rust sandbox builds horn-cli (generic x86-64, and x86-64-v3 for
 // the P2 comparison) from the committed source; the binary is copied into a
 // debian-slim sandbox whose filesystem snapshot becomes the worker image. The
+// GPU variant (`cuda`, src/modal-gpu.ts) goes into NVIDIA's CUDA runtime image. The
 // image id is cached per source identity in .cache/modal-images.json, so a
 // solver change builds a new image and an unchanged one never rebuilds.
 //
 // Auth: ~/.modal.toml (`modal token new`) or MODAL_TOKEN_ID/MODAL_TOKEN_SECRET.
 
-import { existsSync, mkdirSync, readFileSync, writeFileSync, rmSync, chmodSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync, renameSync, rmSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { ModalClient, type App, type Image, type Sandbox } from "modal";
 
@@ -20,13 +21,17 @@ import type { Backend, EvalRecord, EvalRequest } from "./types.ts";
 
 /** Sandbox (non-preemptible) list prices, modal.com/pricing, 2026-11: per physical core and per GiB, per second. */
 export const PRICES = { coreS: 0.00003942, gibS: 0.00000667 };
-const APP_NAME = "wgsearch";
+export const APP_NAME = "wgsearch";
 const RUST_IMAGE = "rust:1.96.1-slim-trixie";
 const RUNTIME_IMAGE = "debian:trixie-slim";
+/** The CUDA build links an older glibc than its runtime image (Ubuntu 24.04) has. The CUDA libraries load at run time. */
+const CUDA_RUST_IMAGE = "rust:1.96.1-slim-bookworm";
+const CUDA_RUNTIME_IMAGE = "nvidia/cuda:12.8.1-runtime-ubuntu24.04";
 const CACHE_DIR = join(import.meta.dir, "..", ".cache");
 const IMAGES_FILE = join(CACHE_DIR, "modal-images.json");
 
 export type CpuVariant = "generic" | "v3";
+export type Variant = CpuVariant | "cuda";
 
 export interface ModalOptions {
   source: SourceInfo;
@@ -53,7 +58,7 @@ function readImages(): ImageCache {
   return existsSync(IMAGES_FILE) ? (JSON.parse(readFileSync(IMAGES_FILE, "utf8")) as ImageCache) : {};
 }
 
-async function run(sb: Sandbox, cmd: string[], opts: { stdin?: string; timeoutMs?: number } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
+export async function run(sb: Sandbox, cmd: string[], opts: { stdin?: string; timeoutMs?: number } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   const p = await sb.exec(cmd, { stdout: "pipe", stderr: "pipe", timeoutMs: opts.timeoutMs });
   if (opts.stdin !== undefined) {
     await p.stdin.writeText(opts.stdin);
@@ -63,44 +68,56 @@ async function run(sb: Sandbox, cmd: string[], opts: { stdin?: string; timeoutMs
   return { code, stdout, stderr };
 }
 
-/** Build the Linux horn-cli binaries for this source on Modal; returns local paths by variant. */
-async function buildBinaries(client: ModalClient, app: App, source: SourceInfo, log: (m: string) => void): Promise<Record<CpuVariant, string>> {
+/** Build commands of a variant, and of the variants worth building in the same sandbox. */
+const CPU_BUILD = {
+  image: RUST_IMAGE,
+  commands: ["cargo build --release --locked -p horn-cli", "RUSTFLAGS='-C target-cpu=x86-64-v3' cargo build --release --locked -p horn-cli --target-dir target-v3"],
+  outputs: { generic: "/src/target/release/horn-cli", v3: "/src/target-v3/release/horn-cli" } as Partial<Record<Variant, string>>,
+};
+const CUDA_BUILD = {
+  image: CUDA_RUST_IMAGE,
+  commands: ["cargo build --release --locked -p horn-cli --features cuda"],
+  outputs: { cuda: "/src/target/release/horn-cli" } as Partial<Record<Variant, string>>,
+};
+
+/** Build the Linux horn-cli for this source and variant on Modal; returns its local path. */
+export async function buildBinary(client: ModalClient, app: App, source: SourceInfo, variant: Variant, log: (m: string) => void): Promise<string> {
   const dir = join(CACHE_DIR, "bin", source.sourceId);
-  const out = { generic: join(dir, "generic", "horn-cli"), v3: join(dir, "v3", "horn-cli") };
-  if (existsSync(out.generic) && existsSync(out.v3)) return out;
+  const local = (v: string) => join(dir, v, "horn-cli");
+  if (existsSync(local(variant))) return local(variant);
+  const build = variant === "cuda" ? CUDA_BUILD : CPU_BUILD;
   if (source.dirty.length) throw new Error("the Modal image is built from the committed source; commit the solver changes first");
-  mkdirSync(join(dir, "generic"), { recursive: true });
-  mkdirSync(join(dir, "v3"), { recursive: true });
+  for (const v of Object.keys(build.outputs)) mkdirSync(join(dir, v), { recursive: true });
   const tarball = join(dir, "src.tar.gz");
   git(["archive", "--format=tar.gz", "-o", tarball, source.commit, "Cargo.toml", "Cargo.lock", "crates"]);
-  log(`building horn-cli ${source.sourceId} (${source.commit.slice(0, 10)}) on Modal in ${RUST_IMAGE}…`);
+  log(`building horn-cli ${source.sourceId} (${source.commit.slice(0, 10)}) on Modal in ${build.image}…`);
   const t0 = performance.now();
-  const sb = await client.sandboxes.create(app, client.images.fromRegistry(RUST_IMAGE), { cpu: 16, memoryMiB: 32768, timeoutMs: 60 * 60_000 });
+  const sb = await client.sandboxes.create(app, client.images.fromRegistry(build.image), { cpu: 16, memoryMiB: 32768, timeoutMs: 60 * 60_000 });
   try {
     await sb.filesystem.copyFromLocal(tarball, "/src.tar.gz");
     const script = [
       "set -e",
       "mkdir -p /src && tar xzf /src.tar.gz -C /src && cd /src",
-      "cargo build --release --locked -p horn-cli",
-      "RUSTFLAGS='-C target-cpu=x86-64-v3' cargo build --release --locked -p horn-cli --target-dir target-v3",
+      ...build.commands,
       "grep -o -m1 'avx2' /proc/cpuinfo || true",
     ].join("\n");
     const r = await run(sb, ["bash", "-c", script], { timeoutMs: 55 * 60_000 });
     if (r.code !== 0) throw new Error(`horn-cli build failed on Modal:\n${r.stderr.slice(-3000)}`);
-    await sb.filesystem.copyToLocal("/src/target/release/horn-cli", out.generic);
-    await sb.filesystem.copyToLocal("/src/target-v3/release/horn-cli", out.v3);
-    chmodSync(out.generic, 0o755);
-    chmodSync(out.v3, 0o755);
+    for (const [v, remote] of Object.entries(build.outputs)) {
+      await sb.filesystem.copyToLocal(remote, `${local(v)}.tmp`);
+      chmodSync(`${local(v)}.tmp`, 0o755);
+      renameSync(`${local(v)}.tmp`, local(v)); // a cut-off copy is never taken for a build
+    }
   } finally {
     await sb.terminate();
   }
   rmSync(tarball, { force: true });
   log(`built in ${Math.round((performance.now() - t0) / 1000)} s`);
-  return out;
+  return local(variant);
 }
 
-/** The worker image for this source and CPU variant (cached; built on first use). */
-export async function ensureImage(client: ModalClient, app: App, source: SourceInfo, variant: CpuVariant, log: (m: string) => void): Promise<Image> {
+/** The worker image for this source and variant (cached; built on first use). */
+export async function ensureImage(client: ModalClient, app: App, source: SourceInfo, variant: Variant, log: (m: string) => void): Promise<Image> {
   const key = `${source.sourceId}:${variant}`;
   const cached = readImages()[key];
   if (cached) {
@@ -110,11 +127,11 @@ export async function ensureImage(client: ModalClient, app: App, source: SourceI
       log(`cached image ${cached.imageId} is gone; rebuilding`);
     }
   }
-  const bins = await buildBinaries(client, app, source, log);
-  const sb = await client.sandboxes.create(app, client.images.fromRegistry(RUNTIME_IMAGE), { cpu: 1, memoryMiB: 1024, timeoutMs: 15 * 60_000 });
+  const bin = await buildBinary(client, app, source, variant, log);
+  const sb = await client.sandboxes.create(app, client.images.fromRegistry(variant === "cuda" ? CUDA_RUNTIME_IMAGE : RUNTIME_IMAGE), { cpu: 1, memoryMiB: 1024, timeoutMs: 15 * 60_000 });
   let image: Image;
   try {
-    await sb.filesystem.copyFromLocal(bins[variant], "/usr/local/bin/horn-cli");
+    await sb.filesystem.copyFromLocal(bin, "/usr/local/bin/horn-cli");
     const stamp = JSON.stringify({ source: source.sourceId, commit: source.commit, variant });
     const r = await run(sb, ["sh", "-c", "chmod 755 /usr/local/bin/horn-cli && mkdir -p /opt/wgsearch && cat > /opt/wgsearch/source.json && horn-cli wg presets > /dev/null"], { stdin: stamp });
     if (r.code !== 0) throw new Error(`runtime image check failed: ${r.stderr.slice(-1000)}`);

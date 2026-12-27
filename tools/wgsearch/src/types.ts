@@ -46,6 +46,8 @@ export interface EvalRecord {
   mesh_scale: number;
   precision: string;
   mesh: { summary: { triangles: number; symmetry: string; max_edge_mm_by_tag: Record<string, number> }; unknowns: number; [k: string]: unknown };
+  /** What ran the sweep (horn-cli `wg evaluate --backend`). */
+  solver: { backend: "cpu" | "cuda"; device?: string; concurrency: number; lu_threads?: number };
   timings: { mesh_s: number; setup_s: number; solve_s: number; analyze_s: number; total_s: number; threads: number };
   analysis: Analysis;
   /** Where and from what it was solved. */
@@ -62,6 +64,10 @@ export interface Progress {
   elapsed_s: number;
   eta_s: number | null;
 }
+
+/** `modal` is CPU sandboxes, `modal-gpu` the CUDA solver on GPU sandboxes. */
+export type BackendKind = "local" | "modal" | "modal-gpu";
+export const BACKENDS: readonly BackendKind[] = ["local", "modal", "modal-gpu"];
 
 /** A backend solves cache misses. `onRecord` fires as each one finishes (in any order). */
 export interface Backend {
