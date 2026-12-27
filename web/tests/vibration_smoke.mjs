@@ -14,6 +14,7 @@ try {
   const errors=[];page.on("pageerror",e=>errors.push(String(e)));
   await page.goto(`${process.argv[2] ?? "http://127.0.0.1:8876/studio"}?mode=enclosure`);
   await page.waitForFunction(()=>window.__studio?.lem?.derived);
+  await page.click('#workspace [data-workspace="analysis"]');
   const card=page.locator(".vibration-card");
   await card.getByRole("button",{name:"+ Add tie brace",exact:true}).click();
   await card.getByLabel("u position (%)",{exact:true}).fill("40");

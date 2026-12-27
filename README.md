@@ -25,6 +25,12 @@ Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cab
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
+Choose a **Model** in the top bar. **Design** opens the shape editor and STL export.
+**Analyze** opens the BEM playground with the same model, a full-shape preview and
+read-only driver settings. Open `/?workspace=analysis` to start there directly.
+On the local server, **Import mesh…** lets you analyze a waveguide from another
+CAD tool without replacing your design. See [Design and Analyze](docs/studio.md#design-and-analyze).
+
 After **Simulate**, select **Show 3D pressure** beside the verdict to explore the
 waveguide’s radiation pattern. Move the mic in azimuth and elevation at 2 m
 and scrub frequencies to see where the level drops by 6 dB. The

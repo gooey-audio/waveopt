@@ -3,6 +3,7 @@
 // studio server (`status`, `mesh`, `freq`, `analysis`, `done` / `error` /
 // `cancelled`) so the results panel does not care where it ran.
 
+import { referenceBody } from "./reference";
 import { bem_problem } from "../pkg/horn_wasm";
 import type { JobEvent } from "../api";
 import { Cancelled, WORKER_MATRIX_LIMIT, solveFrequencies } from "./pool";
@@ -37,7 +38,6 @@ const cache = new Map<string, { events: Omit<JobEvent, "seq">[]; analysis: any }
 const CACHE_MAX = 64;
 
 async function simulate(design: any, tier: string, emit: Emit, signal: AbortSignal, scale = 1, origin: PolarOrigin = "mouth"): Promise<any> {
-  if (typeof design.reference === "string") throw new Error("reference horns need the local studio server");
   if (design.kind === "enclosure") throw new Error("cabinet BEM needs the local studio server");
   const t = TIERS[tier];
   if (!t) throw new Error(`unknown tier ${tier}`);
@@ -56,7 +56,10 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
 
   keep("status", { stage: "meshing", message: "Meshing BEM body…" });
   await new Promise((r) => setTimeout(r)); // let the status paint before meshing blocks
-  const bem: BemBody = JSON.parse(bem_problem(JSON.stringify(design), t.mesh, scale));
+  const bem: BemBody = typeof design.reference === "string"
+    ? await referenceBody(design.reference, t.mesh)
+    : JSON.parse(bem_problem(JSON.stringify(design), t.mesh, scale));
+  if (signal.aborted) throw new Cancelled();
   bem.summary.resolution = meshResolution(bem.summary, Math.max(...t.freqs));
   keep("mesh", { summary: bem.summary, sizing: bem.sizing });
 

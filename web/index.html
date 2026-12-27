@@ -18,27 +18,55 @@
           <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
           <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
         </div>
+        <label class="model-picker">Model
+          <select id="preset" aria-label="Model"></select>
+        </label>
+        <button id="import-mesh" hidden>Import mesh…</button>
+        <div class="seg" id="workspace" role="group" aria-label="Workspace">
+          <button data-workspace="design" aria-pressed="true" class="on">Design</button>
+          <button data-workspace="analysis" aria-pressed="false" title="Analyze the current design or import a mesh">Analyze</button>
+        </div>
         <div class="seg" id="units" title="Display units (designs and exports stay in mm)">
           <button data-units="in" title="Inches, ft³, in², ft">in</button>
           <button data-units="mm" title="Millimetres, litres, cm², m">mm</button>
         </div>
-        <select id="preset" title="Start from a preset"></select>
-        <a id="preset-scores" class="preset-scores" href="/presets" target="_blank" rel="noopener" title="Every waveguide preset's precomputed BEM score">Preset scores</a>
-        <input id="design-name" class="name" spellcheck="false" title="Design name" />
         <div class="spacer"></div>
         <span id="server-note" class="server-note" hidden></span>
         <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
         <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-        <button id="save" title="Save the design under its name">Save</button>
-        <select id="load" title="Load a saved design"><option value="">Load…</option></select>
-        <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
         <button id="style-design" title="Generate styled variations of this cabinet on the Design page (size, woofers and port stay locked)" hidden>Style ↗</button>
-        <button id="import-mesh" title="Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it">Import…</button>
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
         <div id="account" hidden></div>
       </header>
-      <aside id="params" class="params"></aside>
+      <aside id="designer" class="params" aria-label="Shape design">
+        <div id="fixed-model" class="source-panel" hidden>
+          <h2>Fixed mesh</h2>
+          <p>View the original body here, or choose Analyze to inspect its simulation mesh. To edit a shape, select a parametric model.</p>
+          <button id="return-design">Return to editable design</button>
+        </div>
+        <div class="design-picker">
+          <input id="design-name" class="name" spellcheck="false" title="Design name" />
+          <button id="save" title="Save the design under its name">Save</button>
+          <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
+          <a id="preset-scores" class="preset-scores" href="/presets" target="_blank" rel="noopener" title="Every waveguide preset's precomputed BEM score">Preset scores</a>
+        </div>
+        <div id="params"></div>
+      </aside>
+      <aside id="analysis" class="params" aria-label="Analysis controls" hidden>
+        <div class="source-panel">
+          <h2>BEM playground</h2>
+          <button id="delete-import" hidden>Delete import</button>
+          <div id="source-note" class="muted"></div>
+        </div>
+        <div id="wave-run"></div>
+        <div id="box-run"></div>
+        <details id="driver-settings" class="group" open>
+          <summary>Driver settings <span class="hint">Read only</span></summary>
+          <div class="group-body" id="driver-values"></div>
+        </details>
+        <div id="scenario"></div>
+      </aside>
       <main class="center">
         <div class="viewport-wrap">
           <div id="viewport"></div>
@@ -47,6 +75,13 @@
               <button data-mode="print" class="on" title="The part you will print (enclosure: the cabinet preview)">Print part</button>
               <button data-mode="bem" title="The closed body the BEM solver sees (symmetry-reduced)">Sim mesh</button>
             </div>
+            <label id="symmetry-control" hidden title="Reflect the solver mesh for display only. This does not change the simulation.">Symmetry
+              <select id="symmetry" aria-label="Display symmetry">
+                <option value="off">Solver mesh</option>
+                <option value="x">Mirror X</option>
+                <option value="xy">Mirror XY</option>
+              </select>
+            </label>
             <button id="pressure-toggle" hidden aria-pressed="false" aria-controls="pressure-controls" title="Show the simulated mic levels on the model">Pressure</button>
             <button id="pressure-reset" hidden title="Reset the camera and put the mic on axis">Reset view</button>
             <span class="pressure-hint">Drag to orbit · Scroll to zoom</span>
@@ -55,7 +90,7 @@
             <label class="chk" title="Show triangle edges"><input type="checkbox" id="wire" /> Edges</label>
             <label class="chk" title="Show a grey stand-in for the compression driver body behind the throat"><input type="checkbox" id="driver" checked /> Driver</label>
             <label class="chk" title="Show a ~180 mm banana next to the part for scale"><input type="checkbox" id="banana" /> Banana</label>
-            <label class="chk bem-only off" title="Show where the solver listens: the horizontal and vertical observation arcs at true scale, centred on the mouth plane"><input type="checkbox" id="mics" /> Mics</label>
+            <label class="chk bem-only off" title="Show where the solver listens: the horizontal and vertical observation arcs at true scale, centred on the selected polar origin"><input type="checkbox" id="mics" /> Mics</label>
             <span class="finish" title="How the printed or cast part would look (view only)">
               <select id="finish"></select>
               <input type="color" id="finish-color" list="finish-swatches" title="Colour" />
@@ -91,17 +126,19 @@
             </div>
             <div class="pressure-note">3D shape interpolated between horizontal and vertical sweeps</div>
           </section>
-          <details id="bem-setup" class="bem-setup" hidden>
-            <summary>BEM setup</summary>
-            <div id="bem-setup-body"></div>
-          </details>
           <div id="view-error" class="view-error" hidden></div>
           <button id="expand-view" class="view-expand" title="Open the 3D view in a full-screen lightbox (F; Esc to close)" aria-pressed="false">⤢ Expand</button>
         </div>
         <div id="viewport-backdrop" class="lightbox-backdrop" hidden></div>
         <div id="profile" class="profile"></div>
       </main>
-      <section id="results" class="results"></section>
+      <section id="design-report" class="results" aria-label="Design checks"></section>
+      <section id="results" class="results" aria-label="Analysis results" hidden>
+        <details id="bem-setup" class="bem-setup card" open hidden>
+          <summary>BEM setup</summary>
+          <div id="bem-setup-body"></div>
+        </details>
+      </section>
       <section id="box-results" class="results" hidden></section>
     </div>
     <div id="toast" class="toast" hidden></div>

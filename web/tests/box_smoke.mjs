@@ -136,17 +136,18 @@ check(y1 > y0, `sketch drag moved the driver up (${y0} → ${y1} mm)`);
 check(mirror === y1, `cabinet.driver_y mirrors slot 0 (${mirror} vs ${y1} mm)`);
 
 if (server) {
-  await page.click('#view-mode button[data-mode="bem"]');
+  await page.click('#workspace [data-workspace="analysis"]');
   await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("cabinet BEM"), null, { timeout: 120000 });
   await page.waitForTimeout(500);
   await page.screenshot({ path: `${out}/box-03-bem-mesh.png` });
-  await page.click('#view-mode button[data-mode="print"]');
+  await page.click('#workspace [data-workspace="design"]');
 }
 
 if (simulate) {
+  await page.click('#workspace [data-workspace="analysis"]');
   if (backend) {
-    await page.waitForFunction((b) => [...document.querySelectorAll("#box-results .run-row select option")].some((o) => o.value === b), backend, { timeout: 30000 });
-    await page.selectOption("#box-results .run-row select:nth-of-type(2)", backend);
+    await page.waitForFunction((b) => [...document.querySelectorAll("#box-run .run-row select option")].some((o) => o.value === b), backend, { timeout: 30000 });
+    await page.selectOption("#box-run .run-row select:nth-of-type(2)", backend);
   }
   const t0 = Date.now();
   await page.getByRole("button", { name: "Simulate", exact: true }).click();
@@ -163,6 +164,7 @@ if (simulate) {
 }
 
 if (doUpload) {
+  await page.click('#workspace [data-workspace="design"]');
   await openGroups();
   await page.locator('#params select:has(option[value="upload"])').selectOption("upload");
   await page.setInputFiles(".dropzone input[type=file]", path.join(here, "fixtures", "box.stl"));
@@ -173,9 +175,10 @@ if (doUpload) {
   await page.waitForTimeout(800);
   const n = await page.evaluate(() => window.__studio.design.cabinet.radiators.length);
   check(n === 2, "placed cone and port from the suggestions");
-  await page.locator("#params").evaluate((e) => (e.scrollTop = e.scrollHeight));
+  await page.locator("#designer").evaluate((e) => (e.scrollTop = e.scrollHeight));
   await page.screenshot({ path: `${out}/box-06-upload.png` });
   if (simulate) {
+    await page.click('#workspace [data-workspace="analysis"]');
     await page.getByRole("button", { name: "Simulate", exact: true }).click();
     await page.waitForFunction(() => window.__studio.boxResults.bemRun?.analysis && window.__studio.lem?.spl_bem, null, { timeout: 900000 });
     await page.waitForTimeout(600);
@@ -183,7 +186,7 @@ if (doUpload) {
   }
 }
 
-// Waveguide mode is unchanged.
+await page.click('#workspace [data-workspace="design"]');
 await page.click('#kind-mode button[data-kind="waveguide"]');
 await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris") && window.__studio.design.kind !== "enclosure", null, { timeout: 30000 });
 const back = await page.waitForFunction(() => document.querySelectorAll("#profile svg").length >= 2 && !document.querySelector("#profile .sketch-info"), null, { timeout: 15000 }).then(() => true, () => false);

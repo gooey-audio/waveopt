@@ -21,11 +21,12 @@ try {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(url);
   await page.waitForFunction(() => window.__studio && document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
+  await page.click('#workspace [data-workspace="analysis"]');
   await page.click("#import-mesh");
   await page.setInputFiles("#import-file", mesh);
   await page.selectOption("#import-mount", "free");
   await page.click("#import-go");
-  await page.waitForFunction(() => window.__studio.design.reference?.startsWith("import-"), null, { timeout: 120000 });
+  await page.waitForFunction(() => window.__studio.analysisInput.reference?.startsWith("import-"), null, { timeout: 120000 });
 
   const row = page.locator(".card .run-row").filter({ has: page.locator('option[value="blab"]') });
   await row.locator("select", { has: page.locator('option[value="blab"]') }).selectOption("blab");

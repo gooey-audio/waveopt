@@ -15,6 +15,34 @@ python/waveopt_studio (FastAPI)                   jobs, metrics, STL export, clo
         └─ explore.py                               "Suggest tweaks" search
 ```
 
+## Design and Analyze
+
+Choose a **Model** in the top bar. **Design** and **Analyze** share that selection.
+Design opens the shape editor, print preview, instant checks and STL export.
+For a reference or imported mesh, Design shows the original body read-only.
+Choose **Current** in the Model menu to return to your editable draft and its
+undo history.
+
+**Analyze** opens the BEM playground. Use `/?workspace=analysis` to start there
+directly. The left panel holds simulation controls, driver settings and the
+simulation boundary. The right panel shows BEM setup, surface tags and results.
+Enclosures use the same switch for drive and listening conditions, cabinet BEM
+and vibration analysis.
+
+The mesh viewer initially shows the whole shape. For a quarter mesh, choose
+**Mirror XY** to see the whole body, **Mirror X** for half, or **Solver mesh**
+for the original quadrant. A half mesh supports only Mirror X. These options
+change the display only. BEM setup reports the triangles used in the solve.
+
+**Driver settings** shows the waveguide source geometry and driven surface.
+The solver currently applies a uniform normal velocity of 1 m/s at 0° phase
+to surface tag 2. The panel is read-only and updates with the selected model.
+
+Mounting and listening settings stay with the editable design and support undo.
+The sweep, mesh scale and solver are session controls. Changing the source, sweep
+or mesh scale leaves the last run available for comparison. Check the label above
+the results before pinning a run.
+
 The **Enclosure** mode (driver + box, with optional BEM of the cabinet) is described in [enclosure.md](enclosure.md).
 The **Design** page (`/design`, generative styling and contact sheets) is described in [design.md](design.md).
 
@@ -27,7 +55,7 @@ The **in | mm** switch in the top bar sets the display units. Inches are the def
 ## Organic flow
 
 Choose **Petal · botanical swell**, **Current · mirrored flow**, or **Shell · spiral growth**
-in the preset menu, or enable **Organic flow** on an existing waveguide. These are sculptural
+in the Model menu, or enable **Organic flow** on an existing waveguide. These are sculptural
 starting points, not acoustically optimized designs.
 
 - **Petal** adds broad botanical lobes to the middle cross-sections and blends back into the fixed rim.
@@ -306,7 +334,7 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 
 These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores.
 
-**Mesh scale.** The "mesh ×" field next to the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 3 GB (about 19k triangles), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
+**Mesh scale.** The **Mesh scale** field below the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 3 GB (about 19k triangles), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
 
 A finer mesh is not proof of convergence. Run the same design twice at different scales (same tier) and the **Mesh convergence** card shows how far the results moved: beamwidth change per frequency, polar RMS change (normalized SPL, dB) and throat-impedance change, plus the score change. Small changes mean the coarser mesh was already adequate there. For complex-pressure comparisons over several levels, use `scripts/dev/bem_convergence.py --scales 1 0.7 0.5 0.35`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
@@ -491,7 +519,7 @@ python/.venv/bin/python scripts/dev/preset_scores.py
 
 ## Reference horns (real geometry)
 
-The presets menu has a **References (compare)** group. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
+The **Model** menu has a **References (compare)** group. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
 
 Reference meshes are third-party designs, some proprietary, so they are **not in git**. They live in the private Gooey Vercel Blob store under `waveopt/references/`:
 
@@ -511,7 +539,7 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 ## Importing a mesh
 
-**Import…** in the header (local server only) loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file, and simulates it like a reference horn. It goes through the same normalizer as `normalize_reference.py` (`python/waveopt_studio/normalize.py`):
+**Import mesh…** in the top bar (local server only) loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file, and simulates it like a reference horn. It goes through the same normalizer as `normalize_reference.py` (`python/waveopt_studio/normalize.py`):
 
 - The file is reoriented so the chosen *mouth* axis becomes +Z, scaled to mm, and centred on the throat bore.
 - The source plane is put at the narrowest bore nearest the rear by default, which is where the driver bolts on. You can also give it in mm above the rear.
@@ -519,7 +547,7 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 *Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm by default (`plug_r`, `plug_len` on `POST /api/imports`; a B&C DE250 is 60 / 62).
 
-Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in the presets menu. Simulate, view and **Pin as reference** work as they do for reference horns. **Delete import** in the banner removes one. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
+Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in **Model**. The local server prepares the tagged mesh for the chosen tier. You can then use the browser solver or a server backend. **Original body** shows the normalized geometry before remeshing. **Pin as reference** keeps a result for comparison with the next solve. **Delete import** removes the selected mesh from the server. A copied link to an import needs access to that same server. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
 
 A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 

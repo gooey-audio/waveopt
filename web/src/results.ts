@@ -80,6 +80,7 @@ export class ResultsPanel {
   private stop: (() => void) | null = null;
   private jobId: string | null = null;
   private autoTimer = 0;
+  private lastDesign = "";
   private backends: any[] = [];
   private polarFreqIdx = -1;
   private dirTab: "h" | "v" = "h";
@@ -106,6 +107,7 @@ export class ResultsPanel {
   private polarBody!: HTMLDivElement;
   private printBody!: HTMLDivElement;
   private exploreBody!: HTMLDivElement;
+  private runLabel = h("div", "run-label");
   private meshNote!: HTMLSpanElement;
   private meshResolution = h("div", "mesh-resolution");
   private listenNote = h("p", "muted listen-note");
@@ -127,7 +129,7 @@ export class ResultsPanel {
       void import("./acoustic_field").then(({ AcousticFieldCard }) => {
         if (!hasFlag(FLAGS.acousticField)) return;
         this.acousticField = new AcousticFieldCard(getDesign);
-        this.el.firstElementChild?.after(this.acousticField.element);
+        this.scoreBody.parentElement?.after(this.acousticField.element);
         this.syncAcousticRun();
       }).catch(() => {}); // unavailable preview assets never interrupt ordinary analysis
     }
@@ -151,12 +153,13 @@ export class ResultsPanel {
 
   /** Element sizes × this for manual runs (1 = the tier's mesh, smaller is finer). */
   get meshScale(): number {
+    if (this.getDesign().reference) return 1;
     const v = this.scaleIn.valueAsNumber;
     return Number.isFinite(v) ? Math.min(1, Math.max(MIN_MESH_SCALE, v)) : 1;
   }
 
   private build() {
-    const [runCard, runBody] = card("Sound check", "BEM simulation");
+    const [runCard, runBody] = card("Simulation");
     this.meshNote = runCard.querySelector(".sub") as HTMLSpanElement;
     const row = h("div", "run-row");
     this.syncTiers(this.getDesign());
@@ -177,7 +180,7 @@ export class ResultsPanel {
       this.onTierChange?.();
     });
     const scale = h("label", "mesh-scale-label");
-    scale.append(document.createTextNode("mesh ×"), this.scaleIn);
+    scale.append("Mesh scale", this.scaleIn);
     for (const [value, label] of [["mouth", "Polars from mouth"], ["throat", "Polars from throat"]]) {
       const o = h("option", "", label);
       o.value = value;
@@ -195,6 +198,9 @@ export class ResultsPanel {
     this.runBtn.addEventListener("click", () => this.submit());
     this.cancelBtn.addEventListener("click", () => this.cancel());
     this.cancelBtn.disabled = true;
+    this.tierSel.setAttribute("aria-label", "Frequency sweep");
+    this.backendSel.setAttribute("aria-label", "Solver");
+    this.originSel.setAttribute("aria-label", "Polar origin");
     row.append(this.tierSel, scale, this.originSel, this.backendSel, this.runBtn, this.cancelBtn);
     const auto = h("label", "chk");
     this.autoChk.type = "checkbox";
@@ -231,7 +237,12 @@ export class ResultsPanel {
     const [exCard, exb] = card("Suggest tweaks", "keeps rim & creases, nudges the profile");
     this.exploreBody = exb;
     this.renderExplore(null);
-    this.el.append(runCard, scoreCard, exCard, checksCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, printCard);
+    document.getElementById("wave-run")!.append(runCard);
+    document.getElementById("design-report")!.append(checksCard, printCard);
+    exCard.classList.add("tweaks");
+    auto.classList.add("auto-run");
+    this.el.prepend(this.runLabel);
+    this.el.append(scoreCard, dirCard, bwCard, convCard, spinCard, diCard, zCard, polarCard, exCard);
     this.renderListenNotes();
     this.renderAll();
   }
@@ -239,7 +250,7 @@ export class ResultsPanel {
   /** Where the solve listens, in the display units. */
   private renderListenNotes() {
     const d = fmtDist(ARC_DISTANCE_M);
-    this.listenNote.textContent = `Listens on horizontal and vertical arcs ${d} from the ${this.polarOrigin}-plane centre, every ${TIERS.quick.step}°. Sim mesh → Mics and BEM setup show the full configuration.`;
+    this.listenNote.textContent = `Listens on horizontal and vertical arcs ${d} from the ${this.polarOrigin}-plane centre, every ${TIERS.quick.step}°. Select Mics to see the arcs.`;
     this.polarSub.textContent = `normalized · H/V arcs at ${d}`;
   }
 
@@ -327,13 +338,33 @@ export class ResultsPanel {
   }
 
   // ------------------------------------------------------------------ run
+  // Keep previous results available for pinning, with their actual input
+  // clearly identified even when a running solve finishes after a switch.
+  syncInput() {
+    const input = this.getDesign();
+    if (input.reference) this.acousticField?.designChanged();
+    this.syncTiers(input);
+    this.scaleIn.disabled = !!input.reference;
+    const { design, tier, meshScale } = this.run;
+    this.runLabel.hidden = !design;
+    if (!design) return;
+    const changed = JSON.stringify(input) !== JSON.stringify(design) || tier !== this.tier || meshScale !== this.meshScale || this.run.origin !== this.polarOrigin;
+    this.runLabel.classList.toggle("stale", changed);
+    this.runLabel.textContent = `${design.name || "Untitled"} · ${meshLabel(this.run)}${changed ? " — Settings or geometry changed. Simulate again to update results." : ""}`;
+  }
+
   designChanged() {
     this.acousticField?.designChanged();
     const design = this.getDesign();
-    this.syncTiers(design);
-    if (!this.autoChk.checked) return;
+    // Switching workspaces, changing tier and redrawing the viewport are
+    // not edits and must not supersede a manual run.
+    const key = JSON.stringify(design);
+    if (key === this.lastDesign) return;
+    this.lastDesign = key;
     clearTimeout(this.autoTimer);
+    if (!this.autoChk.checked || design.reference) return;
     this.autoTimer = window.setTimeout(() => {
+      if (!this.autoChk.checked || this.getDesign() !== design) return;
       const tier = design.lens?.enabled ? "lens-quick" : "quick";
       if (tier === "lens-quick" && autoRunTooBig(design)) {
         this.toast(`Auto-run skipped: this lens needs more than ${AUTO_MAX_UNKNOWNS} unknowns. Press Run when ready.`);
@@ -348,6 +379,10 @@ export class ResultsPanel {
   }
 
   async submit(tier?: string) {
+    clearTimeout(this.autoTimer);
+    (document.getElementById("bem-setup") as HTMLDetailsElement).open = false;
+    this.meshNote.textContent = "";
+    this.el.scrollTop = 0;
     const design = structuredClone(this.getDesign());
     // Explicit tiers come from auto-run, which stays a quick screening check.
     const scale = tier ? 1 : this.meshScale;
@@ -360,18 +395,19 @@ export class ResultsPanel {
     const run = this.run;
     const receive = (e: JobEvent) => { if (this.run === run) this.onEvent(e); };
     this.run.browser = this.isBrowser();
+    this.syncInput();
     this.renderMeshResolution();
     this.polarFreqIdx = -1;
     this.setProgress(0, "Submitting…");
     this.cancelBtn.disabled = false;
+    this.renderAll();
     if (this.isBrowser()) {
       this.jobId = null;
-      this.stop = runLocalJob(design, tier ?? this.tierSel.value, receive, scale, origin);
-      this.renderAll();
+      this.stop = runLocalJob(design, run.tier, receive, scale, origin);
       return;
     }
     try {
-      const job = await api<any>("/api/jobs", { json: { design, tier: tier ?? this.tierSel.value, backend: this.backendSel.value, mesh_scale: scale, polar_origin: origin } });
+      const job = await api<any>("/api/jobs", { json: { design, tier: run.tier, backend: this.backendSel.value, mesh_scale: scale, polar_origin: origin } });
       if (this.run !== run) return;
       this.jobId = job.id;
       this.stop = followJob(job.id, receive);
@@ -380,7 +416,6 @@ export class ResultsPanel {
       this.setProgress(0, `Error: ${e.message}`);
       this.cancelBtn.disabled = true;
     }
-    this.renderAll();
   }
 
   async cancel() {
@@ -399,6 +434,7 @@ export class ResultsPanel {
         break;
       case "mesh":
         this.run.meshSummary = e.summary;
+        this.syncInput();
         if (e.summary) this.meshNote.textContent = `${e.summary.triangles} triangles · symmetry ${e.summary.symmetry}`;
         this.renderMeshResolution();
         break;
@@ -694,7 +730,7 @@ export class ResultsPanel {
     b.replaceChildren();
     const a = this.run.analysis;
     if (!a) {
-      b.appendChild(h("div", "empty", this.run.rows.length ? "Scoring when all frequencies are in…" : "Run a sound check to score this shape."));
+      b.appendChild(h("div", "empty", this.run.rows.length ? "Scoring when all frequencies are in…" : "Select Simulate to see the score, directivity and response curves."));
       return;
     }
     const s = h("div", "score");
@@ -786,8 +822,10 @@ export class ResultsPanel {
     const empty = (el: HTMLElement, s = "Results appear here while the solver runs.") => {
       el.replaceChildren(h("div", "empty", s));
     };
+    const plots = [this.dirBody, this.bwBody, this.spinBody, this.diBody, this.zBody, this.polarBody];
+    for (const el of plots) el.parentElement!.hidden = !rows.length;
     if (!rows.length) {
-      for (const el of [this.dirBody, this.bwBody, this.spinBody, this.diBody, this.zBody, this.polarBody]) empty(el);
+      for (const el of plots) el.replaceChildren();
       return;
     }
     const xd: [number, number] = [rows[0].freq, rows[rows.length - 1].freq];

@@ -35,6 +35,8 @@ try {
   console.log("export:", toast);
   assert.doesNotMatch(toast, /too big/);
 
+  const original = await page.evaluate(() => window.__studio.design);
+  await page.click('#workspace [data-workspace="analysis"]');
   await page.click("#import-mesh");
   const bw = await page.evaluate(() => String(window.__studio.design.mount.baffle_width));
   assert.equal(await page.inputValue("#import-bw"), bw, "box prefilled from the design");
@@ -42,21 +44,26 @@ try {
   await page.fill("#import-name", "Mini (printed STL)");
   await page.screenshot({ path: `${out}/02-dialog.png` });
   await page.click("#import-go");
-  await page.waitForFunction(() => window.__studio.design.reference?.startsWith("import-"), null, { timeout: 120000 });
+  await page.waitForFunction(() => window.__studio.analysisInput.reference?.startsWith("import-") || !document.querySelector("#import-error").hidden, null, { timeout: 120000 });
+  assert.equal(await page.isVisible("#import-error"), false, await page.textContent("#import-error"));
   await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
   console.log("import:", await page.locator("#toast").textContent());
   assert.ok(await page.locator('#preset optgroup[label="Imported meshes"] option', { hasText: "Mini (printed STL)" }).count());
-  assert.match(await page.locator("#ref-banner").textContent(), /imported mesh/);
-  await page.waitForTimeout(500);
+  assert.equal(await page.isVisible("#params"), false);
+  assert.equal(await page.isVisible("#scenario"), false);
+  assert.equal(await page.isVisible(".mesh-scale"), false);
+  assert.deepEqual(await page.evaluate(() => window.__studio.design), original);
+  await page.waitForFunction(() => document.querySelector("#bem-setup-body")?.textContent.includes("Mini (printed STL)"), null, { timeout: 60000 });
   await page.screenshot({ path: `${out}/03-imported.png` });
-  await page.click('#view-mode button[data-mode="bem"]');
-  await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("quick BEM"), null, { timeout: 60000 });
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${out}/04-imported-sim-mesh.png` });
-  await page.click('#view-mode button[data-mode="print"]');
+  const id = await page.inputValue("#preset");
+  await page.reload();
+  await page.waitForFunction(() => window.__studio);
+  assert.equal(await page.inputValue("#preset"), id);
+  assert.deepEqual(await page.evaluate(() => window.__studio.design), original);
 
   if (args.includes("--simulate")) {
-    await page.click(".card .run-row button.primary");
+    await page.selectOption("#wave-run select[aria-label=Solver]", "browser");
+    await page.click("#wave-run .run-row button.primary");
     await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 900000 });
     await page.waitForTimeout(500);
     console.log("score:", await page.textContent(".score .hero"));
@@ -71,6 +78,23 @@ try {
   console.log("bad file:", await page.locator("#import-error").textContent());
   await page.keyboard.press("Escape");
 
+  await page.click('#workspace [data-workspace="design"]');
+  assert.equal(await page.inputValue("#preset"), id);
+  assert.equal(await page.isVisible("#fixed-model"), true);
+  assert.equal(await page.isVisible("#export"), false);
+  await page.click("#return-design");
+  await page.fill("#design-name", "After import");
+  await page.press("#design-name", "Tab");
+  await page.click('#workspace [data-workspace="analysis"]');
+  await page.waitForSelector("#scenario:visible");
+  await page.selectOption("#preset", id);
+  await page.click('#workspace [data-workspace="design"]');
+  assert.equal(await page.inputValue("#preset"), id);
+  await page.selectOption("#preset", "");
+  assert.equal(await page.inputValue("#design-name"), "After import");
+  assert.equal(await page.isVisible("#profile"), true);
+  await page.click("#undo");
+  assert.deepEqual(await page.evaluate(() => window.__studio.design), original);
   console.log("errors:", errors.length ? errors : "none");
   assert.deepEqual(errors, []);
 } finally {

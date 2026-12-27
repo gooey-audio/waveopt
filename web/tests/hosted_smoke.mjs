@@ -133,10 +133,11 @@ else check(!(await page.isVisible("#account")), `account control shown signed ou
 check(await page.isVisible("#preset-scores"), "no link to the preset scores");
 check(await page.isVisible("#share"), "no Copy link button");
 check(!(await page.isVisible("#import-mesh")), "Import shown although the deployment has no imports");
-const backends = await page.$$eval(".run-row select:nth-of-type(2) option", (os) => os.map((o) => o.value));
+const backends = await page.$$eval("#wave-run select[aria-label=Solver] option", (os) => os.map((o) => o.value));
 check(backends.join() === "browser", `backends: ${backends}`);
 
 // Quick simulation in the browser.
+await page.click('#workspace [data-workspace="analysis"]');
 let t0 = Date.now();
 await page.click(".card .run-row button.primary");
 await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 300000 });
@@ -145,8 +146,9 @@ await page.screenshot({ path: `${out}/01-quick-result.png` });
 
 // Second run of the same design comes from the in-memory cache.
 await page.click(".card .run-row button.primary");
-await page.waitForFunction(() => document.querySelector("#results .progress + .muted")?.textContent?.includes("cached"), null, { timeout: 30000 });
+await page.waitForFunction(() => document.querySelector("#wave-run .progress + .muted")?.textContent?.includes("cached"), null, { timeout: 30000 });
 
+await page.click('#workspace [data-workspace="design"]');
 // Export: whole body, splits and the TPU mould all work on the hosted build,
 // picked in the Export dialog.
 check(!(await page.isDisabled("#export")), "export button disabled although /api/health advertises export");
@@ -186,6 +188,7 @@ check(await page.isChecked('#export-dialog input[value="mould4"]'), "export dial
 await page.click('#export-dialog button[value="cancel"]');
 check(!(await page.isVisible("#export-dialog")), "export dialog stayed open after Cancel");
 
+await page.click('#workspace [data-workspace="analysis"]');
 // Suggest tweaks: wait for a few candidates, then stop.
 t0 = Date.now();
 await page.getByRole("button", { name: "Suggest tweaks" }).click();
@@ -203,13 +206,14 @@ if (fullExplore) {
   await page.waitForFunction(() => document.body.innerText.includes("Stopped"), null, { timeout: 120000 });
 }
 
+await page.click('#workspace [data-workspace="design"]');
 // Saved designs.
 await page.fill("#design-name", "Smoke test horn");
 await page.press("#design-name", "Enter");
 let toast = "";
 if (!signedIn) {
   // Accounts are not public yet: no saved-design controls and no way to sign in from the studio.
-  for (const id of ["save", "load", "delete-design"]) check(!(await page.isVisible(`#${id}`)), `#${id} shown while signed out`);
+  for (const id of ["save", "delete-design"]) check(!(await page.isVisible(`#${id}`)), `#${id} shown while signed out`);
   const signInShown = await page.evaluate(() =>
     [...document.querySelectorAll("a, button")].filter((e) => /sign in|log in/i.test(e.textContent ?? "") && e.checkVisibility()).map((e) => e.textContent),
   );
@@ -226,12 +230,12 @@ if (!signedIn) {
 }
 if (signedIn && withDesigns) {
   check(saved.has("Smoke test horn"), "design not saved");
-  const opts = await page.$$eval("#load option", (os) => os.map((o) => o.textContent));
+  const opts = await page.$$eval("#preset optgroup[label='Saved designs'] option", (os) => os.map((o) => o.textContent));
   check(opts.includes("Smoke test horn"), `load options: ${opts}`);
   check(!(await page.isDisabled("#delete-design")), "delete disabled");
   await page.selectOption("#preset", { index: 2 });
   await page.waitForTimeout(400);
-  await page.selectOption("#load", "Smoke test horn");
+  await page.selectOption("#preset", "saved:Smoke test horn");
   await page.waitForTimeout(400);
   check((await page.inputValue("#design-name")) === "Smoke test horn", "load did not apply");
   await page.click("#delete-design");

@@ -34,7 +34,7 @@ try {
       v.controls.update();
       v.refresh();
       document.querySelectorAll("details.group").forEach(el => { el.open = el.querySelector("summary").textContent.includes("Organic flow"); });
-      document.querySelector("#params").scrollTop = 0;
+      document.querySelector("#designer").scrollTop = 0;
     });
     await page.waitForTimeout(400);
     assert.equal(await page.locator("#view-error").isVisible(), false);
@@ -61,10 +61,10 @@ try {
     assert.equal(report.symmetry, symmetry);
     assert.equal(report.finite, true);
     assert.deepEqual(report.organic, report.original);
-    await page.click('#view-mode button[data-mode="bem"]');
+    await page.click('#workspace [data-workspace="analysis"]');
     await page.waitForTimeout(300);
     assert.equal(await page.locator("#view-error").isVisible(), false);
-    await page.click('#view-mode button[data-mode="print"]');
+    await page.click('#workspace [data-workspace="design"]');
   }
   await row("Flow symmetry").locator("select").selectOption("mirrored");
   await row("Flow curve").locator("select").selectOption("return");
@@ -95,6 +95,7 @@ try {
   assert.equal(await row("Flow amount").isVisible(), true);
   if (process.argv.includes("--simulate")) {
     await page.selectOption("#preset", { label: "Current · mirrored flow" });
+    await page.click('#workspace [data-workspace="analysis"]');
     await page.click(".card .run-row button.primary");
     await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 120000 });
     console.log("Current Quick BEM completed; score:", await page.locator(".score .hero").textContent());

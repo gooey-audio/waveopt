@@ -25,6 +25,7 @@ try {
   page.on("console", (m) => { if (m.type() === "error" && /THREE|shader|WebGL/.test(m.text())) errors.push(m.text()); });
   await page.goto(process.argv.find((a) => a.startsWith("http")) ?? "http://127.0.0.1:5173/studio");
   await page.waitForFunction(() => window.__studio);
+  await page.click('#workspace [data-workspace="analysis"]');
   const tier = process.argv.includes("--full") ? "full" : "quick";
   await page.evaluate((tier) => {
     const r = window.__studio.results;
