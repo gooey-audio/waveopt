@@ -5,15 +5,12 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
-faer = { version = "0.24", default-features = false, features = ["std"] }
-num-complex = { version = "0.4", features = ["serde"] }
-rayon = { workspace = true }
-serde = { workspace = true }
-serde_json = { workspace = true }
-thiserror = { workspace = true }
-web-time = "1"
+boundary-element-solver = { git = "https://github.com/gooey-audio/boundary-element-solver", branch = "main" }
+rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 
-# faer's threaded LU (spindle/atomic-wait) does not build for wasm32; the
-# browser build solves sequentially.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-faer = { version = "0.24", default-features = false, features = ["std", "rayon"] }
+# Build this dependency as a separate cdylib in scripts/build-web-wasm.sh.
+# Both packages come from one Cargo Git source and share a locked commit.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+boundary-element-solver-wasm = { git = "https://github.com/gooey-audio/boundary-element-solver", branch = "main" }

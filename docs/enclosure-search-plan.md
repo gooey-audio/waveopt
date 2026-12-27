@@ -62,10 +62,8 @@ Decisions taken on 2026-11-08:
   - `python/.venv/bin/python -m pytest python/tests -q -k "not beat and not runpod"`
   - `cd web && npm run typecheck && npx vitest run`
 
-  `web/package.json` has no `typecheck` script on `main`. [M1](#m01) adds one (`"typecheck": "tsc --noEmit"`);
-  until then, run `cd web && npx tsc --noEmit` instead. Either form needs the wasm-bindgen output in
-  `web/src/pkg`, `pkg-bem` and `pkg-fem`, which `npm run wasm` writes. Where `wasm-bindgen` isn't installed,
-  the PR reports the TS2307 "Cannot find module '…/pkg…'" errors and confirms that there are no others.
+  Run `cd web && npm ci && npm run wasm` before checking the web app. This builds
+  the geometry, BEM and FEM bindings in `src/pkg`, `src/pkg-bem` and `src/pkg-fem`.
 - <a id="compatibility-gate"></a>**Compatibility gate (M1–M6).** Every preset in
   `crates/horn-geometry/src/enclosure/presets.rs`, every `python/tests/fixtures/vibration/*.json` and everything
   in `examples/` must parse, validate and solve. Single-driver numbers stay the same to 1e-9 relative unless

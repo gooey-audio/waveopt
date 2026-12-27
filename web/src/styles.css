@@ -138,7 +138,7 @@ input {
 
 button,
 select,
-.topbar input {
+.design-picker input {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -174,36 +174,72 @@ input:focus-visible {
   outline-offset: 1px;
 }
 
-.topbar .name {
-  flex: 0 1 220px;
-  min-width: 90px;
+.model-picker {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 310px;
+  min-width: 185px;
+  max-width: 360px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+#preset {
+  min-width: 0;
+  width: 100%;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.brand { white-space: nowrap; }
+.topbar > button, .topbar > .seg { flex-shrink: 0; }
+.design-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+}
+.design-picker .name {
+  width: 100%;
   cursor: text;
 }
-
-/* Narrow windows squeeze the preset and name fields, never the actions. */
-.topbar #preset {
-  flex: 0 1 auto;
-  min-width: 90px;
+#preset-scores { margin-left: auto; }
+#symmetry-control {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+#symmetry { padding: 2px 4px; }
+#driver-values {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+#driver-values dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px;
+  margin: 0;
+}
+#driver-values dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
-.topbar > button,
-.topbar > .seg,
-.topbar > #load {
-  flex-shrink: 0;
-}
-
-.topbar .preset-scores {
+.design-picker .preset-scores {
   flex-shrink: 0;
   color: var(--text-muted);
   font-size: 12px;
   text-decoration: none;
 }
 
-.topbar .preset-scores:hover {
+.design-picker .preset-scores:hover {
   color: var(--text-primary);
 }
 
-body[data-kind="enclosure"] .topbar .preset-scores {
+body[data-kind="enclosure"] .design-picker .preset-scores {
   display: none;
 }
 
@@ -519,19 +555,202 @@ body.viewport-open {
   display: none;
 }
 
-.bem-setup {
-  position: absolute;
-  right: 10px;
-  bottom: 10px;
-  width: min(380px, calc(100% - 20px));
-  max-height: calc(100% - 70px);
-  overflow: auto;
-  box-sizing: border-box;
-  background: rgba(26, 26, 25, 0.88);
+/* Keep the entire mic ring clear of the toolbar and scrubbers, also in Expand. */
+.viewport-wrap.pressure-active {
+  container-type: inline-size;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  background: #121211;
+}
+
+.pressure-active #viewport {
+  position: relative;
+  grid-row: 2;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.pressure-active .view-toolbar {
+  position: static;
+  grid-row: 1;
+  margin: 10px 100px 0 10px;
+  padding: 0;
+  max-width: none;
+  background: none;
+  border: none;
+  gap: 6px;
+}
+
+.pressure-active .view-toolbar > :not(#pressure-toggle, #pressure-reset, .pressure-hint),
+.pressure-hint {
+  display: none;
+}
+
+@container (min-width: 600px) {
+  .pressure-hint {
+    display: inline;
+    margin-left: 5px;
+    font-size: 12px;
+    color: var(--text-secondary);
+  }
+}
+
+.pressure-shortcut {
+  margin-left: auto;
+  font-weight: 500;
+}
+
+#pressure-toggle {
+  padding: 4px 8px;
+}
+
+#pressure-toggle::before, .pressure-shortcut:not(:disabled)::before {
+  display: inline-block;
+  content: "";
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 50%;
+  background: conic-gradient(#ff7640, #eee45e, #29d4d0, #3987e5, #454caa, #ff7640);
+}
+
+.pressure-active #pressure-toggle {
+  background: var(--accent-soft);
+  border-color: var(--series-1);
+}
+
+.pressure-active #pressure-toggle::after {
+  content: " ×";
+}
+
+#pressure-reset {
+  padding: 4px 7px;
+}
+
+#pressure-controls {
+  grid-row: 3;
+  width: min(620px, 100% - 20px);
+  margin: 0 auto 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  padding: 6px 10px;
-  backdrop-filter: blur(6px);
+  background: var(--surface-1);
+  padding: 8px 12px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.pressure-reading, .pressure-key {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+}
+
+.pressure-reading {
+  margin-bottom: 5px;
+}
+
+#pressure-controls strong, #pressure-controls output {
+  color: var(--text-primary);
+  font-size: 13px;
+}
+
+#pressure-relative::before {
+  content: "";
+  display: inline-block;
+  margin-right: 6px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--mic-color);
+}
+
+#pressure-controls label {
+  display: grid;
+  grid-template-columns: 65px 1fr 73px;
+  gap: 6px;
+  align-items: center;
+  height: 25px;
+}
+
+#pressure-controls output {
+  text-align: right;
+}
+
+#pressure-controls input {
+  appearance: none;
+  margin: 0;
+  cursor: pointer;
+  width: 100%;
+  min-width: 0;
+  background: transparent center / calc(100% - 14px) 9px no-repeat;
+  height: 21px;
+}
+
+#pressure-controls input::-webkit-slider-thumb {
+  appearance: none;
+  width: 14px;
+  height: 19px;
+  background: #1117;
+  border: 2px solid white;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #0009;
+}
+
+#pressure-controls input::-moz-range-thumb {
+  width: 10px;
+  height: 15px;
+  background: #1117;
+  border: 2px solid white;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px #0009;
+}
+
+.pressure-key {
+  border-top: 1px solid var(--border);
+  margin-top: 5px;
+  padding-top: 7px;
+}
+
+.pressure-contour {
+  border-top: 2px solid white;
+  padding-top: 3px;
+  white-space: nowrap;
+}
+
+#pressure-edges {
+  white-space: pre;
+  margin-right: auto;
+}
+
+.pressure-note {
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.pressure-tick {
+  position: absolute;
+  transform: translate(-50%, -50%);
+  font-size: 11px;
+  font-weight: 500;
+  color: #dcdee2;
+  text-shadow: 0 1px 3px #000;
+  pointer-events: none;
+  user-select: none;
+}
+
+#pressure-legend {
+  display: flex;
+  justify-content: space-between;
+  width: 48%;
+  padding-top: 7px;
+  font-size: 11px;
+  background: top / 100% 5px no-repeat;
+}
+
+.bem-setup {
   font-size: 12px;
 }
 
@@ -905,6 +1124,9 @@ body.viewport-open {
   min-width: 46px;
 }
 
+.polar-export { margin-top: 8px; }
+
+
 .tabs {
   display: flex;
   gap: 2px;
@@ -1171,24 +1393,6 @@ details.table-view > summary {
   color: var(--text-secondary);
 }
 
-.params.locked {
-  opacity: 0.35;
-  pointer-events: none;
-}
-
-.ref-banner {
-  grid-area: params;
-  align-self: start;
-  z-index: 2;
-  margin: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  background: #262624;
-  border: 1px solid var(--border);
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-
 /* Cabinet panel vibration */
 .vibration-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 12px 0; }
 .vibration-controls label { display: flex; flex-direction: column; gap: 5px; font-size: 11px; color: var(--muted, #898781); }
@@ -1204,10 +1408,6 @@ details.table-view > summary {
 .vibration-mode-maps > div { text-align: center; min-width: 0; font-size: 11px; }
 .vibration-mode-maps canvas { width: 100%; display: block; }
 /* ------------------------------------------------------------ enclosures */
-.topbar #kind-mode {
-  margin-right: 6px;
-}
-
 .box-sketch > .sketch-info {
   padding: 28px 12px 10px;
   overflow-y: auto;
@@ -1386,3 +1586,86 @@ body.vib3d-open { overflow: hidden; }
 .acoustic-view.expanded .acoustic-stage { flex: 1 1 auto; min-height: 280px; }
 .acoustic-view.expanded .acoustic-toolbar select { flex: 0 1 auto; }
 body.acoustic-open { overflow: hidden; }
+
+/* Workspace-specific tools share one viewport and an editable design. */
+#workspace button {
+  padding: 5px 13px;
+  font-weight: 600;
+}
+#workspace button.on {
+  background: var(--accent);
+}
+body[data-workspace="design"] :is(.box-analysis, #pressure-toggle, #view-mode),
+body[data-kind="waveguide"]:not(.fixed-source) #view-mode,
+body[data-workspace="analysis"] :is(#profile, #export, #style-design, .finish, .chk:has(#overhang, #driver, #banana, #wire)),
+body.fixed-source :is(.auto-run, .mesh-scale-label, .tweaks, #undo, #redo, #export, .design-picker, #profile, .chk:has(#driver, #overhang)) {
+  display: none;
+}
+body.fixed-source[data-workspace="design"] .center {
+  grid-column: center-start / results-end;
+}
+body.fixed-source .center, body[data-workspace="analysis"] .center {
+  grid-template-rows: 1fr;
+}
+body[data-workspace="design"][data-kind="waveguide"] #app {
+  grid-template-columns: 330px minmax(360px, 1fr) min(32vw, 410px);
+}
+.source-panel, #analysis .card {
+  padding: 14px;
+  border: 0;
+  border-radius: 0;
+  border-bottom: 1px solid var(--border);
+  margin: 0;
+}
+.source-panel h2 {
+  margin: 0;
+  font-size: 16px;
+}
+.source-panel p { color: var(--text-secondary); line-height: 1.55; }
+#return-design { max-width: 100%; overflow-wrap: anywhere; }
+#delete-import {
+  margin-top: 10px;
+  color: var(--serious);
+  white-space: nowrap;
+}
+#source-note:not(:empty), .run-label {
+  margin-top: 8px;
+  line-height: 1.5;
+}
+#analysis .run-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+#analysis .run-row select {
+  grid-column: 1 / -1;
+  width: 100%;
+}
+#analysis .mesh-scale-label {
+  grid-column: 1 / -1;
+  justify-content: space-between;
+}
+#analysis .chk {
+  margin-top: 10px;
+}
+#analysis .backend-state {
+  align-items: baseline;
+}
+.run-label {
+  margin: 0 0 12px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.run-label.stale {
+  color: var(--warning);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding-block: 6px;
+  background: var(--surface-1);
+}
+@media (max-width: 1150px) {
+  #workspace button, #kind-mode button { padding: 4px 7px; }
+  body[data-workspace][data-kind] #app {
+    grid-template-columns: 282px minmax(300px, 1fr) 350px;
+  }
+}

@@ -18,6 +18,7 @@ try {
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.goto(`${process.argv[2] ?? "http://127.0.0.1:4173/studio"}?mode=enclosure`);
   await page.waitForFunction(() => window.__studio?.lem?.derived);
+  await page.click('#workspace [data-workspace="analysis"]');
   const card = page.locator(".vibration-card");
   const run = card.getByRole("button", { name: "Analyze vibration", exact: true });
   await run.waitFor();

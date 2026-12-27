@@ -93,7 +93,7 @@ sensitivity, including unresolved high-frequency differences.
 - At ka = π (1715 Hz, an interior Dirichlet resonance) the result is still within 1.3 %. Burton–Miller works.
 - Quarter (xy) vs full model: identical, 0.0 dB difference.
 
-**horn-bem vs analytic** (`crates/horn-bem/README.md`):
+**horn-bem vs analytic** ([solver validation](https://github.com/gooey-audio/boundary-element-solver/blob/main/FORMULATION.md))
 
 | Case | Error |
 |---|---|

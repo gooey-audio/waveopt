@@ -366,11 +366,6 @@ footer a:hover {
   margin-left: 8px;
 }
 
-.masthead nav a.account-signin {
-  color: var(--text-primary);
-  border: 1px solid var(--border);
-}
-
 .masthead nav .account button {
   color: var(--text-muted);
   background: none;

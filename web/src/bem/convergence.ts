@@ -6,10 +6,13 @@ export interface FreqRow {
   spl_h: number[];
   spl_v: number[];
   z_norm: [number, number] | null;
+  /** Complex pressure on the arcs (Pa, exp(+iωt)), for polar exports. */
+  p_h?: [number, number][];
+  p_v?: [number, number][];
 }
 
 /** Angles of the −6 dB (or `level`) points either side of on-axis; NaN where the level is never reached. */
-function beamEdges(row: number[], angles: number[], level = -6): [number, number] {
+export function beamEdges(row: number[], angles: number[], level = -6): [number, number] {
   const i0 = angles.indexOf(0) >= 0 ? angles.indexOf(0) : Math.floor(angles.length / 2);
   const edge = (dir: number) => {
     let i = i0;

@@ -12,6 +12,8 @@ use serde_json::json;
 
 #[derive(Subcommand)]
 pub enum BoxCommand {
+    /// Study stereo interference, driver spacing, guide geometry and Mid/Side DSP
+    Stereo(Box<crate::stereo::Args>),
     /// Print all built-in enclosure presets as a JSON array
     Presets,
     /// Print the built-in drivers and passive radiators
@@ -268,8 +270,17 @@ fn emit(v: serde_json::Value) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn parse_precision(value: &str) -> Result<horn_bem::Precision> {
+    match value {
+        "f32" => Ok(horn_bem::Precision::F32),
+        "f64" => Ok(horn_bem::Precision::F64),
+        _ => anyhow::bail!("precision must be f32 or f64"),
+    }
+}
+
 pub fn run(cmd: BoxCommand) -> Result<()> {
     match cmd {
+        BoxCommand::Stereo(args) => crate::stereo::run(*args),
         BoxCommand::Bem { design, tier, freqs, scorer, target, precision, threads, concurrency, max_memory_gb, out, progress, quiet, shard } => {
             if let Some(n) = threads {
                 rayon::ThreadPoolBuilder::new().num_threads(n).build_global().context("configuring the thread pool")?;
@@ -283,11 +294,7 @@ pub fn run(cmd: BoxCommand) -> Result<()> {
             let target = parse_target(target.as_deref())?;
             let opts = crate::cabinet_bem::Options {
                 tier: t,
-                precision: match precision.as_str() {
-                    "f32" => horn_bem::Precision::F32,
-                    "f64" => horn_bem::Precision::F64,
-                    _ => anyhow::bail!("precision must be f32 or f64"),
-                },
+                precision: parse_precision(&precision)?,
                 scorer: scorer.parse().map_err(|e| anyhow::anyhow!("{e}"))?,
                 target,
                 concurrency,

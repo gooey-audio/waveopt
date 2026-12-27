@@ -99,17 +99,17 @@ try {
       return r.fulfill({ status: 404, json: {} });
     });
   await asAccount(null);
-  await hosted.goto(`${base}/`);
+  await hosted.goto(`${base}/start`);
   await hosted.waitForTimeout(800);
-  check(await hosted.evaluate(() => document.getElementById("design-link").hidden && document.getElementById("design-nav").hidden), "hosted, signed out: landing hides the design links");
+  check(await hosted.evaluate(() => document.getElementById("design-link").hidden && document.getElementById("design-nav").hidden), "hosted, signed out: the picker hides the design links");
   await hosted.goto(`${base}/design#s=7`);
   await hosted.waitForURL((u) => u.pathname === "/", { timeout: 15000 });
-  check(true, "hosted, no flag: /design goes back to the landing page");
+  check(true, "hosted, no flag: /design goes back to the home page (the studio)");
   await hosted.unroute("**/api/**");
   await asAccount(["design", "enclosure"]);
-  await hosted.goto(`${base}/`);
+  await hosted.goto(`${base}/start`);
   await hosted.waitForTimeout(800);
-  check(await hosted.evaluate(() => !document.getElementById("design-link").hidden), "hosted, design flag: landing shows the design link");
+  check(await hosted.evaluate(() => !document.getElementById("design-link").hidden), "hosted, design flag: the picker shows the design link");
 } finally {
   await browser.close();
   await server?.close();

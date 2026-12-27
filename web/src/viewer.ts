@@ -8,6 +8,7 @@ import { toCreasedNormals } from "three/examples/jsm/utils/BufferGeometryUtils.j
 
 import { finishById, finishColor, loadFinish, valueNoise, type FinishState } from "./finish";
 import { fmtDist } from "./units";
+import type { PressurePlot } from "./pressure_plot";
 
 export interface MeshData {
   positions: Float32Array;
@@ -61,6 +62,7 @@ export interface Overlay {
 }
 
 export type ViewMode = "print" | "bem";
+export type Symmetry = "off" | "x" | "xy";
 
 /** Where a waveguide BEM solve listens (mm, viewer coordinates: throat at z = 0). */
 export interface BemScene {
@@ -242,10 +244,13 @@ export class Viewer {
   private framedBanana = false;
   private framedMics = false;
   private bemScene: BemScene | null = null;
+  private bemGuides: THREE.Group | null = null;
+  private pressure: PressurePlot | null = null;
   private needsRender = true;
   opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; mics: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, mics: false, finish: loadFinish() };
   mode: ViewMode = "print";
-  private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
+  displaySymmetry: Symmetry = "off";
+  private last: { mesh: MeshData; holes: Hole[]; mirror: Symmetry } | null = null;
   private overlays: Overlay[] = [];
   private pickCb: ((p: Pick) => void) | null = null;
   private raycaster = new THREE.Raycaster();
@@ -285,6 +290,7 @@ export class Viewer {
       const moved = this.controls.update();
       if (moved || this.needsRender) {
         this.renderer.render(this.scene, this.camera);
+        this.pressure?.updateLabels(this.camera, this.el.clientWidth, this.el.clientHeight);
         this.needsRender = false;
       }
     };
@@ -294,22 +300,58 @@ export class Viewer {
   private resize() {
     const w = this.el.clientWidth || 1;
     const h = this.el.clientHeight || 1;
+    // Supersample thin contours on 1× displays, bounded for large windows.
+    const ratio = Math.min(2, Math.max(window.devicePixelRatio, this.pressure ? Math.sqrt(4e6 / (w * h)) : 1));
+    if (ratio !== this.renderer.getPixelRatio()) this.renderer.setPixelRatio(ratio);
     this.renderer.setSize(w, h, false);
     this.renderer.domElement.style.width = w + "px";
     this.renderer.domElement.style.height = h + "px";
     this.camera.aspect = w / h;
+    this.pressure?.resize(this.camera, w, h, ratio);
     this.camera.updateProjectionMatrix();
     this.needsRender = true;
   }
 
-  /** Show a mesh. `mirror` replicates a symmetry-reduced BEM body as ghosts. */
-  show(mesh: MeshData, holes: Hole[] = [], mirror: "off" | "x" | "xy" = "off") {
+  /** Solver symmetry determines the full bounds, independently of the display choice. */
+  show(mesh: MeshData, holes: Hole[] = [], mirror: Symmetry = "off") {
     this.last = { mesh, holes, mirror };
     this.rebuild();
   }
 
   refresh() {
     if (this.last) this.rebuild();
+  }
+
+  /** Orbit the polar plot independently of the user's modelling camera. */
+  showPressure(plot: PressurePlot | null) {
+    // Flush any remaining orbit damping before saving or restoring a pose.
+    this.controls.enableDamping = false;
+    this.controls.update();
+    this.controls.enableDamping = true;
+    if (plot !== this.pressure) {
+      if (plot) {
+        this.controls.saveState();
+        this.scene.add(plot);
+      } else if (this.pressure) {
+        this.scene.remove(this.pressure);
+        this.controls.reset();
+      }
+      this.pressure = plot;
+      if (this.bemGuides) this.bemGuides.visible = !plot;
+    }
+    if (plot) {
+      this.controls.target.copy(plot.position);
+      this.camera.position.copy(plot.cameraPosition());
+      this.controls.update();
+    }
+    const size = plot?.scale.x ?? (this.framedSize || 1);
+    this.camera.near = size / 50;
+    this.camera.far = size * 50;
+    this.resize();
+  }
+
+  requestRender() {
+    this.needsRender = true;
   }
 
   /** Call `cb` with the surface point and normal under a click (null to stop). */
@@ -418,20 +460,24 @@ export class Viewer {
       disk.position.set(...o.centre).addScaledVector(n, 0.8);
       this.group.add(disk);
     }
-    if (this.opts.wire || this.mode === "bem") {
-      const wire = new THREE.LineSegments(
-        new THREE.WireframeGeometry(geo),
-        new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: this.mode === "bem" ? 0.35 : 0.18, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] }),
-      );
-      this.group.add(wire);
-    }
-    if (mirror !== "off") {
-      const ghostMat = new THREE.MeshStandardMaterial({ color: 0x6d7178, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
-      const flips: [number, number][] = mirror === "x" ? [[-1, 1]] : [[-1, 1], [1, -1], [-1, -1]];
-      for (const [sx, sy] of flips) {
-        const ghost = new THREE.Mesh(geo, ghostMat);
-        ghost.scale.set(sx, sy, 1);
-        this.group.add(ghost);
+    const wire = this.opts.wire || this.mode === "bem" ? new THREE.LineSegments(
+      new THREE.WireframeGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: this.mode === "bem" ? 0.35 : 0.18, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] }),
+    ) : null;
+    if (wire) this.group.add(wire);
+    // The reflected instances reuse the surface colours, section plane and
+    // triangle edges. The solver always receives the original reduced mesh.
+    if (mirror !== "off" && this.displaySymmetry !== "off") {
+      const reflect = (x: number, y: number) => {
+        const copy = new THREE.Mesh(geo, mat);
+        copy.scale.set(x, y, 1);
+        if (wire) copy.add(wire.clone());
+        this.group.add(copy);
+      };
+      reflect(-1, 1);
+      if (mirror === "xy" && this.displaySymmetry === "xy") {
+        reflect(1, -1);
+        reflect(-1, -1);
       }
     }
     if (this.mode === "print") {
@@ -450,30 +496,40 @@ export class Viewer {
     // Frame on first show or when the size changes a lot.
     geo.computeBoundingSphere();
     const sphere = geo.boundingSphere!.clone();
-    if (this.opts.banana) {
+    if (this.opts.banana && this.mode === "print") {
       const banana = bananaFor(geo, mirror);
       this.group.add(banana);
       sphere.union(new THREE.Box3().setFromObject(banana).getBoundingSphere(new THREE.Sphere()));
     }
     const mics = this.mode === "bem" && !!this.bemScene && this.opts.mics;
-    if (this.mode === "bem" && this.bemScene) {
+    this.bemGuides = null;
+    if (this.mode === "bem") {
       geo.computeBoundingBox();
       const box = geo.boundingBox!.clone();
       if (mirror !== "off") box.min.x = -Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
       if (mirror === "xy") box.min.y = -Math.max(Math.abs(box.min.y), Math.abs(box.max.y));
-      this.group.add(bemSceneGroup(this.bemScene, box, mirror, mics));
-      if (mics) sphere.union(new THREE.Sphere(new THREE.Vector3(0, 0, this.bemScene.depth), 1.08 * this.bemScene.distance));
+      // Keep the camera framing stable when switching reflections.
+      box.getBoundingSphere(sphere);
+      if (this.bemScene) {
+        const planes = this.displaySymmetry === "off" ? mirror : "off";
+        this.bemGuides = bemSceneGroup(this.bemScene, box, planes, mics);
+        this.bemGuides.visible = !this.pressure;
+        this.group.add(this.bemGuides);
+        if (mics) sphere.union(new THREE.Sphere(new THREE.Vector3(0, 0, this.bemScene.depth), 1.08 * this.bemScene.distance));
+      }
     }
     const r = sphere.radius;
     const center = sphere.center;
     // Toggling the banana or the mics also re-frames, so they land in view.
-    if (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || mics !== this.framedMics) {
+    if (!this.pressure && (this.framedSize === 0 || Math.abs(r - this.framedSize) / this.framedSize > 0.6 || this.opts.banana !== this.framedBanana || mics !== this.framedMics)) {
       this.framedSize = r;
       this.framedBanana = this.opts.banana;
       this.framedMics = mics;
       this.controls.target.copy(center);
       const dir = new THREE.Vector3(0.45, 0.32, 1).normalize();
-      this.camera.position.copy(center).addScaledVector(dir, r * 3.2);
+      const aspect = this.el.clientWidth / Math.max(1, this.el.clientHeight);
+      const distance = this.mode === "bem" ? 3.4 / Math.min(1, aspect || 1) : 3.2;
+      this.camera.position.copy(center).addScaledVector(dir, r * distance);
       this.camera.near = r / 50;
       this.camera.far = r * 50;
       this.camera.updateProjectionMatrix();

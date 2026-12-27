@@ -344,6 +344,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
                 payload.get("mesh_scale", 1.0),
                 scorer=payload.get("scorer", "flat"),
                 target=payload.get("target"),
+                polar_origin=payload.get("polar_origin", "mouth"),
             )
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc))
@@ -446,7 +447,9 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
             f = WEB_DIST / path
             if path and f.is_file():
                 return FileResponse(f)
-            page = {"studio": "studio.html", "design": "design.html", "findings": "findings.html"}.get(path.rstrip("/"), "index.html")
+            # The studio is the home page (index.html; /studio is its old URL); the picker is /start.
+            pages = {"start": "start.html", "design": "design.html", "findings": "findings.html", "presets": "presets.html"}
+            page = pages.get(path.rstrip("/"), "index.html")
             return FileResponse(WEB_DIST / page)
     else:
 

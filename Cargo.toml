@@ -7,7 +7,6 @@ members = [
     "crates/horn-cli",
     "crates/horn-bem",
     "crates/horn-wasm",
-    "crates/horn-bem-wasm",
     "crates/horn-lem",
     "crates/horn-fem",
     "crates/horn-fem-wasm",

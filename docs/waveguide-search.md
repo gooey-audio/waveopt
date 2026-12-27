@@ -16,7 +16,7 @@ Browse the published runs at **`/findings`** on the hosted studio:
   shape and front, and sortable by score, coverage error or size.
 - Each **run** shows its designs on a coverage-error vs. score plot and the shortlist with polars and casting checks.
 
-**Open in waveguide modeller** sends any design to `/studio#d=…`.
+**Open in waveguide modeller** sends any design to `/?mode=waveguide#d=…` (the studio).
 
 ## How a search is stored
 

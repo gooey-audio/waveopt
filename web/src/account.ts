@@ -1,5 +1,6 @@
-// The account control in the studio top bar and the landing masthead:
-// "Sign in with Google" when signed out, avatar + Sign out when signed in.
+// The account control in the studio top bar and the /start masthead: avatar +
+// Sign out when signed in. Accounts are not public yet, so signed-out visitors
+// see no sign-in button; sign in at /signin (vercel.json sends it to Google).
 // Only on a hosted build with sign-in configured; the local studio has no accounts.
 
 import "./account.css";
@@ -14,21 +15,10 @@ export function signIn(next = here()): void {
 
 export function mountAccount(host: HTMLElement): void {
   host.replaceChildren();
-  host.hidden = !(isHosted() && hasFeature("accounts"));
-  if (host.hidden) return;
-  host.classList.add("account");
   const user = currentUser();
-  if (!user) {
-    const a = document.createElement("a");
-    a.className = "account-signin";
-    a.href = "/api/auth/google";
-    a.textContent = "Sign in";
-    a.title = "Sign in with Google to save designs to your account";
-    // The hash holds the current design: come back to it after signing in.
-    a.addEventListener("click", () => (a.href = `/api/auth/google?next=${encodeURIComponent(here())}`));
-    host.appendChild(a);
-    return;
-  }
+  host.hidden = !(isHosted() && hasFeature("accounts") && user);
+  if (!user || host.hidden) return;
+  host.classList.add("account");
   const who = [user.name, user.email].filter(Boolean).join(" · ");
   const face = document.createElement(user.picture ? "img" : "span");
   face.className = "account-face";

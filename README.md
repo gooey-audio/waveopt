@@ -1,9 +1,6 @@
-# Horn Optimizer — Parametric Waveguide Optimization with BEM++
+# Waveopt – Parametric Waveguide Optimization with BEM
 
-An open-source experimental toolchain that generates horn/waveguide geometries from
-Rust-defined CAD parameters, evaluates their acoustic behavior with BEM++/Helmholtz
-solvers, and iteratively optimizes the shape for target frequency response, directivity,
-and manufacturability.
+Waveopt is a web app for designing and analyzing acoustic shapes using the Boundary Element Method. It uses a [rust based BEM implementation](https://github.com/gooey-audio/boundary-element-solver) to score the directivity of waveguides and horns 3d meshes. 
 
 ## WaveOpt Studio (browser designer)
 
@@ -15,16 +12,30 @@ one), halves or quarters with printed seam keys, and an optional flat bottom, pl
 
 ```bash
 scripts/setup-local.sh     # Julia + BEAT Engine (CPU), Python venv, wasm toolchain, npm
-scripts/studio.sh          # http://127.0.0.1:8765 — pick a modeller, or /studio directly
+scripts/studio.sh          # http://127.0.0.1:8765 — the waveguide studio; /start picks a modeller
 ```
 
-The hosted build (Vercel) has a picker at `/` and the studio at `/studio`, behind an admin
-password. The geometry engines and the horn-bem solver (Simulate, Suggest tweaks) run as
-WebAssembly in the browser. Saved designs live in the shared Vercel Blob store, and STL export —
+The hosted build (Vercel) is public: the waveguide studio is the home page (`/`; `/studio` still
+works) and the modeller picker is at `/start`. Visitors need no account: the studio, the browser
+solver, design links and STL export all work signed out. Saved designs are hidden until you sign
+in, and nothing offers sign-in yet: go to `/signin`. The geometry engines and the horn-bem solver (Simulate, Suggest tweaks) run as
+WebAssembly in the browser. Saved designs live in the Vercel Blob store, per account, and STL export —
 whole bodies, halves and quarters with mounting holes and seam keys — runs in a Vercel
 Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cabinet BEM,
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
+
+Choose a **Model** in the top bar. **Design** opens the shape editor and STL export.
+**Analyze** opens the BEM playground with the same model, a full-shape preview and
+read-only driver settings. Open `/?workspace=analysis` to start there directly.
+On the local server, **Import mesh…** lets you analyze a waveguide from another
+CAD tool without replacing your design. See [Design and Analyze](docs/studio.md#design-and-analyze).
+
+After **Simulate**, select **Show 3D pressure** beside the verdict to explore the
+waveguide’s radiation pattern. Move the mic in azimuth and elevation at 2 m
+and scrub frequencies to see where the level drops by 6 dB. The
+[3D pressure view](docs/studio.md#3d-pressure) interpolates between the completed
+horizontal and vertical sweeps without another solve.
 
 The Acoustic field is a private admin preview for the signed-in account
 `brian@brianhurlow.com` only. After a waveguide simulation with
@@ -55,6 +66,12 @@ cabinet BEM, scoring and search pipeline that runs on any server. `horn-cli box 
 scores a cabinet headless (`--shard i/n` spreads it over machines), and `horn-cli box search
 specs/ehr1.toml` runs a whole enclosure search: see [docs/enclosure-headless.md](docs/enclosure-headless.md).
 
+**Stereo coverage.** Compare spacing, recessed waveguides and Mid/Side routing with
+`target/release/horn-cli box stereo specs/stereo-pair.toml --points`. Open
+`runs/stereo/stereo-pair-points/index.html` for phase and cancellation plots.
+Omit `--points` to solve the finite cabinet. The [stereo study guide](docs/stereo.md)
+covers complex transfers, custom probes, crossovers and validation.
+
 The **Design** page (`/design`) is for styling rather than acoustics. It generates contact sheets of distinct
 speakers (form, driver layout, baffle, waveguide, port, grille, feet and materials) that you breed and edit, then
 hands the cabinet to the Enclosure mode and back. `scripts/design/sheet.mjs` renders the same sheets headless. See
@@ -67,7 +84,10 @@ refinement measurements and remaining numerical work.
 [docs/research/jbl-waveguides.md](docs/research/jbl-waveguides.md) catalogs JBL's horn and waveguide
 families, with links, as a menu of wall shapes to model next.
 BEAT Engine (GPL-3.0, the Boundary Lab solver) is installed at runtime and driven as a
-separate process. `crates/horn-bem` is the default local solver: native Rust, no Julia, cross-checked against BEAT.
+separate process. The native CLI and browser worker build from the same commit on
+[Boundary Element Solver’s main branch](https://github.com/gooey-audio/boundary-element-solver).
+Studio startup, headless and web build scripts refresh both together. See [BEM integration](crates/horn-bem/README.md)
+for locked builds and offline use.
 
 > The legacy `simulate`/`optimize` commands below still use `python/bem_solver/solve.py`.
 > That solver is not physically valid: it shines a plane wave on an open shell with no
@@ -126,7 +146,7 @@ Export best design for printing/testing
 | `horn-optimize` | Optimization engine, Python solver bridge, metrics |
 | `horn-cli` | CLI interface (`wg` subcommands drive the studio geometry) |
 | `horn-wasm` | Browser bindings for live preview |
-| `horn-bem` | Native Rust Burton–Miller BEM solver (studio default) |
+| `horn-bem` | Rust API and JSON CLI for the external BEM solver (studio default) |
 
 ## Supported Features
 

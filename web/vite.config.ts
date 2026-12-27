@@ -13,8 +13,9 @@ export default defineConfig({
     chunkSizeWarningLimit: 2000,
     rollupOptions: {
       input: {
+        // The studio is the home page; the modeller picker lives at /start.
         index: resolve(__dirname, "index.html"),
-        studio: resolve(__dirname, "studio.html"),
+        start: resolve(__dirname, "start.html"),
         findings: resolve(__dirname, "findings.html"),
         design: resolve(__dirname, "design.html"),
         presets: resolve(__dirname, "presets.html"),
@@ -23,11 +24,14 @@ export default defineConfig({
   },
   plugins: [
     {
-      // `/studio`, `/findings`, `/presets` and `/design` are the deployed URLs (Vercel cleanUrls); keep the dev server in step.
+      // `/start`, `/findings`, `/presets` and `/design` are the deployed URLs (Vercel cleanUrls), and the
+      // old `/studio` URL is the home page (vercel.json rewrite); keep the dev server in step.
       name: "studio-route",
       configureServer(server) {
         server.middlewares.use((req, _res, next) => {
-          if (req.url) req.url = req.url.replace(/^\/(studio|findings|presets|design)(\?|$)/, "/$1.html$2");
+          if (req.url) {
+            req.url = req.url.replace(/^\/studio(\?|$)/, "/index.html$1").replace(/^\/(start|findings|presets|design)(\?|$)/, "/$1.html$2");
+          }
           next();
         });
       },

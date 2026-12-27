@@ -148,7 +148,11 @@ export class BoxResultsPanel {
     const [scoreCard, scb] = card("Score", "BEM run, both scorers");
     this.scoreBody = scb;
     this.bemCards = [scoreCard, stepCard, polarCard];
-    this.el.append(sumCard, warnCard, splCard, this.vibration.element, runCard, scoreCard, stepCard, zCard, xCard, vCard, maxCard, gdCard, polarCard, pCard);
+    document.getElementById("box-run")!.append(runCard);
+    this.el.append(sumCard, warnCard, splCard);
+    const analysis = h("div", "box-analysis");
+    analysis.append(this.vibration.element, scoreCard, stepCard, zCard, xCard, vCard, maxCard, gdCard, polarCard, pCard);
+    this.el.append(analysis);
   }
 
   // ------------------------------------------------------------- backends

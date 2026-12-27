@@ -143,6 +143,32 @@ def test_mesh_scale_refines_and_keys_cache(tmp_path):
         geometry.check_mesh_scale({"reference": "x"}, 0.8)
 
 
+def test_polar_origin_moves_the_arcs_and_keys_the_cache(tmp_path):
+    class Spy(FakeBackend):
+        depths: list = []
+
+        def solve(self, bem, spec, on_result, cancel=None):
+            self.depths.append(bem["depth"])
+            return super().solve(bem, spec, on_result, cancel)
+
+    mgr = JobManager({"fake": Spy()}, cache_dir=tmp_path)
+    mouth = mgr.submit(preset(), "blab", "fake")
+    wait(mouth)
+    throat = mgr.submit(preset(), "blab", "fake", polar_origin="throat")
+    wait(throat)
+    assert mouth.state == throat.state == "done"
+    assert Spy.depths == [preset()["depth"], 0.0]
+    assert throat.key != mouth.key and throat.summary()["polar_origin"] == "throat"
+    # Complex pressure reaches the client, live and from the cache.
+    cached = mgr.submit(preset(), "blab", "fake", polar_origin="throat")
+    assert cached.cached
+    for job in (throat, cached):
+        rows = [e for e in job.events if e["type"] == "freq"]
+        assert len(rows) == 41 and all(np.shape(e["p_h"]) == np.shape(e["p_v"]) == (73, 2) for e in rows)
+    with pytest.raises(ValueError, match="polar_origin"):
+        mgr.submit(preset(), "blab", "fake", polar_origin="rear")
+
+
 def test_mesh_scale_rejects_matrices_over_the_memory_limit(tmp_path, monkeypatch):
     fb = FakeBackend()
     mgr = JobManager({"fake": fb}, cache_dir=tmp_path)

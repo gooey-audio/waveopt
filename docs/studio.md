@@ -15,6 +15,34 @@ python/waveopt_studio (FastAPI)                   jobs, metrics, STL export, clo
         └─ explore.py                               "Suggest tweaks" search
 ```
 
+## Design and Analyze
+
+Choose a **Model** in the top bar. **Design** and **Analyze** share that selection.
+Design opens the shape editor, print preview, instant checks and STL export.
+For a reference or imported mesh, Design shows the original body read-only.
+Choose **Current** in the Model menu to return to your editable draft and its
+undo history.
+
+**Analyze** opens the BEM playground. Use `/?workspace=analysis` to start there
+directly. The left panel holds simulation controls, driver settings and the
+simulation boundary. The right panel shows BEM setup, surface tags and results.
+Enclosures use the same switch for drive and listening conditions, cabinet BEM
+and vibration analysis.
+
+The mesh viewer initially shows the whole shape. For a quarter mesh, choose
+**Mirror XY** to see the whole body, **Mirror X** for half, or **Solver mesh**
+for the original quadrant. A half mesh supports only Mirror X. These options
+change the display only. BEM setup reports the triangles used in the solve.
+
+**Driver settings** shows the waveguide source geometry and driven surface.
+The solver currently applies a uniform normal velocity of 1 m/s at 0° phase
+to surface tag 2. The panel is read-only and updates with the selected model.
+
+Mounting and listening settings stay with the editable design and support undo.
+The sweep, mesh scale and solver are session controls. Changing the source, sweep
+or mesh scale leaves the last run available for comparison. Check the label above
+the results before pinning a run.
+
 The **Enclosure** mode (driver + box, with optional BEM of the cabinet) is described in [enclosure.md](enclosure.md).
 The **Design** page (`/design`, generative styling and contact sheets) is described in [design.md](design.md).
 
@@ -27,7 +55,7 @@ The **in | mm** switch in the top bar sets the display units. Inches are the def
 ## Organic flow
 
 Choose **Petal · botanical swell**, **Current · mirrored flow**, or **Shell · spiral growth**
-in the preset menu, or enable **Organic flow** on an existing waveguide. These are sculptural
+in the Model menu, or enable **Organic flow** on an existing waveguide. These are sculptural
 starting points, not acoustically optimized designs.
 
 - **Petal** adds broad botanical lobes to the middle cross-sections and blends back into the fixed rim.
@@ -60,7 +88,7 @@ for a free-standing part.
 
 ```bash
 scripts/setup-local.sh            # Julia 1.12.6, Python venv, BEAT Engine (CPU), wasm toolchain, npm deps
-scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765 (/studio)
+scripts/studio.sh                 # builds wasm + web, serves http://127.0.0.1:8765 (the studio; /start is the picker)
 # In a Conductor cloud workspace: conductor preview set --port 8765
 ```
 
@@ -77,15 +105,17 @@ target/release/horn-cli wg bem design.json --tier full --stl bem.stl
 
 ### Hosted build (Vercel)
 
-`vercel.json` deploys the modeller picker at `/`, the studio at `/studio`, the design sheets at `/design`, the search
+`vercel.json` deploys the waveguide studio at `/` (the old `/studio` URL is rewritten to it), the modeller picker at
+`/start`, the design sheets at `/design`, the search
 findings explorer at `/findings` (static data in `web/public/findings`, see
 [waveguide-search.md](waveguide-search.md)) and the preset scores at `/presets` (static data in `web/public/presets`,
 see [Preset scores](#preset-scores)). The build
 command, `scripts/vercel-build.sh`, does the following:
 
 - installs Rust when the build image has none and adds the `wasm32-unknown-unknown` target
-- downloads the wasm-bindgen CLI that matches `Cargo.lock`
-- compiles `horn-wasm` (geometry, checks, lumped model) and `horn-bem-wasm` (the BEM solver)
+- refreshes the solver Git dependencies and downloads the wasm-bindgen CLI that matches `Cargo.lock`
+- compiles the upstream BEM module, `horn-wasm` (geometry, checks, lumped model) and `horn-fem-wasm` (cabinet vibration)
+- installs the web dependencies with `npm ci`
 - runs `npm run build` in `web/`, which writes `web/dist`
 
 Two other pieces deploy alongside the static site:
@@ -118,7 +148,8 @@ the surface mesh as on the local server (the dialog sends `print` by default). T
 booleans (about 16 s on an M-series laptop), and the response is streamed, because Vercel caps
 buffered function responses at 4.5 MB and print-tier files are 10–30 MB.
 
-**Browser solver.** `crates/horn-bem-wasm` is `horn-bem` compiled to WebAssembly. On wasm32,
+**Browser solver.** The worker builds from the [same solver commit](../crates/horn-bem/README.md)
+as the native CLI. Vite bundles its WebAssembly file with the site. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
 Workers, up to six, each holding its own solver, and the workers share out the frequencies.
 That code is a TypeScript port of the job pipeline, `metrics.py` and `explore.py`. It emits the
@@ -142,9 +173,14 @@ count on other machines.
 
 The tab must stay open while a run is going. Results are cached in memory for the session.
 
-**Accounts.** The hosted site is public: the studio, the browser solver, STL export and
-`/findings` work signed out. **Sign in** (Google) is needed to save, load and delete designs.
-Sign-in is the OpenID Connect code flow with PKCE (`api/auth/[action].ts`):
+**Accounts.** The hosted site is public and lands on the waveguide studio: the studio, the browser
+solver, design links (Copy link), STL export, `/presets` and `/findings` work signed out. Accounts
+are not public yet, so a signed-out visitor sees no Save, Load or Delete and no sign-in button.
+Sign in at `/signin` (a `vercel.json` redirect to `/api/auth/google`); signed in, the studio shows
+Save, Load and Delete and the account control. Nothing a signed-out visitor can reach costs more
+than static hosting except STL export, a CPU-only Vercel Function (up to 60 s per export); the
+Simulate and Suggest tweaks solvers run in the browser, and the RunPod GPU is only reachable from
+the local studio server. Sign-in is the OpenID Connect code flow with PKCE (`api/auth/[action].ts`):
 
 - `GET /api/auth/google?next=…` sends the browser to Google. The state and PKCE verifier ride in a
   10-minute signed cookie.
@@ -294,14 +330,47 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 |---|---|---|
 | Quick | quick | 16 log-spaced, 400 Hz–16 kHz |
 | Full | full | 32 log-spaced, 250 Hz–20 kHz |
+| Boundary Lab | full | 41 log-spaced, 200 Hz–20 kHz (Boundary Lab's default sweep) |
 
 These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores.
 
-**Mesh scale.** The "mesh ×" field next to the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 3 GB (about 19k triangles), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
+**Mesh scale.** The **Mesh scale** field below the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 3 GB (about 19k triangles), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
 
 A finer mesh is not proof of convergence. Run the same design twice at different scales (same tier) and the **Mesh convergence** card shows how far the results moved: beamwidth change per frequency, polar RMS change (normalized SPL, dB) and throat-impedance change, plus the score change. Small changes mean the coarser mesh was already adequate there. For complex-pressure comparisons over several levels, use `scripts/dev/bem_convergence.py --scales 1 0.7 0.5 0.35`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
 Measured times are in `docs/benchmarks.md`.
+
+### Comparing with Boundary Lab
+
+[Boundary Lab](https://github.com/JWSound/boundary-lab) solves the same exterior problem with a different BEM. To compare point by point:
+
+1. Pick the **Boundary Lab** tier, which solves its default 41 frequencies on the Full mesh.
+2. Pick the polar origin that matches its project. Boundary Lab measures from the mesh file's origin, so an untranslated mesh with the throat at z = 0 needs **Polars from throat** (`polar_origin: "throat"` in `/api/jobs`). The default, **Polars from mouth**, matches a mesh moved back by the horn's depth.
+3. When the run finishes, **Export polars** on the Directivity card downloads a zip in Boundary Lab's text format: `H 10.txt`, `V -20.txt` and so on, each with frequency, SPL and phase relative to 10°. REW and VituixCAD import the same files.
+
+waveopt writes every 5°; Boundary Lab writes its own polar step (10° by default). The plots also differ: the Directivity card is normalized to on-axis, and Boundary Lab's isobar to 10° by default.
+
+Expect close agreement, not identical numbers. horn-bem uses collocation with constant pressure per triangle, while Boundary Lab's BEAT engine uses linear pressure, so they converge to the same answer but differ on any finite mesh. A parametric design is also meshed differently from an STL of the same part. The 3D pressure view is only available for mouth-origin runs.
+
+### 3D pressure
+
+After a waveguide simulation, choose **Pressure** above the model or **Show 3D pressure** beside the verdict.
+Drag to orbit the radiation pattern and scroll to zoom. The surface extends farther in louder directions.
+The angular grid is spaced every 15°, and the white contour traces −6 dB relative to the on-axis level.
+The H and V readings give the first −6 dB crossing on each side of the axis for the two solved sweeps.
+
+**Azimuth** moves the mic left or right and **Elevation** moves it up or down. The mic stays 2 m
+(6.56 ft) from the mouth-plane centre. The graduated ring marks the horizontal orbit at this distance.
+**Reset view** restores the camera and puts the mic on axis.
+
+To find a narrowing beam, set an off-axis mic position and scrub **Frequency**. Its coloured strip
+shows the response at that position across the sweep. Colour and surface radius encode relative
+level from −24 to +6 dB. The readouts give the unclipped difference and simulated SPL.
+
+The solver samples horizontal and vertical arcs every 5°. The 3D view uses the completed run,
+blending neighbouring horizontal and vertical levels in dB at the same angle off axis. Values
+marked **≈** are estimates. Features between the sampled arcs can be missed. Editing the model
+closes the overlay until you restore the simulated design or run a new simulation.
 
 ### Acoustic field
 
@@ -353,7 +422,7 @@ transients, volume rendering and animation export are outside this view's scope.
 Validation: `cd web && npm run wasm && npm test && npm run build`, plus
 `cargo test -p horn-bem --release`. For real browser preparation and playback,
 start `npm run preview -- --port 4174` and run
-`node tests/acoustic_browser_smoke.mjs http://127.0.0.1:4174/studio.html` from `web/`;
+`node tests/acoustic_browser_smoke.mjs http://127.0.0.1:4174/` from `web/`;
 add `--full` for Full. The script uses Chrome's Metal backend on macOS; set
 `CHROME` to another Chrome binary or `ANGLE=swiftshader` for software rendering
 (which may exceed the 100 ms interaction target). Screenshots go into `.context/`. The browser smoke test supplies test-only hosted
@@ -450,7 +519,7 @@ python/.venv/bin/python scripts/dev/preset_scores.py
 
 ## Reference horns (real geometry)
 
-The presets menu has a **References (compare)** group. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
+The **Model** menu has a **References (compare)** group. A reference is a real horn built from its CAD/STL file and simulated with the same solvers, conditions and score as your designs. Simulate it, click **Pin as reference**, then switch to your own design to see its beamwidth curves and score delta overlaid. References are fixed geometry: they cannot be edited, tweaked or exported.
 
 Reference meshes are third-party designs, some proprietary, so they are **not in git**. They live in the private Gooey Vercel Blob store under `waveopt/references/`:
 
@@ -470,7 +539,7 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 ## Importing a mesh
 
-**Import…** in the header (local server only) loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file, and simulates it like a reference horn. It goes through the same normalizer as `normalize_reference.py` (`python/waveopt_studio/normalize.py`):
+**Import mesh…** in the top bar (local server only) loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file, and simulates it like a reference horn. It goes through the same normalizer as `normalize_reference.py` (`python/waveopt_studio/normalize.py`):
 
 - The file is reoriented so the chosen *mouth* axis becomes +Z, scaled to mm, and centred on the throat bore.
 - The source plane is put at the narrowest bore nearest the rear by default, which is where the driver bolts on. You can also give it in mm above the rear.
@@ -478,7 +547,7 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 *Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm by default (`plug_r`, `plug_len` on `POST /api/imports`; a B&C DE250 is 60 / 62).
 
-Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in the presets menu. Simulate, view and **Pin as reference** work as they do for reference horns. **Delete import** in the banner removes one. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
+Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in **Model**. The local server prepares the tagged mesh for the chosen tier. You can then use the browser solver or a server backend. **Original body** shows the normalized geometry before remeshing. **Pin as reference** keeps a result for comparison with the next solve. **Delete import** removes the selected mesh from the server. A copied link to an import needs access to that same server. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
 
 A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 
@@ -685,6 +754,7 @@ waveopt is MIT. BEAT Engine and Boundary Lab are GPL-3.0. BEAT is installed at r
 cargo test --workspace --release                     # geometry, meshing, watertightness, symmetry
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
+(cd web && node tests/polar_export_smoke.mjs <mesh.stl> [mouth|throat])  # Boundary Lab tier and polar export on an imported mesh
 (cd web && npm test)                                 # browser solver parity, hosted api/ and sign-in
 (cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```

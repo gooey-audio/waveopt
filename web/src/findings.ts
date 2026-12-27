@@ -228,7 +228,7 @@ async function points(): Promise<Point[]> {
 
 function studioUrl(d: Design): string {
   const enc = btoa(unescape(encodeURIComponent(JSON.stringify(d))));
-  return `/studio?mode=waveguide#d=${enc}`;
+  return `/?mode=waveguide#d=${enc}`;
 }
 
 function syncUrl() {
