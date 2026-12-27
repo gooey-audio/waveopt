@@ -12,14 +12,16 @@
 //
 //   bun src/wgs.ts all [--backend local|modal|modal-gpu] [--dry-run] [--yes] [--out runs/wgsearch/wgs4]
 //
-// Cloud guard: before every Modal batch the estimated cost (P2 calibration) is checked against
-// WGS_MODAL_BUDGET_USD (default $10) for the whole run; above it the run stops unless --yes.
+// Cloud guard: the worst case of the whole job is priced before anything is solved (`--dry-run` stops there), for
+// both Modal backends. Above WGS_MODAL_BUDGET_USD (default $5) the job is refused unless --yes; without --yes the
+// measured spend is also checked before every batch. A workspace budget set on Modal is the hard limit.
 
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { cpus, hostname } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 
+import { describe, estimate, type CloudKind } from "./estimate.ts";
 import { Evaluator, isRecord } from "./evaluate.ts";
 import { optimise, type Problem, type Start } from "./optimize.ts";
 import { knobsFor, latinHypercube, rng, valuesOf, type Spec } from "./spec.ts";
@@ -47,8 +49,6 @@ export const BUDGET = {
   seed: 20261130,
 };
 
-/** P2 calibration (docs/benchmarks.md, "Modal sandboxes"): dollars per wgs4 Full solve at the default sandbox size. */
-const USD_PER_SOLVE = { full: env("WGS_USD_PER_SOLVE", 0.009), fine: env("WGS_USD_PER_FINE_SOLVE", 0.05) };
 /** Most a Modal job may cost. Checked before any solve (worst case of the whole job) and before every batch (measured spend). */
 const CAP = () => env("WGS_MODAL_BUDGET_USD", 5);
 /** Local Full solves per minute on this machine (P0, best split). */
@@ -152,9 +152,20 @@ const dkey = (dome: number, fine = false) => `${fine ? "fine:" : ""}${dome}`;
 
 class Run {
   ev: Evaluator;
-  spent = 0;
   constructor(readonly backend: BackendKind, readonly yes: boolean, readonly dryRun: boolean) {
     this.ev = new Evaluator({ backend });
+  }
+
+  /** Dollars per solve at the search and fine meshes: WGS_USD_PER_SOLVE and WGS_USD_PER_FINE_SOLVE, else priced
+   *  from this run's own samples on this backend (src/estimate.ts). */
+  get usdPerSolve(): { full: number; fine: number } {
+    if (!this.cloud) return { full: 0, fine: 0 };
+    return (this.rates ??= { full: env("WGS_USD_PER_SOLVE", this.price(false)), fine: env("WGS_USD_PER_FINE_SOLVE", this.price(true)) });
+  }
+  private rates?: { full: number; fine: number };
+  private price(fine: boolean): number {
+    const s = samples();
+    return estimate(s.map((x) => this.req(x.design, SPEC.domes.low, fine)), this.backend as CloudKind).usd_per_solve;
   }
 
   /** Paid sandboxes: the budget applies. */
@@ -170,7 +181,7 @@ class Run {
   async solve(stage: string, reqs: EvalRequest[]): Promise<(EvalRecord | Error)[] | null> {
     const misses = this.ev.misses(reqs);
     const fine = misses.filter((r) => (r.scale ?? 1) < 1).length;
-    const usd = (misses.length - fine) * USD_PER_SOLVE.full + fine * USD_PER_SOLVE.fine;
+    const usd = (misses.length - fine) * this.usdPerSolve.full + fine * this.usdPerSolve.fine;
     const cap = CAP();
     const eta = this.backend === "local" ? `${Math.round(misses.length / LOCAL_PER_MIN)} min local` : `$${usd.toFixed(2)} on Modal`;
     log(`[${stage}] ${reqs.length} solves, ${reqs.length - misses.length} cached, ${misses.length} to run (est. ${eta})`);
@@ -188,7 +199,6 @@ class Run {
         }
       },
     });
-    if (!this.cloud) this.spent += usd;
     return res;
   }
 
@@ -326,7 +336,7 @@ export async function stageLocal(run: Run): Promise<void> {
         },
       });
       log(`[local] round ${round}: ${batch.length} proposals, ${solved} solves; ${runs.map((r) => `${r.run} ${r.best.value?.toFixed(1)}${r.done ? "✓" : ` s${r.step.toFixed(3)}`}`).join(" ")} · spent $${run.measured().toFixed(2)}`);
-      const next = runs.filter((r) => !r.done).reduce((a, r) => a + localRoundSolves(r.fam), 0) * USD_PER_SOLVE.full;
+      const next = runs.filter((r) => !r.done).reduce((a, r) => a + localRoundSolves(r.fam), 0) * run.usdPerSolve.full;
       if (run.cloud && next > 0 && run.measured() + next > cap && !run.yes)
         throw new Error(`[local] spend so far $${run.measured().toFixed(2)} + next round ~$${next.toFixed(2)} would pass the $${cap} cap; stopping (the cache keeps every finished solve)`);
     },
@@ -527,44 +537,56 @@ export function preflight(run: Run, stages: string[]): { usd: number; solves: nu
   const fams = FAMS();
   let usd = 0;
   let solves = 0;
+  let fineSolves = 0;
   const add = (stage: string, n: number, rate: number, how: string) => {
     if (!stages.includes(stage)) return;
     usd += n * rate;
     solves += n;
+    if (stage === "refine") fineSolves += n; // the only stage added at the fine rate
     const cost = run.cloud ? `$${(n * rate).toFixed(2)}` : `~${Math.round(n / LOCAL_PER_MIN)} min local`;
     log(`[preflight] ${stage.padEnd(7)} ${String(n).padStart(5)} solves ${cost.padStart(8)}  ${how}`);
   };
   const screenReqs = samples().map((s) => run.req(s.design, SPEC.domes.low));
   const screenMiss = run.ev.misses(screenReqs).length;
-  add("screen", screenMiss, USD_PER_SOLVE.full, `exact: ${screenReqs.length} samples, ${screenReqs.length - screenMiss} cached`);
+  add("screen", screenMiss, run.usdPerSolve.full, `exact: ${screenReqs.length} samples, ${screenReqs.length - screenMiss} cached`);
   if (screenMiss === 0) {
     const picks = fams.flatMap((fam) => top(Object.values(rs).filter((r) => r.family === fam), BUDGET.rescore, (r) => r.scores[dkey(SPEC.domes.low)]));
     const m = run.ev.misses(picks.map((r) => run.req(r.design, SPEC.domes.high))).length;
-    add("rescore", m, USD_PER_SOLVE.full, `exact: top ${BUDGET.rescore} per family at dome ${SPEC.domes.high}, ${picks.length - m} cached`);
+    add("rescore", m, run.usdPerSolve.full, `exact: top ${BUDGET.rescore} per family at dome ${SPEC.domes.high}, ${picks.length - m} cached`);
   } else {
-    add("rescore", fams.length * BUDGET.rescore, USD_PER_SOLVE.full, `at most: top ${BUDGET.rescore} per family at dome ${SPEC.domes.high}`);
+    add("rescore", fams.length * BUDGET.rescore, run.usdPerSolve.full, `at most: top ${BUDGET.rescore} per family at dome ${SPEC.domes.high}`);
   }
   const lf = Math.min(BUDGET.localFamilies, fams.length);
   const perRun = Math.max(...fams.map((f) => Math.min(BUDGET.localBudget, localRoundSolves(f) * BUDGET.localRounds)));
-  add("local", lf * BUDGET.localStarts * perRun, USD_PER_SOLVE.full, `at most: ${lf} families × ${BUDGET.localStarts} starts × ${perRun} solves (cap ${BUDGET.localBudget < 1e9 ? BUDGET.localBudget : "none"}, ≤${BUDGET.localRounds} rounds of ≤${Math.max(...fams.map(localRoundSolves))})`);
+  add("local", lf * BUDGET.localStarts * perRun, run.usdPerSolve.full, `at most: ${lf} families × ${BUDGET.localStarts} starts × ${perRun} solves (cap ${BUDGET.localBudget < 1e9 ? BUDGET.localBudget : "none"}, ≤${BUDGET.localRounds} rounds of ≤${Math.max(...fams.map(localRoundSolves))})`);
   const nRef = fams.length * BUDGET.refine;
   if (stages.includes("refine") && !stages.includes("local") && !stages.includes("rescore")) {
     // The designs to refine are known: count the exact misses.
     const reqs = refinePicks(rs).flatMap((r) => refineReqs(run, r));
     const m = run.ev.misses(reqs);
     const fine = m.filter((r) => (r.scale ?? 1) < 1).length;
-    add("refine", fine, USD_PER_SOLVE.fine, `exact: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
-    usd += (m.length - fine) * USD_PER_SOLVE.full;
+    add("refine", fine, run.usdPerSolve.fine, `exact: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
+    usd += (m.length - fine) * run.usdPerSolve.full;
     solves += m.length - fine;
-    log(`[preflight] refine  ${String(m.length - fine).padStart(5)} solves ${(run.cloud ? `$${((m.length - fine) * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  exact: the same designs at dome ${SPEC.domes.reference}; ${reqs.length - m.length} of ${reqs.length} cached`);
+    log(`[preflight] refine  ${String(m.length - fine).padStart(5)} solves ${(run.cloud ? `$${((m.length - fine) * run.usdPerSolve.full).toFixed(2)}` : "").padStart(8)}  exact: the same designs at dome ${SPEC.domes.reference}; ${reqs.length - m.length} of ${reqs.length} cached`);
   } else if (stages.includes("refine")) {
-    add("refine", nRef * 2, USD_PER_SOLVE.fine, `at most: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
-    usd += nRef * USD_PER_SOLVE.full;
+    add("refine", nRef * 2, run.usdPerSolve.fine, `at most: top ${BUDGET.refine} per family at mesh ×${BUDGET.fineScale}, both domes`);
+    usd += nRef * run.usdPerSolve.full;
     solves += nRef;
-    log(`[preflight] refine  ${String(nRef).padStart(5)} solves ${(run.cloud ? `$${(nRef * USD_PER_SOLVE.full).toFixed(2)}` : "").padStart(8)}  at most: the same designs at dome ${SPEC.domes.reference} (reference)`);
+    log(`[preflight] refine  ${String(nRef).padStart(5)} solves ${(run.cloud ? `$${(nRef * run.usdPerSolve.full).toFixed(2)}` : "").padStart(8)}  at most: the same designs at dome ${SPEC.domes.reference} (reference)`);
   }
   const cap = CAP();
   log(`[preflight] total   ${String(solves).padStart(5)} solves ${(run.cloud ? `$${usd.toFixed(2)}` : `~${Math.round(solves / LOCAL_PER_MIN)} min`).padStart(8)}  worst case${run.cloud ? `; cap WGS_MODAL_BUDGET_USD $${cap}` : ""}`);
+  if (run.cloud && solves) {
+    // The same job on either Modal backend: the solves at the search mesh, then those at the fine mesh.
+    const at = (b: CloudKind, fine: boolean, n: number) => estimate(samples().map((x) => run.req(x.design, SPEC.domes.low, fine)), b, n);
+    const es = (["modal", "modal-gpu"] as const).map((b) => {
+      const [a, f] = [at(b, false, solves - fineSolves), at(b, true, fineSolves)];
+      const total = b === run.backend ? usd : a.usd + f.usd; // the stage-by-stage total above, for the backend it priced
+      return { ...a, solves, usd: total, usd_per_solve: total / solves, minutes: a.minutes + f.minutes, sandboxes: Math.max(a.sandboxes, f.sandboxes), notes: [...new Set([...a.notes, ...f.notes])] };
+    });
+    for (const line of describe(es, run.backend)) log(`[preflight] ${line}`);
+  }
   return { usd, solves };
 }
 

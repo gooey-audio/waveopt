@@ -154,6 +154,12 @@ interface Job {
   attempts: number;
 }
 
+/** The CPU sandbox in use: options, then environment, then defaults. */
+export function modalCpuConfig(o: Partial<ModalOptions> = {}) {
+  const cpu = o.cpu ?? Number(process.env.WGS_MODAL_CPU ?? 8); // P2: cost per solve is flat in cores; 8 gives the shortest rounds
+  return { cpu, memoryMiB: o.memoryMiB ?? Math.max(2048, 1024 * cpu), maxContainers: o.maxContainers ?? Number(process.env.WGS_MODAL_MAX ?? 100) };
+}
+
 export class ModalBackend implements Backend {
   name = "modal";
   private sandboxS = 0;
@@ -172,9 +178,7 @@ export class ModalBackend implements Backend {
     private image: Image,
     private o: ModalOptions,
   ) {
-    this.cpu = o.cpu ?? Number(process.env.WGS_MODAL_CPU ?? 8); // P2: cost per solve is flat in cores; 8 gives the shortest rounds
-    this.memoryMiB = o.memoryMiB ?? Math.max(2048, 1024 * this.cpu);
-    this.maxContainers = o.maxContainers ?? Number(process.env.WGS_MODAL_MAX ?? 100);
+    ({ cpu: this.cpu, memoryMiB: this.memoryMiB, maxContainers: this.maxContainers } = modalCpuConfig(o));
     this.threads = o.threads ?? Number(process.env.WGS_MODAL_THREADS ?? this.cpu);
   }
 

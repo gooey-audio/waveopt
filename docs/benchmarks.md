@@ -282,6 +282,32 @@ Modal (16 cores, both variants) takes 130 s. A sandbox starts in 1–3 s.
 draws, at Full. The scores are **identical** on all 12 designs, and the median beamwidths differ by at most 0.12°.
 The bar was 0.1 points and 0.5°.
 
+### GPU sandboxes (2026-12-27)
+
+`tools/wgsearch/src/gpu-bench.ts` with solver `f2819ac`, f32, Full tier (32 frequencies), wgs4 draws (x half
+models). One GPU sandbox with 8 cores and 16 GiB takes the whole set, and CPU designs get one 8-core sandbox each.
+GPU cost is the running cost per design: GPU, cores and memory at Modal's 2026-12 rates, without the sandbox start
+(10–20 s to the first result) and each lane's first design. CPU cost includes the start. "Lanes" are `horn-cli`
+processes per GPU.
+
+| Mesh scale | Median unknowns | Designs | CPU, 8 cores | A10, 1 / 2 lanes | A100, 1 / 2 lanes |
+|---|---|---|---|---|---|
+| 1 | 3,026 | 12 | 13.2 s, $0.0050 | 4.9 s, $0.0039 / $0.0036 | 5.2 s, $0.0063 / $0.0050 |
+| 0.75 | 5,118 | 6 | 47 s, $0.015 | 9.6 s, $0.0073 / $0.0065 | 9.1 s, $0.0106 / $0.0094 |
+| 0.5 | 11,096 | 4 | 265 s, $0.090 | 33 s, $0.023 / $0.027 | 23 s, $0.025 / $0.017 |
+| 0.35 | 24,750 | 2 | not run | 171 s, $0.119 / – | 94 s, $0.097 / – |
+
+Times are the median solve with one lane. At scale 1, an L4 cost $0.0044–0.0048, and four lanes were no better
+than two on any GPU: the near-singular entries and right-hand side still run on the CPU cores. The CPU solver is
+also faster than in the table above, which predates the shared upstream solver.
+
+**Parity, GPU vs CPU sandboxes:** at scales 1, 0.75 and 0.5 every score is identical and the median beamwidths
+differ by at most 0.002°. Scale 0.35 has no CPU reference. One lane in these runs ended without a message (A10,
+two lanes, scale 0.5) and its design was solved again in a new sandbox. The cause is unknown.
+
+**Search stage:** 40 wgs4 designs through `wgs.ts screen --backend modal-gpu` took 48 s on five A10s with no
+failures. The pre-flight estimate was $0.19 and the sandbox-time tally $0.165.
+
 ### Batch optimiser vs sequential local search (P3)
 
 These runs use the wgs4 RR family at the Quick tier, on Modal. Each optimiser starts from the best of 20 seeded

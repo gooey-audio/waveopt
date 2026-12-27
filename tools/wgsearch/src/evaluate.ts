@@ -7,6 +7,7 @@
 import { join } from "node:path";
 
 import { EvalCache, cacheKey } from "./cache.ts";
+import { estimate, type CloudKind, type Estimate } from "./estimate.ts";
 import { LocalBackend, defaultSplit } from "./local.ts";
 import { REPO, ensureHornCli, sourceInfo } from "./source.ts";
 import type { Backend, BackendKind, EvalRecord, EvalRequest, EvalResult, Progress } from "./types.ts";
@@ -47,6 +48,11 @@ export class Evaluator {
       seen.add(k);
       return true;
     });
+  }
+
+  /** What solving `reqs` would cost on a cloud backend, cached designs excluded. Nothing is solved. */
+  estimate(reqs: EvalRequest[], backend: CloudKind): Estimate {
+    return estimate(this.misses(reqs), backend);
   }
 
   async backend(kind: BackendKind | Backend = this.opts.backend ?? "local"): Promise<Backend> {

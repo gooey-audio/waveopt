@@ -30,7 +30,7 @@ export const GPU_PRICES: Record<string, number> = {
 };
 const IDLE_EXIT_S = 300;
 /** Below this mesh scale a design gets a GPU to itself. */
-const HEAVY_SCALE = 0.5;
+export const HEAVY_SCALE = 0.5;
 
 export interface GpuOptions {
   source: SourceInfo;
@@ -63,6 +63,8 @@ export interface LineProcess {
   stdin: { writeText(text: string): Promise<void> };
   stdout: ReadableStream<string>;
   stderr: { readText(): Promise<string> };
+  /** The exit code. */
+  wait(): Promise<number>;
 }
 
 /** One evaluate-batch process: a request line in, its result line out. */
@@ -108,7 +110,10 @@ export class Lane {
         return line;
       }
       const { value, done } = await this.reader.read();
-      if (done) throw new Error(`horn-cli ended: ${lastLine(await this.stderr) || "no message"}`);
+      if (done) {
+        const code = await this.proc.wait().catch(() => "unknown"); // 137: killed, by Modal or for memory
+        throw new Error(`horn-cli ended with exit code ${code}: ${lastLine(await this.stderr) || "no message"}`);
+      }
       this.buffer += value;
     }
   }
@@ -123,6 +128,20 @@ interface Box {
   broken: boolean;
 }
 
+/** The GPU sandbox in use: options, then environment, then defaults. */
+export function gpuConfig(o: Partial<GpuOptions> = {}) {
+  const gpu = o.gpu ?? process.env.WGS_MODAL_GPU ?? "A10"; // cheapest per design at the search meshes (docs/benchmarks.md)
+  if (!(gpu in GPU_PRICES)) throw new Error(`no price for GPU ${gpu}; use one of ${Object.keys(GPU_PRICES).join(", ")}`);
+  return {
+    gpu,
+    cpu: o.cpu ?? Number(process.env.WGS_MODAL_GPU_CPU ?? 8),
+    memoryMiB: o.memoryMiB ?? 16384,
+    lanes: o.lanes ?? Number(process.env.WGS_MODAL_GPU_LANES ?? 2),
+    maxContainers: o.maxContainers ?? Number(process.env.WGS_MODAL_GPU_MAX ?? 10), // Modal's Starter plan allows 10 GPUs
+    designsPerLane: o.designsPerLane ?? 4,
+  };
+}
+
 export class ModalGpuBackend implements Backend {
   name = "modal-gpu";
   private pool = new Map<number, Box>();
@@ -135,6 +154,7 @@ export class ModalGpuBackend implements Backend {
   readonly memoryMiB: number;
   readonly lanes: number;
   readonly maxContainers: number;
+  private readonly designsPerLane: number;
 
   constructor(
     private client: ModalClient,
@@ -142,12 +162,7 @@ export class ModalGpuBackend implements Backend {
     private image: Image,
     private o: GpuOptions,
   ) {
-    this.gpu = o.gpu ?? process.env.WGS_MODAL_GPU ?? "A100";
-    if (!(this.gpu in GPU_PRICES)) throw new Error(`no price for GPU ${this.gpu}; use one of ${Object.keys(GPU_PRICES).join(", ")}`);
-    this.cpu = o.cpu ?? Number(process.env.WGS_MODAL_GPU_CPU ?? 8);
-    this.memoryMiB = o.memoryMiB ?? 16384;
-    this.lanes = o.lanes ?? Number(process.env.WGS_MODAL_GPU_LANES ?? 2);
-    this.maxContainers = o.maxContainers ?? Number(process.env.WGS_MODAL_GPU_MAX ?? 10); // Modal's Starter plan allows 10 GPUs
+    ({ gpu: this.gpu, cpu: this.cpu, memoryMiB: this.memoryMiB, lanes: this.lanes, maxContainers: this.maxContainers, designsPerLane: this.designsPerLane } = gpuConfig(o));
   }
 
   static async create(o: GpuOptions): Promise<ModalGpuBackend> {
@@ -177,7 +192,7 @@ export class ModalGpuBackend implements Backend {
 
   private async phase(queue: Job[], lanes: number, onRecord: (key: string, rec: EvalRecord | Error) => void): Promise<void> {
     if (!queue.length) return;
-    const perBox = lanes * (this.o.designsPerLane ?? 4);
+    const perBox = lanes * this.designsPerLane;
     const n = Math.min(this.maxContainers, Math.ceil(queue.length / perBox));
     let failure = "";
     const worker = async (w: number) => {

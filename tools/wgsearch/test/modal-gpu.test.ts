@@ -28,6 +28,7 @@ function fake(reply: (name: string, sandbox: number) => Reply, failStarts = 0) {
             return {
               stdout: new ReadableStream<string>({ start: (c) => void (out = c) }),
               stderr: { readText: async () => "Error: the GPU failed" },
+              wait: async () => 1,
               stdin: {
                 async writeText(text: string) {
                   const { id, design } = JSON.parse(text);
@@ -102,6 +103,7 @@ test("a design that always kills or stalls the GPU fails alone", async () => {
   const f = fake((name) => (name === "d2" ? "die" : name === "d4" ? "hang" : {}));
   const { b, out } = await solve(f, jobs(6), { maxContainers: 1, retries: 1, timeoutS: 0.05 });
   expect(out.size).toBe(6);
+  expect((out.get("k2") as Error).message).toContain("exit code 1: the GPU failed");
   expect([...out].filter(([, r]) => r instanceof Error).map(([k]) => k).sort()).toEqual(["k2", "k4"]);
   await b.close();
 });
