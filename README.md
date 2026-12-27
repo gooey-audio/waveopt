@@ -25,8 +25,9 @@ Function (horn-wasm plus manifold3d, the same pipeline as the local server). Cab
 reference horns and the RunPod GPU need the local studio server. See
 [Hosted build](docs/studio.md#hosted-build-vercel).
 
-Use **Design** for shape editing and STL export. **Analyze** opens the BEM playground
-with the current shape. Open `/?workspace=analysis` to start there directly.
+Choose a **Model** in the top bar. **Design** opens the shape editor and STL export.
+**Analyze** opens the BEM playground with the same model, a full-shape preview and
+read-only driver settings. Open `/?workspace=analysis` to start there directly.
 On the local server, **Import mesh…** lets you analyze a waveguide from another
 CAD tool without replacing your design. See [Design and Analyze](docs/studio.md#design-and-analyze).
 

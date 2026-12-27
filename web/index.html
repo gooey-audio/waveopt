@@ -14,6 +14,14 @@
     <div id="app">
       <header class="topbar">
         <a class="brand" href="/start" title="About WaveOpt Studio: modellers, preset scores and search findings"><span class="logo"></span>WaveOpt Studio</a>
+        <div class="seg" id="kind-mode" title="Design family">
+          <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
+          <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
+        </div>
+        <label class="model-picker">Model
+          <select id="preset" aria-label="Model"></select>
+        </label>
+        <button id="import-mesh" hidden>Import mesh…</button>
         <div class="seg" id="workspace" role="group" aria-label="Workspace">
           <button data-workspace="design" aria-pressed="true" class="on">Design</button>
           <button data-workspace="analysis" aria-pressed="false" title="Analyze the current design or import a mesh">Analyze</button>
@@ -22,26 +30,25 @@
           <button data-units="in" title="Inches, ft³, in², ft">in</button>
           <button data-units="mm" title="Millimetres, litres, cm², m">mm</button>
         </div>
-        <input id="design-name" class="name" spellcheck="false" title="Design name" />
         <div class="spacer"></div>
         <span id="server-note" class="server-note" hidden></span>
         <button id="undo" title="Undo (Ctrl+Z)">Undo</button>
         <button id="redo" title="Redo (Ctrl+Shift+Z)">Redo</button>
-        <button id="save" title="Save the design under its name">Save</button>
-        <select id="load" title="Load a saved design"><option value="">Load…</option></select>
-        <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
         <button id="share" title="Copy a link that encodes this design">Copy link</button>
         <button id="style-design" title="Generate styled variations of this cabinet on the Design page (size, woofers and port stay locked)" hidden>Style ↗</button>
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
         <div id="account" hidden></div>
       </header>
       <aside id="designer" class="params" aria-label="Shape design">
+        <div id="fixed-model" class="source-panel" hidden>
+          <h2>Fixed mesh</h2>
+          <p>View the original body here, or choose Analyze to inspect its simulation mesh. To edit a shape, select a parametric model.</p>
+          <button id="return-design">Return to editable design</button>
+        </div>
         <div class="design-picker">
-          <div class="seg" id="kind-mode" title="Design family">
-            <button data-kind="waveguide" class="on" title="Baffle-mounted waveguides: directivity">Waveguide</button>
-            <button data-kind="enclosure" title="Loudspeaker enclosures: driver + box, bass response">Enclosure</button>
-          </div>
-          <select id="preset" title="Start from a preset"></select>
+          <input id="design-name" class="name" spellcheck="false" title="Design name" />
+          <button id="save" title="Save the design under its name">Save</button>
+          <button id="delete-design" title="Delete the saved design with this name" disabled>Delete</button>
           <a id="preset-scores" class="preset-scores" href="/presets" target="_blank" rel="noopener" title="Every waveguide preset's precomputed BEM score">Preset scores</a>
         </div>
         <div id="params"></div>
@@ -49,16 +56,15 @@
       <aside id="analysis" class="params" aria-label="Analysis controls" hidden>
         <div class="source-panel">
           <h2>BEM playground</h2>
-          <label for="analysis-source">Geometry</label>
-          <select id="analysis-source"></select>
-          <div id="import-actions">
-            <button id="import-mesh">Import mesh…</button>
-            <button id="delete-import" hidden>Delete import</button>
-          </div>
+          <button id="delete-import" hidden>Delete import</button>
           <div id="source-note" class="muted"></div>
         </div>
         <div id="wave-run"></div>
         <div id="box-run"></div>
+        <details id="driver-settings" class="group" open>
+          <summary>Driver settings <span class="hint">Read only</span></summary>
+          <div class="group-body" id="driver-values"></div>
+        </details>
         <div id="scenario"></div>
       </aside>
       <main class="center">
@@ -69,6 +75,13 @@
               <button data-mode="print" class="on" title="The part you will print (enclosure: the cabinet preview)">Print part</button>
               <button data-mode="bem" title="The closed body the BEM solver sees (symmetry-reduced)">Sim mesh</button>
             </div>
+            <label id="symmetry-control" hidden title="Reflect the solver mesh for display only. This does not change the simulation.">Symmetry
+              <select id="symmetry" aria-label="Display symmetry">
+                <option value="off">Solver mesh</option>
+                <option value="x">Mirror X</option>
+                <option value="xy">Mirror XY</option>
+              </select>
+            </label>
             <button id="pressure-toggle" hidden aria-pressed="false" aria-controls="pressure-controls" title="Show the simulated mic levels on the model">Pressure</button>
             <button id="pressure-reset" hidden title="Reset the camera and put the mic on axis">Reset view</button>
             <span class="pressure-hint">Drag to orbit · Scroll to zoom</span>

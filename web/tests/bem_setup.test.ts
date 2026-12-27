@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import initGeom, { bem_mesh, bem_problem, presets_json } from "../src/pkg/horn_wasm";
 import { Solver } from "./bem_solver";
 import { ARC_DISTANCE_M, bemProblem } from "../src/bem/pipeline";
-import { bemSetup, type BemMeshInfo } from "../src/bem/setup";
+import { bemSetup, driverSettings, type BemMeshInfo } from "../src/bem/setup";
 import { fmtDist, setUnits } from "../src/units";
 
 await initGeom({ module_or_path: readFileSync(new URL("../src/pkg/horn_wasm_bg.wasm", import.meta.url)) });
@@ -33,6 +33,15 @@ describe("bemSetup", () => {
     expect(rows["Horizontal arc"]).toContain("XZ plane");
     expect(rows["Points"]).toBe("146 (73 per arc)");
     expect(rows["Triangles"]).toContain(info.summary.triangles.toLocaleString());
+  });
+
+  it("reads the dome base and drive settings from the selected model and solver", () => {
+    const d = presets.find(p => p.print.driver.kind === "dome_tweeter");
+    const { info } = setupFor(d, "quick");
+    const driver = Object.fromEntries(driverSettings(d, info));
+    expect(driver.Source).toBe("Recessed dome");
+    expect(driver.Diameter).toBe(`${d.print.tweeter.dome_diameter.toFixed(1)} mm`);
+    expect(driver["Normal velocity"]).toBe("1 m/s");
   });
 
   it("drops the baffle rows when free and follows the tier", () => {

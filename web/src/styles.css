@@ -138,7 +138,7 @@ input {
 
 button,
 select,
-.topbar input {
+.design-picker input {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -174,32 +174,58 @@ input:focus-visible {
   outline-offset: 1px;
 }
 
-.topbar .name {
-  flex: 0 1 220px;
-  min-width: 90px;
-  cursor: text;
-}
-
-.design-picker {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 10px;
-  padding: 14px;
+.model-picker {
+  display: flex;
   align-items: center;
+  gap: 7px;
+  flex: 1 1 310px;
+  min-width: 185px;
+  max-width: 360px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+#preset {
+  min-width: 0;
+  width: 100%;
+  color: var(--text-primary);
+  font-size: 13px;
+}
+.brand { white-space: nowrap; }
+.topbar > button, .topbar > .seg { flex-shrink: 0; }
+.design-picker {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 12px 14px;
   border-bottom: 1px solid var(--border);
 }
-#kind-mode, body[data-kind="enclosure"] #preset {
-  grid-column: 1 / -1;
+.design-picker .name {
+  width: 100%;
+  cursor: text;
 }
-#kind-mode button { flex: 1; padding: 6px; }
-#preset { min-width: 0; }
-.brand { white-space: nowrap; }
-#load { max-width: 14vw; }
-
-.topbar > button,
-.topbar > .seg,
-.topbar > #load {
-  flex-shrink: 0;
+#preset-scores { margin-left: auto; }
+#symmetry-control {
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+#symmetry { padding: 2px 4px; }
+#driver-values {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+#driver-values dl {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 6px 10px;
+  margin: 0;
+}
+#driver-values dd {
+  margin: 0;
+  text-align: right;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
 }
 
 .design-picker .preset-scores {
@@ -1571,11 +1597,14 @@ body.acoustic-open { overflow: hidden; }
 }
 body[data-workspace="design"] :is(.box-analysis, #pressure-toggle, #view-mode),
 body[data-kind="waveguide"]:not(.fixed-source) #view-mode,
-body[data-workspace="analysis"] :is(#profile, #design-name, #load, #save, #delete-design, #export, #style-design, .finish, .chk:has(#overhang, #driver, #banana, #wire)),
-body.fixed-source :is(.auto-run, .mesh-scale-label, .tweaks, #undo, #redo) {
+body[data-workspace="analysis"] :is(#profile, #export, #style-design, .finish, .chk:has(#overhang, #driver, #banana, #wire)),
+body.fixed-source :is(.auto-run, .mesh-scale-label, .tweaks, #undo, #redo, #export, .design-picker, #profile, .chk:has(#driver, #overhang)) {
   display: none;
 }
-body[data-workspace="analysis"] .center {
+body.fixed-source[data-workspace="design"] .center {
+  grid-column: center-start / results-end;
+}
+body.fixed-source .center, body[data-workspace="analysis"] .center {
   grid-template-rows: 1fr;
 }
 body[data-workspace="design"][data-kind="waveguide"] #app {
@@ -1589,23 +1618,13 @@ body[data-workspace="design"][data-kind="waveguide"] #app {
   margin: 0;
 }
 .source-panel h2 {
-  margin: 0 0 14px;
+  margin: 0;
   font-size: 16px;
 }
-.source-panel label, #analysis .mesh-scale-label {
-  color: var(--text-secondary);
-  font-size: 12px;
-}
-#analysis-source, #import-mesh {
-  width: 100%;
-  margin-top: 6px;
-}
-#import-actions:not([hidden]) {
-  display: flex;
-  gap: 6px;
-  align-items: baseline;
-}
+.source-panel p { color: var(--text-secondary); line-height: 1.55; }
+#return-design { max-width: 100%; overflow-wrap: anywhere; }
 #delete-import {
+  margin-top: 10px;
   color: var(--serious);
   white-space: nowrap;
 }
@@ -1645,6 +1664,7 @@ body[data-workspace="design"][data-kind="waveguide"] #app {
   background: var(--surface-1);
 }
 @media (max-width: 1150px) {
+  #workspace button, #kind-mode button { padding: 4px 7px; }
   body[data-workspace][data-kind] #app {
     grid-template-columns: 282px minmax(300px, 1fr) 350px;
   }

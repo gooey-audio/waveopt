@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { forgetReference, referenceBody } from "../src/bem/reference";
-import { bemSetup, type BemMeshInfo } from "../src/bem/setup";
+import { bemSetup, driverSettings, type BemMeshInfo } from "../src/bem/setup";
 import { setUnits } from "../src/units";
 
 const id = "import-test";
@@ -26,7 +26,11 @@ it("describes the fixed body's own mounting, source and sizing", () => {
   expect(rows.Mounting).toBe("In a box baffle");
   expect(rows.Symmetry).toContain("Half model");
   expect(rows["Target edge"]).toContain("20.0 mm");
-  expect(rows["Driven surface · source"]).toContain("25.4 mm");
+  const driver = Object.fromEntries(driverSettings({}, info));
+  expect(driver.Diameter).toBe("25.4 mm");
+  expect(driver["Normal velocity"]).toBe("1 m/s");
+  expect(driver["Driven surface"]).toContain("Tag 2");
+  expect(driver.Phase).toContain("0°");
   expect(rows.Tier).toContain("Full");
   expect(JSON.stringify(sections)).not.toMatch(/NaN|undefined/);
 });

@@ -62,6 +62,7 @@ export interface Overlay {
 }
 
 export type ViewMode = "print" | "bem";
+export type Symmetry = "off" | "x" | "xy";
 
 /** Where a waveguide BEM solve listens (mm, viewer coordinates: throat at z = 0). */
 export interface BemScene {
@@ -248,7 +249,8 @@ export class Viewer {
   private needsRender = true;
   opts: { clip: boolean; overhang: boolean; wire: boolean; banana: boolean; mics: boolean; finish: FinishState } = { clip: false, overhang: false, wire: false, banana: false, mics: false, finish: loadFinish() };
   mode: ViewMode = "print";
-  private last: { mesh: MeshData; holes: Hole[]; mirror: string } | null = null;
+  displaySymmetry: Symmetry = "off";
+  private last: { mesh: MeshData; holes: Hole[]; mirror: Symmetry } | null = null;
   private overlays: Overlay[] = [];
   private pickCb: ((p: Pick) => void) | null = null;
   private raycaster = new THREE.Raycaster();
@@ -310,8 +312,8 @@ export class Viewer {
     this.needsRender = true;
   }
 
-  /** Show a mesh. `mirror` replicates a symmetry-reduced BEM body as ghosts. */
-  show(mesh: MeshData, holes: Hole[] = [], mirror: "off" | "x" | "xy" = "off") {
+  /** Solver symmetry determines the full bounds, independently of the display choice. */
+  show(mesh: MeshData, holes: Hole[] = [], mirror: Symmetry = "off") {
     this.last = { mesh, holes, mirror };
     this.rebuild();
   }
@@ -458,20 +460,24 @@ export class Viewer {
       disk.position.set(...o.centre).addScaledVector(n, 0.8);
       this.group.add(disk);
     }
-    if (this.opts.wire || this.mode === "bem") {
-      const wire = new THREE.LineSegments(
-        new THREE.WireframeGeometry(geo),
-        new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: this.mode === "bem" ? 0.35 : 0.18, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] }),
-      );
-      this.group.add(wire);
-    }
-    if (mirror !== "off") {
-      const ghostMat = new THREE.MeshStandardMaterial({ color: 0x6d7178, transparent: true, opacity: 0.18, side: THREE.DoubleSide, depthWrite: false });
-      const flips: [number, number][] = mirror === "x" ? [[-1, 1]] : [[-1, 1], [1, -1], [-1, -1]];
-      for (const [sx, sy] of flips) {
-        const ghost = new THREE.Mesh(geo, ghostMat);
-        ghost.scale.set(sx, sy, 1);
-        this.group.add(ghost);
+    const wire = this.opts.wire || this.mode === "bem" ? new THREE.LineSegments(
+      new THREE.WireframeGeometry(geo),
+      new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: this.mode === "bem" ? 0.35 : 0.18, clippingPlanes: this.opts.clip ? [this.clipPlane] : [] }),
+    ) : null;
+    if (wire) this.group.add(wire);
+    // The reflected instances reuse the surface colours, section plane and
+    // triangle edges. The solver always receives the original reduced mesh.
+    if (mirror !== "off" && this.displaySymmetry !== "off") {
+      const reflect = (x: number, y: number) => {
+        const copy = new THREE.Mesh(geo, mat);
+        copy.scale.set(x, y, 1);
+        if (wire) copy.add(wire.clone());
+        this.group.add(copy);
+      };
+      reflect(-1, 1);
+      if (mirror === "xy" && this.displaySymmetry === "xy") {
+        reflect(1, -1);
+        reflect(-1, -1);
       }
     }
     if (this.mode === "print") {
@@ -497,17 +503,20 @@ export class Viewer {
     }
     const mics = this.mode === "bem" && !!this.bemScene && this.opts.mics;
     this.bemGuides = null;
-    if (this.mode === "bem" && this.bemScene) {
+    if (this.mode === "bem") {
       geo.computeBoundingBox();
       const box = geo.boundingBox!.clone();
       if (mirror !== "off") box.min.x = -Math.max(Math.abs(box.min.x), Math.abs(box.max.x));
       if (mirror === "xy") box.min.y = -Math.max(Math.abs(box.min.y), Math.abs(box.max.y));
-      // Frame the full mirrored model, including the translucent quadrants.
+      // Keep the camera framing stable when switching reflections.
       box.getBoundingSphere(sphere);
-      this.bemGuides = bemSceneGroup(this.bemScene, box, mirror, mics);
-      this.bemGuides.visible = !this.pressure;
-      this.group.add(this.bemGuides);
-      if (mics) sphere.union(new THREE.Sphere(new THREE.Vector3(0, 0, this.bemScene.depth), 1.08 * this.bemScene.distance));
+      if (this.bemScene) {
+        const planes = this.displaySymmetry === "off" ? mirror : "off";
+        this.bemGuides = bemSceneGroup(this.bemScene, box, planes, mics);
+        this.bemGuides.visible = !this.pressure;
+        this.group.add(this.bemGuides);
+        if (mics) sphere.union(new THREE.Sphere(new THREE.Vector3(0, 0, this.bemScene.depth), 1.08 * this.bemScene.distance));
+      }
     }
     const r = sphere.radius;
     const center = sphere.center;

@@ -3,7 +3,7 @@
 // Pure (no wasm, no DOM): fed by horn-wasm `bem_mesh` info and the design.
 
 import { fmtHz } from "../charts";
-import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, tagName, type PolarOrigin } from "./pipeline";
+import { ARC_DISTANCE_M, C_SOUND, PRECISION, SOURCE_TAG, SOURCE_VELOCITY, TIERS, arcAngles, meshResolution, type PolarOrigin } from "./pipeline";
 import { RHO_C } from "./metrics";
 import { fmtArea, fmtDist, fmtLen, fmtSize } from "../units";
 
@@ -40,6 +40,21 @@ function definedCoverage(design: any): SetupRow[] {
     design.rim?.offset_y ? `mouth ${mm(Math.abs(design.rim.offset_y))} ${design.rim.offset_y > 0 ? "above" : "below"} the axis` : "",
   ].filter(Boolean);
   return parts.length ? [["Defined coverage", parts.join(" · "), "Top and bottom of the horn differ, so only the x = 0 mirror applies."]] : [];
+}
+
+/** Current waveguide excitation. Mesh dimensions and the solver's drive
+ * constants are the source of truth until per-model excitation is supported. */
+export function driverSettings(design: { print?: { driver?: { kind?: string } } }, info: BemMeshInfo): SetupRow[] {
+  const dome = design.print?.driver?.kind === "dome_tweeter";
+  const radius = info.source_radius ?? info.throat_radius;
+  return [
+    ["Source", dome ? "Recessed dome" : "Flat piston"],
+    ["Driven surface", `Tag ${SOURCE_TAG} · ${info.summary.source_triangles} triangles`, "Source triangles on the solver mesh, before reflection."],
+    ["Diameter", mm(2 * radius)],
+    ["Effective area", fmtArea(Math.PI * (radius / 10) ** 2, 2), "Piston or dome base area used for impedance normalization."],
+    ["Normal velocity", `${SOURCE_VELOCITY} m/s`, "Uniform across the source at every frequency."],
+    ["Phase", "0° · in phase"],
+  ];
 }
 
 export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1, origin: PolarOrigin = "mouth"): SetupSection[] {
@@ -88,15 +103,6 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
     ]),
   ];
 
-  const dome = design.print?.driver?.kind === "dome_tweeter";
-  const radius = info.source_radius ?? info.throat_radius;
-  const area = Math.PI * (radius / 1000) ** 2;
-  const source: SetupRow[] = [
-    [`Driven surface · ${tagName(SOURCE_TAG)}`, dome ? `Dome Ø ${mm(2 * radius)}, recessed in the throat` : `Flat piston Ø ${mm(2 * info.throat_radius)} at the throat (z = 0)`],
-    ["Velocity", `${SOURCE_VELOCITY} m/s normal, in phase`],
-    ["Driven area", fmtArea(area * 1e4, 2), "Normalises the throat impedance (ρc·S)."],
-  ];
-
   const ang = arcAngles(t.step);
   const obs: SetupRow[] = [
     ["Reference", origin === "throat" ? "Throat-plane centre (z = 0)" : `Mouth-plane centre (z = ${mm(info.depth)} from the throat)`, "Angles are measured about this point; 0° is on the horn axis."],
@@ -116,7 +122,6 @@ export function bemSetup(design: any, info: BemMeshInfo, tier: string, scale = 1
   return [
     { title: "Boundary", rows: boundary },
     { title: "Mesh", rows: mesh },
-    { title: "Source", rows: source },
     { title: "Observation (\"mics\")", rows: obs },
     { title: "Solver", rows: solver },
   ];

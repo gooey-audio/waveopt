@@ -48,17 +48,17 @@ try {
   assert.equal(await page.isVisible("#import-error"), false, await page.textContent("#import-error"));
   await page.waitForFunction(() => document.querySelector("#mesh-info")?.textContent?.includes("tris"), null, { timeout: 60000 });
   console.log("import:", await page.locator("#toast").textContent());
-  assert.ok(await page.locator('#analysis-source optgroup[label="Imported meshes"] option', { hasText: "Mini (printed STL)" }).count());
+  assert.ok(await page.locator('#preset optgroup[label="Imported meshes"] option', { hasText: "Mini (printed STL)" }).count());
   assert.equal(await page.isVisible("#params"), false);
   assert.equal(await page.isVisible("#scenario"), false);
   assert.equal(await page.isVisible(".mesh-scale"), false);
   assert.deepEqual(await page.evaluate(() => window.__studio.design), original);
   await page.waitForFunction(() => document.querySelector("#bem-setup-body")?.textContent.includes("Mini (printed STL)"), null, { timeout: 60000 });
   await page.screenshot({ path: `${out}/03-imported.png` });
-  const id = await page.inputValue("#analysis-source");
+  const id = await page.inputValue("#preset");
   await page.reload();
   await page.waitForFunction(() => window.__studio);
-  assert.equal(await page.inputValue("#analysis-source"), id);
+  assert.equal(await page.inputValue("#preset"), id);
   assert.deepEqual(await page.evaluate(() => window.__studio.design), original);
 
   if (args.includes("--simulate")) {
@@ -79,13 +79,18 @@ try {
   await page.keyboard.press("Escape");
 
   await page.click('#workspace [data-workspace="design"]');
+  assert.equal(await page.inputValue("#preset"), id);
+  assert.equal(await page.isVisible("#fixed-model"), true);
+  assert.equal(await page.isVisible("#export"), false);
+  await page.click("#return-design");
   await page.fill("#design-name", "After import");
   await page.press("#design-name", "Tab");
   await page.click('#workspace [data-workspace="analysis"]');
-  await page.selectOption("#analysis-source", "");
   await page.waitForSelector("#scenario:visible");
-  await page.selectOption("#analysis-source", id);
+  await page.selectOption("#preset", id);
   await page.click('#workspace [data-workspace="design"]');
+  assert.equal(await page.inputValue("#preset"), id);
+  await page.selectOption("#preset", "");
   assert.equal(await page.inputValue("#design-name"), "After import");
   assert.equal(await page.isVisible("#profile"), true);
   await page.click("#undo");

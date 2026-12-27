@@ -36,11 +36,11 @@ import { FINISHES, PLA_COLORS, finishColor, saveFinish } from "./finish";
 import { ProfileEditor, type ProfileData } from "./profile";
 import { PressureView } from "./pressure";
 import { ResultsPanel } from "./results";
-import { dispDigits, dispRange, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
-import { Viewer, tagColor, type MeshData, type ViewMode } from "./viewer";
+import { dispDigits, dispRange, fmtArea, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
+import { Viewer, tagColor, type MeshData, type Symmetry, type ViewMode } from "./viewer";
 import { referenceBody, forgetReference } from "./bem/reference";
 import { ARC_DISTANCE_M, TIERS, tagName } from "./bem/pipeline";
-import { bemSetup, type BemMeshInfo } from "./bem/setup";
+import { bemSetup, driverSettings, type BemMeshInfo, type SetupRow } from "./bem/setup";
 import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
 
 type Kind = "waveguide" | "enclosure";
@@ -396,7 +396,6 @@ function ensureKindUi() {
   if (builtKind !== k) {
     lem = null;
     buildParams();
-    fillPresets();
     viewer.resetFrame();
   }
   syncWorkspace();
@@ -431,7 +430,6 @@ function updateServerUi() {
   ].join("\n");
   const imp = $("import-mesh") as HTMLButtonElement;
   // Imports are stored by the local studio server: hidden where it is absent.
-  imp.hidden = !hasFeature("imports");
   imp.title = hasFeature("imports") ? "Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" : `Importing meshes ${featureNote("imports")}`;
   const btn = $("export") as HTMLButtonElement;
   btn.disabled = !canExportStl();
@@ -444,6 +442,7 @@ function updateServerUi() {
 
 function switchKind(k: Kind) {
   if (k === kind() || (k === "enclosure" && !enclosureOn())) return;
+  reference = null;
   lastByKind[kind()] = design;
   design = lastByKind[k] ?? structuredClone(k === "enclosure" ? boxPresets[0] : presets[0]);
   ensureKindUi();
@@ -595,6 +594,20 @@ function update(fine: boolean) {
 }
 let pendingFine = false;
 
+// Show the full body initially. Keep the user's choice while adjusting
+// the same symmetry class, and never mirror an unsupported axis.
+let meshSymmetry: Symmetry = "off";
+function showBemMesh(mesh: MeshData, symmetry: Symmetry) {
+  const select = $<HTMLSelectElement>("symmetry");
+  $("symmetry-control").hidden = symmetry === "off";
+  select.querySelector<HTMLOptionElement>('option[value="xy"]')!.disabled = symmetry !== "xy";
+  if (meshSymmetry !== symmetry) {
+    meshSymmetry = symmetry;
+    select.value = viewer.displaySymmetry = symmetry;
+  }
+  viewer.show(mesh, [], symmetry);
+}
+
 let referenceSeq = 0;
 
 async function renderReference(input: Design) {
@@ -621,7 +634,7 @@ async function renderReference(input: Design) {
     if (seq !== referenceSeq) return;
     const { mesh, summary, depth } = body;
     viewer.setBemScene({ depth: results.polarOrigin === "throat" ? 0 : depth, distance: 1000 * ARC_DISTANCE_M });
-    viewer.show({ positions: new Float32Array(mesh.vertices.flat()), indices: new Uint32Array(mesh.triangles.flat()), tags: new Uint8Array(mesh.tags) }, [], mesh.symmetry);
+    showBemMesh({ positions: new Float32Array(mesh.vertices.flat()), indices: new Uint32Array(mesh.triangles.flat()), tags: new Uint8Array(mesh.tags) }, mesh.symmetry);
     pressure.setModel(input, depth);
     const model = { xy: "quarter", x: "half", off: "full" }[mesh.symmetry];
     $("mesh-info").textContent = `${tier} BEM: ${summary.triangles.toLocaleString()} tris (${model} model) · source in orange`;
@@ -659,7 +672,7 @@ async function renderBoxBem(json: string) {
     }
     if (seq !== boxMeshSeq || viewMode !== "bem" || kind() !== "enclosure") return;
     viewer.setOverlays([]);
-    viewer.show({ positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices), tags: new Uint8Array(mesh.tags) }, [], mesh.symmetry ?? "off");
+    showBemMesh({ positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices), tags: new Uint8Array(mesh.tags) }, mesh.symmetry ?? "off");
     $("mesh-info").textContent = `cabinet BEM: ${mesh.n} tris (${mesh.symmetry === "x" ? "half" : mesh.symmetry === "xy" ? "quarter" : "full"} model) · ${mesh.radiators.map((r: any) => r.name).join(" + ")}`;
     errBox.hidden = true;
   } catch (e: any) {
@@ -702,6 +715,13 @@ function renderBox(fine: boolean) {
   try {
     boxResults.render(JSON.parse(lem_solve(json)));
     lem = boxResults.response;
+    if (lem) renderDriverSettings([
+      ["Driver", slot0Driver(design)?.preset || "Custom"],
+      ["Count", String(lem.derived.n_drivers)],
+      ["Total cone area", fmtArea(lem.derived.sd_total_cm2, 2)],
+      ["Drive voltage", `${design.sim.voltage} V RMS`],
+      ["Series resistance", `${design.sim.rg} Ω`],
+    ]);
   } catch (e: any) {
     lem = null;
     errBox.hidden = false;
@@ -714,23 +734,32 @@ function renderBox(fine: boolean) {
   else sketch.render(host, design, lem);
 }
 
+function setupList(rows: SetupRow[]) {
+  const list = document.createElement("dl");
+  for (const [key, value, hint] of rows) {
+    const label = document.createElement("dt");
+    label.textContent = key;
+    if (hint) label.title = hint;
+    const reading = document.createElement("dd");
+    reading.textContent = value;
+    list.append(label, reading);
+  }
+  return list;
+}
+
+function renderDriverSettings(rows: SetupRow[]) {
+  $("driver-values").replaceChildren(setupList(rows));
+}
+
 /** The Sim mesh view's "BEM setup" panel: boundary, mesh, source, mics, solver, tag legend. */
 function renderBemSetup(info: BemMeshInfo, tier: string, scale = 1) {
+  renderDriverSettings(driverSettings(analysisInput(), info));
   const body = $("bem-setup-body");
   body.replaceChildren();
   for (const sec of bemSetup(analysisInput(), info, tier, scale, results.polarOrigin)) {
     const h = document.createElement("h4");
     h.textContent = sec.title;
-    const dl = document.createElement("dl");
-    for (const [k, v, hint] of sec.rows) {
-      const dt = document.createElement("dt");
-      dt.textContent = k;
-      if (hint) dt.title = hint;
-      const dd = document.createElement("dd");
-      dd.textContent = v;
-      dl.append(dt, dd);
-    }
-    body.append(h, dl);
+    body.append(h, setupList(sec.rows));
   }
   const h = document.createElement("h4");
   h.textContent = "Surfaces";
@@ -759,6 +788,9 @@ function updateBemUi() {
 
 function render(fine: boolean, redraw = false) {
   ++referenceSeq;
+  $("symmetry-control").hidden = true;
+  $("driver-values").textContent = reference && viewMode === "print"
+    ? "Select Sim mesh to see the driven surface." : "Waiting for a valid mesh.";
   $("viewport").style.visibility = "";
   updateBemUi();
   if (kind() === "enclosure") {
@@ -819,7 +851,7 @@ function render(fine: boolean, redraw = false) {
       const m = bem_mesh(json, TIERS[tier]?.mesh ?? tier, scale);
       const info: BemMeshInfo = JSON.parse(m.info);
       viewer.setBemScene({ depth: results.polarOrigin === "throat" ? 0 : info.depth, distance: 1000 * ARC_DISTANCE_M });
-      viewer.show({ positions: m.positions, indices: m.indices, tags: m.tags }, [], info.summary.symmetry);
+      showBemMesh({ positions: m.positions, indices: m.indices, tags: m.tags }, info.summary.symmetry);
       const n = info.summary.triangles;
       const model = info.summary.symmetry === "xy" ? "quarter" : info.summary.symmetry === "x" ? "half" : "full";
       // Dense f32 complex matrix per frequency; unknowns ~1/scale², time ~1/scale⁶.
@@ -876,17 +908,20 @@ function syncWorkspace() {
   }
   $("analysis").hidden = !analyzing;
   $("designer").hidden = analyzing;
-  $("design-report").hidden = box || analyzing;
+  $("design-report").hidden = box || analyzing || !!reference;
+  $("fixed-model").hidden = !reference;
+  $("params").hidden = !!reference;
+  $("return-design").textContent = `Return to ${design.name || "editable design"}`;
   $("results").hidden = box || !analyzing;
   $("wave-run").hidden = box;
   $("box-run").hidden = !box;
   $("scenario").hidden = !!reference;
-  $("import-actions").hidden = box;
+  $("import-mesh").hidden = box || !hasFeature("imports");
   $("delete-import").hidden = !reference?.reference.startsWith("import-");
   $("source-note").textContent = reference
     ? "Fixed mesh · mounting and source are defined by the mesh."
     : !box && !hasFeature("imports") ? "Mesh import requires the local studio server." : "";
-  fillSources();
+  fillModels();
   const part = document.querySelector<HTMLButtonElement>('#view-mode button[data-mode="print"]')!;
   part.textContent = box ? "Cabinet" : "Original body";
   part.title = box ? "Cabinet preview" : "View the full body before BEM remeshing";
@@ -902,7 +937,7 @@ function setView(mode: ViewMode) {
   viewer.resetFrame();
 }
 
-function setWorkspace(analysis: boolean, input: Design | null = null) {
+function setWorkspace(analysis: boolean, input: Design | null = reference) {
   if (input && kind() === "enclosure") switchKind("waveguide");
   ++referenceSeq;
   reference = input;
@@ -923,33 +958,28 @@ async function deleteImport(id: string) {
   }
   forgetReference(id);
   await loadReferences();
-  if (reference?.reference === id) setWorkspace(true);
-  else fillSources();
+  if (reference?.reference === id) setWorkspace(analyzing, null);
+  else fillModels();
   toast("Import deleted");
 }
 
-/** Preset dropdown for the current design family. */
-function fillPresets() {
-  const presetSel = $("preset") as HTMLSelectElement;
-  presetSel.replaceChildren();
-  const o0 = document.createElement("option");
-  o0.textContent = "Presets…";
-  o0.value = "";
-  presetSel.appendChild(o0);
-  const list = kind() === "enclosure" ? boxPresets : presets;
-  list.forEach((p, i) => {
-    const o = document.createElement("option");
-    o.value = String(i);
-    o.textContent = p.name;
-    presetSel.appendChild(o);
-  });
-}
+// The editable draft remains selectable while a fixed mesh is active.
+let savedDesigns = new Map<string, Design>();
 
-function fillSources() {
-  const source = $<HTMLSelectElement>("analysis-source");
-  source.replaceChildren(new Option(`Current design · ${design.name || "Untitled"}`, ""));
-  source.disabled = kind() === "enclosure";
-  if (source.disabled) return;
+function fillModels() {
+  const source = $<HTMLSelectElement>("preset");
+  source.replaceChildren(new Option(`Current · ${design.name || "Untitled"}`, ""));
+  const saved = document.createElement("optgroup");
+  saved.label = "Saved designs";
+  for (const name of savedDesigns.keys()) saved.append(new Option(name, `saved:${name}`));
+  if (saved.children.length) source.append(saved);
+
+  const group = document.createElement("optgroup");
+  group.label = kind() === "enclosure" ? "Enclosure presets" : "Waveguide presets";
+  const list = kind() === "enclosure" ? boxPresets : presets;
+  list.forEach((p, i) => group.append(new Option(p.name, `preset:${i}`)));
+  source.append(group);
+  if (kind() === "enclosure") return;
   for (const [label, refs] of [
     ["References (compare)", references.filter((r) => !r.imported)],
     ["Imported meshes", references.filter((r) => r.imported)],
@@ -959,7 +989,7 @@ function fillSources() {
     g.label = label;
     for (const r of refs) {
       const o = document.createElement("option");
-      o.value = r.id;
+      o.value = `ref:${r.id}`;
       o.textContent = r.name;
       o.title = [r.description, r.author && `by ${r.author}`, r.license && `license: ${r.license}`].filter(Boolean).join("\n");
       g.appendChild(o);
@@ -968,49 +998,23 @@ function fillSources() {
   }
   if (reference) {
     const id = reference.reference;
-    if (!references.some((r) => r.id === id)) source.add(new Option(reference.name ?? id, id));
-    source.value = id;
+    if (!references.some((r) => r.id === id)) source.add(new Option(reference.name ?? id, `ref:${id}`));
+    source.value = `ref:${id}`;
   }
 }
-let savedNames = new Set<string>();
 
 async function loadSavedList() {
-  const sel = $("load") as HTMLSelectElement;
-  const head = (text: string) => {
-    const o0 = document.createElement("option");
-    o0.value = "";
-    o0.textContent = text;
-    return o0;
-  };
-  // Signed out on the hosted build: saved designs need an account, and accounts
-  // are not public yet, so Save, Load and Delete are hidden (Copy link stays).
   const out = needsSignIn();
-  for (const id of ["save", "load", "delete-design"]) $(id).hidden = out;
-  if (!hasFeature("designs") || out) {
-    sel.replaceChildren(head("Load…"));
-    sel.title = `Saved designs unavailable: ${featureNote("designs")}`;
-    savedNames = new Set();
-    updateDeleteBtn();
-    return;
-  }
-  try {
-    const list = await api<{ name: string; design: Design }[]>("/api/designs");
-    sel.replaceChildren(head(list.length ? "Load…" : "No saved designs"));
-    sel.title = "Load a saved design";
-    for (const it of list) {
-      if (kindOf(it.design) === "enclosure" && !enclosureOn()) continue;
-      const o = document.createElement("option");
-      o.value = it.name;
-      o.textContent = it.name;
-      (o as any)._design = it.design;
-      sel.appendChild(o);
+  for (const id of ["save", "delete-design"]) $(id).hidden = out;
+  if (hasFeature("designs") && !out) {
+    try {
+      const list = await api<{ name: string; design: Design }[]>("/api/designs");
+      savedDesigns = new Map(list.filter(it => enclosureOn() || kindOf(it.design) !== "enclosure").map(it => [it.name, it.design]));
+    } catch (e: any) {
+      toast(`Could not list saved designs: ${e.message}`, 6000);
     }
-    savedNames = new Set(list.map((it) => it.name));
-  } catch (e: any) {
-    sel.replaceChildren(head("Load…"));
-    sel.title = `Could not list saved designs: ${e.message}`;
-    toast(`Could not list saved designs: ${e.message}`, 6000);
   }
+  fillModels();
   updateDeleteBtn();
 }
 
@@ -1026,7 +1030,7 @@ const savedName = () => (design.name || "untitled").replace(/[^A-Za-z0-9 _.-]+/g
 function updateDeleteBtn() {
   const btn = $("delete-design") as HTMLButtonElement;
   const name = savedName();
-  btn.disabled = !hasFeature("designs") || needsSignIn() || !savedNames.has(name);
+  btn.disabled = !hasFeature("designs") || needsSignIn() || !savedDesigns.has(name);
   btn.title = btn.disabled ? "Delete the saved design with this name (none saved)" : `Delete the saved design “${name}”`;
 }
 
@@ -1053,7 +1057,7 @@ async function main() {
     : structuredClone(wantKind === "enclosure" ? boxPresets[0] : presets[0]);
   if (typeof design.reference === "string") {
     reference = design;
-    analyzing = true;
+    analyzing = new URLSearchParams(location.search).get("workspace") !== "design";
     design = structuredClone(presets[0]);
   }
   lastCommitted = JSON.stringify(design);
@@ -1062,10 +1066,13 @@ async function main() {
     sessionStorage.removeItem("waveopt.design.notes");
     setTimeout(() => toast(`From the Design page: ${JSON.parse(designNotes).join("; ")}`, 9000), 800);
   }
-  loadSavedList();
   viewer = new Viewer($("viewport"));
   pressure = new PressureView(viewer);
   setupLightbox();
+  $<HTMLSelectElement>("symmetry").onchange = () => {
+    viewer.displaySymmetry = $<HTMLSelectElement>("symmetry").value as Symmetry;
+    viewer.refresh();
+  };
   // The status text is clipped in narrow viewports; keep it in the tooltip.
   const info = $("mesh-info");
   new MutationObserver(() => (info.title = info.textContent ?? "")).observe(info, { childList: true, characterData: true, subtree: true });
@@ -1105,7 +1112,7 @@ async function main() {
   });
   results = new ResultsPanel($("results"), analysisInput, (d) => {
     design = normalized(d);
-    fillSources();
+    fillModels();
     buildCreases();
     syncInputs();
     update(true);
@@ -1120,21 +1127,16 @@ async function main() {
   const presetSel = $("preset") as HTMLSelectElement;
   await loadReferences();
   const refId = new URLSearchParams(location.hash.slice(1)).get("ref");
-  if (analyzing && refId && kind() === "waveguide") {
+  if (refId && kind() === "waveguide") {
     reference = { reference: refId, name: references.find((r) => r.id === refId)?.name ?? refId };
   }
   syncWorkspace();
-  fillPresets();
   for (const b of document.querySelectorAll<HTMLButtonElement>("#workspace button")) {
     b.onclick = () => {
       if (!b.classList.contains("on")) setWorkspace(b.dataset.workspace === "analysis");
     };
   }
-  const source = $<HTMLSelectElement>("analysis-source");
-  source.onchange = () => {
-    const ref = references.find((r) => r.id === source.value);
-    setWorkspace(true, ref ? { reference: ref.id, name: ref.name } : null);
-  };
+  $("return-design").onclick = () => setWorkspace(false, null);
   $("delete-import").onclick = () => { if (reference) void deleteImport(reference.reference); };
   for (const b of Array.from(document.querySelectorAll<HTMLButtonElement>("#kind-mode button"))) {
     b.addEventListener("click", () => switchKind(b.dataset.kind as Kind));
@@ -1150,9 +1152,26 @@ async function main() {
     render(true, true);
   });
   presetSel.addEventListener("change", () => {
-    if (presetSel.value === "") return;
-    design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[+presetSel.value]);
-    presetSel.value = "";
+    const value = presetSel.value;
+    if (!value) return setWorkspace(analyzing, null);
+    if (value.startsWith("ref:")) {
+      return setWorkspace(analyzing, { reference: value.slice(4), name: presetSel.selectedOptions[0].text });
+    }
+    if (value.startsWith("saved:")) {
+      const saved = savedDesigns.get(value.slice(6));
+      if (!saved) return fillModels();
+      if (typeof saved.reference === "string") return setWorkspace(analyzing, structuredClone(saved));
+      try {
+        design = normalized(structuredClone(saved));
+      } catch (err: any) {
+        toast(`Could not load “${value.slice(6)}”: ${err?.message ?? err}`, 6000);
+        return fillModels();
+      }
+    } else {
+      design = structuredClone((kind() === "enclosure" ? boxPresets : presets)[Number(value.slice(7))]);
+    }
+    if (reference) scheduleHash();
+    reference = null;
     ensureKindUi();
     buildCreases();
     syncInputs();
@@ -1162,6 +1181,7 @@ async function main() {
   });
   ($("design-name") as HTMLInputElement).addEventListener("change", (e) => {
     design.name = (e.target as HTMLInputElement).value;
+    fillModels();
     commit();
   });
   $("undo").addEventListener("click", () => {
@@ -1204,7 +1224,7 @@ async function main() {
   });
   $("delete-design").addEventListener("click", async () => {
     const name = savedName();
-    if (!savedNames.has(name) || !confirm(`Delete the saved design “${name}”? This cannot be undone.`)) return;
+    if (!savedDesigns.has(name) || !confirm(`Delete the saved design “${name}”? This cannot be undone.`)) return;
     try {
       await api(`/api/designs/${encodeURIComponent(name)}`, { method: "DELETE" });
       toast(`Deleted “${name}”`);
@@ -1213,31 +1233,9 @@ async function main() {
       toast(`Delete failed: ${e.message}`, 6000);
     }
   });
-  ($("load") as HTMLSelectElement).addEventListener("change", (e) => {
-    const sel = e.target as HTMLSelectElement;
-    const opt = sel.selectedOptions[0] as any;
-    if (typeof opt?._design?.reference === "string") {
-      setWorkspace(true, structuredClone(opt._design));
-    } else if (opt?._design) {
-      try {
-        design = normalized(structuredClone(opt._design));
-      } catch (err: any) {
-        toast(`Could not load “${opt.value}”: ${err?.message ?? err}`, 6000);
-        sel.value = "";
-        return;
-      }
-      ensureKindUi();
-      buildCreases();
-      syncInputs();
-      viewer.resetFrame();
-      update(true);
-      commit();
-    }
-    sel.value = "";
-  });
   $("share").addEventListener("click", async () => {
     const url = reference
-      ? `${location.origin}${location.pathname}?workspace=analysis#d=${btoa(unescape(encodeURIComponent(JSON.stringify(reference))))}`
+      ? `${location.origin}${location.pathname}?workspace=${analyzing ? "analysis" : "design"}#d=${btoa(unescape(encodeURIComponent(JSON.stringify(reference))))}`
       : `${location.origin}${designPath()}`;
     try {
       await navigator.clipboard.writeText(url);
@@ -1254,7 +1252,7 @@ async function main() {
     design: () => design,
     imported: async (entry) => {
       await loadReferences();
-      setWorkspace(true, { reference: entry.id, name: entry.name });
+      setWorkspace(analyzing, { reference: entry.id, name: entry.name });
       const sym = { xy: "quarter model", x: "half model", off: "full model" }[entry.symmetry];
       const notes = entry.notes.length ? ` · ${entry.notes.join("; ")}` : "";
       toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · throat Ø${fmtLen(2 * entry.throat_radius, 1)} · ${sym}${notes}`, 7000);
