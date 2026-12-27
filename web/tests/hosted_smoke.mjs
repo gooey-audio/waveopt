@@ -133,7 +133,7 @@ else check(!(await page.isVisible("#account")), `account control shown signed ou
 check(await page.isVisible("#preset-scores"), "no link to the preset scores");
 check(await page.isVisible("#share"), "no Copy link button");
 check(!(await page.isVisible("#import-mesh")), "Import shown although the deployment has no imports");
-const backends = await page.$$eval(".run-row select:nth-of-type(2) option", (os) => os.map((o) => o.value));
+const backends = await page.$$eval("#wave-run select[aria-label=Solver] option", (os) => os.map((o) => o.value));
 check(backends.join() === "browser", `backends: ${backends}`);
 
 // Quick simulation in the browser.

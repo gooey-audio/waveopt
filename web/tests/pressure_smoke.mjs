@@ -126,6 +126,13 @@ try {
   await page.click("#undo");
   await toggle.waitFor();
   assert.equal(await page.locator(".run-label.stale").count(), 0);
+  await page.getByLabel("Polar origin").selectOption("throat");
+  await page.waitForFunction(() => window.__studio.viewer.bemScene.depth === 0);
+  assert.match(await page.textContent("#bem-setup-body"), /Throat-plane centre/);
+  assert.equal(await page.isVisible(".run-label.stale"), true);
+  await page.getByLabel("Polar origin").selectOption("mouth");
+  await page.waitForFunction(() => window.__studio.viewer.bemScene.depth === window.__studio.design.depth);
+  assert.equal(await page.locator(".run-label.stale").count(), 0);
   await page.selectOption("#wave-run select:first-of-type", "full");
   await page.waitForFunction(() => document.querySelector("#mesh-info").textContent.includes("full BEM"));
   assert.equal(await page.isVisible(".run-label.stale"), true);

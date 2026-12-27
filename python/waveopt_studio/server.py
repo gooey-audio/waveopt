@@ -344,6 +344,7 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
                 payload.get("mesh_scale", 1.0),
                 scorer=payload.get("scorer", "flat"),
                 target=payload.get("target"),
+                polar_origin=payload.get("polar_origin", "mouth"),
             )
         except (ValueError, KeyError) as exc:
             raise HTTPException(400, str(exc))

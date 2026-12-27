@@ -62,7 +62,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.__studio.design), original);
 
   if (args.includes("--simulate")) {
-    await page.selectOption("#wave-run select:nth-of-type(2)", "browser");
+    await page.selectOption("#wave-run select[aria-label=Solver]", "browser");
     await page.click("#wave-run .run-row button.primary");
     await page.waitForFunction(() => document.querySelector(".score .hero"), null, { timeout: 900000 });
     await page.waitForTimeout(500);

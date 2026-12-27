@@ -102,7 +102,7 @@ if (simulate) {
   await page.click('#workspace [data-workspace="analysis"]');
   if (backend) {
     await page.waitForFunction((b) => [...document.querySelectorAll(".run-row select option")].some((o) => o.value === b), backend, { timeout: 30000 });
-    await page.selectOption(".run-row select:nth-of-type(2)", backend);
+    await page.selectOption("#wave-run select[aria-label=Solver]", backend);
   }
   const t0 = Date.now();
   await page.click(".card .run-row button.primary");
