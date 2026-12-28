@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# `wg evaluate --backend cuda` (tools/wgsearch builds it for Modal GPU sandboxes).
+cuda = ["horn-bem/cuda"]
+
 [dependencies]
 horn-geometry = { path = "../horn-geometry" }
 horn-mesh = { path = "../horn-mesh" }

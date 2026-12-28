@@ -115,7 +115,7 @@ fn fmt_s(s: f64) -> String {
 
 /// Horizontal (XZ) and vertical (YZ) observation arcs, −180..180°
 /// (`beat.request.arc_points`).
-fn arc_points(distance: f64, step: f64) -> (Vec<f64>, Vec<[f64; 3]>, Vec<[f64; 3]>) {
+pub(crate) fn arc_points(distance: f64, step: f64) -> (Vec<f64>, Vec<[f64; 3]>, Vec<[f64; 3]>) {
     let n = (360.0 / step).round() as usize;
     let angles: Vec<f64> = (0..=n).map(|i| -180.0 + step * i as f64).collect();
     let h = angles.iter().map(|a| a.to_radians()).map(|r| [distance * r.sin(), 0.0, distance * r.cos()]).collect();

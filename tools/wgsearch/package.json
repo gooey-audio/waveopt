@@ -1,0 +1,17 @@
+{
+  "name": "wgsearch",
+  "private": true,
+  "type": "module",
+  "description": "Parallel waveguide search: batch evaluator (local horn-cli processes or Modal sandboxes), batch optimiser and the wgs4 driver. Bun.",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "modal": "0.11.2"
+  },
+  "devDependencies": {
+    "@types/bun": "1.3.3",
+    "typescript": "5.6.3"
+  }
+}

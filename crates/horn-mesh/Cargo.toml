@@ -12,6 +12,7 @@ thiserror.workspace = true
 log.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+sha2 = "0.10"
 spade = "2.15"
 
 [dev-dependencies]

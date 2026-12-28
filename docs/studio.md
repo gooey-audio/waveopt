@@ -171,6 +171,11 @@ count on other machines.
 | Full sweep | about 12 s |
 | Suggest tweaks (37 solves) | about 100 s, against about 35 s natively |
 
+While frequencies are solving, the bar and message update every second with the frequencies in
+progress, elapsed time and time left. A worker cannot report from inside a solve, so movement between
+finished frequencies is an estimate (`web/src/bem/progress.ts`), calibrated by the ones already done;
+only the `n/total` count is exact.
+
 The tab must stay open while a run is going. Results are cached in memory for the session.
 
 **Accounts.** The hosted site is public and lands on the waveguide studio: the studio, the browser
@@ -551,6 +556,25 @@ Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** 
 
 A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 
+## Labelled analysis meshes (`.msh` + `.waveopt`)
+
+An analysis mesh can be stored as two files that sit next to each other. This is a file format with a
+reader and writer so far: the studio does not export or solve these files yet.
+
+- `horn.msh` says which triangles belong to which surface: ASCII Gmsh 2.2, triangles only, in mm, wound
+  outwards, one named physical group per triangle. Boundary Lab uses the same layout.
+- `horn.waveopt` (JSON) says what each surface does: `rigid` or `moving`, which surfaces move together (an
+  excitation, driven at 1 m/s along the surface normal), the mirror symmetry, and the observation origin
+  and axes. It holds the SHA-256 of the mesh, so editing the mesh makes the pair invalid.
+
+Loading fails with an error that names the surface when a group has no boundary or a boundary no group, when
+a moving surface has no triangles or is not in exactly one excitation, or when the mesh is open away from its
+symmetry planes or wound inwards. Unknown fields and versions are rejected.
+
+`crates/horn-mesh/src/msh.rs` writes the pair. `python/waveopt_studio/msh.py` and `case.py` read, check and
+write it. Both sides are tested against `python/tests/fixtures/msh`; after a deliberate format change,
+rewrite those files with `UPDATE_FIXTURES=1 cargo test -p horn-mesh msh`.
+
 ## Reference matrix (solver regression check)
 
 `matrix` simulates every reference horn and compares the run with an earlier one. Use it after changing the BEM solver:
@@ -668,9 +692,11 @@ The dome presets come from a BEM search over simple shapes (2026-11-29). Every w
 | Dome · Round 216 | 84 | 105° × 105° | the same, 46 mm deep |
 | SB26ADC · Rounded square 160 | 83 | 79° × 78° | the bare SB26ADC (faceplate removed) pegged and glued on like the Soma Sonus guides (**Tweeter seat** → *Pegs*), centred in an 8 × 13 in baffle |
 | SB26ADC · Round 160 | 83 | 87° × 86° | the same, round with a 45° throat flare |
+| SB26ADC 1in · Superellipse 167 | 86 | about 125° × 120° | the bare SB26ADC as above, but at the real 004 tweeter height (80 mm above the baffle centre) and tuned for the worse of Dome Ø 25.4 and 28.1 mm (wgs4) |
+| SB26ADC 1in · Round 135 | 87 | 105–135° | the same search, round, 21 mm deep; about 2 points lower on a finer mesh |
 | SB26ADC · Soma Sonus 5"-like | 52 | narrows 160° → 55° | profile fitted to the published Soma Sonus SB26 guide (0.3 mm RMS; phase shield not modelled), for comparison |
 
-The SB26ADC presets assume the 006 dome geometry (33 mm with surround, 6 mm high, 1.5 mm below the front plate); measure the bare driver before printing. Their 180 mm flanges sit up to 72 mm above an 8 × 13 in baffle's centre, not at the 004 tweeter height (80 mm). Live scores for every preset are on [`/presets`](#preset-scores).
+**Dome Ø is the radiating diameter**: dome plus moving surround. The SB26ADC's voice coil is 25.4 mm. Its datasheet Sd of 6.2 cm² is a 28.1 mm piston. The older SB26ADC presets assume 33 mm (6 mm high, 1.5 mm below the front plate), and at 25.4 mm they lose 20–25 points. A guide tuned to one dome size falls apart a few mm either side. The *SB26ADC 1in* presets come from Waveguide search 4 (`/findings`, `tools/wgsearch`). It scored every design at both 25.4 and 28.1 mm and kept the worse score. They hold about 86 at both sizes but drop to about 66 at 33 mm. Measure the bare driver (dome diameter, surround outer diameter, dome height above the front plate) before printing; that decides which Dome Ø to trust. The older SB26ADC presets' 180 mm flanges sit up to 72 mm above an 8 × 13 in baffle's centre, not at the 004 tweeter height (80 mm). Live scores for every preset are on [`/presets`](#preset-scores).
 
 In the simulation the source becomes a spherical-cap dome (`dome_diameter` including the surround, `dome_height`), its base `dome_recess` below the tweeter face, with the rigid face out to the throat and a short bore of length `land`. The dome is driven with uniform normal velocity, because BEAT's ideal velocity source only supports that. A rigid dome moving along the axis would have v_n = n_z, so treat the top octave as approximate. The throat impedance is normalised by the dome's base area. The export report covers:
 

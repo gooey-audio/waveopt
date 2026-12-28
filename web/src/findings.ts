@@ -776,6 +776,9 @@ function inspect() {
   const c = s.cand;
   const cov = s.full?.coverage;
   const quick = s.point;
+  // Searches that screen at the Full tier (wgs4 on) publish the search score, not a Quick-tier one.
+  const fullScreen = run.search?.budget?.screen_tier === "full";
+  const screenLabel = fullScreen ? "Score (search)" : "Score (Quick)";
   const badges = [
     c ? `<em class="accent">Candidate #${c.rank}</em>` : "",
     s.fin || c ? `<em>Full-tier finalist</em>` : "",
@@ -799,12 +802,12 @@ function inspect() {
     </div>
     <dl class="stats">
       ${s.full ? `<div><dt>Score (Full)</dt><dd>${f1(s.full.score)} <small>${esc(s.full.verdict ?? "")}</small></dd></div>` : ""}
-      ${quick ? `<div><dt>Score (Quick)</dt><dd>${f1(quick.score)}</dd></div>` : c ? `<div><dt>Score (Quick)</dt><dd>${f1(c.quick.score)}</dd></div>` : ""}
-      <div><dt>Coverage error</dt><dd>${f3(cov?.error_oct ?? quick?.cov)} <small>oct${cov ? " Full" : " Quick"}</small></dd></div>
+      ${quick ? `<div><dt>${screenLabel}</dt><dd>${f1(quick.score)}</dd></div>` : c ? `<div><dt>${screenLabel}</dt><dd>${f1(c.quick.score)}</dd></div>` : ""}
+      <div><dt>Coverage error</dt><dd>${f3(cov?.error_oct ?? quick?.cov)} <small>oct${cov || fullScreen ? " Full" : " Quick"}</small></dd></div>
       <div><dt>Mean H × V</dt><dd>${f0(cov?.h.geo_mean_deg ?? quick?.geo[0])}° × ${f0(cov?.v.geo_mean_deg ?? quick?.geo[1])}°</dd></div>
-      ${c ? `<div><dt>Casting W×H×D</dt><dd>${c.checks.size_mm.map(f0).join(" × ")} <small>mm</small></dd></div>` : `<div><dt>Mouth W×H, depth</dt><dd>${f0(s.design.rim.width)} × ${f0(s.design.rim.height)}, ${f0(s.design.depth)} <small>mm</small></dd></div>`}
+      ${c ? `<div><dt>${c.checks.kind === "printed" ? "Part" : "Casting"} W×H×D</dt><dd>${c.checks.size_mm.map(f0).join(" × ")} <small>mm</small></dd></div>` : `<div><dt>Mouth W×H, depth</dt><dd>${f0(s.design.rim.width)} × ${f0(s.design.rim.height)}, ${f0(s.design.depth)} <small>mm</small></dd></div>`}
     </dl>
-    <h3>−6 dB beamwidth <span class="dim">${s.full ? "Full tier" : "Quick tier"}</span></h3>
+    <h3>−6 dB beamwidth <span class="dim">${s.full || fullScreen ? "Full tier" : "Quick tier"}</span></h3>
     <div id="bw" class="chart"></div>
     ${c?.full.norm_h ? `
       <h3>Polars <span class="dim">normalised to on-axis</span></h3>
@@ -860,7 +863,11 @@ function beamwidth(s: Selected) {
   ];
   const xc = s.cand?.crosscheck ?? {};
   const real = xc.real_position_full;
-  if (real) {
+  const alt = xc.dome_high_full as (Curves & { label?: string }) | undefined;
+  if (alt) {
+    series.push({ name: `H ${alt.label ?? "alternative"}`, color: H_COLOR, dash: "5 4", emphasis: "ref", points: alt.freqs.map((f, i) => [f, alt.beamwidth_h[i]]) });
+    series.push({ name: `V ${alt.label ?? "alternative"}`, color: V_COLOR, dash: "5 4", emphasis: "ref", points: alt.freqs.map((f, i) => [f, alt.beamwidth_v[i]]) });
+  } else if (real) {
     series.push({ name: "H at real tweeter height", color: H_COLOR, dash: "5 4", emphasis: "ref", points: real.freqs.map((f, i) => [f, real.beamwidth_h[i]]) });
     series.push({ name: "V at real tweeter height", color: V_COLOR, dash: "5 4", emphasis: "ref", points: real.freqs.map((f, i) => [f, real.beamwidth_v[i]]) });
   } else if (xc.rust_full || xc.fine_full) {
@@ -890,7 +897,9 @@ function candidateDetails(c: Candidate): string {
   const refRows = (ref?.lines ?? []).filter((l) => l.type === "refinement");
   const refSum = (ref?.lines ?? []).find((l) => l.type === "summary");
   const mould = k.mould;
-  const checks: [string, boolean][] = [
+  // Printed parts (wgs4 on) carry WaveOpt's instant checks instead of casting checks.
+  const printed = k.kind === "printed";
+  const checks: [string, boolean][] = printed ? [["WaveOpt instant checks (no errors, flange fits the baffle)", !!k.valid]] : [
     ...(k.bounds_ok !== undefined ? [["casting bounds", !!k.bounds_ok] as [string, boolean]] : []),
     ...(mould ? [[`quadrant mould fits ${mould.envelope?.bed_mm?.slice(0, 2).join(" × ") ?? "the"} bed${mould.built ? "" : " (envelope; lip not exportable yet)"}`, !!mould.fits] as [string, boolean]] : []),
     ...(mould?.release ? [["mould releases (no locked part)", !Object.values(mould.release as Record<string, { locked: boolean }>).some((r) => r.locked)] as [string, boolean]] : []),
@@ -911,10 +920,23 @@ function candidateDetails(c: Candidate): string {
         ${xc.rust_full ? `<tr><td>horn-bem (local)</td><td>${f1(xc.rust_full.score)}</td><td>${f3(xc.rust_full.coverage.error_oct)}</td></tr>` : ""}
         ${xc.fine_full ? `<tr><td>finer mesh (×${xc.fine_full.mesh_scale})</td><td>${f1(xc.fine_full.score)}</td><td>${f3(xc.fine_full.coverage.error_oct)}</td></tr>` : ""}
         ${xc.real_position_full ? `<tr><td>real tweeter height</td><td>${f1(xc.real_position_full.score)}</td><td>${f3(xc.real_position_full.coverage.error_oct)}</td></tr>` : ""}
+        ${Object.entries(xc)
+          .filter(([k]) => !["rust_full", "fine_full", "real_position_full"].includes(k))
+          .map(([, v]) => v as Curves & { label?: string })
+          .filter((v) => v.label)
+          .map((v) => `<tr><td>${esc(v.label!)}</td><td>${f1(v.score)}</td><td>${f3(v.coverage.error_oct)}</td></tr>`)
+          .join("")}
       </table>` : ""}
     </div>
     <div>
-      <h3>Casting</h3>
+      ${printed ? `<h3>Part</h3>
+      <table class="data">
+        <tr><td>Mouth W × H</td><td>${f1(c.design.rim.width)} × ${f1(c.design.rim.height)} mm</td></tr>
+        <tr><td>Depth</td><td>${f1(c.design.depth)} mm</td></tr>
+        <tr><td>Flange W × H</td><td>${(k.size_mm ?? []).slice(0, 2).map(f0).join(" × ")} mm</td></tr>
+        <tr><td>Throat</td><td>Ø ${f1(c.design.throat.diameter)} mm, ${f1(c.design.throat.angle_deg)}°</td></tr>
+        <tr><td>Dome Ø (shown)</td><td>${f1(c.design.print?.tweeter?.dome_diameter)} mm</td></tr>
+      </table>` : `<h3>Casting</h3>
       <table class="data">
         <tr><td>Mouth W × H</td><td>${f1(c.design.rim.width)} × ${f1(c.design.rim.height)} mm</td></tr>
         <tr><td>Depth + rear</td><td>${f1(c.design.depth)} + ${f1(k.size_mm[2] - c.design.depth)} mm${k.depth_cap_mm ? ` (cap ${f0(k.depth_cap_mm)})` : ""}</td></tr>
@@ -923,7 +945,7 @@ function candidateDetails(c: Candidate): string {
         ${mould?.tpu_g ? `<tr><td>TPU (est.)</td><td>${(mould.tpu_g / 1000).toFixed(1)} kg for the 8 mould parts</td></tr>` : ""}
         <tr><td>Concrete</td><td>${f1(k.volume_cm3?.full)} cm³ · ${k.est_concrete_kg} kg</td></tr>
         ${k.cabinet ? `<tr><td>Baffle pocket</td><td>${k.cabinet.pocket_mm.map(f1).join(" × ")} mm</td></tr><tr><td>Screw ledge W / H</td><td class="${k.cabinet.screw_ledge_ok ? "" : "warn"}">${k.cabinet.screw_ledge_mm.map(f1).join(" / ")} mm</td></tr>` : ""}
-      </table>
+      </table>`}
       <p class="checks">${checks.map(([s, ok]) => `<span class="${ok ? "good" : "bad"}">${ok ? "✓" : "✗"} ${esc(s)}</span>`).join("")}</p>
       ${ref ? `<h3>Mesh refinement <span class="dim">horn-bem f64, ${esc(ref.tier)} × ${ref.scales.join(" → ")}</span></h3>
         <p class="hint">${refSum ? (refSum.within_tolerances ? `<span class="good">All steps within 2% / 2% / 2°.</span>` : `<span class="bad">Some steps exceed 2% pressure / 2% impedance / 2° beamwidth.</span>`) : "Incomplete."}</p>
