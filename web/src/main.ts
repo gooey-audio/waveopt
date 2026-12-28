@@ -41,7 +41,7 @@ import { Viewer, tagColor, type MeshData, type Symmetry, type ViewMode } from ".
 import { referenceBody, forgetReference } from "./bem/reference";
 import { ARC_DISTANCE_M, TIERS, tagName } from "./bem/pipeline";
 import { bemSetup, driverSettings, type BemMeshInfo, type SetupRow } from "./bem/setup";
-import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
+import { WORKER_MATRIX_LIMIT, memoryBudget, workerBytes } from "./bem/pool";
 
 type Kind = "waveguide" | "enclosure";
 
@@ -859,7 +859,7 @@ function render(fine: boolean, redraw = false) {
       const size = bytes >= 1e9 ? `${(bytes / 1e9).toFixed(1)} GB` : `${Math.round(bytes / 1e6)} MB`;
       const fit = bytes > WORKER_MATRIX_LIMIT
         ? " ✕ too large for the browser solver (server backends only)"
-        : bytes * 1.25 > MATRIX_BUDGET ? " ⚠ over the browser memory budget (one worker)" : "";
+        : 2 * workerBytes(n) > memoryBudget() ? " ⚠ memory only allows one browser worker" : "";
       const cost = scale < 1 ? ` · ~${Math.round(scale ** -2)}× tris · ~${Math.round(scale ** -6).toLocaleString()}× solve time · ${size} matrix${fit}` : "";
       $("mesh-info").textContent = `${tier} BEM${scale < 1 ? ` × ${scale}` : ""}: ${n.toLocaleString()} tris (${model} model) · source in orange${cost}`;
       m.free();

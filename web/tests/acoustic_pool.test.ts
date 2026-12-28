@@ -40,3 +40,32 @@ it("does no solver work for a pre-cancelled queued preparation", async () => {
   await expect(solveFrequencies({problem:"none",unknowns:4,freqs:[400],onResult:vi.fn(),signal:ctl.signal})).rejects.toBeInstanceOf(Cancelled);
   expect(FakeWorker.instances).toHaveLength(0);
 });
+it("sizes the pool from device memory and drops workers with large heaps", async () => {
+  const { solveFrequencies, workerBytes, workerCount } = await import("../src/bem/pool");
+  const workers = (deviceMemory: number | undefined, unknowns: number) => {
+    vi.stubGlobal("navigator", { hardwareConcurrency: 12, deviceMemory });
+    return workerCount(unknowns, 32);
+  };
+  // Mesh scales 1, 0.5 and 0.35 of the default design on the Full tier.
+  expect([1508, 5876, 11840].map((n) => workers(undefined, n))).toEqual([6, 4, 1]);
+  expect([1508, 5876, 11840].map((n) => workers(8, n))).toEqual([6, 6, 2]);
+  expect(workers(16, 11840)).toBe(4);
+  expect(workers(2, 11840)).toBe(1);
+
+  const run = async (unknowns: number) => {
+    const done = solveFrequencies({ problem: "", unknowns, freqs: [500], onResult: vi.fn(), signal: new AbortController().signal });
+    await Promise.resolve(); await Promise.resolve();
+    const w = FakeWorker.instances.at(-1)!;
+    const job = w.sent.at(-1).job;
+    w.onmessage!({ data: { type: "prepared", job } });
+    w.onmessage!({ data: { type: "result", job, json: "", freq: 500 } });
+    await done;
+    return w;
+  };
+  const small = await run(500);
+  expect(small.terminated).toBe(false);
+  expect(await run(5000)).toBe(small); // the idle worker is reused, then dropped
+  expect(small.terminated).toBe(true);
+  expect(await run(500)).not.toBe(small);
+  expect(workerBytes(5876)).toBeGreaterThan(8 * 5876 ** 2);
+});

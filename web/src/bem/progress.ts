@@ -5,7 +5,7 @@
 
 /** Rough seconds for one frequency: assembly (~n², dearer at high frequency) plus dense LU (~n³). */
 export function solveCost(unknowns: number, freq: number): number {
-  return unknowns ** 2 * (0.5e-6 + 2.5e-6 * Math.min(1, freq / 20000)) + 3.4e-10 * unknowns ** 3;
+  return unknowns ** 2 * (0.5e-6 + 2.5e-6 * Math.min(1, freq / 20000)) + 0.8e-10 * unknowns ** 3;
 }
 
 /** Share of a solve done after `x` = elapsed / expected: linear, then easing so an overrun never reads as finished. */

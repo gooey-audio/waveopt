@@ -152,6 +152,9 @@ buffered function responses at 4.5 MB and print-tier files are 10–30 MB.
 as the native CLI. Vite bundles its WebAssembly file with the site. On wasm32,
 faer's threaded LU is off, so each solve is sequential. `web/src/bem/` runs a pool of Web
 Workers, up to six, each holding its own solver, and the workers share out the frequencies.
+Fine meshes use fewer: together the workers may take 40 % of the memory the browser reports, or
+1.5 GB where it reports none (Firefox, Safari). WebAssembly memory never shrinks, so workers that
+solved a large mesh are closed after the run.
 That code is a TypeScript port of the job pipeline, `metrics.py` and `explore.py`. It emits the
 same events as the server, so the results panel works the same way for both.
 
@@ -339,7 +342,7 @@ The integration is validated against the analytic pulsating sphere: impedance wi
 
 These are requested solve ranges, **not validated accuracy ranges**. Neither tier is guaranteed accurate towards 16-20 kHz; inspect its resolution diagnostics before interpreting high-frequency results or scores.
 
-**Mesh scale.** The **Mesh scale** field below the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 3 GB (about 19k triangles), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
+**Mesh scale.** The **Mesh scale** field below the tier (0.1–1, also `mesh_scale` in `/api/jobs` and `/api/bem-mesh` and `--scale` on `horn-cli wg bem`) multiplies the tier's element sizes for parametric waveguides. Scale s gives about 1/s² the unknowns, 1/s⁴ the dense-matrix memory (8 bytes × triangles²) and 1/s⁶ the solve time; the Sim mesh label shows the resulting triangle count and matrix size before you run. Memory is the real limit: the browser solver refuses matrices over 2 GiB (about 16k triangles, the largest single allocation in 32-bit WebAssembly), and server jobs refuse matrices over half the machine's RAM (`WAVEOPT_MAX_MATRIX_GB` overrides). Auto-run and Suggest tweaks always use 1.
 
 A finer mesh is not proof of convergence. Run the same design twice at different scales (same tier) and the **Mesh convergence** card shows how far the results moved: beamwidth change per frequency, polar RMS change (normalized SPL, dB) and throat-impedance change, plus the score change. Small changes mean the coarser mesh was already adequate there. For complex-pressure comparisons over several levels, use `scripts/dev/bem_convergence.py --scales 1 0.7 0.5 0.35`. Result caches are versioned with the mesher; the symmetry-detection/edge-diagnostics revision invalidates older persisted results.
 
@@ -476,7 +479,7 @@ Ticking **Enable lens** on any design adds a slant-plate lens sized to its mouth
 | **Lens full** | 24 frequencies, 250 Hz–8 kHz | 7 mm |
 
 - The score is judged over the tier's band, for example "1–5 kHz".
-- Problem size: the usual dense-matrix memory limits apply (half the RAM on the server, 3 GB in the browser). Full-size HL89 runs are best on the GPU backend.
+- Problem size: the usual dense-matrix memory limits apply (half the RAM on the server, 2 GiB in the browser). Full-size HL89 runs are best on the GPU backend.
 - Auto-run uses Lens quick and is skipped above 6k triangles.
 - **Plate gap.** A gap g between plates carries cross modes above c/2g, so the checks warn when that falls below 12 kHz.
 
