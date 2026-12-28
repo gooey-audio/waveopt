@@ -1,12 +1,14 @@
 // Waveguide simulation jobs in the browser: horn-wasm meshes the BEM body,
 // the worker pool runs horn-bem, and the job emits the same events as the
 // studio server (`status`, `mesh`, `freq`, `analysis`, `done` / `error` /
-// `cancelled`) so the results panel does not care where it ran.
+// `cancelled`) so the results panel does not care where it ran. It adds
+// `progress` (a `SweepState`) every second while frequencies are solving.
 
 import { referenceBody } from "./reference";
 import { bem_problem } from "../pkg/horn_wasm";
 import type { JobEvent } from "../api";
 import { Cancelled, WORKER_MATRIX_LIMIT, solveFrequencies } from "./pool";
+import { SweepProgress } from "./progress";
 import {
   TIERS,
   analyzeSweep,
@@ -74,17 +76,30 @@ async function simulate(design: any, tier: string, emit: Emit, signal: AbortSign
   keep("status", { stage: "solving", message: `Solving ${t.freqs.length} frequencies in this browser (${unknowns} unknowns)…` });
   const results: SolvedFreq[] = [];
   const t0 = performance.now();
+  const sweep = new SweepProgress(unknowns, t.freqs, t0);
+  const report = () => emit("progress", { ...sweep.state(performance.now()) });
+  const timer = setInterval(report, 1000);
   await solveFrequencies({
     problem: bemProblem(bem, t.step, undefined, undefined, origin),
     unknowns,
     freqs: ordered,
     signal,
-    onResult: (json) => {
+    onWorkers: (n) => {
+      sweep.setWorkers(n);
+      report();
+    },
+    onStart: (freq) => {
+      sweep.start(freq, performance.now());
+      report();
+    },
+    onResult: (json, freq) => {
       const r = parseResult(json, nArc);
+      sweep.finish(freq, performance.now());
       results.push(r);
       keep("freq", freqEvent(r, area, results.length, t.freqs.length, (performance.now() - t0) / 1000));
+      report();
     },
-  });
+  }).finally(() => clearInterval(timer));
   const solveS = (performance.now() - t0) / 1000;
   const analysis = analyzeSweep(results, t.step, area, bem.summary.resolution, t.fTop);
   if (cache.size >= CACHE_MAX) cache.delete(cache.keys().next().value!);
