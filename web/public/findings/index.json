@@ -2,7 +2,7 @@
  "runs": [
   {
    "id": "wgs2",
-   "title": "Waveguide search 2.0 \u00b7 rev 2 (002 DE250 + 006 SB26ADC)",
+   "title": "Waveguide search 2.0 · rev 2 (002 DE250 + 006 SB26ADC)",
    "generated": "2026-10-31",
    "builds": [
     "002",
@@ -36,12 +36,12 @@
    "n_designs": 1601,
    "builds_detail": {
     "002": {
-     "title": "002 \u00b7 B&C DE250 compression driver, freestanding horn",
+     "title": "002 · B&C DE250 compression driver, freestanding horn",
      "n_points": 798,
      "best": "002-TR-007"
     },
     "006": {
-     "title": "006 \u00b7 SB26ADC dome (faceplate removed), flush in the 006 cabinet",
+     "title": "006 · SB26ADC dome (faceplate removed), flush in the 006 cabinet",
      "n_points": 803,
      "best": "006-SEF-La020"
     }
@@ -92,11 +92,11 @@
     "006's dome geometry is assumed, not measured; its mesh refinement fails at 16-20 kHz."
    ],
    "targets": {
-    "h_deg": 100.0,
-    "v_deg": 70.0,
+    "h_deg": 100,
+    "v_deg": 70,
     "band_hz": [
-     1600.0,
-     16500.0
+     1600,
+     16500
     ]
    },
    "budget": {
@@ -120,7 +120,7 @@
   },
   {
    "id": "wgs3",
-   "title": "Waveguide search 3 \u00b7 free-standing ellipse (DE250, A1 quadrant mould)",
+   "title": "Waveguide search 3 · free-standing ellipse (DE250, A1 quadrant mould)",
    "generated": "2026-10-31",
    "builds": [
     "fs"
@@ -150,7 +150,7 @@
    "n_designs": 904,
    "builds_detail": {
     "fs": {
-     "title": "Free-standing ellipse \u00b7 B&C DE250, no baffle",
+     "title": "Free-standing ellipse · B&C DE250, no baffle",
      "n_points": 904,
      "best": "fs-EUR-La041"
     }
@@ -198,11 +198,11 @@
     "Solved with the local horn-bem (collocation Burton-Miller, f32) on 4 CPUs, not BEAT; finalists are re-solved at a finer mesh, not with a second solver."
    ],
    "targets": {
-    "h_deg": 100.0,
-    "v_deg": 70.0,
+    "h_deg": 100,
+    "v_deg": 70,
     "band_hz": [
-     1600.0,
-     16500.0
+     1600,
+     16500
     ]
    },
    "budget": {
@@ -223,6 +223,102 @@
      }
     },
     "fine_mesh_scale": 0.75
+   }
+  },
+  {
+   "id": "wgs4",
+   "title": "Waveguide search 4 · SB26ADC 1 in dome, 004 baffle",
+   "generated": "2026-11-30",
+   "builds": [
+    "sb26"
+   ],
+   "waveopt_commit": "cdb52a650f70b33127c4c37a90de6b2a372ccd57",
+   "backend": "rust",
+   "spec": "wgs4",
+   "question": "A waveguide for the bare SB Acoustics SB26ADC (1 in dome, faceplate removed, pegged as in the Soma Sonus guide) in the 004 cabinet baffle at the real tweeter height, robust to the uncertain radiating dome diameter.",
+   "dates": [
+    "2026-11-30"
+   ],
+   "tags": {
+    "mounts": [
+     "baffle"
+    ],
+    "shapes": [
+     "rectangle",
+     "superellipse",
+     "oval"
+    ],
+    "fronts": [
+     "flange"
+    ],
+    "drivers": [
+     "SB26ADC"
+    ]
+   },
+   "n_designs": 395,
+   "builds_detail": {
+    "sb26": {
+     "title": "SB26ADC 1 in dome · 004 baffle, tweeter 80 mm above centre",
+     "n_points": 395,
+     "best": "SE-L0-r04-1s5m4h6"
+    }
+   },
+   "notes": [],
+   "constraints": [
+    [
+     "Mouth shapes",
+     "rounded rectangle, superellipse (n 2.2–6), round, ellipse; height ≤ width (0.6–1.0)"
+    ],
+    [
+     "Mouth width",
+     "110–178 mm; flange must fit the 004 baffle at the 80 mm tweeter offset"
+    ],
+    [
+     "Depth",
+     "15–65 mm"
+    ],
+    [
+     "Throat",
+     "Ø 28.5–36 mm, 0–45° entry angle"
+    ],
+    [
+     "Shaping",
+     "OS-SE profile with auto coverage; no organic, petal, flute or crease shaping"
+    ],
+    [
+     "Objective",
+     "min(Full score at dome Ø 25.4, at 28.1)"
+    ],
+    [
+     "Driver",
+     "SB26ADC bare, pegged (Soma Sonus method)"
+    ]
+   ],
+   "limitations": [
+    "The dome is modelled as a rigid radiating cap of the given diameter; the real dome and surround shape are not measured yet.",
+    "Robustness covers the dome size only, not the dome height or recess.",
+    "Solved with horn-bem (collocation Burton–Miller, f32); finalists are checked on a ×0.75 finer mesh, not with a second solver."
+   ],
+   "targets": {
+    "h_deg": 90,
+    "v_deg": 90,
+    "band_hz": [
+     1500,
+     16500
+    ]
+   },
+   "budget": {
+    "samples_per_family": 50,
+    "rescore_per_family": 10,
+    "local_starts_per_family": 1,
+    "local_rounds": 8,
+    "refine_per_family": 3,
+    "fine_mesh_scale": 0.75,
+    "finalists_per_family": 2,
+    "screen_tier": "full",
+    "rescore_tier": "full",
+    "objective": "min(score at dome Ø 25.4, 28.1)",
+    "optimiser": "pattern"
    }
   }
  ]
