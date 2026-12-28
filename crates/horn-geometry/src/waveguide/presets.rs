@@ -18,6 +18,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         petal(),
         current(),
         shell(),
+        folded_star(),
         compact_xs(),
         dome_tweeter_round(),
         dome_rounded_square(),
@@ -849,6 +850,50 @@ pub fn shell() -> WaveguideDesign {
     d.organic.swell_position = 0.65;
     d.organic.width_taper = -0.6;
     d.creases[0].amplitude_deg = -4.0;
+    d
+}
+
+/// The best horn with real throat folds from the pinch study (`pinch-1`, docs/research/throat-pinch.md).
+/// It ties the study's smooth 90 x 90 horns; the folds are a look, not an improvement. The flange and baffle are
+/// wider here than in the study so the part prints.
+pub fn folded_star() -> WaveguideDesign {
+    let mut d = WaveguideDesign {
+        name: "Folded star · pinched throat 90×90".into(),
+        throat: Throat { diameter: 25.4, angle_deg: 0.0 },
+        rim: Rim { shape: RimShape::Rectangle, width: 300.0, height: 300.0, corner_radius: 20.0, exponent: 4.0, offset_y: 0.0 },
+        depth: 111.35,
+        profile: Profile {
+            coverage_mode: CoverageMode::Auto,
+            coverage_h_deg: 90.0,
+            coverage_v_deg: 90.0,
+            guide_fraction: 0.8333,
+            os_k: 0.2,
+            term_s: 0.9221,
+            term_s_hv: 0.0834,
+            term_n: 6.7541,
+            term_q: 0.995,
+            ..Profile::default()
+        },
+        creases: vec![],
+        morph: Morph { fixed_part: 0.0031, rate: 2.6066 },
+        pinch: super::pinch::Pinch {
+            enabled: true,
+            side: 0.1698,
+            top: 0.1617,
+            diagonal: 0.0899,
+            position: 0.3858,
+            release: 0.9699,
+            sharpness: 4.8709,
+            relief: 1.0,
+        },
+        ..base()
+    };
+    d.mount.mode = MountMode::Baffle;
+    d.mount.baffle_width = 360.0;
+    d.mount.baffle_height = 360.0;
+    d.mount.box_depth = 260.0;
+    d.mount.edge_radius = 12.0;
+    d.faceplate = Faceplate { margin: 15.0, thickness: 6.0, corner_radius: 14.0, hole_count: 0, ..Faceplate::default() };
     d
 }
 

@@ -84,6 +84,17 @@ ornament, reaction–diffusion, differential-growth collars and porous shells ar
 Exterior geometry would need to be included wherever exposed to the modeled sound field, particularly
 for a free-standing part.
 
+### Throat pinch
+
+**Throat pinch** folds the wall inward just past the throat, so the round exit opens through an X or star section before
+it relaxes onto the ordinary wall. The throat and the rim do not move. Side, top/bottom and diagonal folds are fractions
+of the local radius; negative values bulge out. "Deepest at" and "Fades out at" are depth fractions. "Area relief" widens
+the rest of the section to give back the area the folds take; the instant checks warn when a pinch chokes the throat.
+
+The folds are part of the acoustic wall in preview, STL and BEM. Start from the **Folded star** preset. In a paired search
+they did not improve directivity over a smooth wall, and folds deeper than about 25 % made it clearly worse:
+[research/throat-pinch.md](research/throat-pinch.md). Designs without a pinch are saved exactly as before.
+
 ## Quick start
 
 ```bash

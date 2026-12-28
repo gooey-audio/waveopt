@@ -73,6 +73,11 @@ Without Bun, on a machine with an NVIDIA GPU, `horn-cli` built with `--features 
 `horn-cli wg evaluate design.json --backend cuda` for one design, or `horn-cli wg evaluate-batch --backend cuda`
 for JSON lines of `{"id", "design", "tier", "scale"}` on stdin.
 
+From another language, `bun src/serve.ts --cap <usd>` takes one JSON array of requests per stdin line and answers with one
+array of results. A request with a `probe` (`{bands: [{freqs, sizes}], planes_deg, theta_deg}`) returns complex pressures
+on those half-planes instead of a score, for a study with its own objective (`scripts/search/pinch_study.py`). Use Bun
+1.5.0: under 1.2.23 and 1.3.3, Modal streams longer than about 57 kB stalled.
+
 A GPU or sandbox failure retries the design in a fresh sandbox. A design that `horn-cli` rejects is reported once.
 If no GPU can be started, the batch stops with an error instead of failing its designs. The solver takes at most
 65,535 unknowns.
@@ -86,6 +91,7 @@ If no GPU can be started, the batch stops with an error instead of failing its d
 | `src/local.ts` | `workers` horn-cli processes × `threads` each |
 | `src/modal.ts` | Modal sandboxes: builds horn-cli from `git archive HEAD` on Modal, snapshots a debian-slim image with it, runs one design per exec |
 | `src/modal-gpu.ts` | Modal GPU sandboxes: a few `horn-cli wg evaluate-batch --backend cuda` processes per GPU, open across batches; meshes below ×0.5 get a GPU to themselves |
+| `src/serve.ts` | JSON-lines bridge to the GPU backend with a spend cap |
 | `src/estimate.ts` | cost and time of a batch before it runs |
 | `src/optimize.ts` | parallel pattern search (default) and CMA-ES; every run's proposals go to the evaluator in one call per round |
 | `src/specs/wgs4.ts` | the wgs4 problem: SB26ADC 1 in dome, 004 baffle at the 80 mm tweeter offset, four families |

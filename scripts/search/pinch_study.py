@@ -10,7 +10,7 @@ optimiser, budget, seeds and bounds: once plain ("smooth") and once with the `pi
     pinch_study.py search   --build rect --arm pinch --seed 1 --evals 260    one run, local CPU
     pinch_study.py gpu      --seeds 1 2 3 --evals 400                        every run at once on Modal GPUs
     pinch_study.py gpu      --warm --seeds 1 2 --evals 300                   start both arms from the best smooth horn
-    pinch_study.py validate --build rect            finer mesh, unseen frequencies, pinch-removed ablation
+    pinch_study.py validate --gpu                  finer mesh, unseen frequencies, pinch-removed ablation
 
 Method and results: docs/research/throat-pinch.md. Needs release builds of horn-cli and horn-bem and python/.venv;
 the GPU stages also need bun, Modal credentials and a committed solver (tools/wgsearch). PINCH_BUDGET_USD caps
@@ -71,6 +71,17 @@ BUILDS = {
         "depth": (90.0, 200.0),
         "box": (340.0, 340.0, 260.0),
     },
+    # The same mouth on a 2 in exit, which beams by itself from about 5 kHz: the case where folds near the throat
+    # have a job that the mouth and the wall angle cannot do.
+    "square2in": {
+        "title": "Square 300 x 300 mm mouth, 2 in exit",
+        "throat": 50.8,
+        "target": (90.0, 90.0),
+        "band": (1000.0, 16000.0),
+        "rim": {"shape": "rectangle", "width": 300.0, "height": 300.0, "corner_radius": 20.0, "exponent": 4.0},
+        "depth": (90.0, 200.0),
+        "box": (340.0, 340.0, 260.0),
+    },
 }
 
 BASE_KNOBS = [
@@ -111,7 +122,7 @@ def design(build: str, arm: str, u) -> dict:
     v = {k: lo + float(np.clip(x, 0, 1)) * (hi - lo) for (k, lo, hi), x in zip(knobs(build, arm), u)}
     d = {
         "name": f"{build} {arm}",
-        "throat": {"diameter": 25.4, "angle_deg": 0.0},
+        "throat": {"diameter": b.get("throat", 25.4), "angle_deg": 0.0},
         "rim": dict(b["rim"]),
         "depth": round(v.pop("depth"), 2),
         "profile": {"coverage_mode": "auto", "coverage_h_deg": b["target"][0], "coverage_v_deg": b["target"][1], "term_q": 0.995},
@@ -176,7 +187,7 @@ def solve(d: dict, fs: list[float], sizes=SEARCH_SIZES, threads: int = 1, precis
     RustBem(threads=threads, precision=precision).solve(mesh, spec, rows.append)
     rows.sort(key=lambda r: r["freq"])
     p = np.array([r["extra"] for r in rows]).reshape(len(rows), len(PLANES), len(THETA))
-    zt = np.array([r["z"] for r in rows]) / (metrics.RHO_C * np.pi * 0.0127**2)
+    zt = np.array([r["z"] for r in rows]) / (metrics.RHO_C * np.pi * (d["throat"]["diameter"] / 2e3) ** 2)
     n = len(mesh["mesh"]["triangles"])
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(f".{os.getpid()}.tmp.npz")  # a full disk must not leave a truncated entry
@@ -229,13 +240,13 @@ class Gpu:
         if not line:
             raise RuntimeError(f"the GPU server stopped (exit {self.p.wait()}); spend {self.last}")
         out = []
-        for r in json.loads(line):
+        for r, (d, _) in zip(json.loads(line), jobs):
             if "error" in r:
                 out.append(RuntimeError(r["error"]))
                 continue
             p, z = np.array(r["p"]), np.array(r["z"])
             out.append({"freqs": np.array(r["freqs"]), "p": p[..., 0] + 1j * p[..., 1],
-                        "z": (z[:, 0] + 1j * z[:, 1]) / (metrics.RHO_C * np.pi * 0.0127**2), "triangles": max(r["unknowns"]),
+                        "z": (z[:, 0] + 1j * z[:, 1]) / (metrics.RHO_C * np.pi * (d["throat"]["diameter"] / 2e3) ** 2), "triangles": max(r["unknowns"]),
                         "solve_s": r["timings"]["total_s"]})
         return out
 
@@ -448,7 +459,7 @@ def stage_gpu(a):
                 break
             jobs = [(r, d) for r in live for d in r.designs()]
             t = time.time()
-            res = gpu.solve([(d, bands_of(r.fs)) for r, d in jobs])
+            res = gpu.solve([(d, [(r.fs, SEARCH_SIZES)]) for r, d in jobs])  # on a GPU one mesh costs no more than bands
             took, i, vals = time.time() - t, 0, []
             for r in live:
                 vals.append(r.tell(res[i:i + len(r.points)]))
@@ -512,23 +523,36 @@ FINE_SIZES = [2.5, 6.5, 20.0, 40.0]
 def stage_validate(a):
     """Finalists on a finer mesh at frequencies the search never saw. `pinch-off` is a pinch finalist with the folds
     removed and nothing else changed: it shows what the folds do inside that design, not whether they were needed."""
-    n = 24
-    fs = freqs(a.build, n, 0.5)  # half a step off a denser grid
+    todo = []
+    for build in a.builds:
+        fs = freqs(build, 24, 0.5)  # half a step off a denser grid
+        for arm in [x + w for x in ARMS for w in ("", "-warm")]:
+            for seed, r in best(build, arm).items():
+                todo.append((build, f"{arm}-{seed}", r["design"], fs, r["J"]))
+                if arm.startswith("pinch"):
+                    off = copy.deepcopy(r["design"])
+                    off["pinch"]["enabled"] = False
+                    todo.append((build, f"{arm}-{seed}-off", off, fs, None))
+    if a.gpu:
+        with Gpu() as gpu:
+            res = gpu.solve([(d, [(fs, FINE_SIZES)]) for _, _, d, fs, _ in todo])
+    else:
+        res = (solve(d, fs, sizes=FINE_SIZES, threads=a.threads) for _, _, d, fs, _ in todo)
     out = {}
-    for arm in ARMS:
-        for seed, r in best(a.build, arm).items():
-            todo = {f"{arm}-{seed}": r["design"]}
-            if arm == "pinch":
-                off = copy.deepcopy(r["design"])
-                off["pinch"]["enabled"] = False
-                todo[f"pinch-off-{seed}"] = off
-            for name, d in todo.items():
-                s = score(solve(d, fs, sizes=FINE_SIZES, threads=a.threads), a.build)
-                full = {k: geometry.check(d)[k] for k in ("min_area_ratio", "min_wall_radius_mm", "min_flare_slope", "min_crease_radius_mm")}
-                out[name] = {"design": d, "freqs": fs, "search_J": r["J"] if name[-2:] != "off" else None, "check": full, **s}
-                print(f"{a.build} {name:12s} J={s['J']:.3f} cov={s['coverage']:.3f} con={s['constancy']:.2f} lob={s['lobing']:.2f} "
-                      f"rip={s['ripple']:.3f} by plane {np.round(s['coverage_by_plane'], 3)}", flush=True)
-    (OUT / a.build / "validate.json").write_text(json.dumps(out, indent=1))
+    for (build, name, d, fs, searched), r in zip(todo, res):
+        if isinstance(r, Exception):
+            print(f"{build} {name}: {r}")
+            continue
+        s = score(r, build)
+        c = geometry.check(d)
+        check = {k: c[k] for k in ("min_area_ratio", "min_wall_radius_mm", "min_flare_slope", "min_crease_radius_mm")}
+        level = 20 * np.log10(np.maximum(np.abs(r["p"]), 1e-12))
+        out.setdefault(build, {})[name] = {"design": d, "freqs": fs, "search_J": searched, "triangles": r["triangles"], "check": check, **s,
+                                           "z_re": r["z"].real.tolist(), "level": (level - level[:, :1, :1]).round(2).tolist()}
+        print(f"{build} {name:18s} J={s['J']:.3f} (search {searched or np.nan:.3f}) cov={s['coverage']:.3f} con={s['constancy']:.2f} "
+              f"lob={s['lobing']:.2f} rip={s['ripple']:.3f} by plane {np.round(s['coverage_by_plane'], 3)}", flush=True)
+    for build, rows in out.items():
+        (OUT / build / "validate.json").write_text(json.dumps(rows))
 
 
 if __name__ == "__main__":
@@ -543,19 +567,20 @@ if __name__ == "__main__":
     q.add_argument("--freqs", type=int, default=13)
     q.set_defaults(fn=stage_search)
     q = sp.add_parser("gpu")
-    q.add_argument("--builds", nargs="+", choices=BUILDS, default=list(BUILDS))
+    q.add_argument("--builds", nargs="+", choices=BUILDS, default=["rect", "square"])
     q.add_argument("--arms", nargs="+", choices=ARMS, default=list(ARMS))
     q.add_argument("--seeds", nargs="+", type=int, default=[1, 2, 3])
     q.add_argument("--evals", type=int, default=400)
-    q.add_argument("--freqs", type=int, default=13)
+    q.add_argument("--freqs", type=int, default=19)
     q.add_argument("--warm", action="store_true")
     q.set_defaults(fn=stage_gpu)
     q = sp.add_parser("bench")
     q.add_argument("--n", type=int, default=16)
     q.set_defaults(fn=stage_bench)
     q = sp.add_parser("validate")
-    q.add_argument("--build", choices=BUILDS, required=True)
+    q.add_argument("--builds", nargs="+", choices=BUILDS, default=["rect", "square"])
     q.add_argument("--threads", type=int, default=os.cpu_count())
+    q.add_argument("--gpu", action="store_true")
     q.set_defaults(fn=stage_validate)
     a = ap.parse_args()
     a.fn(a)
