@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """Path-traced contact sheet of a handle batch (scripts/handles/batch.ts).
 
-Each STL is rendered from three angles with the gooey-audio/speakers path tracer
-(`tools/render`, loose-STL mode) in one library finish, then the views are laid out
-as captioned cards on one sheet:
+Each STL is rendered from three angles with gooey-3d (gooey-audio/3d, `gooey-3d render stl`,
+a GPU path tracer) in one finish from scripts/handles/finishes.json, then the views are laid
+out as captioned cards on one sheet:
 
   hero     three-quarter view from above the gripping edge
   profile  low side view: projection off the wall and the incut
   face     straight at the face, as a climber sees it on the wall (top of the hold up)
 
-    python3 scripts/handles/contact_sheet.py runs/handles/sheet \\
-        --render ~/speakers/tools/render/target/release/render --finish concrete/cast
+    export GOOEY_3D=~/gooey-3d/target/release/gooey-3d     # or have gooey-3d on PATH
+    python3 scripts/handles/contact_sheet.py runs/handles/sheet --jobs 4
 
 Renders are cached in <dir>/views/ (re-run to resume; --force to redo). Needs Pillow.
 
@@ -21,6 +21,7 @@ Faster: --jobs N runs N renderer processes at once; --draft renders only the her
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import sys
 import time
@@ -56,24 +57,32 @@ UNDERCLING_VIEWS = {
 }
 
 
+def material_spec(args) -> str:
+    """A gooey-3d material spec: the finish, recoloured with --color if given."""
+    if args.color:
+        return json.dumps({"finish": args.material, "color": args.color})
+    return args.material
+
+
 def render(args, stl: Path, view: str, out: Path, width: int, spp: int):
     v = VIEWS[view]
     cmd = [
-        args.render, str(stl), "--finish", args.finish, "--up", "z",
-        "--view", v["view"], "--fov", str(v["fov"]), "--spp", str(spp), "--width", str(width),
-        "--aspect", str(v["aspect"]), "--set", f"background={args.background}", "--set", f"camera.padding={args.padding}",
+        args.gooey_3d, "render", "stl", str(stl), "--library", str(args.library), "--material", material_spec(args),
+        "--up", "z", "--view", v["view"], "--fov", str(v["fov"]), "--spp", str(spp), "--width", str(width),
+        "--aspect", str(v["aspect"]), "--background", args.background, "--set", f"camera.padding={args.padding}",
         "--quiet", "--out", str(out),
     ]
-    if args.color:
-        cmd[4:4] = ["--color", args.color]
-    subprocess.run(cmd, check=True, cwd=Path(args.render).resolve().parent.parent.parent, stdout=subprocess.DEVNULL)
+    r = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    if r.returncode:
+        raise SystemExit(f"gooey-3d failed on {stl.name} ({view}):\n{r.stderr.strip()}\n$ {' '.join(cmd)}")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("dir", type=Path, help="batch output (designs.json + STLs)")
-    ap.add_argument("--render", default=os.environ.get("GOOEY_RENDER", "render"), help="speakers tools/render binary")
-    ap.add_argument("--finish", default="concrete/cast")
+    ap.add_argument("--gooey-3d", default=os.environ.get("GOOEY_3D", "gooey-3d"), help="gooey-3d binary (gooey-audio/3d); default $GOOEY_3D, else on PATH")
+    ap.add_argument("--library", type=Path, default=Path(__file__).resolve().parent / "finishes.json", help="gooey-materials/v1 finish library")
+    ap.add_argument("--material", "--finish", dest="material", default="concrete/cast", help="finish name from the library (or a #hex colour)")
     ap.add_argument("--color", default=None, help="recolour the finish")
     ap.add_argument("--background", default="#d8d5ce")
     ap.add_argument("--spp", type=int, default=64)
@@ -96,6 +105,8 @@ def main():
     if args.views == "undercling":
         VIEWS.clear()
         VIEWS.update(UNDERCLING_VIEWS)
+    if not args.compose_only and not shutil.which(args.gooey_3d):
+        ap.error(f"gooey-3d not found ({args.gooey_3d}): build gooey-audio/3d and set GOOEY_3D, or pass --gooey-3d")
     args.dir = args.dir.resolve()
     if args.out:
         args.out = args.out.resolve()
@@ -137,11 +148,13 @@ def main():
 
 
 def compose(args, designs, views, meta):
-    fonts = [
-        Path(args.render).resolve().parents[3] / "framework/fonts/JetBrainsMonoNL-Regular.ttf" if "/" in args.render else None,
-        "/usr/share/fonts/liberation-mono/LiberationMono-Regular.ttf",
-    ]
-    bold = [str(f).replace("Regular", "Bold") if f else None for f in fonts]
+    # gooey-3d's own font when run from a checkout (crates/render/assets/fonts), else a system mono.
+    exe = shutil.which(args.gooey_3d)
+    here = Path(exe).resolve().parents if exe else []
+    root = next((d for d in here if (d / "crates/render/assets/fonts").is_dir()), None)
+    mono = root / "crates/render/assets/fonts/JetBrainsMonoNL-Regular.ttf" if root else None
+    fonts = [mono, "/System/Library/Fonts/Menlo.ttc", "/usr/share/fonts/liberation-mono/LiberationMono-Regular.ttf"]
+    bold = ["/System/Library/Fonts/Menlo.ttc", "/usr/share/fonts/liberation-mono/LiberationMono-Bold.ttf"] + fonts
     f_title = font(bold, 34)
     f_name = font(bold, 17)
     f_cap = font(fonts, 13)
@@ -163,7 +176,7 @@ def compose(args, designs, views, meta):
     sheet = Image.new("RGB", (W, H), bg)
     dr = ImageDraw.Draw(sheet)
     dr.text((pad, 24), args.title, font=f_title, fill="#2b2a28")
-    sub = args.subtitle or f"{len(designs)} designs · seed {meta.get('seed')} · path traced in {args.finish} · views: three-quarter, side profile, face · one centre through-bolt on a large washer"
+    sub = args.subtitle or f"{len(designs)} designs · seed {meta.get('seed')} · path traced in {args.material} (gooey-3d) · views: three-quarter, side profile, face · one centre through-bolt on a large washer"
     dr.text((pad, 66), sub, font=f_cap, fill="#5d5a55")
     for k, d in enumerate(designs):
         cx = pad + (k % cols) * (card_w + pad)

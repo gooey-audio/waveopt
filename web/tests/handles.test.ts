@@ -200,6 +200,52 @@ describe("rock", () => {
     expect(buildHandle(normalize({ ...p, undercut: 0 })).undercling).toBeUndefined();
   });
 
+  it("an overhang lifts the stone's own lower edge into a finger pocket", () => {
+    const p = normalize({ ...withLithology(defaults("sloper", 3), "river"), overhang: 0.7, overhangGap: 20, overhangRoof: 0.9, overhangBulk: 4, overhangTilt: 0.4 });
+    const { b, m } = mesh(p, 90_000);
+    expect(openEdges(m)).toBe(0);
+    expect(b.warnings).toEqual([]);
+    let zmin = Infinity;
+    for (let i = 2; i < m.positions.length; i += 3) zmin = Math.min(zmin, m.positions[i]);
+    expect(Math.abs(zmin)).toBeLessThan(0.05);
+    const u = b.undercling!;
+    expect(u.gap).toBeGreaterThan(11);
+    expect(u.reach).toBeGreaterThan(15);
+    expect(u.lip).toBeGreaterThanOrEqual(12);
+    expect(u.sf).toBeGreaterThan(2);
+    // One stone: under the middle of the lower edge there is air at the panel and stone above it...
+    let yb = 0;
+    while (buildHandle(normalize({ ...p, overhang: 0 })).pre(0, yb, 1) < 0) yb -= 0.5;
+    expect(b.pre(0, yb + 4, 2)).toBeGreaterThan(0);
+    expect(b.pre(0, yb + 4, p.overhangGap + 6)).toBeLessThan(0);
+    // ...while the ends of the edge stay down on the panel.
+    const xEnd = (p.length / 2) * p.overhangSpan;
+    let seated = false;
+    for (let y = -p.width; y < 0 && !seated; y += 1) seated = b.pre(xEnd, y, 0.5) < 0 && b.pre(xEnd, y - 3, 0.5) > 0;
+    expect(seated).toBe(true);
+    // The bolt's shank stays in solid stone up to its seat.
+    const bolt = b.bolts.find((s) => s.kind === "main")!;
+    for (let a = 0; a < 8; a++) for (const z of [1, bolt.seat - 1]) expect(b.pre(bolt.x + 7 * Math.cos(a), bolt.y + 7 * Math.sin(a), z)).toBeLessThan(0);
+    expect(buildHandle(normalize({ ...p, overhang: 0 })).undercling).toBeUndefined();
+  });
+
+  it("an overhang's bounds hold all of it (tightened box meshes the same part)", () => {
+    const p = normalize({ ...withLithology(defaults("sloper", 5), "river"), overhang: 1, overhangGap: 24, overhangRoof: 1, overhangBulk: 8, overhangTilt: 0 });
+    const b = buildHandle(p);
+    const [min, max] = tighten(b.outer, b.min, b.max, b.outerLipschitz);
+    const opts = { h: 1.6, lipschitz: b.lipschitz, slack: b.slack };
+    const tight = meshField(b.field, { min, max, ...opts }).volume;
+    const full = meshField(b.field, { min: b.min, max: b.max, ...opts }).volume;
+    expect(Math.abs(tight - full) / full).toBeLessThan(0.003);
+  });
+
+  it("mutations never switch an overhang on (older designs and batches keep their draws)", () => {
+    const p = normalize({ ...defaults("sloper", 4), undercut: 0.5 });
+    for (let s = 1; s <= 40; s++) expect(mutate(p, s, 0.5).overhang).toBe(0);
+    const q = normalize({ ...p, undercut: 0, overhang: 0.6 });
+    expect(Array.from({ length: 40 }, (_, s) => mutate(q, s + 1, 0.5).overhangGap).some((g) => g !== q.overhangGap)).toBe(true);
+  });
+
   it("joints never cut into the stone round a bolt", () => {
     const p = normalize({ ...defaults("crimp", 3), rock: "custom", facets: 14, jointSets: 3, facetDepth: 0.8, roughness: 0, tafoni: 0, honeycomb: 0, warp: 0, lumps: 0 });
     const b = buildHandle(p);

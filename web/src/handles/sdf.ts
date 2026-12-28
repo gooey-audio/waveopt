@@ -457,6 +457,9 @@ export interface Built {
 export interface BuildOpts {
   /** Smallest relief wavelength worth computing (about two mesh cells), mm. */
   minFeature?: number;
+  /** Also drop the surface grain (`texture`) when it is finer than `minFeature`: a smooth part
+   * meshed finer than its detail (export --detail). Off by default, so meshes stay as they were. */
+  smoothGrain?: boolean;
 }
 
 export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
@@ -500,7 +503,7 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
   const twist = (p.twist * Math.PI) / 180;
   const zc = H * 0.4;
   const asym = p.asym;
-  const body0: Field = (x, y, z) => {
+  const base0: Field = (x, y, z) => {
     let px = x;
     let py = y;
     let pz = z;
@@ -532,11 +535,99 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
     return shape(px, py, pz) * Math.min(sc, 1);
   };
 
+  // Overhang: the stone's own lower edge lifted off the panel. Points in a band along the lower
+  // edge of the footprint sample the stone `lift` lower down, so that band (top and underside
+  // alike) stands off the panel; the stone's flat back, lifted, becomes the roof of the finger
+  // pocket. The lift is 0 at a hinge line `reach` inside the edge (and at the ends), rising to
+  // `gap` at the edge; the bolt column above the hinge does not move.
+  let pitch: null | { reach: number; gap: number; half: number; q: number; bulk: number; rr: number; seat: number; tilt: number; fade: number; arch: number; edge: Float64Array; x0: number; dx: number; grad: number } = null;
+  if (p.overhang > 0) {
+    const reach = p.overhang * Math.min(0.45 * W, 40);
+    const gap = p.overhangGap;
+    const half = Math.max(10, (L / 2) * p.overhangSpan);
+    const q = 1 + 2 * p.overhangRoof;
+    // The lower edge of the footprint along the hold, at the panel.
+    const n = 41;
+    const x0 = -half;
+    const dx = (2 * half) / (n - 1);
+    const edge = new Float64Array(n).fill(NaN);
+    for (let i = 0; i < n; i++) {
+      const x = x0 + i * dx;
+      for (let y = -W * 1.5; y < W; y += 0.5)
+        if (base0(x, y, 1) < 0) {
+          edge[i] = y;
+          break;
+        }
+    }
+    // Fill the misses from the middle out, and keep the hinge line gentle (slope ≤ 1) so the
+    // lift never changes faster than the stone can follow.
+    const mid = (n - 1) / 2;
+    if (!Number.isFinite(edge[mid])) edge[mid] = 0;
+    for (let i = mid + 1; i < n; i++) edge[i] = Math.min(Number.isFinite(edge[i]) ? edge[i] : Infinity, edge[i - 1] + dx);
+    for (let i = mid - 1; i >= 0; i--) edge[i] = Math.min(Number.isFinite(edge[i]) ? edge[i] : Infinity, edge[i + 1] + dx);
+    // |∇lift|: the roof profile's steepest slope (max of d/dt [1 − (1 − smoothstep t)^q] ≈ 1.5 + 0.45·(q − 1),
+    // times gap/reach), along a hinge line of slope ≤ 1 (×√2), and the taper at the ends.
+    const tilt = p.overhangTilt;
+    const fade = Math.max(8, H * 0.3);
+    // ...and the top's fade, which stretches z by up to 1 + (1 − tilt)·gap/fade.
+    const grad = (((1.5 + 0.45 * (q - 1)) * gap) / reach) * Math.SQRT2 + (1.8 * gap) / half + ((1 - tilt) * gap) / fade;
+    pitch = { reach, gap, half, q, bulk: p.overhangBulk, rr: Math.min(6, gap * 0.4), seat: Math.min(4, gap * 0.25), tilt, fade, arch: p.overhangArch, edge, x0, dx, grad };
+  }
+  const liftAt = (x: number, y: number): number => {
+    const o = pitch!;
+    const ux = x / o.half;
+    if (ux <= -1 || ux >= 1) return 0;
+    const fi = clamp((x - o.x0) / o.dx, 0, o.edge.length - 1.000001);
+    const i = Math.floor(fi);
+    const e = o.edge[i] + (o.edge[i + 1] - o.edge[i]) * (fi - i);
+    const t = (e + o.reach - y) / o.reach;
+    if (t <= 0) return 0;
+    const s = smoothstep(0, 1, t);
+    // An arch along the hold, easing down to the panel at the ends. `arch` 1: full lift through the
+    // middle (1 − smoothstep(0.15, 1, |u|)); 0: a round arch, (1 − u²)², lifting most at the centre
+    // (the overhang5 sheet). A flat plateau would read as a boxy slot.
+    const round = (1 - ux * ux) * (1 - ux * ux);
+    const wx = round * (1 - o.arch) + (1 - smoothstep(0.15, 1, Math.abs(ux))) * o.arch;
+    return o.gap * (1 - Math.pow(1 - s, o.q)) * wx;
+  };
+  const body0: Field = !pitch
+    ? base0
+    : (x, y, z) => {
+        const o = pitch!;
+        const l = liftAt(x, y);
+        if (l <= 0) return base0(x, y, z);
+        const w = l / o.gap;
+        // The lifted stone, a little fuller as it leaves the panel. Below its old back the
+        // footprint runs straight down to the panel...
+        // The top rises only `tilt` of the lift: the shift fades from l at the old back to tilt·l
+        // over `fade`, so the lifted band thins a little instead of growing a crest.
+        const k = o.tilt + (1 - o.tilt) * Math.exp(-Math.max(z - l, 0) / o.fade);
+        const d = base0(x, y, Math.max(z - l * k, 0)) - o.bulk * w;
+        // ...except under the pocket's roof, which only opens where the lift is more than `seat`:
+        // a stone lifted a millimetre would leave a hairline slit (ragged in a mesh) under its sides.
+        const roof = l > o.seat ? ((l - o.seat) * o.gap) / (o.gap - o.seat) : 0;
+        return roof > 0 ? smax(d, roof - z, (o.rr * roof) / o.gap) : d;
+      };
+
   // Undercling: a flat-roofed finger pocket along the lower edge of the footprint, between
   // the panel and an overhanging lip, so the fingers hook up underneath to lift. The hook
   // raises the roof deeper inside, so the lip edge hangs down in front of the fingertips.
   let undercling: null | { yb: number; reach: number; gap: number; rx: number; rr: number; rise: number; lip: number; out: number } = null;
-  if (p.undercut > 0) {
+  if (pitch) {
+    // Not a brow: only the region the strength check walks (and the bolts keep clear of).
+    const yb = pitch.edge[(pitch.edge.length - 1) / 2];
+    // The pocket opens only where the lift passes `seat`, a little way out from the hinge:
+    // that is how far in the bolt's head recess has to keep clear of.
+    const o = pitch;
+    let lo = 0;
+    let hi = 1;
+    for (let i = 0; i < 30; i++) {
+      const t = (lo + hi) / 2;
+      if (o.gap * (1 - Math.pow(1 - smoothstep(0, 1, t), o.q)) < o.seat) lo = t;
+      else hi = t;
+    }
+    undercling = { yb, reach: o.reach * (1 - lo), gap: o.gap, rx: o.half * 0.8, rr: 0, rise: 0, lip: 0, out: 0 };
+  } else if (p.undercut > 0) {
     let yb = 0;
     while (yb > -W * 1.5 && body0(0, yb, 1) < 0) yb -= 0.5;
     const reach = p.undercut * Math.min(0.34 * W, 32);
@@ -589,15 +680,15 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
   }
 
   const blend = p.blend;
-  const tex = p.texture;
+  const tex = opts.smoothGrain && p.grain < (opts.minFeature ?? 1) ? 0 : p.texture;
   const gs = 1 / p.grain;
   // Bolted loop posts: a pillar at each bolt, in unwarped space so it stays on the bolt,
   // thick enough for the head recess and its wall.
   const pillars = posts && p.archetype === "loop" ? boltSites(pb).filter((s) => s.kind === "main") : [];
   const pr = recess + 4;
   const pTop = Math.max(8, (H - clamp(W * 0.24, 5, 18)) * 0.8);
-  const form: Field = (x, y, z) => {
-    let d = body0(x, y, z);
+  const formOf = (body: Field): Field => (x, y, z) => {
+    let d = body(x, y, z);
     for (const s of pillars) d = smin(d, capsule(x, y, z, s.x, s.y, 0, s.x, s.y, pTop, pr, pr * 0.85), blend);
     for (let i = 0; i < lumps.length; i += 4) {
       const ld = len3(x - lumps[i], y - lumps[i + 1], z - lumps[i + 2]) - lumps[i + 3];
@@ -607,7 +698,7 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
       const dd = len3(x - dimples[i], y - dimples[i + 1], z - dimples[i + 2]) - dimples[i + 3];
       if (dd < -d + dimples[i + 3]) d = smax(d, -dd, dimples[i + 3] * 0.6);
     }
-    if (undercling) {
+    if (undercling && !pitch) {
       const u = undercling;
       // The brow: a rounded bar along the lower edge, at the pocket's roof, melted into the hold.
       const ry = (u.reach + u.out) / 2 + 2;
@@ -620,12 +711,30 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
     }
     return d;
   };
+  const form = formOf(body0);
+  // For bounds only: the overhang's lift bends space hard (a large Lipschitz bound, so `tighten`
+  // could not shrink the box). The lifted stone lies inside the stone swept up by 0..gap, which
+  // five unbent copies bound to within formLip·gap/8 (and they keep the unbent stone's bound).
+  const sweep: Field | null = pitch
+    ? (() => {
+        const o = pitch;
+        const pad = o.bulk + (1.5 + (4 * warp) / p.warpScale + Math.abs(tanLean) + (Math.abs(twist) * H) / L + (Math.abs(p.bend) * 2 * W) / L) * (o.gap / 8);
+        return (x, y, z) => {
+          let d = base0(x, y, z);
+          for (let i = 1; i <= 4; i++) d = Math.min(d, base0(x, y, Math.max(z - (o.gap * i) / 4, 0)));
+          return d - pad;
+        };
+      })()
+    : null;
+  const formOuter = sweep ? formOf(sweep) : form;
 
   // Natural rock: fracture and weathering of the form, then relief and erosion as a displacement.
   // Keep-out for the joints: a wall round every bolt's head recess, up to about where the head sits.
   const keep = boltSites(pb).map((s) => ({ x: s.x, y: s.y, r: (s.kind === "main" ? recess : ANTI_SPIN.csk / 2) + 4, z: H * 0.55 }));
   // ...and nowhere near the undercling's brow: it is the part that carries the load.
-  if (undercling) for (let f = -0.8; f <= 0.81; f += 0.2) keep.push({ x: f * undercling.rx, y: undercling.yb - undercling.out * 0.6, r: 2, z: undercling.gap + undercling.lip });
+  if (undercling && !pitch) for (let f = -0.8; f <= 0.81; f += 0.2) keep.push({ x: f * undercling.rx, y: undercling.yb - undercling.out * 0.6, r: 2, z: undercling.gap + undercling.lip });
+  // ...nor through the lifted lip of an overhang.
+  if (pitch) for (let f = -0.8; f <= 0.81; f += 0.2) keep.push({ x: f * pitch.half, y: pitch.edge[(pitch.edge.length - 1) / 2] + pitch.reach * 0.3, r: 2, z: pitch.gap + 10 });
   // A horn's column stands in the upper part of its foot, leaning further up the wall.
   const axis: [number, number] = p.archetype === "horn" ? [0, W * 0.3 + Math.sin((clamp(p.incut, -20, 60) * Math.PI) / 180) * H * 0.3] : [0, 0];
   const rock = rockLayer(p, form, [posts ? Math.max(L, posts + W) : L, W, H], r, Math.max(0.5, opts.minFeature ?? 1), keep, axis);
@@ -641,15 +750,17 @@ export function buildHandle(p: HandleParams, opts: BuildOpts = {}): Built {
   };
 
   // Bounds: the archetype's box plus everything the modifiers can push out.
-  const m = rock.margin + warp * 1.3 + lumpMax + Math.abs(bendA) + H * Math.abs(tanLean) + Math.abs(Math.sin(twist)) * H * 0.7 + tex * 2 + 6;
+  const m = rock.margin + (pitch ? pitch.gap + pitch.bulk : 0) + warp * 1.3 + lumpMax + Math.abs(bendA) + H * Math.abs(tanLean) + Math.abs(Math.sin(twist)) * H * 0.7 + tex * 2 + 6;
   const zTop = (p.archetype === "horn" ? H * 1.1 : H * 1.15) * (1 + Math.max(0, asym) * 0.45);
   const xHalf = Math.max(L / 2, posts ? posts / 2 + Math.min(34, Math.max(10, W * 0.5)) : 0) * (1 + Math.abs(asym) * 0.1);
   const min: [number, number, number] = [-xHalf - m, -W * 0.7 - m, -2];
   const max: [number, number, number] = [xHalf + m, W * 0.7 + m + (p.archetype === "horn" ? H * Math.max(0, Math.sin((p.incut * Math.PI) / 180)) : 0), zTop + m];
-  const lipschitz = 1.5 + (4 * warp) / p.warpScale + Math.abs(tanLean) + (Math.abs(twist) * H) / L + (Math.abs(p.bend) * 2 * W) / L + rock.lipschitz;
+  const formLip = 1.5 + (4 * warp) / p.warpScale + Math.abs(tanLean) + (Math.abs(twist) * H) / L + (Math.abs(p.bend) * 2 * W) / L;
+  // The overhang samples the stone at z − lift(x, y): stretch by up to 1 + |∇lift|, plus the bulk's own slope.
+  const lipschitz = (pitch ? formLip * (1 + pitch.grad) + (pitch.bulk * pitch.grad) / pitch.gap : formLip) + rock.lipschitz;
   const slack = rock.slack + tex;
-  const outerLipschitz = lipschitz - rock.lipschitz;
-  const outer: Field = (x, y, z) => Math.max(rock.fracture(form(x, y, z), x, y, z) - rock.outward - tex, -z);
+  const outerLipschitz = (pitch ? formLip : lipschitz - rock.lipschitz);
+  const outer: Field = (x, y, z) => Math.max(rock.fracture(formOuter(x, y, z), x, y, z) - rock.outward - tex, -z);
 
   // Bolts: find the column under each, settle the head seat, cut the holes.
   const bolt = BOLTS[p.bolt];

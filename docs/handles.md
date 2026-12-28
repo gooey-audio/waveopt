@@ -29,7 +29,7 @@ web/src/handles/
 web/tests/handles.test.ts   closed meshes, flat backs, hole placement for every archetype, pattern and hole style,
                             every lithology, washer seats, joint keep-out, symmetry, abrasion
 scripts/handles/batch.ts            batch of designs (lithology × archetype plan, mounting-checked) → STLs + designs.json
-scripts/handles/contact_sheet.py    path-traced multi-view contact sheet (gooey-audio/speakers tools/render)
+scripts/handles/contact_sheet.py    path-traced multi-view contact sheet (gooey-3d render, gooey-audio/3d)
 ```
 
 It renders with the Design page's `Stage` (environment reflections, key light, floor shadow).
@@ -92,6 +92,38 @@ of picked designs. Each is thickened, and if needed has its lean eased and its r
 (the `-section.stl` half model) and from above.
 
 ![Undercling adjustments](images/handles/contact-sheet-undercling.jpg)
+
+## Overhang (the stone's own lower edge, lifted)
+
+The brow above reads as an oval fused onto the stone. **Overhang** gets the same finger pocket by bending the stone
+itself: a band along the lower edge of the footprint is lifted off the panel, so the stone's flat back becomes
+the pocket's roof and the lip is the stone's own rim. When it is on, the undercling brow is off.
+
+- **Overhang:** how far in from the edge the lift reaches (the hinge line follows the outline, up to
+  0.45 × width or 40 mm).
+- **Edge lift:** how far the edge stands off the panel at its nose.
+- **Roof shape:** a long wedge (0) to a flat roof that drops near the back (1); more room for the fingertips.
+- **Overhang span:** how much of the length lifts. It is an arch: full lift in the middle, easing back down to the
+  panel at the ends, so the ends stay seated.
+- **Lip bulk:** thickens the lifted band (strength).
+- **Arch shape:** how the lift eases off toward the ends: 0 is a round arch, highest at the centre (the
+  near-finals in `overhang-finals.json`); 1 keeps full lift across the middle.
+- **Top follows:** how much of the lift the top surface gets. At 1 the whole edge tilts out (and the old peak can
+  become a crest); lower values keep the top in place and thin the lip a little.
+
+Where the lift is under a few millimetres the stone stays seated (its sides run straight down to the panel), so
+there are no hairline slits. The bolt pattern moves up only as far as the pocket actually opens, not to the
+hinge. The strength check is the one above.
+
+The lift bends space, so the field's Lipschitz bound is larger (meshing is somewhat slower). For bounds, `outer`
+uses the unbent stone swept up by 0, ¼ … 1 × the lift, which contains the bent one and keeps the small bound.
+
+`batch.ts --style overhang --base ../examples/handles/smooth.json --pick 44,32,18 --per 10 --section` makes
+graded overhangs (the `OVERHANG` table, from a short wedge to a long flat roof). `--style mutate` moves the
+overhang sliders only on designs that already have one. Data: `examples/handles/overhang.json` and
+`overhang-near.json`.
+
+![Overhangs](images/handles/contact-sheet-overhang.jpg)
 
 ## Organic controls
 
@@ -196,18 +228,21 @@ cd web && npx vite-node --root .. ../scripts/handles/batch.ts --n 50 --seed 7 --
 
 # Path-trace three views of each (three-quarter, side profile, face) in a concrete finish, then compose the sheet.
 # (This first sheet was shot from below the hold: add --hero-from lower to reproduce it.)
-python3 scripts/handles/contact_sheet.py runs/handles/sheet \
-    --render ~/speakers/tools/render/target/release/render --finish concrete/cast --spp 64 --hero-from lower
+export GOOEY_3D=~/3d/target/release/gooey-3d    # or gooey-3d on PATH
+python3 scripts/handles/contact_sheet.py runs/handles/sheet --material concrete/cast --spp 64 --hero-from lower
 
 # The smooth sheet: water-worn stone (river cobble with soft joints, heavy weathering and abrasion,
 # faint relief, now and then a trace of ripples or bedding) and bucket jugs: four fingers wide,
 # cavity depth 1.0–1.4 under a rolled, overhanging lip.
 cd web && npx vite-node --root .. ../scripts/handles/batch.ts --style smooth --n 50 --seed 11 --out ../runs/handles/smooth
-python3 scripts/handles/contact_sheet.py runs/handles/smooth --render ... --title "Smooth concrete handles"
+python3 scripts/handles/contact_sheet.py runs/handles/smooth --title "Smooth concrete handles"
 ```
 
-The renderer is gooey-audio/speakers `tools/render` (loose-STL mode, `concrete/*` finishes). The views are cached,
-so a re-run resumes. On a CPU (lavapipe) a 520 px, 64 spp view takes about 40 s; a GPU is much faster. The hero
+The renderer is `gooey-3d render stl` (gooey-audio/3d, a GPU path tracer), one process per view, `--jobs` at a
+time, with finishes from `scripts/handles/finishes.json` (`--library`). gooey-3d has no `concrete` texture yet, so
+the `concrete/*` finishes there are stand-ins; `plain/stone` is untextured for judging shape. The views are cached,
+so a re-run resumes. On an M4 Pro a 520 px, 128 spp view takes about 0.6 s. (The sheets in
+`docs/images/handles/` were made with speakers' `tools/render` and its real concrete texture.) The hero
 view looks from above the gripping edge, so a jug's scoop faces the camera.
 
 ![Smooth contact sheet](images/handles/contact-sheet-smooth.jpg)
