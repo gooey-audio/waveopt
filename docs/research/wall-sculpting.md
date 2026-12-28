@@ -1,10 +1,10 @@
 # Wall sculpting: which deformations help a waveguide?
 
 **Result (2026-12-28): lobes in the first third of the horn do, when the exit is large enough to beam by itself.** On a
-310 × 180 mm, 90 × 60° horn with a 1.4 in exit they raise the horizontal beamwidth at 15–18 kHz from 47° to 70° with a
+310 × 180 mm, 90 × 60° horn with a 1.4 in exit they raise the mean horizontal beamwidth at 15–17.7 kHz from 47° to 69° with a
 flat driver, and the search score improves with three different driver wavefronts. The winner is the **Throat lobes** preset.
 
-Simulation only. Nothing here has been printed or measured.
+The write-up with figures is [throat-lobes.md](throat-lobes.md). Simulation only. Nothing here has been printed or measured.
 
 This follows [throat-pinch.md](throat-pinch.md), where one hand-drawn fold family did not help.
 
@@ -42,18 +42,19 @@ half velocity at the edge.
 
 37 frequencies the search did not use, 30 of them in 8.1–17.7 kHz, about 7,100–8,000 triangles per quarter model:
 
-| Driver | J smooth | J lobes | H beamwidth 15–18 kHz, smooth | lobes |
+| Driver | J smooth | J lobes | Mean H beamwidth 15–17.7 kHz, smooth | lobes |
 |---|---|---|---|---|
-| Flat | 7.64 | **5.16** | 47° | 70° |
-| Diverging | 8.16 | **5.88** | 49° | 86° |
-| Weak at the edge | 5.52 | **5.00** | 59° | 91° |
+| Flat | 7.64 | **5.16** | 47° | 69° |
+| Diverging | 8.16 | **5.88** | 49° | 81° |
+| Weak at the edge | 5.52 | **5.00** | 59° | 83° |
 
+- The top edge is not held: at 17.7 kHz the lobed beam is back to 57–58° with every driver.
 - **Mesh:** at about 4,300 triangles the same scores are 5.18, 5.84 and 4.89, so the gain is not a mesh effect.
 - **Tolerance:** with all bumps 10 % shallower it still wins with every driver. 10 % deeper, it still wins with the flat
   and diverging drivers and is slightly worse than smooth with the edge-weak one (5.75).
 - **Side effects:** throat loading is unchanged. On-axis roughness above 8 kHz is 0.5–0.8 dB for both. Mean lobing goes
   from 0.14–0.21 to 0.23–0.54 dB.
-- **Not solved:** the horizontal beam overshoots to about 105–108° at 8–12 kHz (smooth: 84–86°), and the vertical and
+- **Not solved:** the horizontal beam overshoots to an average of 104–108° at 8–12 kHz (smooth: 80–85°), and the vertical and
   diagonal beams gain much less at the top.
 - The preset has a wider flange and baffle for mounting. That costs part of the gain: J over 1–15 kHz with a flat driver
   is 4.01, against 3.66 in the study's baffle and 4.41 for the smooth horn.
