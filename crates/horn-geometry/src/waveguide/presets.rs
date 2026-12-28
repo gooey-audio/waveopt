@@ -95,6 +95,7 @@ pub fn tritonia_like() -> WaveguideDesign {
         flutes: Flutes::default(),
         organic: super::organic::Organic::default(),
         pinch: Default::default(),
+        sculpt: vec![],
         faceplate: Faceplate::default(),
         mount: Mount::default(),
         print: Print::default(),
@@ -577,6 +578,7 @@ pub fn es800_approx() -> WaveguideDesign {
         flutes: Flutes::default(),
         organic: super::organic::Organic::default(),
         pinch: Default::default(),
+        sculpt: vec![],
         faceplate: Faceplate { margin: 18.0, thickness: 18.0, corner_radius: 30.0, hole_count: 0, ..Faceplate::default() },
         mount: Mount { mode: MountMode::Free, ..Mount::default() },
         print: Print {

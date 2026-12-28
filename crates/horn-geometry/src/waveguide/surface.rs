@@ -42,6 +42,7 @@ pub struct HornSurface {
     flute_mean: f64,
     organic: super::organic::Organic,
     pinch: super::pinch::Pinch,
+    sculpt: Vec<super::sculpt::Bump>,
     pinch_moments: (f64, f64),
     pub rim: Outline,
 }
@@ -90,6 +91,7 @@ impl HornSurface {
             flute_mean,
             organic: d.organic.clone(),
             pinch: d.pinch.clone(),
+            sculpt: d.sculpt.clone(),
             pinch_moments: d.pinch.moments(),
             rim: rim_outline(d),
         }
@@ -205,7 +207,7 @@ impl HornSurface {
         } else {
             base
         };
-        let r = r * self.pinch.factor(theta, t, self.pinch_moments);
+        let r = r * self.pinch.factor(theta, t, self.pinch_moments) * super::sculpt::factor(&self.sculpt, theta, t);
         (r + self.flute(theta, t) + self.organic.petals(theta, t)).max(0.05 * self.r0)
     }
 

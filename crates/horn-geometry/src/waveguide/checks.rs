@@ -195,12 +195,12 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         min_area_ratio = min_area_ratio.min(a / largest);
         largest = largest.max(a);
     }
-    if d.pinch.is_active() && min_area_ratio < 0.97 {
+    if (d.pinch.is_active() || !d.sculpt.is_empty()) && min_area_ratio < 0.97 {
         push(
             Level::Warn,
             "throat_choke",
             format!(
-                "The throat pinch shrinks the horn's section area by {:.0}%, which reflects sound back at the driver. Raise pinch relief, lower the fold depth or move the pinch forward.",
+                "The horn's section area shrinks by {:.0}% along the way, which can reflect sound back at the driver. Raise pinch relief, lower the fold or ring depth, or move it forward.",
                 100.0 * (1.0 - min_area_ratio)
             ),
         );
