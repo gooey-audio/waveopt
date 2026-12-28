@@ -13,6 +13,8 @@ export interface BemMeshInfo {
   depth: number;
   throat_radius: number;
   source_radius?: number;
+  /** Source marked by hand on an imported mesh. */
+  source?: { patches: { kind: "hole" | "surface" }[]; area_mm2: number };
   sizing: { uniform_edge: number; far_edge: number } | { throat: number; mouth: number; baffle: number; rear: number; lens?: number };
 }
 
@@ -47,10 +49,14 @@ function definedCoverage(design: any): SetupRow[] {
 export function driverSettings(design: { print?: { driver?: { kind?: string } } }, info: BemMeshInfo): SetupRow[] {
   const dome = design.print?.driver?.kind === "dome_tweeter";
   const radius = info.source_radius ?? info.throat_radius;
+  const marked = (["hole", "surface"] as const).flatMap((k) => {
+    const n = info.source?.patches.filter((p) => p.kind === k).length ?? 0;
+    return n ? [`${n} ${k}${n > 1 ? "s" : ""}`] : [];
+  });
   return [
-    ["Source", dome ? "Recessed dome" : "Flat piston"],
+    ["Source", marked.length ? `Marked on the mesh · ${marked.join(" + ")}` : dome ? "Recessed dome" : "Flat piston"],
     ["Driven surface", `Tag ${SOURCE_TAG} · ${info.summary.source_triangles} triangles`, "Source triangles on the solver mesh, before reflection."],
-    ["Diameter", mm(2 * radius)],
+    [marked.length ? "Equivalent diameter" : "Diameter", mm(2 * radius)],
     ["Effective area", fmtArea(Math.PI * (radius / 10) ** 2, 2), "Piston or dome base area used for impedance normalization."],
     ["Normal velocity", `${SOURCE_VELOCITY} m/s`, "Uniform across the source at every frequency."],
     ["Phase", "0° · in phase"],

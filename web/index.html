@@ -213,6 +213,30 @@
           <input type="file" id="import-file" accept=".stl,.3mf,.obj,.ply" hidden />
           <span id="import-file-label">Drop an STL, 3MF, OBJ or PLY, or click to choose</span>
         </label>
+        <div class="import-body">
+        <section id="import-source" class="import-source" aria-label="Sound source" hidden>
+          <div class="import-view">
+            <div id="import-viewport"></div>
+            <div class="seg import-look">
+              <button type="button" data-look="front" title="Look into the mouth">Front</button>
+              <button type="button" data-look="rear" title="Look at the driver side">Rear</button>
+            </div>
+            <span id="import-hover" class="import-hover"></span>
+            <div id="import-busy" class="import-busy" hidden>Reading the mesh…</div>
+          </div>
+          <div id="import-marks" aria-live="polite"></div>
+          <div id="import-holes" class="chips" aria-label="Holes in the mesh"></div>
+          <label class="import-row muted" title="Faces that meet at less than this angle count as one surface. Lower it to separate a surface from a fillet; raise it for coarse facets.">
+            One surface up to
+            <select id="import-angle">
+              <option value="10">10°</option>
+              <option value="25" selected>25°</option>
+              <option value="40">40°</option>
+            </select>
+            between faces
+          </label>
+        </section>
+        <div class="import-fields">
         <div class="import-grid">
           <label for="import-name">Name</label>
           <input id="import-name" spellcheck="false" placeholder="file name" />
@@ -247,15 +271,20 @@
             <input id="import-bd" type="number" min="50" step="1" />
             <span class="muted" data-len-unit>mm</span>
           </span>
-          <label for="import-throat-z" title="Height of the driver exit (source) above the rearmost point of the part">Source plane</label>
-          <span class="import-row"><input id="import-throat-z" type="number" min="0" step="0.1" placeholder="auto" /><span class="muted" data-len-unit=" above the rear">mm above the rear</span></span>
-          <label for="import-throat-d">Throat Ø</label>
-          <span class="import-row"><input id="import-throat-d" type="number" min="1" step="0.1" placeholder="auto" /><span class="muted" data-len-unit>mm</span></span>
+          <label for="import-close" class="import-close" hidden>Openings</label>
+          <label class="chk import-close" title="A free-standing body must be closed. The caps are flat and do not move." hidden><input type="checkbox" id="import-close" /> Close the other holes with rigid caps</label>
+          <label for="import-throat-z" class="import-throat" title="Height of the driver exit (source) above the rearmost point of the part">Source plane</label>
+          <span class="import-row import-throat"><input id="import-throat-z" type="number" min="0" step="0.1" placeholder="auto" /><span class="muted" data-len-unit=" above the rear">mm above the rear</span></span>
+          <label for="import-throat-d" class="import-throat">Throat Ø</label>
+          <span class="import-row import-throat"><input id="import-throat-d" type="number" min="1" step="0.1" placeholder="auto" /><span class="muted" data-len-unit>mm</span></span>
         </div>
-        <p class="muted import-note">
+        <p class="muted import-note import-throat">
           Auto source plane: the narrowest bore nearest the rear, where the driver bolts on. A WaveOpt print STL then includes the straight bore through the
-          rear plate, which the parametric model leaves out. Imports stay on this server.
+          rear plate, which the parametric model leaves out.
         </p>
+        <p class="muted import-note">Imports stay on this server.</p>
+        </div>
+        </div>
         <div id="import-error" class="import-error" hidden></div>
         <div class="dialog-actions">
           <button type="submit" value="cancel" formnovalidate>Cancel</button>

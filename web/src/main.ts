@@ -1255,7 +1255,7 @@ async function main() {
       setWorkspace(analyzing, { reference: entry.id, name: entry.name });
       const sym = { xy: "quarter model", x: "half model", off: "full model" }[entry.symmetry];
       const notes = entry.notes.length ? ` · ${entry.notes.join("; ")}` : "";
-      toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · throat Ø${fmtLen(2 * entry.throat_radius, 1)} · ${sym}${notes}`, 7000);
+      toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · ${entry.source ? `marked source ${fmtArea(entry.source.area_mm2 / 100, 1)}` : `throat Ø${fmtLen(2 * entry.throat_radius, 1)}`} · ${sym}${notes}`, 7000);
     },
   });
   $("import-mesh").addEventListener("click", () => {

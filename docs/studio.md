@@ -549,6 +549,37 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in **Model**. The local server prepares the tagged mesh for the chosen tier. You can then use the browser solver or a server backend. **Original body** shows the normalized geometry before remeshing. **Pin as reference** keeps a result for comparison with the next solve. **Delete import** removes the selected mesh from the server. A copied link to an import needs access to that same server. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
 
+### Marking the driven surface
+
+An STL does not say where the sound comes from. Without marks the source is the narrowest bore near the rear. To choose it yourself, use the 3D view that the import dialog shows once a file is chosen. The model stands as it will in the studio, so the view also shows whether the mouth axis is right.
+
+- **Click a surface** that moves: a closed throat, a cone, a dome. Faces that meet at less than 25° count as one surface. Set *One surface up to* to 10° if a fillet joins the source to its surroundings, or to 40° for coarse facets.
+- **Click a hole** where the driver sits. Two kinds are found: gaps in the triangles (a horn exported without its throat face) and the rims of openings in a solid (the throat of a print STL, a woofer cut-out, a side entry). A flat piston closes the hole. The eight largest holes are also listed below the view.
+- A click picks the smallest thing under the cursor, so a throat can be picked through the mouth. Click again to remove a mark. The yellow arrow shows which way the source pushes; **Flip** turns a hole's source around.
+
+You can mark several surfaces and holes. They form one source: all move at 1 m/s, in phase, along their normals. Separate drivers, each with its own drive, are not supported yet.
+
+What the mount does with a marked source:
+
+| | Flush in a baffle box | Free-standing |
+|---|---|---|
+| Source | must be visible from the front | anywhere on the outside |
+| Hole in the rear face | closed by the piston | also gets the driver plug, Ø100 × 60 mm |
+| Hole elsewhere | closed by the piston | closed by a piston with a 10 mm cap behind it, or a flush one if it fires outwards |
+| Open mesh | fine | tick *Close the other holes with rigid caps*, or the import is refused |
+
+A piston flush with a flat face is set back 1 mm, as cones are in cabinet meshes. The source plane becomes z = 0, and the axis runs through the centre of the marks that face the front (through the middle of the body if none do). The import is refused if less than 85% of the source reaches the outside air, for example when a hole fires into a sealed cabinet. The mesh is refined around small sources, down to 1.5 mm.
+
+`python/waveopt_studio/sources.py` does this. `POST /api/imports/inspect` (a file, `units`, `edge_angle`) returns the mesh with a surface id per triangle and the list of holes. `POST /api/imports` then takes the marks as a JSON field, and `close_openings`:
+
+```json
+{"edge_angle": 25, "patches": [{"kind": "hole", "id": 1, "fires": "in"}, {"kind": "surface", "id": 4}]}
+```
+
+`fires` applies to holes in a solid: `out` is along the hole's normal, `in` is down into it. The ids hold for one file, unit and `edge_angle`.
+
+### Print STLs
+
 A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 
 ## Labelled analysis meshes (`.msh` + `.waveopt`)
@@ -772,6 +803,7 @@ cargo test --workspace --release                     # geometry, meshing, watert
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
 (cd web && node tests/polar_export_smoke.mjs <mesh.stl> [mouth|throat])  # Boundary Lab tier and polar export on an imported mesh
+(cd web && node tests/source_smoke.mjs [--simulate])  # mark the driven surface of an imported mesh
 (cd web && npm test)                                 # browser solver parity, hosted api/ and sign-in
 (cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```
