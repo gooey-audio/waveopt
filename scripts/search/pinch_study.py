@@ -252,7 +252,9 @@ class Gpu:
                         "solve_s": r["timings"]["total_s"]})
         return out
 
-    def __exit__(self, *_):
+    def __exit__(self, kind, *_):
+        if kind:  # interrupted or failed: do not let a batch in flight run on, billed
+            self.p.terminate()
         self.p.stdin.close()
         try:
             self.p.wait(timeout=120)

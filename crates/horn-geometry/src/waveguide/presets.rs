@@ -19,6 +19,7 @@ pub fn all() -> Vec<WaveguideDesign> {
         current(),
         shell(),
         folded_star(),
+        throat_lobes(),
         compact_xs(),
         dome_tweeter_round(),
         dome_rounded_square(),
@@ -897,6 +898,12 @@ pub fn folded_star() -> WaveguideDesign {
     d.mount.edge_radius = 12.0;
     d.faceplate = Faceplate { margin: 15.0, thickness: 6.0, corner_radius: 14.0, hole_count: 0, ..Faceplate::default() };
     d
+}
+
+/// Winner of the wall-sculpting search (docs/research/wall-sculpting.md): 59 small bumps, most of them lobes in the
+/// first third, that widen the octave where a 1.4 in exit beams by itself. The flange and baffle are wider than in the study.
+pub fn throat_lobes() -> WaveguideDesign {
+    serde_json::from_str(include_str!("designs/throat_lobes_90x60.json")).expect("built-in design")
 }
 
 /// Narrow horn feeding a lens: the lens, not the horn, sets the horizontal

@@ -207,8 +207,10 @@ class MultiGpu(ps.Gpu):
 class RobustScore(Score):
     """Mean score over the driver wavefronts; the observations are stacked in SOURCES order."""
 
+    weights = [1.0, 1.0, 1.0]
+
     def __call__(self, y):
-        return np.mean([super(RobustScore, self).__call__(q) for q in np.split(y, len(SOURCES), axis=1)], 0)
+        return np.average([super(RobustScore, self).__call__(q) for q in np.split(y, len(SOURCES), axis=1)], 0, self.weights)
 
     def terms(self, y):
         return super().terms(y) if y.shape[1] == self.nf + int(np.prod(self.shape)) else np.mean([super(RobustScore, self).terms(q) for q in np.split(y, len(SOURCES), axis=1)], 0)
@@ -268,12 +270,14 @@ class Descent:
         """Best steps of the linear model in three trust regions, pulled back until the geometry is sound."""
         out = []
         eps = 0.02
+        nudge = np.concatenate([np.zeros((1, len(self.y))), eps * self.D.T, -eps * self.D.T]).astype(np.float32)
+        base = self.y.astype(np.float32)
         for t in (0.4 * self.trust, self.trust, 2.0 * self.trust):
             lo, hi = self.bounds(t)
 
             def fun(v):
                 V = np.concatenate([v[None], v + eps * np.eye(self.n), v - eps * np.eye(self.n)])
-                f = self.predict(V) + 0.01 * (V**2).sum(1) / t**2
+                f = self.score(base + (self.D @ v).astype(np.float32) + nudge).astype(float) + 0.01 * (V**2).sum(1) / t**2
                 return f[0], (f[1 : self.n + 1] - f[self.n + 1 :]) / (2 * eps)
 
             v = minimize(fun, np.clip(np.zeros(self.n), lo, hi), jac=True, method="L-BFGS-B", bounds=list(zip(lo, hi)), options={"maxiter": 40}).x
@@ -488,9 +492,12 @@ def top_freqs(shift: float) -> list[float]:
     return grid(1000.0, 7200.0, 8) + grid(8000.0, 18000.0, 12)
 
 
+TOP_SIZES = [[3.8, 13.0, 40.0, 80.0], [3.0, 8.0, 30.0, 60.0], [2.0, 5.0, 20.0, 45.0]]  # to 3.2 kHz, 7.6 kHz and the top
+
+
 def top_bands(fs):
-    return [([f for f in fs if f < 3200], [4.5, 17.0, 45.0, 80.0]), ([f for f in fs if 3200 <= f < 7600], [3.8, 13.0, 40.0, 80.0]),
-            ([f for f in fs if f >= 7600], [2.6, 9.0, 36.0, 70.0])]
+    edges = [0, 3200, 7600, 1e9]
+    return [(sub, z) for lo, hi, z in zip(edges, edges[1:], TOP_SIZES) if (sub := [f for f in fs if lo <= f < hi])]
 
 
 def last_round(build: str, name: str) -> np.ndarray:
@@ -500,8 +507,10 @@ def last_round(build: str, name: str) -> np.ndarray:
 def stage_top(a):
     """Widen the top octave: near-exit bumps, a score weighted to 8-18 kHz, all driver wavefronts."""
     b = a.build
-    with Cpu() as cpu:
-        runs = [Descent(b, arm, last_round(b, src), f"t-{arm}", top_freqs(0)) for arm, src in (("knobs", "r-knobs"), ("near", "r-full"))]
+    RobustScore.weights = a.weights
+    with (MultiGpu() if a.gpu else Cpu()) as cpu, ThreadPoolExecutor(2) as pool:
+        first = {"knobs": "r-knobs", "near": "r-full"}
+        runs = [Descent(b, arm, last_round(b, a.resume and f"{a.resume}-{arm}" or first[arm]), f"{a.tag}-{arm}", top_freqs(0)) for arm in a.arms]
         for k in range(a.rounds):
             t0 = time.time()
             fs = top_freqs(k % 2)
@@ -513,13 +522,13 @@ def stage_top(a):
                 r.trust = max(r.trust, 0.5)
             first = [r.J for r in runs]
             for _ in range(a.inner):
-                pts = [r.candidates() for r in runs]
+                pts = list(pool.map(Descent.candidates, runs))
                 for r, p, y in zip(runs, pts, run(cpu, runs, pts)):
                     r.tell(p, y)
             for r in runs:
                 with (OUT / b / f"{r.name}-rounds.jsonl").open("a" if k else "w") as fh:
                     fh.write(json.dumps({"round": k, "J": r.J, "x": np.round(r.x, 6).tolist(), "design": design(b, r.x)}) + "\n")
-            print(f"{b} round {k} {time.time() - t0:.0f}s | " + "  ".join(f"{r.name} {j:.2f} -> {r.J:.2f} (trust {r.trust:.1f})" for r, j in zip(runs, first)), flush=True)
+            print(f"{b} round {k} {time.time() - t0:.0f}s | " + "  ".join(f"{r.name} {j:.2f} -> {r.J:.2f} (trust {r.trust:.1f})" for r, j in zip(runs, first)) + f"  ${cpu.usd:.2f}", flush=True)
 
 
 def stage_selftest(a):
@@ -563,6 +572,11 @@ if __name__ == "__main__":
     q.add_argument("--build", choices=START, default="rect14")
     q.add_argument("--rounds", type=int, default=6)
     q.add_argument("--inner", type=int, default=2)
+    q.add_argument("--gpu", action="store_true")
+    q.add_argument("--arms", nargs="+", choices=["knobs", "near"], default=["knobs", "near"])
+    q.add_argument("--tag", default="t")
+    q.add_argument("--resume", help="tag of an earlier top run to continue from")
+    q.add_argument("--weights", nargs=3, type=float, default=[1, 1, 1], help="share of the flat, diverging and edge-weak drivers")
     q.set_defaults(fn=stage_top)
     q = sp.add_parser("validate")
     q.add_argument("--builds", nargs="+", choices=START, default=["square2in", "rect14", "square", "rect"])

@@ -95,6 +95,13 @@ The folds are part of the acoustic wall in preview, STL and BEM. Start from the 
 they did not improve directivity over a smooth wall, and folds deeper than about 25 % made it clearly worse:
 [research/throat-pinch.md](research/throat-pinch.md). Designs without a pinch are saved exactly as before.
 
+### Throat lobes
+
+The **Throat lobes** preset carries a `sculpt` list: small smooth bumps on the wall, found by a search, that widen the
+octave where a 1.4 in exit beams by itself ([research/wall-sculpting.md](research/wall-sculpting.md)). They show in the
+preview, STL and BEM. The list has no controls in the side panel; edit it in the design JSON. The bumps are matched to
+that horn, so changing its size, depth or exit loses the benefit.
+
 ## Quick start
 
 ```bash
