@@ -40,6 +40,7 @@ export function cacheKey(req: EvalRequest, sourceId: string): string {
       tier: req.tier,
       scale: req.scale ?? 1,
       precision: req.precision ?? "f32",
+      probe: req.probe, // absent (and so not in the key) for scored solves
       source: sourceId,
       record: RECORD_VERSION,
     }),

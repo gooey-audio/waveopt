@@ -13,6 +13,11 @@
 //! `evaluate` object plus `id`, or `{"id", "error"}`, in input order. A GPU
 //! failure adds `"infra": true` and ends the process: the design is not at
 //! fault, so the caller can retry it in a fresh one.
+//!
+//! A line with a `probe` object is solved without scoring: the caller picks the
+//! frequencies, the mesh sizes of each part of the band and the half-planes, and
+//! gets the complex pressures back (kind `wg-probe`). For studies whose
+//! objective is not the studio score, e.g. one that looks at the diagonals.
 
 use std::collections::BTreeMap;
 use std::io::{BufRead as _, Write as _};
@@ -23,7 +28,7 @@ use anyhow::{bail, Context as _, Result};
 use clap::{Args, ValueEnum};
 use horn_bem::{BemMesh, Complex64 as C, FrequencyResult, Precision, PreparedProblem, Problem, SolveOptions, Symmetry};
 use horn_geometry::waveguide::{symmetry::Symmetry as WgSymmetry, WaveguideDesign};
-use horn_mesh::waveguide_mesh::{bem_body, bem_summary, MeshSizing};
+use horn_mesh::waveguide_mesh::{bem_body, bem_summary, MeshSizing, TaggedMesh};
 use horn_score::waveguide::{analyze_with_resolution, mesh_resolution, F_TOP};
 use horn_score::Polars;
 use serde::{Deserialize, Serialize};
@@ -106,6 +111,27 @@ struct BatchRequest {
     tier: Option<String>,
     scale: Option<f64>,
     precision: Option<String>,
+    probe: Option<Probe>,
+}
+
+/// Raw pressures on half-planes through the axis, instead of a tier and its score.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Probe {
+    /// Parts of the band, each on its own mesh.
+    bands: Vec<ProbeBand>,
+    /// Azimuths of the half-planes, degrees from +x towards +y.
+    planes_deg: Vec<f64>,
+    /// Angles off the axis in every half-plane, degrees.
+    theta_deg: Vec<f64>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ProbeBand {
+    freqs: Vec<f64>,
+    /// Element sizes, mm: throat, mouth, baffle, rear.
+    sizes: [f64; 4],
 }
 
 /// The solver of one process. A CUDA context and its compiled kernels are
@@ -280,7 +306,11 @@ fn batch_line(line: &str, defaults: &SolveArgs, engine: &mut Engine) -> (serde_j
         precision: r.precision.unwrap_or_else(|| defaults.precision.clone()),
         ..defaults.clone()
     };
-    match evaluate(&r.design, &args, engine) {
+    let solved = match &r.probe {
+        Some(p) => probe(&r.design, p, &args, engine),
+        None => evaluate(&r.design, &args, engine),
+    };
+    match solved {
         Ok(mut out) => {
             out["id"] = json!(r.id);
             (out, false)
@@ -299,14 +329,112 @@ fn emit(v: &serde_json::Value) -> Result<()> {
     Ok(())
 }
 
+fn precision(args: &SolveArgs) -> Result<Precision> {
+    match args.precision.as_str() {
+        "f32" => Ok(Precision::F32),
+        "f64" => Ok(Precision::F64),
+        p => bail!("precision must be f32 or f64, not {p}"),
+    }
+}
+
+/// Refuse a mesh whose matrix cannot fit.
+fn check_matrix(m: &TaggedMesh, scale: f64, engine: &Engine) -> Result<()> {
+    let need = 8.0 * (m.triangles.len() as f64).powi(2);
+    if let Some(limit) = engine.matrix_limit().filter(|&limit| need > limit) {
+        bail!(
+            "mesh × {}: {} triangles needs a {:.1} GB matrix; limit {:.1} GB (set WAVEOPT_MAX_MATRIX_GB to raise it)",
+            scale,
+            m.triangles.len(),
+            need / 1e9,
+            limit / 1e9
+        );
+    }
+    Ok(())
+}
+
+/// The BEM problem of a meshed design: metres, mouth plane at z = 0 (as
+/// `RustBem.solve`), throat driven at 1 m/s.
+fn prepare(m: &TaggedMesh, depth_mm: f64, points: Vec<[f64; 3]>, precision: Precision) -> Result<PreparedProblem> {
+    let depth_m = depth_mm / 1000.0;
+    let vertices: Vec<[f64; 3]> = m.vertices.iter().map(|v| [v[0] * 1e-3, v[1] * 1e-3, v[2] * 1e-3 - depth_m]).collect();
+    let symmetry = match m.symmetry {
+        WgSymmetry::Off => Symmetry::Off,
+        WgSymmetry::X => Symmetry::X,
+        WgSymmetry::Xy => Symmetry::XY,
+    };
+    let problem = Problem {
+        mesh: BemMesh { vertices, triangles: m.triangles.clone(), tags: m.tags.clone() },
+        velocities: [(SOURCE_TAG, C::new(1.0, 0.0))].into_iter().collect(),
+        element_velocities: None,
+        observation_points: points,
+    };
+    let options = SolveOptions { symmetry, precision, ..SolveOptions::default() };
+    PreparedProblem::new(problem, options).context("preparing the BEM problem")
+}
+
+fn throat_impedance(r: &FrequencyResult) -> C {
+    r.impedance_by_tag.get(&SOURCE_TAG).or_else(|| r.impedance_by_tag.values().next()).copied().unwrap_or(C::new(f64::NAN, f64::NAN))
+}
+
+/// Solve a design at the caller's frequencies and half-planes. `p` is
+/// `[frequency][plane][angle]` as `[re, im]` at 2 m, frequencies in band order.
+fn probe(d: &WaveguideDesign, probe: &Probe, args: &SolveArgs, engine: &mut Engine) -> Result<serde_json::Value> {
+    let t0 = Instant::now();
+    let precision = precision(args)?;
+    if let Err(e) = d.validate() {
+        bail!("invalid design: {}", e.join("; "));
+    }
+    let positive = |v: &[f64]| !v.is_empty() && v.iter().all(|x| x.is_finite() && *x > 0.0);
+    if probe.bands.is_empty() || !probe.bands.iter().all(|b| positive(&b.freqs) && positive(&b.sizes)) {
+        bail!("probe bands need positive frequencies and mesh sizes");
+    }
+    if probe.planes_deg.is_empty() || probe.theta_deg.is_empty() {
+        bail!("probe needs planes_deg and theta_deg");
+    }
+    let points: Vec<[f64; 3]> = probe
+        .planes_deg
+        .iter()
+        .flat_map(|az| {
+            let (sa, ca) = az.to_radians().sin_cos();
+            probe.theta_deg.iter().map(move |t| {
+                let (st, ct) = t.to_radians().sin_cos();
+                [DISTANCE_M * st * ca, DISTANCE_M * st * sa, DISTANCE_M * ct]
+            })
+        })
+        .collect();
+    let (mut freqs, mut p, mut z, mut unknowns, mut ran) = (vec![], vec![], vec![], vec![], json!(null));
+    for band in &probe.bands {
+        let [throat, mouth, baffle, rear] = band.sizes;
+        let m = bem_body(d, &MeshSizing { throat, mouth, baffle, rear, lens: mouth });
+        check_matrix(&m, 1.0, engine)?;
+        let prep = prepare(&m, d.depth, points.clone(), precision)?;
+        unknowns.push(prep.num_unknowns());
+        let (results, how) = engine.sweep(&prep, &band.freqs, args).context("BEM sweep")?;
+        ran = how;
+        for r in &results {
+            freqs.push(r.frequency_hz);
+            p.push(r.pressure_at_points.chunks(probe.theta_deg.len()).map(|row| row.iter().map(c2).collect::<Vec<_>>()).collect::<Vec<_>>());
+            z.push(c2(&throat_impedance(r)));
+        }
+    }
+    Ok(json!({
+        "kind": "wg-probe",
+        "version": EVALUATE_VERSION,
+        "name": d.name,
+        "precision": args.precision,
+        "freqs": freqs,
+        "p": p,
+        "z": z,
+        "unknowns": unknowns,
+        "solver": ran,
+        "timings": { "total_s": t0.elapsed().as_secs_f64(), "threads": rayon::current_num_threads() },
+    }))
+}
+
 pub fn evaluate(d: &WaveguideDesign, args: &SolveArgs, engine: &mut Engine) -> Result<serde_json::Value> {
     let t0 = Instant::now();
     let tier = tiers().into_iter().find(|t| t.name == args.tier).with_context(|| format!("unknown waveguide tier {}", args.tier))?;
-    let precision = match args.precision.as_str() {
-        "f32" => Precision::F32,
-        "f64" => Precision::F64,
-        p => bail!("precision must be f32 or f64, not {p}"),
-    };
+    let precision = precision(args)?;
     if let Err(e) = d.validate() {
         bail!("invalid design: {}", e.join("; "));
     }
@@ -317,38 +445,15 @@ pub fn evaluate(d: &WaveguideDesign, args: &SolveArgs, engine: &mut Engine) -> R
     let m = bem_body(d, &sizing);
     let summary = bem_summary(&m);
     let mesh_s = t.elapsed().as_secs_f64();
-    let need = 8.0 * (m.triangles.len() as f64).powi(2);
-    if let Some(limit) = engine.matrix_limit().filter(|&limit| need > limit) {
-        bail!(
-            "mesh × {}: {} triangles needs a {:.1} GB matrix; limit {:.1} GB (set WAVEOPT_MAX_MATRIX_GB to raise it)",
-            args.scale,
-            m.triangles.len(),
-            need / 1e9,
-            limit / 1e9
-        );
-    }
+    check_matrix(&m, args.scale, engine)?;
     let resolution = mesh_resolution(&summary.max_edge_mm_by_tag, tier.freqs.iter().cloned().fold(f64::NEG_INFINITY, f64::max));
 
     // 2. Problem: metres, mouth plane at z = 0 (as `RustBem.solve`), throat driven at 1 m/s.
-    let depth_m = d.depth / 1000.0;
-    let vertices: Vec<[f64; 3]> = m.vertices.iter().map(|v| [v[0] * 1e-3, v[1] * 1e-3, v[2] * 1e-3 - depth_m]).collect();
-    let symmetry = match m.symmetry {
-        WgSymmetry::Off => Symmetry::Off,
-        WgSymmetry::X => Symmetry::X,
-        WgSymmetry::Xy => Symmetry::XY,
-    };
     let (angles, hpts, vpts) = crate::cabinet_bem::arc_points(DISTANCE_M, tier.step_deg);
     let n_arc = angles.len();
     let mut points = hpts;
     points.extend(vpts);
-    let problem = Problem {
-        mesh: BemMesh { vertices, triangles: m.triangles.clone(), tags: m.tags.clone() },
-        velocities: [(SOURCE_TAG, C::new(1.0, 0.0))].into_iter().collect(),
-        element_velocities: None,
-        observation_points: points,
-    };
-    let options = SolveOptions { symmetry, precision, ..SolveOptions::default() };
-    let prep = PreparedProblem::new(problem, options).context("preparing the BEM problem")?;
+    let prep = prepare(&m, d.depth, points, precision)?;
     let unknowns = prep.num_unknowns();
 
     // 3. Sweep.
@@ -364,10 +469,7 @@ pub fn evaluate(d: &WaveguideDesign, args: &SolveArgs, engine: &mut Engine) -> R
         h: results.iter().map(|r| r.pressure_at_points[..n_arc].to_vec()).collect(),
         v: results.iter().map(|r| r.pressure_at_points[n_arc..2 * n_arc].to_vec()).collect(),
     };
-    let z: Vec<C> = results
-        .iter()
-        .map(|r| r.impedance_by_tag.get(&SOURCE_TAG).or_else(|| r.impedance_by_tag.values().next()).copied().unwrap_or(C::new(f64::NAN, f64::NAN)))
-        .collect();
+    let z: Vec<C> = results.iter().map(throat_impedance).collect();
     let throat_area = std::f64::consts::PI * (d.source_radius() / 1000.0).powi(2);
     let analysis = analyze_with_resolution(&polars, Some(&z), Some(throat_area), tier.f_top, resolution);
     let analyze_s = t.elapsed().as_secs_f64();
@@ -445,6 +547,29 @@ mod tests {
         assert_eq!(row["tier"], "quick");
         assert_eq!(row["analysis"]["score"], single["analysis"]["score"]);
         assert_eq!(row["solver"]["backend"], "cpu");
+    }
+
+    #[test]
+    fn a_probe_returns_the_same_pressures_as_the_tier() {
+        let d = horn_geometry::waveguide::presets::by_name("Round OS").unwrap();
+        let tier = tiers().into_iter().find(|t| t.name == "quick").unwrap();
+        let s = MeshSizing::quick();
+        let req = json!({ "id": "p", "design": d, "probe": {
+            "bands": [{ "freqs": [tier.freqs[0]], "sizes": [s.throat, s.mouth, s.baffle, s.rear] }],
+            "planes_deg": [0.0, 90.0], "theta_deg": [0.0, 45.0],
+        }});
+        let (row, infra) = batch_line(&req.to_string(), &args(), &mut Engine::Cpu);
+        assert!(!infra && row["error"].is_null(), "{row}");
+        let full = evaluate(&d, &SolveArgs { raw: true, ..args() }, &mut Engine::Cpu).unwrap();
+        // The arcs run -180..180 in 5 degree steps: 45 degrees is entry 45.
+        for (plane, arc) in ["h", "v"].iter().enumerate() {
+            for k in 0..2 {
+                let (a, b) = (row["p"][0][plane][1][k].as_f64().unwrap(), full["raw"][arc][0][45][k].as_f64().unwrap());
+                assert!((a - b).abs() <= 1e-6 * b.abs().max(1e-3), "{arc} {a} {b}");
+            }
+        }
+        let (row, _) = batch_line(&json!({ "id": "x", "design": d, "probe": { "bands": [], "planes_deg": [0.0], "theta_deg": [0.0] }}).to_string(), &args(), &mut Engine::Cpu);
+        assert!(row["error"].as_str().unwrap().contains("probe bands"));
     }
 
     #[cfg(not(feature = "cuda"))]

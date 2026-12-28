@@ -7,6 +7,7 @@ import type { Backend, EvalRecord, EvalRequest } from "./types.ts";
 
 /** horn-cli `wg evaluate` arguments for a request. */
 export function evaluateArgs(req: EvalRequest, threads?: number): string[] {
+  if (req.probe) throw new Error("probe requests need evaluate-batch (the modal-gpu backend)");
   const args = ["wg", "evaluate", "-", "--tier", req.tier, "--scale", String(req.scale ?? 1), "--precision", req.precision ?? "f32"];
   if (threads) args.push("--threads", String(threads));
   return args;
@@ -15,6 +16,7 @@ export function evaluateArgs(req: EvalRequest, threads?: number): string[] {
 /** horn-cli's JSON output → the cached record (the raw SPL grids are dropped; the normalised ones stay). */
 export function toRecord(stdout: string, key: string, prov: EvalRecord["provenance"]): EvalRecord {
   const out = JSON.parse(stdout);
+  if (out.kind === "wg-probe") return { ...out, key, provenance: prov }; // raw pressures, no analysis
   if (out.kind !== "wg-evaluate") throw new Error(`unexpected horn-cli output: ${stdout.slice(0, 200)}`);
   delete out.analysis.spl_h;
   delete out.analysis.spl_v;

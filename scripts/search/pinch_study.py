@@ -7,11 +7,14 @@ optimiser, budget, seeds and bounds: once plain ("smooth") and once with the `pi
 (five planes, not just H and V), because diagonal control is what X-shaped horns are claimed to improve.
 
     pinch_study.py converge                         mesh convergence of the search mesh on folded horns
-    pinch_study.py search   --build rect --arm pinch --seed 1 --evals 260
+    pinch_study.py search   --build rect --arm pinch --seed 1 --evals 260    one run, local CPU
+    pinch_study.py gpu      --seeds 1 2 3 --evals 400                        every run at once on Modal GPUs
+    pinch_study.py gpu      --warm --seeds 1 2 --evals 300                   start both arms from the best smooth horn
     pinch_study.py validate --build rect            finer mesh, unseen frequencies, pinch-removed ablation
-    pinch_study.py report
 
-Method and results: docs/research/throat-pinch.md. Needs release builds of horn-cli and horn-bem and python/.venv.
+Method and results: docs/research/throat-pinch.md. Needs release builds of horn-cli and horn-bem and python/.venv;
+the GPU stages also need bun, Modal credentials and a committed solver (tools/wgsearch). PINCH_BUDGET_USD caps
+what all GPU stages may spend together (runs/pinch-study/spend.jsonl).
 """
 
 from __future__ import annotations
@@ -21,8 +24,12 @@ import copy
 import hashlib
 import json
 import os
+import shutil
+import subprocess
 import sys
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import numpy as np
@@ -179,14 +186,81 @@ def solve(d: dict, fs: list[float], sizes=SEARCH_SIZES, threads: int = 1, precis
 
 
 def solve_banded(d: dict, fs: list[float], threads: int = 1) -> dict:
-    parts, lo = [], 0.0
+    parts = [solve(d, sub, sizes=sizes, threads=threads) for sub, sizes in bands_of(fs)]
+    return {"freqs": np.concatenate([p["freqs"] for p in parts]), "p": np.concatenate([p["p"] for p in parts]),
+            "z": np.concatenate([p["z"] for p in parts]), "triangles": max(p["triangles"] for p in parts)}
+
+
+class Gpu:
+    """Batches of probes on Modal GPUs through tools/wgsearch/src/serve.ts. Use as a context manager: leaving it
+    closes the sandboxes. Spend is logged, and all sessions together stop at PINCH_BUDGET_USD."""
+
+    LEDGER = OUT / "spend.jsonl"
+
+    def __enter__(self):
+        spent = sum(json.loads(x)["usd"] for x in self.LEDGER.read_text().splitlines()) if self.LEDGER.exists() else 0.0
+        left = float(os.environ.get("PINCH_BUDGET_USD", "5")) - spent
+        if left <= 0.05:
+            raise SystemExit(f"GPU budget used: ${spent:.2f}")
+        self.usd, self.last = 0.0, {}
+        bun = shutil.which("bun") or os.environ["BUN"]
+        self.p = subprocess.Popen([bun, "src/serve.ts", "--cap", f"{left:.3f}", "--cache", str(OUT / "gpu-cache")],
+                                  cwd=ROOT / "tools" / "wgsearch", stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.t = threading.Thread(target=self._stderr, daemon=True)
+        self.t.start()
+        print(f"GPU session: ${spent:.2f} spent before, ${left:.2f} left", flush=True)
+        return self
+
+    def _stderr(self):
+        for line in self.p.stderr:
+            if "{" in line and line.startswith("[spend]"):
+                self.last = json.loads(line[line.index("{"):])
+                self.usd = self.last["est_cost_usd"]
+            else:
+                print(line.rstrip(), file=sys.stderr, flush=True)
+
+    def solve(self, jobs: list[tuple[dict, list[tuple[list[float], list[float]]]]]) -> list[dict | Exception]:
+        """jobs: (design, [(frequencies, mesh sizes)]). Results as `solve`, in order."""
+        reqs = [{"design": d, "tier": "quick", "probe": {"bands": [{"freqs": f, "sizes": z} for f, z in bands],
+                 "planes_deg": PLANES, "theta_deg": THETA.tolist()}} for d, bands in jobs]
+        self.p.stdin.write(json.dumps(reqs) + "\n")
+        self.p.stdin.flush()
+        line = self.p.stdout.readline()
+        if not line:
+            raise RuntimeError(f"the GPU server stopped (exit {self.p.wait()}); spend {self.last}")
+        out = []
+        for r in json.loads(line):
+            if "error" in r:
+                out.append(RuntimeError(r["error"]))
+                continue
+            p, z = np.array(r["p"]), np.array(r["z"])
+            out.append({"freqs": np.array(r["freqs"]), "p": p[..., 0] + 1j * p[..., 1],
+                        "z": (z[:, 0] + 1j * z[:, 1]) / (metrics.RHO_C * np.pi * 0.0127**2), "triangles": max(r["unknowns"]),
+                        "solve_s": r["timings"]["total_s"]})
+        return out
+
+    def __exit__(self, *_):
+        self.p.stdin.close()
+        try:
+            self.p.wait(timeout=120)
+        except subprocess.TimeoutExpired:
+            self.p.terminate()
+            self.p.wait(timeout=60)
+        self.t.join(timeout=10)
+        OUT.mkdir(parents=True, exist_ok=True)
+        with self.LEDGER.open("a") as fh:
+            fh.write(json.dumps({"at": time.strftime("%F %T"), "argv": sys.argv[1:], "usd": self.usd, **self.last}) + "\n")
+        print(f"GPU session: {self.last}", flush=True)
+
+
+def bands_of(fs: list[float]) -> list[tuple[list[float], list[float]]]:
+    out, lo = [], 0.0
     for hi, sizes in SEARCH_BANDS:
         sub = [f for f in fs if lo < f <= hi]
         if sub:
-            parts.append(solve(d, sub, sizes=sizes, threads=threads))
+            out.append((sub, sizes))
         lo = hi
-    return {"freqs": np.concatenate([p["freqs"] for p in parts]), "p": np.concatenate([p["p"] for p in parts]),
-            "z": np.concatenate([p["z"] for p in parts]), "triangles": max(p["triangles"] for p in parts)}
+    return out
 
 
 def target_widths(build: str) -> np.ndarray:
@@ -247,8 +321,11 @@ def score(r: dict, build: str) -> dict:
 
 # ---------------------------------------------------------------- optimiser
 
-def cma(fun, n: int, evals: int, seed: int, sigma: float = 0.25, lam: int | None = None):
-    """Plain CMA-ES on the unit cube (Hansen's tutorial constants); out-of-range steps are clipped and penalised."""
+def cma(ok, n: int, evals: int, seed: int, sigma: float = 0.25, lam: int | None = None, start=None):
+    """Plain CMA-ES on the unit cube (Hansen's tutorial constants); out-of-range steps are clipped and penalised.
+
+    A generator: it yields the points of a generation and is sent their values. `ok(x)` is the geometry check;
+    a rejected draw is drawn again and costs no solve."""
     rng = np.random.default_rng(seed)
     lam = lam or 4 + int(3 * np.log(n))
     mu = lam // 2
@@ -260,25 +337,25 @@ def cma(fun, n: int, evals: int, seed: int, sigma: float = 0.25, lam: int | None
     cmu = min(1 - c1, 2 * (me - 2 + 1 / me) / ((n + 2) ** 2 + me))
     damp = 1 + 2 * max(0, np.sqrt((me - 1) / (n + 1)) - 1) + cs
     chi = np.sqrt(n) * (1 - 1 / (4 * n) + 1 / (21 * n * n))
-    m, C, ps, pc = np.full(n, 0.5), np.eye(n), np.zeros(n), np.zeros(n)
+    m, C, ps, pc = np.full(n, 0.5) if start is None else np.array(start, float), np.eye(n), np.zeros(n), np.zeros(n)
     used, gen = 0, 0
     while used < evals:
         D, B = np.linalg.eigh(C)
         D = np.sqrt(np.maximum(D, 1e-12))
-        xs, ys, fs = [], [], []
-        tries = 0
-        while len(xs) < lam and used < evals:
+        xs, ys, cs_ = [], [], []
+        for _ in range(4000):
             y = B @ (D * rng.standard_normal(n))
             x = m + sigma * y
             c = np.clip(x, 0, 1)
-            tries += 1
-            val = fun(c, tries < 400)  # None: geometry rejected, draw again (no BEM spent)
-            if val is None:
-                continue
-            used += 1
-            xs.append(x), ys.append(y), fs.append(val + 5 * ((x - c) ** 2).sum())
+            if ok(c):
+                xs.append(x), ys.append(y), cs_.append(c)
+                if len(xs) == lam:
+                    break
         if len(xs) < lam:
-            break
+            return
+        used += lam
+        vals = yield cs_
+        fs = [v + 5 * ((x - c) ** 2).sum() for v, x, c in zip(vals, xs, cs_)]
         order = np.argsort(fs)[:mu]
         yw = w @ np.array(ys)[order]
         m = np.clip(m + sigma * yw, -0.05, 1.05)
@@ -292,34 +369,108 @@ def cma(fun, n: int, evals: int, seed: int, sigma: float = 0.25, lam: int | None
         sigma = min(sigma, 0.5)
 
 
-def run_path(build, arm, seed):
-    return OUT / build / f"{arm}-{seed}.jsonl"
+class Run:
+    """One optimisation: an arm of a build from one seed, logged point by point."""
+
+    def __init__(self, build: str, arm: str, seed: int, evals: int, fs: list[float], start=None, suffix: str = ""):
+        self.build, self.arm, self.fs = build, arm, fs
+        self.name = f"{arm}{suffix}-{seed}"
+        self.path = OUT / build / f"{self.name}.jsonl"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.path.unlink(missing_ok=True)
+        self.best, self.count, self.t0 = np.inf, 0, time.time()
+        self.rejected = 0
+        self.gen = cma(self.ok, len(ARMS[arm]), evals, 1000 * seed + 7, start=start, sigma=0.25 if start is None else 0.12)
+        self.points: list | None = None
+
+    def ok(self, u) -> bool:
+        bad = problems(design(self.build, self.arm, u))
+        self.rejected += bool(bad)
+        return not bad
+
+    def ask(self, values=None) -> bool:
+        try:
+            self.points = self.gen.send(values)
+        except StopIteration:
+            self.points = None
+        return self.points is not None
+
+    def designs(self) -> list[dict]:
+        return [design(self.build, self.arm, u) for u in self.points]
+
+    def tell(self, results: list) -> list[float]:
+        vals = []
+        with self.path.open("a") as fh:
+            for u, r in zip(self.points, results):
+                if isinstance(r, Exception):
+                    print(f"{self.build} {self.name}: {r}", flush=True)
+                    vals.append(50.0)
+                    continue
+                s = score(r, self.build)
+                self.count += 1
+                self.best = min(self.best, s["J"])
+                fh.write(json.dumps({"i": self.count, "u": [round(float(x), 6) for x in u], "design": design(self.build, self.arm, u),
+                                     "rejected": self.rejected, **s}) + "\n")
+                vals.append(s["J"])
+        return vals
 
 
 def stage_search(a):
-    path = run_path(a.build, a.arm, a.seed)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.unlink(missing_ok=True)
     fs = freqs(a.build, a.freqs)
-    best, count, rejected, t0 = [np.inf], [0], [0], time.time()
+    run = Run(a.build, a.arm, a.seed, a.evals, fs)
+    more = run.ask()
+    while more:
+        vals = run.tell([solve_banded(d, fs) for d in run.designs()])
+        print(f"{a.build} {run.name} #{run.count:4d} best J={run.best:.3f}  {time.time() - run.t0:.0f}s", flush=True)
+        more = run.ask(vals)
 
-    def fun(u, may_reject):
-        d = design(a.build, a.arm, u)
-        why = problems(d)
-        if why:
-            rejected[0] += 1
-            return None if may_reject else 50.0
-        s = score(solve_banded(d, fs), a.build)
-        count[0] += 1
-        with path.open("a") as fh:
-            fh.write(json.dumps({"i": count[0], "u": [round(float(x), 6) for x in u], "design": d, "rejected": rejected[0], **s}) + "\n")
-        if s["J"] < best[0]:
-            best[0] = s["J"]
-            print(f"{a.build} {a.arm}-{a.seed} #{count[0]:4d} J={s['J']:.3f} cov={s['coverage']:.3f} con={s['constancy']:.2f} "
-                  f"lob={s['lobing']:.2f} rip={s['ripple']:.3f}  {time.time() - t0:.0f}s", flush=True)
-        return s["J"]
 
-    cma(fun, len(ARMS[a.arm]), a.evals, 1000 * a.seed + 7)
+def warm_start(build: str, arm: str) -> list[float]:
+    """The best smooth horn of a build as a point of `arm`: the same horn, with folds at zero."""
+    u = min(best(build, "smooth").values(), key=lambda r: r["J"])["u"]
+    zero = {"pinch.side": 0.0, "pinch.top": 0.0, "pinch.diagonal": 0.0, "organic.petal_depth": 0.0}
+    return u + [(zero[k] - lo) / (hi - lo) if k in zero else 0.5 for k, lo, hi in knobs(build, arm)[len(u):]]
+
+
+def stage_gpu(a):
+    """All runs in step: each round solves one generation of every run as one batch."""
+    runs = []
+    for seed in a.seeds:
+        for build in a.builds:
+            for arm in a.arms:
+                start = warm_start(build, arm) if a.warm else None
+                runs.append(Run(build, arm, seed, a.evals, freqs(build, a.freqs), start, "-warm" if a.warm else ""))
+    with ThreadPoolExecutor(os.cpu_count()) as pool, Gpu() as gpu:
+        live = [r for r, more in zip(runs, pool.map(Run.ask, runs)) if more]
+        t0 = time.time()
+        for k in range(10**6):
+            if not live:
+                break
+            jobs = [(r, d) for r in live for d in r.designs()]
+            t = time.time()
+            res = gpu.solve([(d, bands_of(r.fs)) for r, d in jobs])
+            took, i, vals = time.time() - t, 0, []
+            for r in live:
+                vals.append(r.tell(res[i:i + len(r.points)]))
+                i += len(r.points)
+            print(f"round {k} {len(jobs)} designs in {took:.0f}s, {time.time() - t0:.0f}s total, ${gpu.usd:.2f} | "
+                  + "  ".join(f"{r.build[0]}:{r.name}={r.best:.2f}" for r in runs), flush=True)
+            live = [r for r, more in zip(live, pool.map(Run.ask, live, vals)) if more]
+
+
+def stage_bench(a):
+    """GPU solves of designs the CPU search has already solved: same pressures? how long? what does it cost?"""
+    rows = [json.loads(x) for x in (OUT / "rect" / "pinch-2.jsonl").read_text().splitlines()][: a.n]
+    fs = freqs("rect", 13)
+    with Gpu() as gpu:
+        for label, bands in (("banded", bands_of(fs)), ("banded again, more", None), ("one mesh", [(fs, SEARCH_SIZES)])):
+            use = rows if bands else [json.loads(x) for x in (OUT / "rect" / "smooth-2.jsonl").read_text().splitlines()][: a.n]
+            t, usd = time.time(), gpu.usd
+            res = gpu.solve([(r["design"], bands or bands_of(fs)) for r in use])
+            time.sleep(0.5)
+            dj = [score(x, "rect")["J"] - r["J"] for x, r in zip(res, use)]
+            print(f"{label}: {len(use)} in {time.time() - t:.0f}s, median solve {np.median([x['solve_s'] for x in res]):.2f}s, "
+                  f"${gpu.usd - usd:.3f}, J minus CPU J: max |{np.abs(dj).max():.5f}|", flush=True)
 
 
 def stage_converge(a):
@@ -350,7 +501,8 @@ def best(build: str, arm: str) -> dict[int, dict]:
     out = {}
     for path in sorted((OUT / build).glob(f"{arm}-*.jsonl")):
         rows = [json.loads(x) for x in path.read_text().splitlines()]
-        out[int(path.stem.rsplit("-", 1)[1])] = min(rows, key=lambda r: r["J"])
+        if path.stem.rsplit("-", 1)[0] == arm and rows:  # "pinch" must not take "pinch-warm"
+            out[int(path.stem.rsplit("-", 1)[1])] = min(rows, key=lambda r: r["J"])
     return out
 
 
@@ -390,6 +542,17 @@ if __name__ == "__main__":
     q.add_argument("--evals", type=int, default=260)
     q.add_argument("--freqs", type=int, default=13)
     q.set_defaults(fn=stage_search)
+    q = sp.add_parser("gpu")
+    q.add_argument("--builds", nargs="+", choices=BUILDS, default=list(BUILDS))
+    q.add_argument("--arms", nargs="+", choices=ARMS, default=list(ARMS))
+    q.add_argument("--seeds", nargs="+", type=int, default=[1, 2, 3])
+    q.add_argument("--evals", type=int, default=400)
+    q.add_argument("--freqs", type=int, default=13)
+    q.add_argument("--warm", action="store_true")
+    q.set_defaults(fn=stage_gpu)
+    q = sp.add_parser("bench")
+    q.add_argument("--n", type=int, default=16)
+    q.set_defaults(fn=stage_bench)
     q = sp.add_parser("validate")
     q.add_argument("--build", choices=BUILDS, required=True)
     q.add_argument("--threads", type=int, default=os.cpu_count())

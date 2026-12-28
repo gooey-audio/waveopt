@@ -10,6 +10,15 @@ export interface EvalRequest {
   /** BEM mesh scale, 0.1..1 (smaller is finer). */
   scale?: number;
   precision?: "f32" | "f64";
+  /** Return raw pressures instead of a score (`tier` and `scale` are then unused). modal-gpu only. */
+  probe?: Probe;
+}
+
+/** `evaluate-batch` probe: half-planes, and the parts of the band with the mesh each is solved on. */
+export interface Probe {
+  bands: { freqs: number[]; sizes: [number, number, number, number] }[];
+  planes_deg: number[];
+  theta_deg: number[];
 }
 
 /** `horn_score::waveguide::Analysis` (metrics.analyze keys). */
