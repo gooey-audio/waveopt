@@ -22,7 +22,10 @@ import argparse
 import copy
 import json
 import os
+import queue
+import subprocess
 import sys
+import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -41,8 +44,11 @@ START = {"rect": "rect", "square": "square", "rect14": "rect", "rect2in": "rect"
 KNOTS = [(0.1, 0.1), (0.2, 0.16), (0.32, 0.2), (0.46, 0.22), (0.6, 0.22), (0.74, 0.2), (0.87, 0.13)]
 HARMONICS = [0, 2, 4, 6, 8]
 NK = len(ps.BASE_KNOBS) + 1  # + corner radius
-MODES = [(m, *k) for m in HARMONICS for k in KNOTS]
-DIM = {"knobs": NK, "rings": NK + len(KNOTS), "full": NK + len(MODES)}
+# Narrow bumps close to the exit, for the octave where the exit itself beams.
+NEAR_KNOTS = [(0.05, 0.05), (0.1, 0.06), (0.16, 0.07), (0.23, 0.08)]
+FIRST = [(m, *k) for m in HARMONICS for k in KNOTS]
+MODES = FIRST + [(m, *k) for m in HARMONICS + [10] for k in NEAR_KNOTS]
+DIM = {"knobs": NK, "rings": NK + len(KNOTS), "full": NK + len(FIRST), "near": NK + len(MODES)}
 # One unit of x: a sixth of a knob's range, or 10 % of the radius.
 UNIT = np.array([0.16] * NK + [0.1] * len(MODES))
 STEP = 0.3  # finite difference, units
@@ -70,7 +76,7 @@ def problems(d: dict) -> list[str]:
     bad = [f["code"] for f in c["findings"] if f["level"] == "error" or f["code"] in ("sharp_crease", "mouth_angle")]
     if c["min_wall_radius_mm"] < 5.0:
         bad.append("gap < 5 mm radius")
-    if c["min_flare_slope"] < -0.7:
+    if c["min_flare_slope"] < -1.0:  # 45 degrees: still printable
         bad.append("undercut")
     return bad
 
@@ -123,6 +129,91 @@ class Score:
         return self.terms(y) @ np.array([10.0, 2.0, 1.5, 10.0])
 
 
+# Weights of the radial shapes 1, s, s^2, s^3 with s = (r/a)^2, for each driver wavefront (see SOURCES).
+def source_weights(name: str, f: float, a: float) -> np.ndarray:
+    if name == "flat":
+        return np.array([1, 0, 0, 0], complex)
+    if name == "edge-weak":
+        return np.array([1, -0.5, 0, 0], complex)
+    b = 2 * np.pi * f / 343.0 * a * np.tan(np.deg2rad(10.0)) / 2
+    return np.array([1, -1j * b, (-1j * b) ** 2 / 2, (-1j * b) ** 3 / 6])
+
+
+class Cpu:
+    """Local `horn-cli wg evaluate-batch` processes, one thread each. Every solve covers all driver wavefronts."""
+
+    usd = 0.0
+
+    def __enter__(self):
+        exe = os.environ["WAVEOPT_HORN_CLI"]
+        self.p = [subprocess.Popen([exe, "wg", "evaluate-batch", "--backend", "cpu", "--threads", "1"], stdin=subprocess.PIPE,
+                                   stdout=subprocess.PIPE, text=True) for _ in range(os.cpu_count())]
+        return self
+
+    def solve(self, jobs):
+        """A list of results per job: one per wavefront, throat resistance always from the flat piston."""
+        out, todo = [None] * len(jobs), queue.SimpleQueue()
+        for i in range(len(jobs)):
+            todo.put(i)
+
+        def work(p):
+            while True:
+                try:
+                    i = todo.get_nowait()
+                except queue.Empty:
+                    return
+                d, bands = jobs[i]
+                p.stdin.write(json.dumps({"id": str(i), "design": d, "probe": {"bands": [{"freqs": f, "sizes": z} for f, z in bands],
+                              "planes_deg": ps.PLANES, "theta_deg": ps.THETA.tolist(), "radial_shapes": 4}}) + "\n")
+                p.stdin.flush()
+                r = json.loads(p.stdout.readline())
+                if "error" in r:
+                    out[i] = RuntimeError(r["error"])
+                    continue
+                q, a = np.array(r["p"]), d["throat"]["diameter"] / 2e3
+                q = q[..., 0] + 1j * q[..., 1]  # frequency, shape, plane, angle
+                z = np.array(r["z"]) @ [1, 1j] / (ps.metrics.RHO_C * np.pi * a**2)
+                out[i] = [{"freqs": np.array(r["freqs"]), "z": z,
+                           "p": np.stack([np.tensordot(source_weights(n, f, a), q[k], 1) for k, f in enumerate(r["freqs"])])} for n in SOURCES]
+
+        th = [threading.Thread(target=work, args=(p,)) for p in self.p]
+        [t.start() for t in th]
+        [t.join() for t in th]
+        if any(o is None for o in out):
+            raise RuntimeError("a local solver process died")
+        return out
+
+    def __exit__(self, *_):
+        for p in self.p:
+            p.stdin.close()
+            p.wait()
+
+
+def by_source(r, d: dict):
+    """Results per driver wavefront, from a solve of the radial shapes."""
+    if isinstance(r, Exception):
+        return r
+    a = d["throat"]["diameter"] / 2e3
+    return [{**r, "p": np.stack([np.tensordot(source_weights(n, f, a), r["p"][k], 1) for k, f in enumerate(r["freqs"])])} for n in SOURCES]
+
+
+class MultiGpu(ps.Gpu):
+    """The GPU backend with every driver wavefront per solve, as `Cpu`."""
+
+    def solve(self, jobs):
+        return [by_source(r, d) for r, (d, _) in zip(super().solve(jobs, shapes=4), jobs)]
+
+
+class RobustScore(Score):
+    """Mean score over the driver wavefronts; the observations are stacked in SOURCES order."""
+
+    def __call__(self, y):
+        return np.mean([super(RobustScore, self).__call__(q) for q in np.split(y, len(SOURCES), axis=1)], 0)
+
+    def terms(self, y):
+        return super().terms(y) if y.shape[1] == self.nf + int(np.prod(self.shape)) else np.mean([super(RobustScore, self).terms(q) for q in np.split(y, len(SOURCES), axis=1)], 0)
+
+
 # ---------------------------------------------------------------- descent
 
 class Descent:
@@ -136,6 +227,7 @@ class Descent:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.unlink(missing_ok=True)
         self.solves = 0
+        self.bands = ps.bands_of
 
     def full(self, v: np.ndarray) -> np.ndarray:
         """Unit steps of this arm -> a point, kept inside the bounds."""
@@ -231,13 +323,14 @@ def start(build: str) -> np.ndarray:
 
 
 def run(gpu, runs, points: list[list[np.ndarray]]) -> list[list]:
-    jobs = [(design(r.build, x), [(r.fs, ps.SEARCH_SIZES)]) for r, xs in zip(runs, points) for x in xs]
+    bands = (lambda fs: runs[0].bands(fs)) if isinstance(gpu, (Cpu, MultiGpu)) else lambda fs: [(fs, ps.SEARCH_SIZES)]
+    jobs = [(design(r.build, x), bands(r.fs)) for r, xs in zip(runs, points) for x in xs]
     res = iter(gpu.solve(jobs))
     out = []
     for r, xs in zip(runs, points):
         got = [next(res) for _ in xs]
         r.solves += len(xs)
-        out.append([None if isinstance(g, Exception) else observe(g) for g in got])
+        out.append([None if isinstance(g, Exception) else np.concatenate([observe(q) for q in g]) if isinstance(g, list) else observe(g) for g in got])
     return out
 
 
@@ -249,7 +342,7 @@ def stage_descend(a):
         for arm in a.arms:
             if a.resume:  # carry on from the best point of an earlier run
                 rows = [json.loads(line) for line in (OUT / b / f"{a.resume}-{arm}.jsonl").open()]
-                x0 = np.array(min(rows, key=lambda r: r["J"])["x"])
+                x0 = pad(min(rows, key=lambda r: r["J"])["x"])
             for k in range(a.starts):
                 x = x0.copy()
                 if k:  # a rough start: random smooth bumps, the same for every arm that has them
@@ -277,6 +370,156 @@ def stage_descend(a):
                     r.tell(p, y)
             print(f"round {k} {time.time() - t0:.0f}s ${gpu.usd:.2f} {sum(r.solves for r in runs)} solves | "
                   + "  ".join(f"{r.build}:{r.name}={r.J:.2f}({r.trust:.1f})" for r in runs), flush=True)
+
+
+SOURCES = {
+    "flat": lambda r, k, a: np.ones_like(r),
+    # Spherical wavefront leaving the exit at 10 degrees half-angle: the edge lags.
+    "diverging": lambda r, k, a: np.exp(-1j * k * r**2 * np.tan(np.deg2rad(10.0)) / (2 * a)),
+    # Half the velocity at the edge.
+    "edge-weak": lambda r, k, a: 1.0 - 0.5 * (r / a) ** 2,
+}
+
+
+def solve_local(d: dict, fs: list[float], source: str = "flat", threads: int = 2, sizes=None) -> dict:
+    """A CPU solve with a chosen velocity over the driver exit."""
+    mesh = ps.geometry.bem_mesh(d, "quick", sizes=list(sizes or ps.FINE_SIZES))
+    m = mesh["mesh"]
+    v, tri = np.asarray(m["vertices"], float) * 1e-3, np.asarray(m["triangles"])
+    c = v[tri].mean(1)
+    a = d["throat"]["diameter"] / 2e3
+    on = np.asarray(m["tags"]) == 2
+    r = np.minimum(np.hypot(c[:, 0], c[:, 1]), a)
+    ev = np.array([np.where(on, SOURCES[source](r, 2 * np.pi * f / 343.0, a), 0.0) for f in fs], complex)
+    pts = []
+    for az in np.deg2rad(ps.PLANES):
+        t = np.deg2rad(ps.THETA)
+        pts.append(ps.DIST * np.column_stack([np.sin(t) * np.cos(az), np.sin(t) * np.sin(az), np.cos(t)]))
+    rows: list[dict] = []
+    spec = ps.SolveSpec(frequencies_hz=fs, step_deg=90.0, distance_m=ps.DIST, extra_points_m=np.vstack(pts).tolist(),
+                        element_velocities_by_frequency=None if source == "flat" else ev)
+    ps.RustBem(threads=threads, precision="f32").solve(mesh, spec, rows.append)
+    rows.sort(key=lambda q: q["freq"])
+    return {"freqs": np.array(fs), "p": np.array([q["extra"] for q in rows]).reshape(len(fs), len(ps.PLANES), len(ps.THETA)),
+            "z": np.array([q["z"] for q in rows]) / (ps.metrics.RHO_C * np.pi * a**2), "triangles": len(tri)}
+
+
+def pad(x) -> np.ndarray:
+    """A saved point, with zeros for bumps added to the basis since."""
+    return np.concatenate([x, np.zeros(NK + len(MODES) - len(x))])
+
+
+def finalist(build: str, arm: str) -> dict:
+    rows = [json.loads(line) for f in (OUT / build).glob(f"[a-q]-{arm}.jsonl") for line in f.open()]
+    return min(rows, key=lambda r: r["J"])
+
+
+def stage_validate(a):
+    """Finalists on the fine mesh at frequencies the search never saw; with bumps removed; bumps 15 % too shallow or
+    too deep; and with other wavefronts from the driver."""
+    for b in a.builds:
+        path = OUT / b / "validate.json"
+        out = json.loads(path.read_text()) if path.exists() else {}
+        fs = ps.freqs(b, 24, 0.5)
+        full, knobs = finalist(b, "full")["design"], finalist(b, "knobs")["design"]
+
+        def edit(f):
+            d = copy.deepcopy(full)
+            d["sculpt"] = [q for q in (f(dict(q)) for q in d["sculpt"]) if q]
+            return d
+
+        scaled = lambda k: edit(lambda q: {**q, "amount": q["amount"] * k})  # noqa: E731
+        todo = [("knobs", knobs, "flat"), ("full", full, "flat"), ("full, no bumps", edit(lambda q: None), "flat")]
+        if b in ("rect14", "square2in", "rect2in"):
+            todo += [("full, throat bumps only", edit(lambda q: q if q["position"] < 0.4 else None), "flat"),
+                     ("full, mouth bumps only", edit(lambda q: q if q["position"] > 0.4 else None), "flat"),
+                     ("full, lobes only", edit(lambda q: q if q["harmonic"] else None), "flat"),
+                     ("full, bumps x0.85", scaled(0.85), "flat"), ("full, bumps x1.15", scaled(1.15), "flat")]
+            todo += [(f"{n}, {src} source", d, src) for src in ("diverging", "edge-weak") for n, d in (("knobs", knobs), ("full", full))]
+        for name, d, src in todo:
+            if out.get(name, {}).get("design") == d:
+                continue
+            t0 = time.time()
+            r = solve_local(d, fs, src)
+            s = ps.score(r, b)
+            lvl = 20 * np.log10(np.maximum(np.abs(r["p"]), 1e-12))
+            out[name] = {"design": d, "source": src, "freqs": fs, "triangles": r["triangles"], **s, "z_re": r["z"].real.tolist(),
+                         "axis_db": lvl[:, 0, 0].round(2).tolist(), "level": (lvl - lvl[:, :1, :1]).round(2).tolist()}
+            path.write_text(json.dumps(out))
+            print(f"{b:10s} {name:28s} J={s['J']:6.3f} cov={s['coverage']:.3f} con={s['constancy']:.2f} lob={s['lobing']:.2f} "
+                  f"rip={s['ripple']:.3f}  {time.time() - t0:.0f}s", flush=True)
+
+
+def stage_robust(a):
+    """Descend on the mean score over three driver wavefronts, on the CPU. Each round uses another frequency grid, so
+    a design cannot settle between the lines of one; only the last round's scores are comparable with each other."""
+    with Cpu() as cpu:
+        for b in a.builds:
+            runs = []
+            for arm in a.arms:
+                x0 = pad(finalist(b, arm)["x"])
+                x0[NK:] *= 0.7 if arm != "knobs" else 0.0
+                r = Descent(b, arm, x0, f"r-{arm}", ps.freqs(b, a.freqs))
+                r.trust = 0.7
+                runs.append(r)
+            for k in range(a.rounds):
+                t0 = time.time()
+                fs = ps.freqs(b, a.freqs, 0.5 * (k % 2))
+                for r in runs:
+                    r.fs, r.score = fs, RobustScore(b, np.array(fs))
+                pts = [r.probes() for r in runs]
+                for r, p, y in zip(runs, pts, run(cpu, runs, pts)):
+                    r.learn(p, y)
+                    r.trust = max(r.trust, 0.4)
+                first = [r.J for r in runs]
+                for _ in range(a.inner):
+                    pts = [r.candidates() for r in runs]
+                    for r, p, y in zip(runs, pts, run(cpu, runs, pts)):
+                        r.tell(p, y)
+                for r in runs:
+                    with (OUT / b / f"{r.name}-rounds.jsonl").open("a" if k else "w") as fh:
+                        fh.write(json.dumps({"round": k, "J": r.J, "x": np.round(r.x, 6).tolist(), "design": design(b, r.x)}) + "\n")
+                print(f"{b} round {k} {time.time() - t0:.0f}s | " + "  ".join(f"{r.name} {j:.2f} -> {r.J:.2f} (trust {r.trust:.1f})" for r, j in zip(runs, first)), flush=True)
+
+
+def top_freqs(shift: float) -> list[float]:
+    """Twelve of twenty frequencies in 8-18 kHz, so the top octave carries most of the score."""
+    grid = lambda lo, hi, n: [float(q) for q in lo * (hi / lo) ** ((np.arange(n) + 0.5 * shift) / (n - 0.5))]  # noqa: E731
+    return grid(1000.0, 7200.0, 8) + grid(8000.0, 18000.0, 12)
+
+
+def top_bands(fs):
+    return [([f for f in fs if f < 3200], [4.5, 17.0, 45.0, 80.0]), ([f for f in fs if 3200 <= f < 7600], [3.8, 13.0, 40.0, 80.0]),
+            ([f for f in fs if f >= 7600], [2.6, 9.0, 36.0, 70.0])]
+
+
+def last_round(build: str, name: str) -> np.ndarray:
+    return pad(json.loads((OUT / build / f"{name}-rounds.jsonl").read_text().splitlines()[-1])["x"])
+
+
+def stage_top(a):
+    """Widen the top octave: near-exit bumps, a score weighted to 8-18 kHz, all driver wavefronts."""
+    b = a.build
+    with Cpu() as cpu:
+        runs = [Descent(b, arm, last_round(b, src), f"t-{arm}", top_freqs(0)) for arm, src in (("knobs", "r-knobs"), ("near", "r-full"))]
+        for k in range(a.rounds):
+            t0 = time.time()
+            fs = top_freqs(k % 2)
+            for r in runs:
+                r.bands, r.fs, r.score = top_bands, fs, RobustScore(b, np.array(fs))
+            pts = [r.probes() for r in runs]
+            for r, p, y in zip(runs, pts, run(cpu, runs, pts)):
+                r.learn(p, y)
+                r.trust = max(r.trust, 0.5)
+            first = [r.J for r in runs]
+            for _ in range(a.inner):
+                pts = [r.candidates() for r in runs]
+                for r, p, y in zip(runs, pts, run(cpu, runs, pts)):
+                    r.tell(p, y)
+            for r in runs:
+                with (OUT / b / f"{r.name}-rounds.jsonl").open("a" if k else "w") as fh:
+                    fh.write(json.dumps({"round": k, "J": r.J, "x": np.round(r.x, 6).tolist(), "design": design(b, r.x)}) + "\n")
+            print(f"{b} round {k} {time.time() - t0:.0f}s | " + "  ".join(f"{r.name} {j:.2f} -> {r.J:.2f} (trust {r.trust:.1f})" for r, j in zip(runs, first)), flush=True)
 
 
 def stage_selftest(a):
@@ -309,5 +552,20 @@ if __name__ == "__main__":
     q.add_argument("--tag", default="a")
     q.add_argument("--resume", help="tag of an earlier run to continue from")
     q.set_defaults(fn=stage_descend)
+    q = sp.add_parser("robust")
+    q.add_argument("--builds", nargs="+", choices=START, default=["rect14", "square2in", "square"])
+    q.add_argument("--arms", nargs="+", choices=DIM, default=["knobs", "full"])
+    q.add_argument("--rounds", type=int, default=5)
+    q.add_argument("--inner", type=int, default=2)
+    q.add_argument("--freqs", type=int, default=19)
+    q.set_defaults(fn=stage_robust)
+    q = sp.add_parser("top")
+    q.add_argument("--build", choices=START, default="rect14")
+    q.add_argument("--rounds", type=int, default=6)
+    q.add_argument("--inner", type=int, default=2)
+    q.set_defaults(fn=stage_top)
+    q = sp.add_parser("validate")
+    q.add_argument("--builds", nargs="+", choices=START, default=["square2in", "rect14", "square", "rect"])
+    q.set_defaults(fn=stage_validate)
     a = ap.parse_args()
     a.fn(a)

@@ -230,10 +230,12 @@ class Gpu:
             else:
                 print(line.rstrip(), file=sys.stderr, flush=True)
 
-    def solve(self, jobs: list[tuple[dict, list[tuple[list[float], list[float]]]]]) -> list[dict | Exception]:
-        """jobs: (design, [(frequencies, mesh sizes)]). Results as `solve`, in order."""
+    def solve(self, jobs: list[tuple[dict, list[tuple[list[float], list[float]]]]], shapes: int = 0) -> list[dict | Exception]:
+        """jobs: (design, [(frequencies, mesh sizes)]). Results as `solve`, in order. With `shapes`, `p` is
+        [frequency, radial velocity shape, plane, theta]."""
+        extra = {"radial_shapes": shapes} if shapes else {}
         reqs = [{"design": d, "tier": "quick", "probe": {"bands": [{"freqs": f, "sizes": z} for f, z in bands],
-                 "planes_deg": PLANES, "theta_deg": THETA.tolist()}} for d, bands in jobs]
+                 "planes_deg": PLANES, "theta_deg": THETA.tolist(), **extra}} for d, bands in jobs]
         self.p.stdin.write(json.dumps(reqs) + "\n")
         self.p.stdin.flush()
         line = self.p.stdout.readline()

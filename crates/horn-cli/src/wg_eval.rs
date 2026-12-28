@@ -124,6 +124,11 @@ struct Probe {
     planes_deg: Vec<f64>,
     /// Angles off the axis in every half-plane, degrees.
     theta_deg: Vec<f64>,
+    /// Also solve the exit driven with velocity (r/a)^2, (r/a)^4, ... up to this many shapes in all (default 1,
+    /// the flat piston). They share one factorisation, and any smooth round wavefront is a sum of them.
+    /// `p` then has one more level: `[frequency][shape][plane][angle]`.
+    #[serde(default)]
+    radial_shapes: Option<usize>,
 }
 
 #[derive(Clone, Debug, Deserialize)]
@@ -391,6 +396,10 @@ fn probe(d: &WaveguideDesign, probe: &Probe, args: &SolveArgs, engine: &mut Engi
     if probe.planes_deg.is_empty() || probe.theta_deg.is_empty() {
         bail!("probe needs planes_deg and theta_deg");
     }
+    let shapes = probe.radial_shapes.unwrap_or(1);
+    if !(1..=6).contains(&shapes) {
+        bail!("radial_shapes must be within 1..6");
+    }
     let points: Vec<[f64; 3]> = probe
         .planes_deg
         .iter()
@@ -409,11 +418,48 @@ fn probe(d: &WaveguideDesign, probe: &Probe, args: &SolveArgs, engine: &mut Engi
         check_matrix(&m, 1.0, engine)?;
         let prep = prepare(&m, d.depth, points.clone(), precision)?;
         unknowns.push(prep.num_unknowns());
+        let planes = |r: &FrequencyResult| -> Vec<Vec<[f64; 2]>> {
+            r.pressure_at_points.chunks(probe.theta_deg.len()).map(|row| row.iter().map(c2).collect()).collect()
+        };
+        if probe.radial_shapes.is_some() {
+            let a = d.source_radius();
+            let excitations: Vec<Vec<C>> = (0..shapes)
+                .map(|n| {
+                    m.triangles
+                        .iter()
+                        .zip(prep.element_velocities())
+                        .map(|(t, v)| {
+                            let c = |k: usize| t.iter().map(|&i| m.vertices[i as usize][k]).sum::<f64>() / 3.0;
+                            *v * ((c(0).powi(2) + c(1).powi(2)) / (a * a)).min(1.0).powi(n as i32)
+                        })
+                        .collect()
+                })
+                .collect();
+            let results = match engine {
+                Engine::Cpu => {
+                    let plan = horn_bem::SweepPlan { concurrency: 1, lu_threads: rayon::current_num_threads() };
+                    horn_bem::solve_sweep_multi_planned(&prep, &band.freqs, &excitations, plan, |_| {})?
+                }
+                #[cfg(feature = "cuda")]
+                Engine::Cuda { solver, device } => {
+                    ran = json!({ "backend": "cuda", "device": device, "concurrency": 1 });
+                    let mut problem = solver.prepare(&prep)?;
+                    let drives: Vec<&[C]> = excitations.iter().map(Vec::as_slice).collect();
+                    band.freqs.iter().map(|&f| problem.solve_multi(f, &drives)).collect::<Result<Vec<_>, _>>()?
+                }
+            };
+            for r in results {
+                freqs.push(r[0].frequency_hz);
+                z.push(c2(&throat_impedance(&r[0])));
+                p.push(json!(r.iter().map(planes).collect::<Vec<_>>()));
+            }
+            continue;
+        }
         let (results, how) = engine.sweep(&prep, &band.freqs, args).context("BEM sweep")?;
         ran = how;
         for r in &results {
             freqs.push(r.frequency_hz);
-            p.push(r.pressure_at_points.chunks(probe.theta_deg.len()).map(|row| row.iter().map(c2).collect::<Vec<_>>()).collect::<Vec<_>>());
+            p.push(json!(planes(r)));
             z.push(c2(&throat_impedance(r)));
         }
     }
@@ -567,6 +613,15 @@ mod tests {
                 let (a, b) = (row["p"][0][plane][1][k].as_f64().unwrap(), full["raw"][arc][0][45][k].as_f64().unwrap());
                 assert!((a - b).abs() <= 1e-6 * b.abs().max(1e-3), "{arc} {a} {b}");
             }
+        }
+        // The first radial shape is the flat piston.
+        let mut shaped = req.clone();
+        shaped["probe"]["radial_shapes"] = json!(3);
+        let (many, _) = batch_line(&shaped.to_string(), &args(), &mut Engine::Cpu);
+        assert_eq!(many["p"][0].as_array().unwrap().len(), 3, "{many}");
+        for plane in 0..2 {
+            let (a, b) = (many["p"][0][0][plane][1][0].as_f64().unwrap(), row["p"][0][plane][1][0].as_f64().unwrap());
+            assert!((a - b).abs() <= 1e-5 * b.abs().max(1e-3), "{a} {b}");
         }
         let (row, _) = batch_line(&json!({ "id": "x", "design": d, "probe": { "bands": [], "planes_deg": [0.0], "theta_deg": [0.0] }}).to_string(), &args(), &mut Engine::Cpu);
         assert!(row["error"].as_str().unwrap().contains("probe bands"));

@@ -19,6 +19,8 @@ export interface Probe {
   bands: { freqs: number[]; sizes: [number, number, number, number] }[];
   planes_deg: number[];
   theta_deg: number[];
+  /** Driver velocity shapes (r/a)^0, (r/a)^2, ... solved together. */
+  radial_shapes?: number;
 }
 
 /** `horn_score::waveguide::Analysis` (metrics.analyze keys). */
