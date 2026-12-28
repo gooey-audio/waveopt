@@ -3,10 +3,21 @@
 // spreads across cores without SharedArrayBuffer. Jobs run one at a time.
 
 const MAX_WORKERS = 6;
-/** Budget for the dense matrices held at once across workers (f32 complex). */
-export const MATRIX_BUDGET = 1.5e9;
-/** Largest dense matrix one wasm32 worker can hold (4 GB address space, LU and scratch on top). */
-export const WORKER_MATRIX_LIMIT = 3e9;
+/** Largest dense matrix one wasm32 worker can hold: Rust caps a single allocation at 2 GiB there. */
+export const WORKER_MATRIX_LIMIT = 2 ** 31 - 1;
+/** Wasm memory never shrinks, so idle workers with more than this are dropped rather than kept. */
+const IDLE_WORKER_BYTES = 64e6;
+
+/** Memory one worker settles at: the f32 complex matrix plus geometry and LU scratch (measured, see docs/studio.md). */
+export function workerBytes(unknowns: number): number {
+  return 8 * unknowns * unknowns + 14e3 * unknowns + 16e6;
+}
+
+/** Memory all workers may use together: 40 % of the device's, or 1.5 GB where the browser does not say (Firefox, Safari). */
+export function memoryBudget(): number {
+  const gb = (navigator as { deviceMemory?: number }).deviceMemory;
+  return gb ? 0.4e9 * gb : 1.5e9;
+}
 
 export class Cancelled extends Error {
   constructor() {
@@ -30,9 +41,9 @@ let idle: Worker[] = [];
 let queue: Promise<unknown> = Promise.resolve();
 let jobSeq = 0;
 
-function workerCount(unknowns: number, nFreqs: number): number {
+export function workerCount(unknowns: number, nFreqs: number): number {
   const cores = Math.max(1, (navigator.hardwareConcurrency || 2) - 1);
-  const byMemory = Math.max(1, Math.floor(MATRIX_BUDGET / (8 * unknowns * unknowns * 1.25)));
+  const byMemory = Math.max(1, Math.floor(memoryBudget() / workerBytes(unknowns)));
   return Math.max(1, Math.min(MAX_WORKERS, cores, byMemory, nFreqs));
 }
 
@@ -66,7 +77,7 @@ function runJob(job: SolveJob): Promise<void> {
         w.onmessage = null;
         w.onerror = null;
         // A worker mid-solve cannot be interrupted: drop it, keep the rest.
-        if (err) w.terminate();
+        if (err || workerBytes(job.unknowns) > IDLE_WORKER_BYTES) w.terminate();
         else idle.push(w);
       }
       if (err) reject(err);
