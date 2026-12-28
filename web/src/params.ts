@@ -81,6 +81,20 @@ const isThread = (d: Design) => isCompression(d) && d.print?.driver?.hole_style 
 const isThrough = (d: Design) => isCompression(d) && d.print?.driver?.hole_style === "through";
 const isInsert = (d: Design) => isCompression(d) && !isThread(d) && !isThrough(d);
 const hasOrganic = (d: Design) => !!d.organic?.enabled;
+/** `pinch` is left out of saved designs until it is used: defaults of horn-geometry `Pinch`. */
+export const PINCH_DEFAULTS = { enabled: false, side: 0.35, top: 0.35, diagonal: 0, position: 0.2, release: 0.7, sharpness: 3, relief: 1 };
+const hasPinch = (d: Design) => !!d.pinch?.enabled;
+const pinchField = (key: keyof typeof PINCH_DEFAULTS) => ({
+  path: `pinch.${key}`,
+  get: (d: Design) => d.pinch?.[key] ?? PINCH_DEFAULTS[key],
+  set: (d: Design, v: any) => {
+    const p = { ...PINCH_DEFAULTS, ...d.pinch, [key]: v };
+    // The folds must die out behind (after) their deepest point.
+    if (key === "position") p.release = Math.min(1, Math.max(p.release, v + 0.05));
+    if (key === "release") p.position = Math.max(0.02, Math.min(p.position, v - 0.05));
+    d.pinch = p;
+  },
+});
 const seamKey = (d: Design) => d.print?.seam?.key ?? "pegs";
 const isPinKey = (d: Design) => seamKey(d) !== "rail";
 const isRail = (d: Design) => seamKey(d) === "rail";
@@ -218,6 +232,22 @@ export const GROUPS: Group[] = [
       { kind: "range", path: "crease_twist_deg", label: "Spiral twist", min: -90, max: 90, step: 1, unit: "°", hint: "Rotates the creases from throat to mouth. Sculptural, but it breaks mirror symmetry: simulation needs about 4× more elements and is much slower." },
     ],
     custom: "creases",
+  },
+  {
+    id: "pinch",
+    title: "Throat pinch",
+    hint: "X-shaped folds · included in BEM",
+    open: true,
+    fields: [
+      { kind: "toggle", ...pinchField("enabled"), label: "Fold the throat", hint: "Presses folds into the wall just past the throat, so the round exit opens through an X-shaped section before relaxing onto the ordinary wall. The throat and the rim stay exactly as they are." },
+      { kind: "range", ...pinchField("side"), label: "Side folds", min: -0.4, max: 0.7, step: 0.01, hint: "How far the left and right walls fold in, as a fraction of the local radius. Negative bulges them out.", when: hasPinch },
+      { kind: "range", ...pinchField("top"), label: "Top/bottom folds", min: -0.4, max: 0.7, step: 0.01, hint: "How far the top and bottom walls fold in, as a fraction of the local radius.", when: hasPinch },
+      { kind: "range", ...pinchField("diagonal"), label: "Diagonal folds", min: -0.4, max: 0.7, step: 0.01, hint: "Folds on the four diagonals. With side and top folds this makes an eight-fold star; negative deepens the arms of the X.", when: hasPinch },
+      { kind: "range", ...pinchField("position"), label: "Deepest at", min: 0.02, max: 0.8, step: 0.01, hint: "Depth fraction where the folds are deepest. X-shaped horns fold close to the throat.", when: hasPinch },
+      { kind: "range", ...pinchField("release"), label: "Fades out at", min: 0.1, max: 1, step: 0.01, hint: "Depth fraction where the folds have disappeared.", when: hasPinch },
+      { kind: "range", ...pinchField("sharpness"), label: "Fold narrowness", min: 1, max: 12, step: 0.1, hint: "1 is a broad, soft fold; higher presses in a narrower ridge.", when: hasPinch },
+      { kind: "range", ...pinchField("relief"), label: "Area relief", min: 0, max: 1, step: 0.01, hint: "Widens the rest of the section to give back the area the folds take. 1 keeps the area expansion of the unfolded horn; lower chokes the throat and can reflect sound back at the driver.", when: hasPinch },
+    ],
   },
   {
     id: "organic",

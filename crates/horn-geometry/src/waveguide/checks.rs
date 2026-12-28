@@ -47,6 +47,11 @@ pub struct InstantReport {
     pub min_mouth_wall_angle_deg: f64,
     /// Smallest dr/dz along any meridian (negative = the wall pinches inward).
     pub min_flare_slope: f64,
+    /// Smallest section area relative to the largest section behind it
+    /// (1 = the area never shrinks towards the mouth).
+    pub min_area_ratio: f64,
+    /// Closest the wall comes to the axis (mm).
+    pub min_wall_radius_mm: f64,
     /// Smallest cross-section radius of curvature at 80% depth (mm).
     pub min_crease_radius_mm: f64,
     /// Front width × height: the faceplate, or the rolled lip's outer edge.
@@ -169,14 +174,36 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
 
     let nz = 120;
     let mut min_flare_slope = f64::INFINITY;
+    let mut min_wall_radius_mm = f64::INFINITY;
+    let mut section = vec![0.0; nz + 1];
     for &th in &thetas {
         let mut prev = s.radius(0.0, th);
+        section[0] += prev * prev;
+        min_wall_radius_mm = min_wall_radius_mm.min(prev);
         for i in 1..=nz {
             let z = d.depth * i as f64 / nz as f64;
             let r = s.radius(z, th);
             min_flare_slope = min_flare_slope.min((r - prev) / (d.depth / nz as f64));
+            section[i] += r * r;
+            min_wall_radius_mm = min_wall_radius_mm.min(r);
             prev = r;
         }
+    }
+    let mut min_area_ratio: f64 = 1.0;
+    let mut largest = section[0];
+    for &a in &section {
+        min_area_ratio = min_area_ratio.min(a / largest);
+        largest = largest.max(a);
+    }
+    if d.pinch.is_active() && min_area_ratio < 0.97 {
+        push(
+            Level::Warn,
+            "throat_choke",
+            format!(
+                "The throat pinch shrinks the horn's section area by {:.0}%, which reflects sound back at the driver. Raise pinch relief, lower the fold depth or move the pinch forward.",
+                100.0 * (1.0 - min_area_ratio)
+            ),
+        );
     }
     if min_flare_slope < 0.0 {
         push(
@@ -293,6 +320,8 @@ pub fn instant_report(d: &WaveguideDesign) -> InstantReport {
         throat_wall_angle_deg,
         min_mouth_wall_angle_deg,
         min_flare_slope,
+        min_area_ratio,
+        min_wall_radius_mm,
         min_crease_radius_mm,
         plate_size_mm: [pw, ph],
         front_style: d.faceplate.style,
