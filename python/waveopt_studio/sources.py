@@ -10,7 +10,8 @@ than `edge_angle`) and holes. A hole is where the driver would sit:
 `normalize_marked` closes the marked holes and moves the body into the
 standard frame of `normalize.py`. It also returns the source patch, the
 triangles that move, which `references.bem_mesh` finds again after remeshing.
-All marked patches move together, at 1 m/s along their normal.
+Marks move together by default. Independent marks retain their facet ranges
+and use a full mesh so each can be driven separately.
 
 Lengths are millimetres. Surface and hole ids hold for one file, unit and
 `edge_angle`.

@@ -552,7 +552,7 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 *Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm by default (`plug_r`, `plug_len` on `POST /api/imports`; a B&C DE250 is 60 / 62).
 
-Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in **Model**. The local server prepares the tagged mesh for the chosen tier. You can then use the browser solver or a server backend. **Original body** shows the normalized geometry before remeshing. **Pin as reference** keeps a result for comparison with the next solve. **Delete import** removes the selected mesh from the server. A copied link to an import needs access to that same server. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
+Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in **Model**. The local server prepares the tagged mesh for the chosen tier. Grouped sources can use the browser solver or a server backend. Independent sources use the native solver on the local server. **Original body** shows the normalized geometry before remeshing. **Pin as reference** keeps a result for comparison with the next solve. **Delete import** removes the selected mesh from the server. A copied link to an import needs access to that same server. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
 
 ### Marking the driven surface
 
@@ -562,7 +562,7 @@ An STL does not say where the sound comes from. Without marks the source is the 
 - **Click a hole** where the driver sits. Two kinds are found: gaps in the triangles (a horn exported without its throat face) and the rims of openings in a solid (the throat of a print STL, a woofer cut-out, a side entry). A flat piston closes the hole. The eight largest holes are also listed below the view.
 - A click picks the smallest thing under the cursor, so a throat can be picked through the mouth. Click again to remove a mark. The yellow arrow shows which way the source pushes; **Flip** turns a hole's source around.
 
-You can mark several surfaces and holes. They form one source: all move at 1 m/s, in phase, along their normals. Separate drivers, each with its own drive, are not supported yet.
+When you mark several surfaces or holes, local Studio offers **Drive each mark independently**. Leave it checked to edit velocity, gain, phase, polarity and delay per mark in **Analyze**. Uncheck it to drive all marks together at 1 m/s along their normals. See [Independent sources](multi-source.md) for the full-body solve, complex exports and headless search.
 
 What the mount does with a marked source:
 
@@ -581,7 +581,7 @@ A piston flush with a flat face is set back 1 mm, as cones are in cabinet meshes
 {"edge_angle": 25, "patches": [{"kind": "hole", "id": 1, "fires": "in"}, {"kind": "surface", "id": 4}]}
 ```
 
-`fires` applies to holes in a solid: `out` is along the hole's normal, `in` is down into it. The ids hold for one file, unit and `edge_angle`.
+Add `"independent": true` to the source object to keep the marks separate. The default API behavior groups the marks. For holes in a solid, `fires` set to `out` is along the hole's normal, `in` is down into it. The ids hold for one file, unit and `edge_angle`.
 
 ### Print STLs
 
@@ -589,8 +589,7 @@ A WaveOpt print STL (Export → Whole body) imports with its source on the rear 
 
 ## Labelled analysis meshes (`.msh` + `.waveopt`)
 
-An analysis mesh can be stored as two files that sit next to each other. This is a file format with a
-reader and writer so far: the studio does not export or solve these files yet.
+In local Studio, choose **Import mesh** and select both files together. The native multi-source solver requires a full mesh with symmetry off. Use **Case + mesh** in Analyze to export the pair and **Drives** to save the current mix separately.
 
 - `horn.msh` says which triangles belong to which surface: ASCII Gmsh 2.2, triangles only, in mm, wound
   outwards, one named physical group per triangle. Boundary Lab uses the same layout.
