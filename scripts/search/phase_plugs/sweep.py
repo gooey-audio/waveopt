@@ -22,7 +22,7 @@ def solutions(b, fs, v):
     iR = tw / R; dRn = ((rp[None, :, None] - r * c) * nr[None, :, None] + dz * nz[None, :, None]) / R
     A1, A2 = dRn * tw, dRn * iR
     # Single precision for the oscillating part only: the static kernels and the solve stay double.
-    e = np.exp(-1j * ks[0] * R).astype(np.complex64); step = np.exp(-1j * dk * R).astype(np.complex64); V = np.asarray(v, complex)[:, None]
+    e = np.exp(-1j * ks[0] * R).astype(np.complex64); step = np.exp(-1j * dk * R).astype(np.complex64); V = np.asarray(v, complex).reshape(N, -1)
     sh = (len(x), N, 2); dot = lambda M, e: np.einsum("ijk,ijk->ij", M, e.real) + 1j * np.einsum("ijk,ijk->ij", M, e.imag)
     A3 = (A2 / R).astype(np.float32); iR, A2 = iR.astype(np.float32), A2.astype(np.float32); s1, s2 = iR.sum(-1), A3.sum(-1)
     for i, (f, k) in enumerate(zip(fs, ks)):

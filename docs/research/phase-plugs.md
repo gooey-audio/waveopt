@@ -8,8 +8,9 @@
 - **A chamber and choke in front of a cone filter the cone's own harmonics.** That is most of the benefit, with or without a plug.
 - **The plug adds about 3 dB in a 160 mm deep horn and nothing in a 220 mm one**, once the horn without it is tuned equally hard.
   So it is a way to save depth, not a gain by itself.
-- **For a band reaching 2.6 kHz (8 in) or 3.4 kHz (6 in), the plug adds 2–4 dB in the upper range and holds the pattern.** With the band ending at 1.8 kHz or lower
-  it adds nothing on the 8 in; the 6 in was only tried to 3.4 kHz ([section 3](#3-a-wider-band-where-the-plug-starts-to-pay)).
+- **For a band reaching 2.2–2.6 kHz on the 8 in, a large plug adds about 2–4 dB of level from 1.2 kHz up.** This holds with a cone that bends, once the horn is retuned.
+  The plug's lead in the overall score does not hold: evenness and pattern are then no better than without it ([section 4](#4-a-cone-that-bends)).
+- **With the band ending at 1.8 kHz or lower the plug adds nothing on the 8 in** ([section 3](#3-a-wider-band-where-the-plug-starts-to-pay)). The 6 in was only tried to 3.4 kHz, with a rigid cone.
 - **In a compression driver, a short passage from phase plug to exit matters more at the top than the horn's flare does.**
 
 ## 1. A plug in front of a cone
@@ -106,7 +107,7 @@ the 2.2 kHz horn scores 2.4, against 1.5 without the plug and 0.8 with both (tha
 
 ### What could undo this
 
-- **The cone is rigid in the model.** The 8NSM64 breaks up at 2–2.6 kHz, exactly where the plug's gain is. This is the largest doubt.
+- **The cone is rigid in the model.** The 8NSM64 breaks up at 2–2.6 kHz, exactly where the plug's gain is. [Section 4](#4-a-cone-that-bends) tests this, and part of the gain goes.
 - **The fit is tight.** With a cone 3 mm shallower than assumed, no plugged horn checked here keeps its 6 mm passage. 6 mm deeper takes the 2.6 kHz score
   from 1.6 to 7.3 (on this check's coarser grid). Cone depth is still a guess.
 - **A narrow mode remains near 2.35–2.45 kHz** in the 2.6 kHz plugged horns. Its frequency moves with the mesh and 3-D does not show it clearly, so its depth is not
@@ -115,6 +116,46 @@ the 2.2 kHz horn scores 2.4, against 1.5 without the plug and 0.8 with both (tha
   2.4 kHz, then differs by up to 16 dB at 2.6 kHz, because a sharp peak sits about 1 % higher in 3-D.
 - **Few starts:** four per arm at 2.6 kHz, two elsewhere (four at 2.2 kHz, 160 mm), 300 solves each, then 100 more on the best two at 160 mm (2.2 and 2.6 kHz) and on the 6 in. At 2.6 kHz the
   worst plugged horn (3.7) only ties the best plain one. The shaped wall had two starts per band.
+
+## 4. A cone that bends
+
+![Horns tuned for a bending cone, the driver fit, and the level of every horn](../images/phase-plugs/bending-cone.png)
+
+Section 3's cone is rigid. Here it is a thin paper shell, driven at the voice coil and coupled to the air both ways. Its stiffness, thickness, density, damping and
+surround are fitted to B&C's published response and impedance graphs. Without a horn, from 0.7 to 2.6 kHz, the fitted cone is within 1.6 dB rms of the data sheet; the rigid one is 4.7 dB off.
+
+**Section 3's horns do not survive as drawn.** Their scores go from 0.6–5 to about 3–11, with or without a plug. For the best horn of each kind, the plug's level lead shrinks from about 3 dB to 0.6–1.8 dB.
+
+So the horns were tuned again, each scored on three cones (the best fit, and 25 % softer and stiffer), then judged on seven, four of them new. Two starts of 300 solves per row and goal, 160 mm deep:
+
+| Top of band | Horn | Score (lower is better) | Level, 1.2 kHz to top |
+|---|---|---|---|
+| 2.2 kHz | Plain wall | 1.3 / 1.3 | 105.0 / 106.3 dB |
+| | Shaped wall | 1.2 / 1.9 | 105.1 / 104.0 dB |
+| | **Plug** | 1.1 / 1.1 | **108.9 / 109.0 dB** |
+| 2.6 kHz | Plain wall | 1.6 / 1.6 | 104.2 / 104.0 dB |
+| | Shaped wall | 1.8 / 1.6 | 104.0 / 104.3 dB |
+| | Plug | 1.7 / 1.7 | 104.3 / **108.3 dB** |
+| 2.6 kHz, tuned for level | Plain wall | 2.2 / 2.5 | 105.5 / 106.0 dB |
+| | Shaped wall | 2.2 / 2.3 | 105.3 / 105.7 dB |
+| | Plug | 2.4 / 1.7 | 105.6 / **108.3 dB** |
+
+- **On the overall score the plug no longer wins.** The gaps are smaller than the spread between cones.
+- **A large plug is still about 2–4 dB louder on average above 1.2 kHz** than the plain-wall horns, on every one of the seven cones. It costs 0.3–1 dB at 300 Hz and 0.2–1.5 dB at 500 Hz, and its 90° pattern is no better.
+  The score hides the gain because it penalises a sloping response, which an equaliser could flatten.
+- **There are two kinds of plugged horn.** The loud ones have a plug 104–111 mm across, 6.5–7 mm from the cone, under a 150–156 mm opening. The others have a thin plug in a 68–85 mm opening and match
+  the horns without one. At 2.6 kHz two of four plugged searches ended in each.
+- **Without a plug, all but one search squeezed the cone into a 64–89 mm opening.** None of the twelve plug-free searches found the loud kind.
+
+### How far to trust it
+
+- **The "tuned for level" goal was added after one plugged horn turned out loud.** It gives the plug-free horns the same chance, but the question came from the data. The 2.2 kHz rows did not depend on it.
+- **The driver fit is rough above 2.6 kHz:** 2.2 dB rms from 0.7 to 3.6 kHz, and it misses the 2.85 kHz peak. The graphs do not fix one cone, so several paper types fit equally well.
+  Modes that vary around the cone (bell modes) are left out.
+- **Cone depth still decides.** The large plugs do not fit a cone 3 mm shallower. With one 6 mm deeper their score goes from 1.2–1.8 to about 3.6–3.7, against about 1.5–2.4 without a plug.
+  Every horn that still fits a cone 6 mm shallower, with paper refitted for that depth, scores 5.6–8. **None of these horns should be printed before a cone is measured.**
+- **3-D check, 0–45°, 60 % of the top frequency and up:** within 0.8 dB for one horn with and one without a plug at 2.2 kHz, 0.5 dB for the thin-plug 2.6 kHz horn, 1.1 dB for a loud one.
+- Wall losses, harmonics and the 6 in driver were not run with a bending cone.
 
 ## How far to trust sections 1 and 2
 
@@ -142,8 +183,8 @@ the 2.2 kHz horn scores 2.4, against 1.5 without the plug and 0.8 with both (tha
 
 ## Where to go next
 
-1. **Measure one cone:** its depth and dust cap, and its breakup by laser or near-field microphone. Both decide whether section 3 survives.
-2. **Put breakup in the model**, then tune the 2.6 kHz horns again on a 10 Hz grid with losses.
+1. **Measure one 8NSM64 cone:** its depth and dust cap, and its motion from 1 to 3 kHz by laser. Then refit and retune. Everything in section 4 hangs on this.
+2. **Repeat the 6 in driver with a bending cone.** Its gain was the largest with a rigid one.
 3. **Other plug shapes.** Only round bullets with a constant gap were tried: no annular or radial slots, no plug that reaches the mouth.
 4. **Score harmonics and bandwidth together.** The two rounds were scored separately.
 5. **Get the full Salford paper.** Its host refuses automated downloads.
@@ -165,6 +206,11 @@ checkout, first run `mkdir -p runs/shape-probes runs/mid-horn` at the root.
 | | `polish.py 8 160 2200,2600 100 2`, then `rescore.py` | Refine the best, then score all on one grid |
 | | `why.py`, `robust.py`, `audit.py`, `check3d.py` with a run's JSON | Plug and lip removed; tolerances; narrow modes; 3-D |
 | | `band_report.py draw` | Section 3's figure, from its committed JSON |
+| | `flex.py`, `fit_cone.py 45` | The bending cone's known answers; its fit to `8nsm64_datasheet.json` |
+| | `flex_judge.py polish-8-plug-160-2600-0` | Section 3's horns on bending cones |
+| | `flex_search.py 300 2200,2600 1,2` | Section 4's searches. `GOAL=loud` with 2600 only for the level rows |
+| | `flex_robust.py`, `flex_check3d.py` with a run's name | Cone depth and gaps; 3-D |
+| | `flex_report.py draw` | Section 4's figure, from its committed JSON |
 | `mid_horn` | `phase_round.py smooth 160 260 1` | A plugged search |
 | | `phase_checks.py smooth 2 160` | 3-D, cone depth and build errors |
 | `shape_probes` | `selftest.py`, `chamber.py`, `driver_air.py` | The solver's known answers; the first probe; the compression driver |
@@ -172,3 +218,4 @@ checkout, first run `mkdir -p runs/shape-probes runs/mid-horn` at the root.
 Raw runs go to the git-ignored `runs/`. Scores, knobs, curves and outlines are in [phase-plugs-results.json](phase-plugs-results.json).
 `shape_probes` and `mid_horn` are shared with the fold and groove studies, so they also contain code for those shapes.
 Section 3's data is in [phase-plugs-band-results.json](phase-plugs-band-results.json). Its first searches (`grid` 20 there) used 20 frequencies; the script now uses 32.
+Section 4's data is in [phase-plugs-flex-results.json](phase-plugs-flex-results.json). `8nsm64_datasheet.json` was read off the images of B&C's published graphs.
