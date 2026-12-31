@@ -20,7 +20,7 @@
  "level_after": "<ul><li><b>Raise the midrange's high-pass to 600 Hz</b> if the woofer can meet it there. That moves the band clear of the worst case.</li><li><b>Round or chamfer the port edges.</b> A rounded end loses about 30 % less than a sharp one in the same formula. Danley's patent US 8,284,976 shapes the port as a frustum, wide at the driver, for this reason.</li><li><b>More port area is not free.</b> The distorting pressure falls with the square of the area, but the real-geometry solve of two ports per driver shows what the extra area does to the compression driver.</li></ul><p class=\"note\">The estimate uses the quasi-steady loss of a sharp-edged orifice (Atig, Dalmont and Gilbert 2004; Ingard and Ising 1967). No source measured a port this small at these frequencies. Sources and worked numbers are in runs/probes/mid/research/port-limits.md.</p>",
  "head": [
   "Mid-entry horn, second pass",
-  "<p>This pass modelled the compression driver, searched the port layout again with it, built the assembly in 3D and tried seven variants of the horn. <b>The recommended build moves the ports from 48 to 40 mm from the throat and raises the crossover from 900 Hz to 1.2 kHz</b>, inside the DE250's rated range. In 3D it needs a pocket in the horn's rear plate and a flat on each rear cup, which the first report's one-plane check missed.</p>"
+  "<p>This pass modelled the compression driver, searched the port layout again with it, built the assembly in 3D and tried seven variants of the horn. <b>The recommended build moves the ports from 48 to {port_x:.0f} mm from the throat and raises the crossover from 900 Hz to {fc_khz:.1f} kHz</b>, inside the DE250's rated range. In 3D it needs a pocket in the horn's rear plate and a flat on each rear cup, which the first report's one-plane check missed.</p>"
  ],
  "changes": [
   "What changed since the first report",
@@ -35,12 +35,12 @@
   [
    "Crossover",
    "900 Hz, below the DE250's 1 kHz rating",
-   "1.2 kHz"
+   "{fc_khz:.1f} kHz"
   ],
   [
    "Ports",
    "48 mm from the throat, 2.0 cm² each",
-   "40 mm from the throat, 1.84 cm² each (13.6 mm square)"
+   "{port_x:.0f} mm from the throat, 1.84 cm² each (13.6 mm square)"
   ],
   [
    "Midrange driver",
@@ -50,7 +50,7 @@
   [
    "Sum within; notch in the compression driver",
    "0.8 dB; −0.9 dB, with a rigid-tube throat",
-   "1.3 dB; −1.7 dB with the FSN041.00. 0.7 dB; −1.0 dB with the 4FE44"
+   "{sum_err:.1f} dB; −{notch:.1f} dB with the FSN041.00. {sum_err_4fe44:.1f} dB; −{notch_4fe44:.1f} dB with the 4FE44"
   ],
   [
    "Level limit",
@@ -72,10 +72,10 @@
   "The build in 3D",
   "<p>Two LaVoce FSN041.00 sit on flat pads on the outside of the side walls, cones toward the horn, each under a sealed 0.5 litre cup. The horn is the studio's own printable solid, with the ports, ducts and pad pockets cut into it.</p>"
  ],
- "mockup_after": "<ul><li><b>Pocket in the rear plate.</b> Each pad plane runs through the corner of the rear plate, so the print needs a pocket 22 mm deep there.</li><li><b>Shaped rear cups.</b> A straight can hits the compression driver. The cup drawn here tapers along the basket and still overlaps by 1.9 mm, so its collar needs a flat on that side.</li><li><b>Approximate parts.</b> Drivers are bodies of revolution from the data-sheet frame and depth, though the LaVoce frame is square. Bolt holes are not modelled.</li></ul>",
+ "mockup_after": "<ul><li><b>Pocket in the rear plate.</b> Each pad plane runs through the corner of the rear plate, so the print needs a pocket {pocket:.0f} mm deep there.</li><li><b>Shaped rear cups.</b> A straight can hits the compression driver. The cup drawn here tapers along the basket and still overlaps by {cup_overlap:.1f} mm, so its collar needs a flat on that side.</li><li><b>Approximate parts.</b> Drivers are bodies of revolution from the data-sheet frame and depth, though the LaVoce frame is square. Bolt holes are not modelled.</li></ul>",
  "response": [
   "What the build should measure",
-  "<p><b>The sum stays within 1.3 dB of flat from 500 Hz to 3 kHz.</b> Its one feature is a 1.7 dB notch at 1.6 kHz in the compression driver's response, where the chambers of the idle midranges resonate. The FaitalPRO 4FE44 damps the notch to 1.0 dB, and one band of equalisation on the compression driver removes it either way.</p>"
+  "<p><b>The sum stays within {sum_err:.1f} dB of flat from 500 Hz to 3 kHz.</b> Its one feature is a {notch:.1f} dB notch at {notch_khz:.1f} kHz in the compression driver's response, where the chambers of the idle midranges resonate. The FaitalPRO 4FE44 damps the notch to {notch_4fe44:.1f} dB, and one band of equalisation on the compression driver removes it either way.</p>"
  ],
  "response_after": "<p class=\"note\">Both midranges in parallel give 100 dB at 2.83 V after equalisation with the FSN041.00, and 103 dB with the 4FE44. The midranges and the compression driver have nearly the same beamwidth through the crossover, so the handover does not change the pattern.</p><ul><li><b>A passive network on the compression driver is acceptable.</b> With up to 8 Ω in series with it, nothing here moves. With it disconnected, the sum error rises to 1.5 dB and the midranges lose 6 dB of sensitivity.</li><li><b>A layer of mesh in each port is an option.</b> In the network model, a resistance of a quarter of the air's own (about 100 Pa·s/m) cuts the notch by 40 % for 2 dB of sensitivity.</li></ul>",
  "search": [
@@ -83,7 +83,7 @@
   "<p><b>The closer the ports sit to the throat, the higher the crossover can go.</b> Off axis, the midranges and the compression driver stop adding up once the ports are too far from the throat for the wavelength. At 48 mm that happens above 1.1 kHz; at 40 mm, above 1.3 kHz.</p><p>Moving closer costs two things. The idle midranges notch the compression driver more deeply, and the drivers crowd it: 40 mm is the closest place where a 4 in driver still fits.</p>"
  ],
  "search_real": "<p>Each was evaluated over 24 plausible compression drivers; the figures are medians. Sum and notch are taken from 500 Hz to 3 kHz.</p>",
- "search_var": "<p>All at 1.2 kHz with the FSN041.00. <b>A 2 mm chamber is the one variation worth considering:</b> it cuts the notch from 1.7 to 1.2 dB, for 1 dB less sensitivity and 2 mm instead of 3 mm between cone and pad. A longer duct also shrinks the notch but makes the cavity ring harder near 4 kHz. Doubling the port area raises the level limit by 5 dB and deepens the notch to 6 dB.</p>",
+ "search_var": "<p>All at 1.2 kHz with the FSN041.00. <b>A 2 mm chamber is the one variation worth considering:</b> it cuts the notch from {notch:.1f} to {notch_thin:.1f} dB, for 1 dB less sensitivity and 2 mm instead of 3 mm between cone and pad. A longer duct also shrinks the notch but makes the cavity ring harder near 4 kHz. Doubling the port area raises the level limit by 5 dB and deepens the notch to 6 dB.</p>",
  "search_after": "<p class=\"note\">The search scored 24,864 combinations of port layout, driver, duct, chamber, bore and crossover at every angle, on 118 solved layouts across eight horns, each under three compression-driver models. Shortening the bore from 18 to 6 mm did not raise the crossover ceiling, so the rear plate keeps its thickness. Ports on the top and bottom walls allow the same crossover with almost no off-axis loss, but 4 in drivers there stand 62 mm beyond the faceplate.</p>",
  "trust": [
   "How far to trust it",

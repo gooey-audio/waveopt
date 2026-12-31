@@ -6,7 +6,7 @@ port distortion and builds the assembly in 3D. 85 solves and 52 core-minutes, pl
 network search.
 
 Results: `runs/probes/mid/` (git-ignored): `cd/`, `horns/`, `search2/`, `round2/`, `mockup/`,
-`research/port-limits.md`, and the report `report2.html` with one page per group (`report2-<group>.html`).
+`research/port-limits.md`, and the report `report2.html` with its pages (`report2-<n>-<section>.html`, listed in `report2.pages.json`).
 What was found: [FINDINGS.md](FINDINGS.md).
 
 ## Rerun
@@ -20,7 +20,7 @@ python3 $S/search.py summary2           # the best design per horn, wall and bor
 python3 $S/search.py confirm            # finalists on their real-geometry rows, over 24 compression-driver draws
 (cd tools/acoustic-probes && python3 -m probes.mockup --name S40-fsn041 --angle 0 --port-x 40 --port-len 10 --port-wid 10 \
     --port-area 1.84 --duct 14 --gap 3 --driver "LaVoce FSN041.00" --cup-l 0.5)   # 3D model, viewer, clearances
-python3 $S/report.py                    # runs/probes/mid/report2.html and one page per group
+python3 $S/report.py --strict           # runs/probes/mid/report2.html, its pages and report2.pages.json; fails on a problem
 ```
 
 `stage2 0/2` and `stage2 1/2` run the two halves of the rows, one per core; the report reads

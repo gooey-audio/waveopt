@@ -77,7 +77,8 @@ Modules with a command line run from `tools/acoustic-probes` as `python3 -m prob
 | `cdterm` | A lumped compression driver as the throat's termination: `nominal()`, `ensemble()`, `full_eval` with any termination |
 | `portnl` | Amplitude-dependent loss of a sharp-edged port: compression and third harmonic at level |
 | `mockup` | 3D assembly from the studio's printable horn solid: OBJ, a self-contained WebGL viewer, a clearance check |
-| `charts` | Chart, table and page primitives of the reports |
+| `charts` | Chart and table primitives of the reports |
+| `reportkit` | A report as sections of blocks: splits it into pages that fit the chat, fills the numbers its texts quote, checks texts, page sizes and chart labels |
 | `new_study` | The scaffold for a new study |
 
 ## Studies
