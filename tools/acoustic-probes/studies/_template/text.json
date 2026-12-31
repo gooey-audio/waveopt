@@ -2,5 +2,10 @@
  "head": [
   "{{title}}",
   "<p>One paragraph: what was asked, and the answer.</p>"
- ]
+ ],
+ "results": [
+  "What was found",
+  "<p><b>The finding in one sentence.</b> Then what it rests on.</p>"
+ ],
+ "results_after": "<p class=\"note\">The worst deviation is {worst_db:.1f} dB. A number in braces is filled from a value the report script binds, so the text cannot drift from the data.</p>"
 }

@@ -36,6 +36,15 @@ report's texts, and a record of what was found.
    earlier file gets a line pointing to it.
 5. **The texts of a report are data.** They live in the study's `text.json`, and the design a report describes
    in a JSON file beside it, so a report can be regenerated without editing code.
+6. **A new report is built on `probes/reportkit.py`.** The script adds sections and blocks; the kit splits
+   them into pages no taller than the chat can show, writes `<name>.pages.json` with each page's title and
+   height, and checks the texts, the page sizes and the labels of every chart and diagram. Run it with
+   `--strict` before showing a report.
+   - **Quote numbers through placeholders.** A text says `{notch:.1f} dB` and the script binds `notch` from
+     the stored results, so a text cannot drift from its data. A number typed into `text.json` is a claim
+     nobody checks.
+   - **To show a report in the chat,** read `<name>.pages.json` and show its pages in order.
+   - The two reports written before the kit (`first-probes`, `mid-entry`) keep their own page code.
 
 ## Evidence levels
 
@@ -64,6 +73,7 @@ This copies [`_template/`](_template) to `studies/<today>-port-mesh/` and fills 
 | File | What it is for |
 |---|---|
 | `study.py` | The script, with the bootstrap and the runs directory in place |
+| `report.py` | The report, on the report kit, with one section to replace |
 | `text.json` | The report's titles and paragraphs |
 | `README.md` | The question, the runs directory, how to rerun |
 | `FINDINGS.md` | Claims with evidence levels, open questions, what to check first next time |
