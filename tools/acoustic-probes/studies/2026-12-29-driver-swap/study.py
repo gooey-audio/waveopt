@@ -22,7 +22,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # tools/acoustic-p
 from probes import midnet as mn  # noqa: E402
 from probes import midruns as rm  # noqa: E402
 from probes import midsystem as sd  # noqa: E402
-from probes.paths import DRIVERS  # noqa: E402
 
 TERMS = ("d0", "d14", "d26", "rhoc")
 GAP = 3e-3  # chamber depth under the cone (m)
@@ -58,14 +57,14 @@ def score(tp, br, fc, **kw):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--extra", action="append", default=[], help="more drivers, same schema as drivers.json")
+    ap.add_argument("--extra", action="append", default=[], help="more drivers as a flat file (see probes/midnet.py), for a trial not in the library yet")
     ap.add_argument("--fc", type=float, default=900.0)
     ap.add_argument("--vb", type=float, help="rear cup per driver, litres (default by cone area)")
     ap.add_argument("--out")
     args = ap.parse_args()
 
     drivers = mn.load_drivers()
-    raw = raw_drivers(DRIVERS)
+    raw = mn.driver_records()
     for p in args.extra:
         drivers.update(mn.load_drivers(p))
         raw.update(raw_drivers(p))

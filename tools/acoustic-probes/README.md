@@ -14,10 +14,25 @@ The crate is standalone: it is not a member of the root workspace, so it never c
 tools/acoustic-probes/
   src/            the solver front ends (Rust): one subcommand per probe
   probes/         the Python library every study shares
-  data/           drivers.json, the driver data the network model reads
+  data/           drivers.lock.json, a generated snapshot of the speakers driver library
   studies/        one folder per study: its scripts, its texts, its FINDINGS.md
   tests/          tests of the library and of the layout rules
 ```
+
+## Driver data
+
+The driver library of the speakers repository (`drivers/<slug>/driver.json` there) is the ground truth for
+every driver value. This tool keeps no driver data of its own, only a generated snapshot.
+
+- **To add or correct a driver,** open a pull request in the speakers repository, with a primary source for
+  every value. Then run `python3 -m probes.drivers sync` here and commit the snapshot.
+- **Never edit `data/drivers.lock.json` by hand,** and never put a driver's values in a study script.
+- **A driver joins the probes' default set** when its library entry lists a waveopt study in `studies`.
+  `python3 -m probes.drivers list` shows every entry and whether the network can model it.
+- **The library holds published values only.** A model fitted to a driver, such as the compression driver in
+  `probes/cdterm.py`, stays here with its provenance stated.
+
+The library is found at `$GOOEY_DRIVERS`, else at `~/speakers/drivers`.
 
 Results are not in this tree. Every solve and every report goes to the git-ignored `runs/probes/`.
 

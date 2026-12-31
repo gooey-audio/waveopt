@@ -1,7 +1,7 @@
 # Driver swap: which other midrange drivers fit the first pass's design
 
 2026-12-29. The first pass's driver, the B&C 4NDF34, was sold out at the owner's dealer. This study puts every
-driver of `data/drivers.json` into the recommended design without new solves: the horn, ports, ducts and
+driver of the library snapshot (`data/drivers.lock.json`) into the recommended design without new solves: the horn, ports, ducts and
 crossover stay as solved and only the driver in the network changes.
 
 Results: `runs/probes/mid/final/swap.json`, and the research notes `runs/probes/mid/research/drivers-swap.json`

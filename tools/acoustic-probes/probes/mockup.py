@@ -36,8 +36,9 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+from . import midnet as mn
 from . import midsystem as sd
-from .paths import DRIVERS, HORN_CLI, MID, ROOT
+from .paths import HORN_CLI, MID, ROOT
 
 OUT = MID / "mockup"
 TAG_INNER = 1  # the acoustic surface of the print mesh; 4 = faceplate front, 5 = outer body
@@ -404,7 +405,7 @@ def cup_shape(drv, gap, flange, target_l, style="fitted"):
 
 def build(cfg):
     cfg = {**DEFAULTS, **cfg}
-    drivers = {d["name"]: d for d in json.load(open(DRIVERS))["drivers"]}
+    drivers = mn.driver_records()
     drv = drivers[cfg["driver"]]
     design, printed = horn_print(cfg["points"], cfg["design_id"], cfg["bore"])
     bore = design["print"]["rear_thickness"]
@@ -1020,7 +1021,7 @@ def main():
     ap.add_argument("--port-area", type=float, help="area of one port (cm²); scales length and width to match")
     ap.add_argument("--duct", type=float)
     ap.add_argument("--gap", type=float, help="chamber depth under the cone (mm)")
-    ap.add_argument("--driver", help="name in data/drivers.json")
+    ap.add_argument("--driver", help="display name of a driver in the library snapshot (python3 -m probes.drivers list)")
     ap.add_argument("--drivers", type=int)
     ap.add_argument("--cup-l", type=float, help="net rear volume per driver (litres)")
     ap.add_argument("--cup-style", choices=("fitted", "can"), help="fitted (default): collar, taper along the basket, neck over the magnet; can: a straight can")

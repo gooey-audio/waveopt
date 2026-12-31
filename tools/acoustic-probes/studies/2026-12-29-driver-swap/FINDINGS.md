@@ -19,7 +19,7 @@ drivers with a modelled compression driver and moved the ports and the crossover
 
 ## Driver data
 
-- Eleven drivers were added to `data/drivers.json` for this study.
+- Eleven drivers were added to the tool's driver file for this study. All of them are now in the speakers driver library, which replaced that file (`probes/drivers.py`).
 - The 4FE44, FSN041.00, WSN041.00 and 4FE42 were re-read against the makers' sheets. The rest carry a
   consistency check in their `check_note`.
 - The 4FE42 sheet prints Bl 6 N/A beside Qes 0.50, which disagree by 17 %.

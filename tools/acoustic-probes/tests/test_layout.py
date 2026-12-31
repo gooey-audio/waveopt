@@ -37,7 +37,6 @@ class Paths(unittest.TestCase):
         self.assertEqual(paths.TOOL.name, "acoustic-probes")
         self.assertTrue((paths.TOOL / "Cargo.toml").exists())
         self.assertTrue((paths.ROOT / "crates").is_dir())
-        self.assertTrue(paths.DRIVERS.exists())
         self.assertTrue(paths.TEMPLATE.is_dir())
         self.assertEqual(paths.RUNS, paths.ROOT / "runs" / "probes")
         self.assertEqual(paths.MID, paths.RUNS / "mid")
