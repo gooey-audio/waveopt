@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""study_design: search for a buildable mid-entry design in the network domain.
+"""midsystem: the mid-entry system in the network domain, and the search for a buildable design.
 
 The solver (`acoustic-probes mid`) gives the horn's two-port for a port layout.
 `midnet` closes a driver, rear box, front chamber, duct and throat termination
-round it. This script adds what a design search needs on top:
+round it. This module adds what a design search needs on top:
 
 - `Pre`: one row resampled once, on axis only, so thousands of branch
   variants can be scored in milliseconds;
@@ -21,7 +21,7 @@ round it. This script adds what a design search needs on top:
   crossover, scored on axis under four throat terminations;
 - `full_eval`: one design at every angle (sum loss, beamwidths, limits).
 
-    python3 tools/acoustic-probes/study_design.py candidates [candidates.json]
+    python3 -m probes.midsystem candidates [candidates.json]      (from tools/acoustic-probes)
 
 rebuilds each recommended design from `runs/probes/mid/design/candidates.json`
 and prints its headline numbers under each termination.
@@ -35,12 +35,12 @@ import math
 import os
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import midnet as mn  # noqa: E402
+from . import midnet as mn
+from . import paths
 
 RHO, C0 = mn.RHO, mn.C0
-ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-OUT = os.path.join(ROOT, "runs", "probes", "mid", "design")
+ROOT = str(paths.ROOT)
+OUT = str(paths.MID / "design")
 
 
 # --------------------------------------------------------------------------- terminations

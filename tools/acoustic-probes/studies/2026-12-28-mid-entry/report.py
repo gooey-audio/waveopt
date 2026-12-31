@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Design report of the mid-entry study: reads runs/probes/mid/, writes one HTML page.
 
-    python3 tools/acoustic-probes/report_mid.py [--out runs/probes/mid/report.html] [--only design|response|why|options|trust] [--numbers]
+    python3 tools/acoustic-probes/studies/2026-12-28-mid-entry/report.py [--out runs/probes/mid/report.html] [--only design|response|why|options|trust] [--numbers]
 
 The designs are re-evaluated here from the final real-geometry rows
 (`runs/probes/mid/final/`), so the charts show solved numbers, not the search's
 predictions. Trend charts come from the two studies' own tables
-(`design/map.json`, `hf/summary.json`). Texts are in `report-mid-text.json`;
+(`design/map.json`, `hf/summary.json`). Texts are in `text.json`;
 `--numbers` prints every number they quote.
 """
 
@@ -17,99 +17,24 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
-sys.path.insert(0, str(HERE))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # tools/acoustic-probes, for the `probes` library
+from probes import midnet as mn  # noqa: E402
+from probes import midsystem as sd  # noqa: E402
+from probes import portcost as hf  # noqa: E402
+from probes.charts import EXTRA_STYLE, SCRIPT, STYLE, W, esc, scatter_chart, table, xy_chart  # noqa: E402
+from probes.charts import clip_line_chart as line_chart  # noqa: E402
+from probes.midruns import DESIGNS, FINAL, MID, merge, port_null, row_of, rows_by_id  # noqa: E402
 
-import midnet as mn  # noqa: E402
-import study_design as sd  # noqa: E402
-import study_hf as hf  # noqa: E402
-from report import SCRIPT, STYLE, W, Frame, esc, figure, fmt_tick, hz, nice_ticks, scatter_chart, table  # noqa: E402
-
-MID = ROOT / "runs" / "probes" / "mid"
-FINAL = MID / "final"
 C1, C2, C3, C4 = "var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"
 BORE = {"d0": "No bore (as solved)", "d14": "Bore shortened to 6 mm", "d26": "Bore as printed, 18 mm", "rhoc": "Absorbing throat"}
 
-# The designs solved on real geometry with their true chambers. `cand` is the entry of candidates.json,
-# `plane` the principal plane the drivers sit in, `fc` the crossover the report evaluates.
-DESIGNS = {
-    "A": {"cand": "A", "plane": "h", "fc": 900.0, "real": ("alt.jsonl", "A-thin"), "dense": ("a-dense.jsonl", "A-thin"), "dense_base": ("a-dense.jsonl", "base-w40"), "patch": ("a-patch.jsonl", "A-patch"),
-          "conv": {"std": ("a-conv-std.jsonl", "A-thin"), "h22": ("a-conv-h22.jsonl", "A-thin-h22"), "fine": ("a-conv-fine2.jsonl", "A-12-12"), "base": ("a-conv-std.jsonl", "base-w40"), "base_fine": ("a-conv-fine.jsonl", "base-w40")}},
-    "R1": {"cand": "R1", "plane": "v", "fc": 1000.0, "real": ("f1.jsonl", "R1-thin"), "dense": ("dense.jsonl", "R1-thin"), "dense_base": ("dense.jsonl", "base-w40"), "patch": ("f1.jsonl", "R1-patch"),
-           "conv": {"std": ("conv-std.jsonl", "R1-thin"), "h22": ("conv-h22.jsonl", "R1-thin-h22"), "fine": ("conv-fine.jsonl", "R1-thin"), "base": ("conv-std.jsonl", "base-w40"), "base_fine": ("conv-fine.jsonl", "base-w40")}},
-}
 LEAD, COMPACT = "A", "R1"
-
-EXTRA_STYLE = """
-.probe h3{font:600 14px/1.3 var(--font-sans,system-ui);margin:22px 0 6px;color:var(--ink)}
-.probe ul{font:14px/1.5 var(--font-sans,system-ui);margin:0 0 12px;padding-left:20px;color:var(--ink2);max-width:66ch}
-.probe li{margin:0 0 4px}
-.probe li b{color:var(--ink);font-weight:600}
-.probe a{color:var(--c1)}
-.probe table{margin-bottom:16px}
-.probe td.l,.probe th.l{text-align:left}
-.probe td{vertical-align:top}
-.head h1{font:600 21px/1.25 var(--font-sans,system-ui);margin:0 0 4px;color:var(--ink)}
-.head p{font:13px/1.5 var(--font-sans,system-ui);margin:0 0 24px;color:var(--ink2)}
-"""
 
 
 # ---------------------------------------------------------------- data
-_ROWS = {}
-
-
-def rows_by_id(path):
-    path = str(path)
-    if path not in _ROWS:
-        _ROWS[path] = {r["id"]: r for r in mn.load_rows(path)}
-    return _ROWS[path]
-
-
-def row_of(ref):
-    return rows_by_id(FINAL / ref[0])[ref[1]]
-
-
-def merge(a, b):
-    """Two rows of the same job solved on different frequency grids, as one row."""
-    pick = sorted([(f, 0, i) for i, f in enumerate(a["freqs"])] + [(f, 1, i) for i, f in enumerate(b["freqs"])])
-    src = (a, b)
-    out = json.loads(json.dumps(a))
-    out["freqs"] = [p[0] for p in pick]
-    for d in a["field"]:
-        for pl in ("h", "v"):
-            out["field"][d][pl] = [src[s]["field"][d][pl][i] for _, s, i in pick]
-    for x in a["z"]:
-        for y in a["z"][x]:
-            out["z"][x][y] = [src[s]["z"][x][y][i] for _, s, i in pick]
-    for d in a.get("power", {}):
-        out["power"][d] = [src[s]["power"][d][i] for _, s, i in pick]
-    return out
-
-
-def band(f, y, lo, hi):
-    return [v for x, v in zip(f, y) if lo <= x <= hi]
-
-
 def at(f, y, x):
     i = min(range(len(f)), key=lambda k: abs(math.log(f[k] / x)))
     return y[i]
-
-
-def port_null(pre, term):
-    """First null of the ports' own on-axis response through the horn (no driver) above 1.1 kHz, for a throat
-    termination: (frequency, depth below the 0.7 to 1.2 kHz mean)."""
-    y = pre.y(term)
-    lev = []
-    for i, f in enumerate(pre.f):
-        g = pre.hm[i] - pre.ht[i] * y[i] * pre.ztm[i] / (1 + pre.ztt[i] * y[i])
-        lev.append(mn.db(abs(g) / (mn.RHO * f / pre.tp.radius)))
-    ref = sum(band(pre.f, lev, 700, 1200)) / len(band(pre.f, lev, 700, 1200))
-    idx = [i for i, f in enumerate(pre.f) if 1100 <= f <= 5000]
-    for i in idx[1:-1]:
-        if lev[i] < lev[i - 1] and lev[i] <= lev[i + 1] and lev[i] < ref - 8:
-            return pre.f[i], lev[i] - ref
-    i = min(idx, key=lambda k: lev[k])
-    return pre.f[i], lev[i] - ref
 
 
 def design_data(key, cands, drivers, full=True):
@@ -216,40 +141,6 @@ def load_all():
 
 
 # ---------------------------------------------------------------- charts
-_CLIP = [0]
-
-
-def lines(title, sub, series, xlabel, unit, yrange, xticks, height=250, xlog=True, zero=None, xunit="Hz", dots=False):
-    """series: [(name, colour, xs, ys)], all on the same xs. Curves are clipped to the frame, not clamped."""
-    xs = series[0][2]
-    f = Frame(xs[0], xs[-1], yrange[0], yrange[1], height, xlog=xlog)
-    ax, _ = f.axes(xticks, nice_ticks(*yrange), xlabel, unit, xfmt=hz if xlog else fmt_tick, zero=zero)
-    _CLIP[0] += 1
-    cid = f"clip{_CLIP[0]}"
-    o = [f'<clipPath id="{cid}"><rect x="{f.l}" y="{f.t}" width="{f.r-f.l}" height="{f.b-f.t}"/></clipPath>', ax]
-    lo, hi = yrange[0] - 5 * (yrange[1] - yrange[0]), yrange[1] + 5 * (yrange[1] - yrange[0])
-    for name, colour, x, y in series:
-        pts = " ".join(f"{f.px(a):.1f},{f.py(min(max(b, lo), hi)):.1f}" for a, b in zip(x, y))
-        o.append(f'<polyline clip-path="url(#{cid})" points="{pts}" fill="none" stroke="{colour}" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>')
-        if dots:
-            for a, b in zip(x, y):
-                if yrange[0] <= b <= yrange[1]:
-                    o.append(f'<circle cx="{f.px(a):.1f}" cy="{f.py(b):.1f}" r="3" fill="{colour}" stroke="var(--surf)" stroke-width="1"/>')
-    o.append(f'<line class="cross" x1="0" x2="0" y1="{f.t}" y2="{f.b}" stroke="var(--ink2)" stroke-width="1" style="display:none"/>')
-    o.append(f'<rect x="{f.l}" y="{f.t}" width="{f.r-f.l}" height="{f.b-f.t}" fill="transparent"/>')
-    meta = f.meta("line", unit=unit, xfmt=f"% {xunit}", series=[{"name": n, "color": c, "x": [round(v, 1) for v in x], "y": [round(v, 2) for v in y]} for n, c, x, y in series])
-    legend = [(n, c, False) for n, c, _, _ in series] if len(series) > 1 else []
-    return figure(title, sub, legend, "".join(o), meta, height)
-
-
-def line_chart(title, sub, series, xlabel, unit, yrange, xticks, height=250, zero=None):
-    return lines(title, sub, series, xlabel, unit, yrange, xticks, height, True, zero)
-
-
-def xy_chart(title, sub, series, xlabel, unit, yrange, xticks, height=250, xunit="mm", zero=None):
-    return lines(title, sub, series, xlabel, unit, yrange, xticks, height, False, zero, xunit, dots=True)
-
-
 def cut(f, ys, lo, hi):
     keep = [i for i, x in enumerate(f) if lo <= x <= hi]
     return [f[i] for i in keep], [[y[i] for i in keep] for y in ys]
@@ -576,7 +467,7 @@ def headline(g):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=None)
-    ap.add_argument("--text", default=str(HERE / "report-mid-text.json"))
+    ap.add_argument("--text", default=str(HERE / "text.json"))
     ap.add_argument("--only", default=None, help="one section: design | response | why | options | trust")
     ap.add_argument("--numbers", action="store_true", help="print the numbers the texts quote")
     a = ap.parse_args()

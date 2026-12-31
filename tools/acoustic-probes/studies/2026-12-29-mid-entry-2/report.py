@@ -2,7 +2,7 @@
 """Second report of the mid-entry study: the compression driver modelled, the redesign search, horn variants,
 port distortion, 3D mockups and diagrams.
 
-    python3 tools/acoustic-probes/report_mid2.py            # runs/probes/mid/report2.html and one page per section
+    python3 tools/acoustic-probes/studies/2026-12-29-mid-entry-2/report.py            # runs/probes/mid/report2.html and one page per group
 """
 from __future__ import annotations
 
@@ -14,27 +14,26 @@ from dataclasses import replace
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import cdterm  # noqa: E402
-import diagrams_mid as dg  # noqa: E402
-import midnet as mn  # noqa: E402
-import portnl  # noqa: E402
-import report_mid as rm  # noqa: E402
-import study_design as sd  # noqa: E402
-import study_search2 as s2  # noqa: E402
-from report import SCRIPT, STYLE, esc, table  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # tools/acoustic-probes, for the `probes` library
+from probes import cdterm, portnl  # noqa: E402
+from probes import midnet as mn  # noqa: E402
+from probes import midsystem as sd  # noqa: E402
+from probes.charts import EXTRA_STYLE, SCRIPT, STYLE, esc, table, xy_chart  # noqa: E402
+from probes.charts import clip_line_chart as line_chart  # noqa: E402
+from probes.paths import MID  # noqa: E402
 
-ROOT = HERE.parent.parent
-MID = ROOT / "runs" / "probes" / "mid"
+import diagrams as dg  # noqa: E402  (this study's own)
+import search as s2  # noqa: E402  (this study's own)
+
 C1, C2, C3, C4 = "var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"
 INK2 = "var(--ink2)"
 
 # The build the report describes. `row` is the patch solve the network runs on; `real` the real-geometry rows.
-LEAD = json.loads((HERE / "report-mid2-design.json").read_text()) if (HERE / "report-mid2-design.json").exists() else {
+LEAD = json.loads((HERE / "design.json").read_text()) if (HERE / "design.json").exists() else {
     "name": "A-fsn041", "row": "base:a0-x48-10x10", "driver": "LaVoce FSN041.00", "duct_mm": 14.0, "gap_mm": 3.0, "bore_mm": 18.0, "fc": 1000.0, "n_drivers": 2,
 }
 
-EXTRA = rm.EXTRA_STYLE + """
+EXTRA = EXTRA_STYLE + """
 .shots{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:0 0 14px}
 .shots img{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:var(--radius,8px)}
 .shots figcaption{font:12px/1.4 var(--font-sans,system-ui);color:var(--ink2);font-weight:400;margin:4px 0 0}
@@ -91,7 +90,7 @@ def cd_section(text):
         ("The driver, amplifier connected", C1, fs, curve(cd.termination(area))),
         ("The driver, amplifier disconnected", C4, fs, curve(cd.termination(area, amp="open"))),
     ]
-    o = [rm.line_chart("The midrange way against what sits behind the throat", "Recommended build, both midranges at 2.83 V, on axis, network model on the solved horn.", series, "Frequency (Hz)", "dB", (80, 110), [300, 500, 1000, 2000, 3000], height=230)]
+    o = [line_chart("The midrange way against what sits behind the throat", "Recommended build, both midranges at 2.83 V, on axis, network model on the solved horn.", series, "Frequency (Hz)", "dB", (80, 110), [300, 500, 1000, 2000, 3000], height=230)]
     ens = json.load(open(MID / "cd" / "ensemble.json"))
     bf = [b for b in ens["by_frequency"] if 300 <= b["f"] <= 2050]
     fe = [b["f"] for b in bf]
@@ -101,9 +100,9 @@ def cd_section(text):
         ("90th percentile", C2, fe, [b["equiv_len_mm"]["p90"] for b in bf]),
         ("Assumed in the first report", C3, fe, [26.0 for _ in bf]),
     ]
-    o.append(rm.line_chart("How long the path behind the throat plane looks", "Length of the rigid closed tube that reflects with the same delay, bore of 18 mm included.", series, "Frequency (Hz)", "mm", (0, 80), [300, 500, 1000, 2000], height=200))
+    o.append(line_chart("How long the path behind the throat plane looks", "Length of the rigid closed tube that reflects with the same delay, bore of 18 mm included.", series, "Frequency (Hz)", "mm", (0, 80), [300, 500, 1000, 2000], height=200))
     series = [("Median", C1, fe, [b["refl_mag"]["median"] for b in bf]), ("10th percentile", C2, fe, [b["refl_mag"]["p10"] for b in bf]), ("90th percentile", C2, fe, [b["refl_mag"]["p90"] for b in bf])]
-    o.append(rm.line_chart("How much of the wave the driver sends back", "Reflection magnitude at the throat plane with the amplifier connected: 1 is a rigid wall, 0 a perfect absorber.", series, "Frequency (Hz)", "", (0, 1), [300, 500, 1000, 2000], height=180))
+    o.append(line_chart("How much of the wave the driver sends back", "Reflection magnitude at the throat plane with the amplifier connected: 1 is a rigid wall, 0 a perfect absorber.", series, "Frequency (Hz)", "", (0, 1), [300, 500, 1000, 2000], height=180))
     return "".join(o) + text.get("cd_after", "")
 
 
@@ -119,7 +118,7 @@ def horns_section(text):
     series = []
     for v, c in (("s150", C1), ("s125", C2), ("d130", C3), ("ta8", C4), ("k04", INK2)):
         series.append((VARIANT_NAMES[v], c, fs, [interp(s[v]["fg"], s[v]["gain"]["a0-x48"], x) - interp(b["fg"], b["gain"]["a0-x48"], x) for x in fs]))
-    o = [rm.line_chart("What the horn's shape gives a source on its side wall", "Output on axis per unit of flow from a port 48 mm from the throat, against the published horn.", series, "Frequency (Hz)", "dB", (-2, 8), [200, 300, 500, 1000, 1500], height=220, zero=0)]
+    o = [line_chart("What the horn's shape gives a source on its side wall", "Output on axis per unit of flow from a port 48 mm from the throat, against the published horn.", series, "Frequency (Hz)", "dB", (-2, 8), [200, 300, 500, 1000, 1500], height=220, zero=0)]
     rows = []
     for v in ("ta8", "ta16", "k04", "k15", "d130", "s125", "s150"):
         o_ = s[v]
@@ -140,7 +139,7 @@ def level_section(text):
     series = []
     for f, c in ((500, C1), (630, C2), (800, C3), (1000, C4)):
         series.append((f"{f} Hz", c, levels, [portnl.at_level(pre, br, y, f, L)["hd3_db"] for L in levels]))
-    o = [rm.xy_chart("Third harmonic made by the ports", "Sine from the midrange way alone, level at 1 m. Estimate from the sharp-edge loss of an orifice; it has not been measured on a port this small.", series, "Level (dB SPL at 1 m)", "dB", (-60, -15), [95, 100, 105, 110, 115], height=220, xunit="dB")]
+    o = [xy_chart("Third harmonic made by the ports", "Sine from the midrange way alone, level at 1 m. Estimate from the sharp-edge loss of an orifice; it has not been measured on a port this small.", series, "Level (dB SPL at 1 m)", "dB", (-60, -15), [95, 100, 105, 110, 115], height=220, xunit="dB")]
     rows = []
     for f in (500, 630, 800, 1000):
         r17 = portnl.level_for(pre, br, y, f, "u_peak", 17.0)
@@ -164,7 +163,7 @@ def search_section(text):
         rs = {r["fc"]: r for r in d if r["row"] == rid}
         if len(rs) == len(fcs):
             series.append((f"Ports {x} mm from the throat", c, fcs, [rs[f]["loss"] for f in fcs]))
-    o = [rm.xy_chart("Where the two ways stop adding up off axis", "Worst loss of the summed response inside the listening window, against crossover frequency. Side-wall ports, LaVoce FSN041.00, worst of three compression-driver models, network model. The limit used is 1 dB.",
+    o = [xy_chart("Where the two ways stop adding up off axis", "Worst loss of the summed response inside the listening window, against crossover frequency. Side-wall ports, LaVoce FSN041.00, worst of three compression-driver models, network model. The limit used is 1 dB.",
                      series, "Crossover frequency (Hz)", "dB", (0, 6), fcs, height=210, xunit="Hz", zero=1)]
     conf = json.load(open(s2.OUT / "confirm.json"))
     rows = []
@@ -202,10 +201,10 @@ def response_section(text):
     idx = [i for i, x in enumerate(f) if 300 <= x <= 5000]
     fs = [f[i] for i in idx]
     pick = lambda y: [y[i] for i in idx]  # noqa: E731
-    o = [rm.line_chart("Predicted response on axis", f"Real geometry, LaVoce FSN041.00, fourth-order crossover at {LEAD['fc'] / 1000:.1f} kHz, midrange high-passed at 500 Hz, nominal compression driver. Level set to 100 dB.",
+    o = [line_chart("Predicted response on axis", f"Real geometry, LaVoce FSN041.00, fourth-order crossover at {LEAD['fc'] / 1000:.1f} kHz, midrange high-passed at 500 Hz, nominal compression driver. Level set to 100 dB.",
                        [("Sum", C1, fs, pick(e["sum_db"])), ("Midranges", C2, fs, pick(e["mid_db"])), ("Compression driver", C3, fs, pick(e["throat_db"]))], "Frequency (Hz)", "dB", (80, 104), [300, 500, 1000, 2000, 5000], height=230)]
     e2 = cdterm.full_eval(real, lead_real("FaitalPRO 4FE44")[2], LEAD["fc"], cd, per_octave=None, throat_tp=real, baseline_tp=base)
-    o.append(rm.line_chart("What the idle midranges take from the compression driver", "Change in its on-axis response against the unported horn. The dip is the chamber and port resonating; a stronger motor damps it. Above 3 kHz single points ring because the mesh has no losses.",
+    o.append(line_chart("What the idle midranges take from the compression driver", "Change in its on-axis response against the unported horn. The dip is the chamber and port resonating; a stronger motor damps it. Above 3 kHz single points ring because the mesh has no losses.",
                            [("LaVoce FSN041.00", C1, fs, pick(e["thr_change_axis_db"])), ("FaitalPRO 4FE44", C2, fs, pick(e2["thr_change_axis_db"]))], "Frequency (Hz)", "dB", (-3, 2), [300, 500, 1000, 2000, 5000], height=190, zero=0))
     ang = e["angles"]
     rows = []
@@ -281,7 +280,7 @@ GROUPS = {"build": ["changes", "mockup"], "how": ["how"], "response": ["response
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--text", default=str(HERE / "report-mid2-text.json"))
+    ap.add_argument("--text", default=str(HERE / "text.json"))
     a = ap.parse_args()
     text = json.loads(Path(a.text).read_text()) if Path(a.text).exists() else {}
     secs = {}

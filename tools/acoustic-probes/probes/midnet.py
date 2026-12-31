@@ -37,9 +37,12 @@ One midrange driver (n_drivers identical ones, each feeding n_ports/n_drivers po
   the midrange surface is the cone, so C_f = 0 and the duct is left out; the driver
   attaches straight to the surface. "none" rows hold the unported horn (throat only).
 
-Driver database (`drivers.json` next to this file)
---------------------------------------------------
-    {"drivers": [ {
+Driver data
+-----------
+Drivers come from the driver library of the speakers repository, through the
+snapshot `data/drivers.lock.json` (see `probes/drivers.py`; this tool holds no
+driver data of its own). `Driver.from_dict` reads a flat record:
+    {
         "name": "Maker Model",            required, unique
         "placeholder": false,             true for made-up data
         "source": "data sheet URL or note",
@@ -51,14 +54,14 @@ Driver database (`drivers.json` next to this file)
         "fs_hz": 100, "qms": 5, "qes": 0.6, "vas_l": 2.3,
         -- optional, carried through untouched:
         "nominal_ohm": 8, "sens_db": 88, "frame_mm": 105, "depth_mm": 55, "closed_back": false
-    } ]}
+    }
 `Driver.from_dict` also accepts the bare data-sheet names (Re, Le, Bl, Mms, Cms,
 Rms, Sd, Xmax, Pe, Fs, Qms, Qes, Vas) in the units above.
 
 Index
 -----
     load_rows, load_twoports, TwoPort, resample          the solver's rows; a finer frequency grid for the network
-    Driver, load_drivers, MidBranch                      the driver and everything between amplifier and port
+    Driver, load_drivers, driver_records, MidBranch                      the driver and everything between amplifier and port
     solve -> Solution                                    the coupled system for a mid voltage and/or a throat source
     port_load, branch_impedance, branch_resonances       the impedances either side of the port, and where they resonate
     mid_response, sensitivity_db, usable_band            the midrange way
@@ -77,9 +80,10 @@ from __future__ import annotations
 import cmath
 import json
 import math
-import os
 import sys
 from dataclasses import dataclass, field, replace
+
+from . import drivers as _drivers
 
 RHO = 1.21
 C0 = 343.0
@@ -382,7 +386,7 @@ class Driver:
 
     @staticmethod
     def from_dict(d: dict) -> "Driver":
-        """From a `drivers.json` entry (see the module doc for names and units)."""
+        """From a flat driver record (see the module doc for names and units)."""
         k = {key.lower(): v for key, v in d.items()}
 
         def get(*names):
@@ -437,13 +441,30 @@ class Driver:
         )
 
 
-def load_drivers(path: str | None = None) -> dict[str, Driver]:
-    """Drivers by name from `drivers.json` (default: the one next to this file)."""
-    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "drivers.json")
-    with open(path) as fh:
-        data = json.load(fh)
-    items = data["drivers"] if isinstance(data, dict) else data
-    return {d["name"]: Driver.from_dict(d) for d in items}
+def load_drivers(path: str | None = None, scope: str | None = "waveopt") -> dict[str, Driver]:
+    """Drivers by name, from the snapshot of the speakers driver library.
+
+    By default the drivers a waveopt study lists (`scope=None`: every library entry the
+    network can model). `path` reads a flat driver file instead, for a trial that is
+    not in the library yet.
+    """
+    if path:
+        with open(path) as fh:
+            data = json.load(fh)
+        return {d["name"]: Driver.from_dict(d) for d in (data["drivers"] if isinstance(data, dict) else data)}
+    out = {}
+    for d in _drivers.records(scope=scope):
+        try:
+            out[d["name"]] = Driver.from_dict(d)
+        except ValueError:
+            if scope is not None:
+                raise
+    return out
+
+
+def driver_records(scope: str | None = "waveopt") -> dict[str, dict]:
+    """The flat records behind `load_drivers`, by name: frame, depth and the other fields the network does not use."""
+    return {d["name"]: d for d in _drivers.records(scope=scope)}
 
 
 # --------------------------------------------------------------------------- the midrange branch

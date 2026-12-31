@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Second design search for the mid-entry horn: a lumped compression driver behind the throat (cdterm.py),
+"""Second design search for the mid-entry horn: a lumped compression driver behind the throat (probes/cdterm.py),
 drivers that can be bought, the rear-plate bore as a design variable, and horn variants.
 
-Stage 1 scores every patch row × driver × duct × chamber gap × bore × crossover on axis (study_design.score_net)
+Stage 1 scores every patch row × driver × duct × chamber gap × bore × crossover on axis (midsystem.score_net)
 under four compression-driver draws; stage 2 re-scores the best at every angle (full_eval) under more draws.
 No solves: it reads rows that `acoustic-probes mid` already wrote.
 
-    python3 tools/acoustic-probes/study_search2.py stage1     # runs/probes/mid/search2/stage1.json
-    python3 tools/acoustic-probes/study_search2.py stage2
+    python3 tools/acoustic-probes/studies/2026-12-29-mid-entry-2/search.py stage1     # runs/probes/mid/search2/stage1.json
+    python3 tools/acoustic-probes/studies/2026-12-29-mid-entry-2/search.py stage2     # every angle; `stage2 0/2` runs one share of the rows
+    python3 tools/acoustic-probes/studies/2026-12-29-mid-entry-2/search.py confirm    # finalists on their real-geometry rows: search2/confirm.json
+    python3 tools/acoustic-probes/studies/2026-12-29-mid-entry-2/search.py summary | summary2
 """
 import glob
 import json
@@ -17,15 +19,14 @@ import time
 from dataclasses import replace
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import cdterm  # noqa: E402
-import midnet as mn  # noqa: E402
-import study_design as sd  # noqa: E402
-import study_hf as hf  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # tools/acoustic-probes, for the `probes` library
+from probes import cdterm  # noqa: E402
+from probes import midnet as mn  # noqa: E402
+from probes import midruns as rm  # noqa: E402
+from probes import midsystem as sd  # noqa: E402
+from probes import portcost as hf  # noqa: E402
+from probes.paths import MID  # noqa: E402
 
-ROOT = HERE.parent.parent
-MID = ROOT / "runs" / "probes" / "mid"
 OUT = MID / "search2"
 END_SCALE = 0.30  # calibrated in the first study
 DRIVERS = ["LaVoce FSN041.00", "FaitalPRO 4FE44", "B&C Speakers 4NDF34", "LaVoce WSN041.00", "FaitalPRO 3FE22", "FaitalPRO 3FE25"]
@@ -173,14 +174,6 @@ def stage2(part=None):
     print("wrote", OUT / name, len(res))
 
 
-if __name__ == "__main__":
-    cmd = sys.argv[1] if len(sys.argv) > 1 else "summary"
-    if cmd == "stage2":
-        stage2(sys.argv[2] if len(sys.argv) > 2 else None)
-    else:
-        {"stage1": stage1, "summary": summary}[cmd]()
-
-
 def load2():
     d = []
     for p in sorted(glob.glob(str(OUT / "stage2-*of2.json"))) or [str(OUT / "stage2.json")]:
@@ -224,8 +217,6 @@ REAL = {
 
 def real_pair(key):
     """The real-geometry two-port of a confirmed layout and its unported baseline, both on the merged grid."""
-    import report_mid as rm
-
     cfg = REAL[key]
     row = lambda ref: rm.rows_by_id(MID / ref[0])[ref[1]]  # noqa: E731
     real_row = rm.merge(row(cfg["main"]), row(cfg["dense"]))
@@ -293,3 +284,11 @@ def tolerance(row, driver, duct_mm, gap_mm, fc, bore_mm=18.0, n=200, seed=202612
         e = cdterm.full_eval(tp, br, fc, replace(rng.choice(cds), bore_len=bore_mm * 1e-3), per_octave=24.0)
         out["err"].append(e["err_db"]); out["loss"].append(-e["sum_loss_band_db"]); out["cut"].append(e["thr_min_db"]); out["max"].append(e["max_spl_db"]); out["sens"].append(e["eff_sens_db"])
     return {k: cdterm.stats(v) for k, v in out.items()} | {"n": n}
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1] if len(sys.argv) > 1 else "summary"
+    if cmd == "stage2":
+        stage2(sys.argv[2] if len(sys.argv) > 2 else None)
+    else:
+        {"stage1": stage1, "summary": summary, "summary2": summary2, "confirm": confirm}[cmd]()

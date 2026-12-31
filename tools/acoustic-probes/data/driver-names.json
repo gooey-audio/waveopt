@@ -1,0 +1,29 @@
+{
+ "about": "Display names that results solved before the switch to the driver library carry, by library slug, in the order the old driver file listed them. Add nothing here for a new driver: it is named \"<manufacturer> <model>\".",
+ "names": {
+  "faitalpro-3fe22-8": "FaitalPRO 3FE22",
+  "faitalpro-3fe25-8": "FaitalPRO 3FE25",
+  "faitalpro-4fe32-8": "FaitalPRO 4FE32",
+  "faitalpro-4fe35-8": "FaitalPRO 4FE35",
+  "bc-4ndf34-8": "B&C Speakers 4NDF34",
+  "bc-5ndl38-8": "B&C Speakers 5NDL38",
+  "bc-5mdn38-8": "B&C Speakers 5MDN38",
+  "bc-5nsm38-8": "B&C Speakers 5NSM38",
+  "faitalpro-m5n8-80-8": "FaitalPRO M5N8-80",
+  "eighteen-sound-5w430-8": "Eighteen Sound (18 Sound) 5W430",
+  "sb-acoustics-sb65wbac25-4": "SB Acoustics SB65WBAC25-4",
+  "sb-acoustics-sb12mnrx2-25-4": "SB Acoustics SB12MNRX2-25-4",
+  "scan-speak-10f-8424g00": "Scan-Speak (Discovery) 10F/8424G00",
+  "bc-4nds34-8": "B&C Speakers 4NDS34",
+  "faitalpro-5pr120-8": "FaitalPRO 5PR120",
+  "lavoce-wsn041-00": "LaVoce WSN041.00",
+  "lavoce-fsn041-00": "LaVoce FSN041.00",
+  "prv-audio-5mr450-ndy": "PRV Audio 5MR450-NDY",
+  "faitalpro-4fe44-8": "FaitalPRO 4FE44",
+  "bc-5fg44-8": "B&C Speakers 5FG44",
+  "faitalpro-5fe120-8": "FaitalPRO 5FE120",
+  "faitalpro-5fe100-8": "FaitalPRO 5FE100",
+  "faitalpro-4fe42-8": "FaitalPRO 4FE42",
+  "dayton-rs125-8": "Dayton Audio RS125-8"
+ }
+}

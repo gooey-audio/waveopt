@@ -16,14 +16,10 @@ where these ports work at their limit, and nobody has measured a port this small
 from __future__ import annotations
 
 import math
-import sys
 from dataclasses import replace
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import midnet as mn  # noqa: E402
-import study_design as sd  # noqa: E402
+from . import midnet as mn
+from . import midsystem as sd
 
 RHO = mn.RHO
 K_SHARP = 0.85

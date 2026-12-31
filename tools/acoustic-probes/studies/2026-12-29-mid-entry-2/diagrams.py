@@ -7,10 +7,9 @@ import math
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import study_design as sd  # noqa: E402
-from report import W, esc  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # tools/acoustic-probes, for the `probes` library
+from probes import midsystem as sd  # noqa: E402
+from probes.charts import W, esc  # noqa: E402
 
 C1, C2, C3, C4 = "var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)"
 
