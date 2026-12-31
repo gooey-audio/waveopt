@@ -261,3 +261,29 @@ def test_endpoints():
         bem = c.post("/api/bem-mesh", json={"design": {"reference": e.json()["id"]}, "tier": "quick"}).json()
         assert bem["summary"]["source_triangles"] > 0
         assert c.post("/api/imports/inspect", files=file, data={"edge_angle": "90"}).status_code == 400
+
+
+def test_independent_crossing_holes(store):
+    from waveopt_studio.labelled_exterior import labelled_exterior
+    from waveopt_studio.multi_source import marked_case
+
+    t = horn(taps=2)
+    outer = [h for h in _inspect(t)["holes"] if h["diameter_mm"] < 20 and np.dot(h["normal"][:2], h["centre"][:2]) > 0]
+    # Reverse the survey order so an accidental index reassignment is visible.
+    picks = [{"kind": "hole", "id": h["id"]} for h in reversed(outer)]
+    source = json.dumps({"independent": True, "patches": picks})
+    entry = imports.save(_stl(t), "cross.stl", units="mm", source=source, mount="free")
+    assert entry["symmetry"] == "off"
+    with pytest.raises(ValueError, match="multi-source"):
+        references.bem_mesh(entry["id"])
+    path = store / "cross.waveopt"
+    marked_case(entry["id"], path)
+    body = labelled_exterior(case.load_case(path))
+    assert body["mesh"]["symmetry"] == "off"
+    assert len(body["sources"]) == 2
+    for source, h in zip(body["sources"], reversed(outer)):
+        assert source["id"] == f"hole-{h['id']}"
+        patch, = source["patches"]
+        assert np.dot(patch["center_mm"][:2], h["centre"][:2]) > 0
+        assert np.dot(patch["center_mm"][:2], patch["normal"][:2]) < 0
+        assert patch["area_m2"] == pytest.approx(h["area_mm2"] * 1e-6, rel=0.1)

@@ -57,8 +57,8 @@ CATALOG_TTL_S = 300.0
 
 # Element size (mm) per tier for reference bodies; coarser on exterior
 # surfaces away from the horn (baffle box, driver plug, outer walls).
-TIER_EDGE = {"quick": 6.0, "full": 3.5, "preview": 3.0}
-TIER_FAR_EDGE = {"quick": 20.0, "full": 12.0}
+TIER_EDGE = {"screen": 12.0, "quick": 6.0, "full": 3.5, "preview": 3.0}
+TIER_FAR_EDGE = {"screen": 30.0, "quick": 20.0, "full": 12.0}
 #: Elements across the radius of a marked source, and the finest they get (mm).
 SOURCE_ELEMENTS, MIN_SOURCE_EDGE = 3.0, 1.5
 
@@ -114,7 +114,15 @@ def get(ref_id: str) -> dict | None:
 def list_references() -> list[dict]:
     keys = ("id", "name", "description", "author", "license", "source_url", "imported")
     refs = list(catalog().values()) + list(imports.entries().values())
-    return [{**{k: r.get(k) for k in keys}, "available": True} for r in refs]
+    return [
+        {
+            **{k: r.get(k) for k in keys},
+            "available": True,
+            "independent": bool(r.get("source", {}).get("independent")),
+            "labelled": bool(r.get("labelled")),
+        }
+        for r in refs
+    ]
 
 
 def is_reference(design: dict) -> bool:
@@ -245,9 +253,12 @@ def _remesh_marked(body, mark: dict, patch, mode: str, edge: float, coarse: tupl
     return v[used], inv.reshape(f.shape)
 
 
-def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
+def bem_mesh(ref_id: str, tier: str = "quick", *, multi: bool = False) -> dict:
     """BEM payload in the same shape as `horn-cli wg bem` output."""
     ref = _entry(ref_id)
+    independent = bool(ref.get("source", {}).get("independent"))
+    if independent != multi:
+        raise ValueError("Independent marks need multi-source analysis. Grouped marks need single-source analysis.")
     edge = TIER_EDGE.get(tier, TIER_EDGE["quick"])
     mode = ref.get("symmetry", "xy")
     throat_r = float(ref["throat_radius"])
@@ -284,13 +295,34 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
     v, f = v[used], inv.reshape(f.shape)
     if patch is None:
         tags = _tag(v, f, throat_r)
+        moving = tags == SOURCE_TAG
     else:
-        driven = sources.driven_faces(body_v, body_f, patch, sources.patch_tolerance(_mount(ref)["mode"]))
-        tags = np.where(sources.transfer(body_v, body_f, driven, v, f, patch, edge), SOURCE_TAG, HORN_TAG)
-        got = float(sources.face_areas(v, f)[tags == SOURCE_TAG].sum()) * 2 ** len(_axes(mode)) / patch.area
-        if not 0.9 < got < 1.1:
-            raise RuntimeError(f"{ref['name']}: the driven surface came out at {100 * got:.0f}% of the marked area; try a finer tier")
-    if not (tags == SOURCE_TAG).any():
+        parts = [patch]
+        if independent:
+            # The combined STL stores a contiguous raw facet range per mark.
+            # Split before any welding, deduplication or reordering.
+            import trimesh
+
+            raw = trimesh.load(imports.source_path(ref_id), force="mesh", process=False)
+            counts = ref["source"]["face_counts"]
+            if sum(counts) != len(raw.faces) or len(counts) != len(ref["source"]["patches"]):
+                raise RuntimeError("Marked source ranges do not match the imported mesh")
+            parts = [raw.submesh([idx], append=True, repair=False)
+                     for idx in np.split(np.arange(len(raw.faces)), np.cumsum(counts)[:-1])]
+        tags = np.full(len(f), HORN_TAG)
+        moving = np.zeros(len(f), dtype=bool)
+        areas = sources.face_areas(v, f)
+        for i, part in enumerate(parts):
+            driven = sources.driven_faces(body_v, body_f, part, sources.patch_tolerance(_mount(ref)["mode"]))
+            mask = sources.transfer(body_v, body_f, driven, v, f, part, edge)
+            if (moving & mask).any():
+                raise RuntimeError("Marked sources overlap after remeshing")
+            got = float(areas[mask].sum()) * 2 ** len(_axes(mode)) / part.area
+            if not 0.9 < got < 1.1:
+                raise RuntimeError(f"{ref['name']}: driven surface {i + 1} came out at {100 * got:.0f}% of the marked area; try a finer tier")
+            tags[mask] = 100 + i if independent else SOURCE_TAG
+            moving |= mask
+    if not moving.any():
         raise RuntimeError(f"reference {ref_id}: throat source faces not found")
     # Tag the coarsened exterior like the parametric meshes do, so resolution
     # diagnostics report the horn surface on its own.
@@ -298,7 +330,7 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
     n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
     r = np.hypot(c[:, 0], c[:, 1])
-    rest = tags != SOURCE_TAG
+    rest = ~moving
     tags[rest & ((r > radius) | (c[:, 2] < floor - 2.0))] = ENCLOSURE_TAG  # box / driver plug
     outward = (c[:, 0] * n[:, 0] + c[:, 1] * n[:, 1]) > 0.7 * r
     tags[rest & (tags == HORN_TAG) & ((n[:, 2] < -0.7) | (outward & (c[:, 2] < coarse[2] - 20.0)))] = OUTER_TAG
@@ -315,7 +347,7 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
             "symmetry": mode,
             "triangles": int(len(f)),
             "vertices": int(len(v)),
-            "source_triangles": int((tags == SOURCE_TAG).sum()),
+            "source_triangles": int(moving.sum()),
             "closed": True,
             "max_edge_mm": round(float(e.max()), 3),
             "max_edge_mm_by_tag": max_edge_by_tag,
@@ -333,6 +365,11 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
 def preview_mesh(ref_id: str) -> dict:
     """Full (unreduced) body for the 3D view."""
     ref = _entry(ref_id)
+    if ref.get("labelled"):
+        from .case import load_pair
+
+        mesh = load_pair(*imports.read_pair(ref_id)).mesh
+        return {"positions": mesh.vertices.ravel().tolist(), "indices": mesh.triangles.ravel().tolist(), "tags": mesh.tags.tolist()}
     cache = CACHE_DIR / f"{ref_id}-preview-{_cache_tag(ref)}-{MESH_VERSION}.json"
     if cache.exists():
         return json.loads(cache.read_text())

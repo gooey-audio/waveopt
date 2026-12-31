@@ -53,6 +53,7 @@ class Pick(_Model):
 
 class Source(_Model):
     edge_angle: Annotated[float, Field(ge=5, le=60)] = EDGE_ANGLE
+    independent: bool = False
     patches: Annotated[list[Pick], Field(min_length=1, max_length=32)]
 
 
@@ -356,7 +357,7 @@ def _solid_free(t, holes: list[Hole], picks: list[Pick], close_openings: bool, p
     """Closed free-standing body, the pistons in its holes, and the height of
     the rear face when a driver body was added behind it (else None)."""
     marked = {p.id for p in picks if p.kind == "hole"}
-    pistons = []
+    pistons = {}
     if not t.is_watertight:
         caps, others = [], []
         for i, h in enumerate(holes):
@@ -365,7 +366,7 @@ def _solid_free(t, holes: list[Hole], picks: list[Pick], close_openings: bool, p
             faces, piston = _close_gap(h, recess=i in marked and h.flush)
             caps += faces
             if i in marked:
-                pistons.append(piston)
+                pistons[i] = piston
             else:
                 others.append(h)
         if others and not close_openings:
@@ -392,14 +393,14 @@ def _solid_free(t, holes: list[Hole], picks: list[Pick], close_openings: bool, p
         h = holes[p.id]
         if p.fires == "out":
             back = -h.depth - (RECESS_MM if h.flush else 0.0)
-            pistons.append(_flat_cap(h, back, out=True))
+            pistons[p.id] = _flat_cap(h, back, out=True)
             plug = _prism(h, back - 3.0, back)
         else:
             # Just inside the rim, so the plug bites into the material.
             front = -h.depth - _OVERLAP
-            pistons.append(_flat_cap(h, front, out=False))
+            pistons[p.id] = _flat_cap(h, front, out=False)
             if h.normal[2] < -0.95:
-                z = float(pistons[-1].bounds[0][2])
+                z = float(pistons[p.id].bounds[0][2])
                 driver = z if driver is None else min(driver, z)
                 plug = _prism(h, front, plug_len, circle=plug_r or 50.0)
             else:
@@ -512,7 +513,7 @@ def normalize_marked(
     t = t.copy().apply_transform(m)
     holes = [h.moved(m) for h in holes]
 
-    pieces = [_patch(t.vertices, t.faces[labels == p.id]) for p in source.patches if p.kind == "surface"]
+    pieces_by_id = {(p.kind, p.id): _patch(t.vertices, t.faces[labels == p.id]) for p in source.patches if p.kind == "surface"}
     driver = None
     if mount == "baffle":
         # Only the surface seen from the front is kept, so the pistons are
@@ -525,14 +526,17 @@ def normalize_marked(
             if abs(h.normal[2]) < 0.3:
                 raise ValueError(f"the Ø{h.diameter:.0f} mm hole faces sideways: in a baffle box the source must face the front. Use the free-standing mount")
             caps.append(_flat_cap(h, -RECESS_MM if h.flush and h.normal[2] > 0 else 0.0, out=h.normal[2] > 0))
-        pieces += caps
+            pieces_by_id["hole", p.id] = caps[-1]
         closed = t.is_watertight
         t = _join(t, caps)
         if not closed:  # a sheet may be wound either way: show both sides
             t = _patch(t.vertices, np.r_[t.faces, t.faces[:, ::-1]])
     else:
         t, pistons, driver = _solid_free(t, holes, source.patches, close_openings, plug_r, plug_len, notes)
-        pieces += pistons
+        pieces_by_id.update({("hole", i): part for i, part in pistons.items()})
+
+    # Survey order can differ from pick order, especially for a mix of surfaces and bores.
+    pieces = [pieces_by_id[p.kind, p.id] for p in source.patches]
 
     area = [_base_area(p) for p in pieces]
     patch = trimesh.util.concatenate(pieces)
@@ -560,6 +564,12 @@ def normalize_marked(
     if not t.is_watertight:
         raise ValueError("normalized body is not watertight")
     tol = patch_tolerance(mount)
+    if source.independent:
+        for pick, part in zip(source.patches, pieces):
+            part.apply_translation(-centre)
+            mask = driven_faces(t.vertices, t.faces, part, tol)
+            if part.area <= 0 or t.area_faces[mask].sum() < 0.85 * part.area:
+                raise ValueError(f"{pick.kind}-{pick.id} does not reach the outside air. Check the firing direction and mount.")
     seen = float(t.area_faces[driven_faces(t.vertices, t.faces, patch, tol)].sum()) / patch.area
     if seen < 0.85:
         why = (
@@ -588,4 +598,7 @@ def normalize_marked(
             "min_radius_mm": round(float(np.sqrt(min(area) / np.pi)), 2),
         },
     }
+    if source.independent:
+        entry["symmetry"] = "off"
+        entry["source"].update(independent=True, face_counts=[len(p.faces) for p in pieces])
     return t, patch, entry, notes

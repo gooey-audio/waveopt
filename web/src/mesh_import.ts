@@ -3,6 +3,7 @@
 // and pins for A/B like the shared references. The driven surface is found by
 // the server, or marked by hand on the mesh in the dialog (source_picker.ts).
 
+import { hasFeature } from "./server";
 import { upload } from "./api";
 import type { Design } from "./params";
 import { sourceField, toggle, type Mark, type MeshSurvey } from "./source_marks";
@@ -17,7 +18,7 @@ export interface ImportEntry {
   size_mm: [number, number, number];
   source_plane_mm: number;
   /** Marked by hand. */
-  source?: { area_mm2: number };
+  source?: { area_mm2: number; independent?: boolean };
   mount: { mode: "baffle" | "free"; width?: number; height?: number; depth?: number };
   notes: string[];
 }
@@ -51,6 +52,7 @@ export function setupMeshImport(o: Opts): { open: () => void } {
   let picker: SourcePicker | null = null;
   let survey: MeshSurvey | null = null;
   let marks: Mark[] = [];
+  let independent = true;
   let surveySeq = 0;
 
   const mouth = () => el<HTMLSelectElement>("import-mouth").value;
@@ -87,7 +89,7 @@ export function setupMeshImport(o: Opts): { open: () => void } {
       const row = document.createElement("div");
       row.className = "import-mark";
       const name = document.createElement("span");
-      name.textContent = picker!.describe(m);
+      name.textContent = (marks.length > 1 && independent && hasFeature("multi-source") ? `${m.kind}-${m.id} · ` : "") + picker!.describe(m);
       row.append(name);
       if (m.kind === "hole" && survey!.holes[m.id].kind === "bore" && !baffle())
         row.append(button("Flip", "Fire the other way through this hole", () => setMarks(marks.map((x) => (x === m ? { ...m, flipped: !m.flipped } : x)))));
@@ -98,6 +100,17 @@ export function setupMeshImport(o: Opts): { open: () => void } {
       const p = document.createElement("p");
       p.className = "muted";
       p.textContent = "Marked together: all move in phase at the same speed.";
+      if (hasFeature("multi-source")) {
+        const label = document.createElement("label");
+        const box = document.createElement("input");
+        box.type = "checkbox";
+        box.id = "import-independent";
+        box.checked = independent;
+        box.onchange = () => { independent = box.checked; renderSource(); };
+        label.append(box, " Drive each mark independently");
+        list.append(label);
+        if (independent) p.textContent = "Edit velocity, gain, delay and phase per mark in Analyze.";
+      }
       list.append(p);
     }
     const holes = el<HTMLDivElement>("import-holes");
@@ -180,7 +193,7 @@ export function setupMeshImport(o: Opts): { open: () => void } {
     };
     const throat: Record<string, number | null> = marks.length ? {} : { throat_z: len("import-throat-z"), throat_d: len("import-throat-d") };
     if (marks.length) {
-      fields.source = sourceField(survey!, marks, picker!.axes[2], picker!.middle);
+      fields.source = sourceField(survey!, marks, picker!.axes[2], picker!.middle, independent && hasFeature("multi-source"));
       fields.close_openings = String(!baffle() && el("import-close").checked);
     }
     const opt = { baffle_width: len("import-bw"), baffle_height: len("import-bh"), box_depth: len("import-bd"), ...throat };

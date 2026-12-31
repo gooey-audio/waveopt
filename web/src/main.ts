@@ -788,6 +788,7 @@ function updateBemUi() {
 
 function render(fine: boolean, redraw = false) {
   ++referenceSeq;
+  if (!$("multi-source").hidden) return;
   $("symmetry-control").hidden = true;
   $("driver-values").textContent = reference && viewMode === "print"
     ? "Select Sim mesh to see the driven surface." : "Waiting for a valid mesh.";
@@ -885,7 +886,7 @@ function render(fine: boolean, redraw = false) {
 }
 
 // -------------------------------------------------------------------- boot
-type RefInfo = { id: string; name: string; available: boolean; description: string; author?: string; license?: string; imported?: boolean };
+type RefInfo = { id: string; name: string; available: boolean; description: string; author?: string; license?: string; imported?: boolean; independent?: boolean; labelled?: boolean };
 let references: RefInfo[] = [];
 
 async function loadReferences() {
@@ -899,6 +900,13 @@ async function loadReferences() {
 
 function syncWorkspace() {
   const box = kind() === "enclosure";
+  const ref = references.find((r) => r.id === reference?.reference);
+  const multi = analyzing && ref?.independent && hasFeature("multi-source");
+  $("multi-source").hidden = !multi;
+  document.body.classList.toggle("multi", !!multi);
+  if (multi) void import("./multi").then((m) => {
+    if (analyzing && ref.id === reference?.reference) m.show(ref.id, !!ref.labelled);
+  });
   document.body.dataset.workspace = analyzing ? "analysis" : "design";
   document.body.classList.toggle("fixed-source", !!reference);
   for (const button of document.querySelectorAll<HTMLButtonElement>("#workspace button")) {
@@ -1248,11 +1256,34 @@ async function main() {
   $("style-design").addEventListener("click", () => {
     location.href = `/design#from=${btoa(unescape(encodeURIComponent(JSON.stringify(design))))}`;
   });
+  $("open-labelled").hidden = !hasFeature("multi-source");
+  const pair = $<HTMLInputElement>("import-pair");
+  pair.onchange = async () => {
+    const files = Array.from(pair.files ?? []);
+    pair.value = "";
+    const error = $("import-error");
+    error.hidden = true;
+    try {
+      const model = files.find((f) => f.name.endsWith(".waveopt"));
+      const mesh = files.find((f) => f.name.endsWith(".msh"));
+      if (files.length !== 2 || !model || !mesh) throw new Error("Select a .waveopt file and its .msh together.");
+      const body = new FormData();
+      body.set("model", model);
+      body.set("mesh", mesh);
+      const entry = await api<RefInfo>("/api/multi/open", { method: "POST", body });
+      await loadReferences();
+      $<HTMLDialogElement>("import-dialog").close();
+      setWorkspace(true, { reference: entry.id, name: entry.name });
+    } catch (e) {
+      error.textContent = String(e);
+      error.hidden = false;
+    }
+  };
   const meshImport = setupMeshImport({
     design: () => design,
     imported: async (entry) => {
       await loadReferences();
-      setWorkspace(analyzing, { reference: entry.id, name: entry.name });
+      setWorkspace(!!entry.source?.independent || analyzing, { reference: entry.id, name: entry.name });
       const sym = { xy: "quarter model", x: "half model", off: "full model" }[entry.symmetry];
       const notes = entry.notes.length ? ` · ${entry.notes.join("; ")}` : "";
       toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · ${entry.source ? `marked source ${fmtArea(entry.source.area_mm2 / 100, 1)}` : `throat Ø${fmtLen(2 * entry.throat_radius, 1)}`} · ${sym}${notes}`, 7000);

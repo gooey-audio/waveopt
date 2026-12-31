@@ -22,7 +22,7 @@ from .solvers import LocalBeat
 log = logging.getLogger(__name__)
 
 # What /api/health advertises; the hosted build lists only what it supports.
-FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics"]
+FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics", "multi-source"]
 
 
 def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
@@ -193,6 +193,10 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         return {"ok": True}
 
     # ------------------------------------------------------------- imports
+    from .multi_source import router as multi_router
+
+    app.include_router(multi_router)
+
     @app.post("/api/imports")
     async def import_mesh(
         file: UploadFile = File(...),

@@ -190,9 +190,13 @@ def load_case(path: str | Path) -> LoadedCase:
     msh = path.with_name(case.mesh.file)
     if not msh.is_file():
         raise CaseError(f"mesh {case.mesh.file} is not next to {path.name}")
-    data = msh.read_bytes()
+    return load_pair(case, msh.read_bytes())
+
+
+def load_pair(case: Case, data: bytes) -> LoadedCase:
+    """Validate the exact mesh bytes for an already parsed case, including in-memory uploads."""
     if hashlib.sha256(data).hexdigest() != case.mesh.sha256:
-        raise CaseError(f"{case.mesh.file} has changed since {path.name} was written (sha256 differs)")
+        raise CaseError(f"{case.mesh.file} has changed since the case was written (sha256 differs)")
     try:
         mesh = parse_msh(data)
     except MshError as e:

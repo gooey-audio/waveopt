@@ -99,7 +99,7 @@ def save(
             marked = sources.parse_source(source)
         except ValueError as exc:
             raise MeshImportError(str(exc)) from exc
-        opts.update(source=marked.model_dump(), close_openings=close_openings)
+        opts.update(source=marked.model_dump(exclude=None if marked.independent else {"independent"}), close_openings=close_openings)
     sha = hashlib.sha256(data + json.dumps(opts, sort_keys=True).encode()).hexdigest()[:16]
     ref_id = PREFIX + sha
     d = IMPORT_DIR / sha
@@ -187,3 +187,25 @@ def delete(ref_id: str) -> bool:
         return False
     shutil.rmtree(d)
     return True
+
+
+def save_pair(raw: bytes, data: bytes, name: str) -> dict:
+    """Store an already validated pair under internal names, never user paths."""
+    sha = hashlib.sha256(b"waveopt\0" + raw).hexdigest()[:16]
+    d = IMPORT_DIR / sha
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "model.waveopt").write_bytes(raw)
+    (d / "body.msh").write_bytes(data)
+    entry = {
+        "id": PREFIX + sha, "name": Path(name).stem, "imported": True, "labelled": True,
+        "description": "Labelled WaveOpt case", "source": {"independent": True},
+    }
+    (d / "entry.json").write_text(json.dumps(entry))
+    return entry
+
+
+def read_pair(ref_id: str):
+    from .case import parse_case
+
+    d = _dir(ref_id)
+    return parse_case((d / "model.waveopt").read_bytes()), (d / "body.msh").read_bytes()

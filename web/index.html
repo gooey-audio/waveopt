@@ -39,6 +39,7 @@
         <button id="export" class="primary" title="Download printable STLs: whole body, halves, quarters or a TPU casting mould">Export…</button>
         <div id="account" hidden></div>
       </header>
+      <div id="multi-source" hidden></div>
       <aside id="designer" class="params" aria-label="Shape design">
         <div id="fixed-model" class="source-panel" hidden>
           <h2>Fixed mesh</h2>
@@ -209,6 +210,9 @@
     <dialog id="import-dialog" class="dialog" aria-labelledby="import-dialog-title">
       <form method="dialog">
         <h2 id="import-dialog-title">Import waveguide mesh</h2>
+        <label id="open-labelled" hidden>Open a labelled case · select both .waveopt and .msh
+          <input type="file" id="import-pair" multiple accept=".waveopt,.msh" />
+        </label>
         <label class="dropzone" id="import-drop">
           <input type="file" id="import-file" accept=".stl,.3mf,.obj,.ply" hidden />
           <span id="import-file-label">Drop an STL, 3MF, OBJ or PLY, or click to choose</span>

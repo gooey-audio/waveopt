@@ -93,8 +93,9 @@ export function toggle(marks: Mark[], kind: Mark["kind"], id: number): Mark[] {
 }
 
 /** The `source` field of `POST /api/imports`. */
-export function sourceField(survey: MeshSurvey, marks: Mark[], mouth: Vec3, middle: Vec3): string {
+export function sourceField(survey: MeshSurvey, marks: Mark[], mouth: Vec3, middle: Vec3, independent = false): string {
   return JSON.stringify({
+    ...(independent && marks.length > 1 ? { independent: true } : {}),
     edge_angle: survey.edge_angle,
     patches: marks.map((m) =>
       m.kind === "hole" && survey.holes[m.id].kind === "bore"
