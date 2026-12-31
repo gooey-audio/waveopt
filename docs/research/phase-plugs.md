@@ -146,6 +146,8 @@ So the horns were tuned again, each scored on three cones (the best fit, and 25 
 - **There are two kinds of plugged horn.** The loud ones have a plug 104–111 mm across, 6.5–7 mm from the cone, under a 150–156 mm opening. The others have a thin plug in a 68–85 mm opening and match
   the horns without one. At 2.6 kHz two of four plugged searches ended in each.
 - **Without a plug, all but one search squeezed the cone into a 64–89 mm opening.** None of the twelve plug-free searches found the loud kind.
+- **The gain comes from the plug, not from the wide opening around it.** We took the plug out of two loud horns, kept the opening at 140 mm or more, and tuned again with 100 solves,
+  for both goals and with a plain or shaped wall. All eight came out 4.6–5.7 dB quieter above 1.2 kHz than the plugged horn they started from, and all scored worse.
 
 ### How far to trust it
 
@@ -210,6 +212,7 @@ checkout, first run `mkdir -p runs/shape-probes runs/mid-horn` at the root.
 | | `flex_judge.py polish-8-plug-160-2600-0` | Section 3's horns on bending cones |
 | | `flex_search.py 300 2200,2600 1,2` | Section 4's searches. `GOAL=loud` with 2600 only for the level rows |
 | | `flex_robust.py`, `flex_check3d.py` with a run's name | Cone depth and gaps; 3-D |
+| | `flex_unplug.py 100` | Plug-free searches started from the loud plugged horns |
 | | `flex_report.py draw` | Section 4's figure, from its committed JSON |
 | `mid_horn` | `phase_round.py smooth 160 260 1` | A plugged search |
 | | `phase_checks.py smooth 2 160` | 3-D, cone depth and build errors |

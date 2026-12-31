@@ -3,12 +3,15 @@
 `Air` solves the BEM once per horn for every ring of the cone, so any number of cones can then be tried in milliseconds.
 The shell is conical-frustum elements (membrane and bending), clamped to a rigid coil and dust cap at the inner edge, with the
 surround as a mass, spring and damper at the rim. Bell modes (not axisymmetric) are left out."""
-import sys
+import os, sys
 from dataclasses import dataclass
 import numpy as np
 from throat import *
 from sweep import solutions
 from drivers import RHO
+
+KEY = os.environ.get("DRIVER", "8")                    # which cone the flex_* scripts work on: 8 (8NSM64) or 6 (6NSM51)
+DEPTH, TAG = {"8": 160, "6": 120}[KEY], {"8": "", "6": "6"}[KEY]
 
 
 @dataclass(frozen=True)
