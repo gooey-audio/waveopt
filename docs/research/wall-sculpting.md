@@ -59,7 +59,8 @@ half velocity at the edge.
 - The preset has a wider flange and baffle for mounting. That costs part of the gain: J over 1–15 kHz with a flat driver
   is 4.01, against 3.66 in the study's baffle and 4.41 for the smooth horn.
 
-Designs and scores: `wall-sculpting-results.json`.
+Designs and scores: `wall-sculpting-results.json`. Search histories, ablations and rejected designs:
+`throat-lobes-evidence.json`.
 
 ## Limits
 
