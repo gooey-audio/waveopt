@@ -1,0 +1,6 @@
+{
+  "entry": ["Midrange through the horn wall", "<p>Two ports in the wall of the wgs3 smooth ellipse (<b>fs-EL-La039</b>), solved together with the throat. Close to the throat they gain about 9 dB from the horn and sit within a millimetre of the compression driver in time.</p>"],
+  "hd": ["Distortion", "<p>Not solved directly: both measures follow from the linear solve. The driver's own distortion falls with every dB of gain a shape gives at the fundamental, so <b>depth is the lever</b>. The distortion the air adds hardly depends on the shape.</p>"],
+  "wg": ["Time and level in the dome waveguide", "<p>150 sampled designs of the wgs4 family and two local searches. <b>Depth sets where the dome appears to sit</b>, and deep guides are louder in the crossover band at equal beamwidth.</p>"],
+  "rings": ["Quarter-wave rings in the baffle", "<p>A null result. <b>Every trench layout made the response rougher than the plain baffle</b>: a trench re-radiates as a second, delayed source.</p>"]
+}

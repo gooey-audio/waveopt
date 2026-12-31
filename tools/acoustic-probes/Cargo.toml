@@ -1,0 +1,21 @@
+[package]
+name = "acoustic-probes"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "Small BEM searches on objectives other than beamwidth: time coherence, midrange loading, resonant baffle rings, mid entry through the horn wall"
+
+# Standalone on purpose. It is not a member of the root workspace, so a probe never
+# changes `crates/` or the root Cargo.lock, which key the wgsearch solve cache.
+[workspace]
+
+[dependencies]
+horn-geometry = { path = "../../crates/horn-geometry" }
+horn-mesh = { path = "../../crates/horn-mesh" }
+horn-score = { path = "../../crates/horn-score" }
+horn-bem = { path = "../../crates/horn-bem" }
+anyhow = "1.0"
+clap = { version = "4.6", features = ["derive"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = { version = "1.0", features = ["float_roundtrip"] }
