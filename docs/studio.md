@@ -128,10 +128,11 @@ Two other pieces deploy alongside the static site:
 | Runs on the hosted site | Needs the local studio server (`scripts/studio.sh`) |
 | --- | --- |
 | Geometry, 3D view, instant checks, profile editor, design links | Cabinet BEM, uploaded cabinets |
-| **Export STL**: whole body, halves and quarters (holes and seam keys) | Reference horns, mesh imports |
+| **Export STL**: whole body, halves and quarters (holes and seam keys) | Reference horns |
 | **Simulate** (waveguides, Quick and Full) in the browser | BEAT CPU and the RunPod GPU |
 | **Suggest tweaks** in the browser | |
 | Enclosure lumped model | |
+| **Import mesh…**: marking the source, meshing and simulating it | |
 | Saved designs (Blob store, per Google account) | |
 | Search findings explorer (`/findings`) | |
 | Preset scores (`/presets`) | |
@@ -544,15 +545,46 @@ To add a horn, convert it and upload it with `scripts/dev/normalize_reference.py
 
 ## Importing a mesh
 
-**Import mesh…** in the top bar (local server only) loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file, and simulates it like a reference horn. It goes through the same normalizer as `normalize_reference.py` (`python/waveopt_studio/normalize.py`):
+**Import mesh…** in the top bar loads a waveguide made elsewhere as an STL, 3MF, OBJ or PLY file (up to 200 MB) and simulates it like a reference horn. All of it runs in the browser, on the hosted site too: the file is not uploaded.
 
 - The file is reoriented so the chosen *mouth* axis becomes +Z, scaled to mm, and centred on the throat bore.
 - The source plane is put at the narrowest bore nearest the rear by default, which is where the driver bolts on. You can also give it in mm above the rear.
 - Symmetry is detected so the solve can use a quarter or half model.
 
-*Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm by default (`plug_r`, `plug_len` on `POST /api/imports`; a B&C DE250 is 60 / 62).
+*Flush in a baffle box* keeps only the solid under the front-visible surface. Screw holes are plugged and back structure is ignored, so open or ribbed CAD files work. The box is prefilled from the design on screen, so the import is simulated in the same fixture as the design you compare it with. *Free-standing* needs a watertight file and adds the driver as a plug behind the throat, Ø100 × 60 mm.
 
-Imports are stored in `runs/imports/<id>/` and listed under **Imported meshes** in **Model**. The local server prepares the tagged mesh for the chosen tier. You can then use the browser solver or a server backend. **Original body** shows the normalized geometry before remeshing. **Pin as reference** keeps a result for comparison with the next solve. **Delete import** removes the selected mesh from the server. A copied link to an import needs access to that same server. The API is `POST/GET /api/imports` and `DELETE /api/imports/{id}`.
+Imports are kept in this browser (IndexedDB) and listed under **Imported meshes** in **Model**. They do not follow you to another browser or device, a copied link opens only where the mesh was imported, and clearing the site's data deletes them. They are always solved in the browser. **Original body** shows the normalized geometry before remeshing. **Pin as reference** keeps a result for comparison with the next solve. **Delete import** removes the selected mesh.
+
+The code is `web/src/import/`, and each step runs in its own worker (`client.ts`):
+
+- `read.ts` reads the file, `normalize.ts` cleans it up and turns it into the studio's frame, `sources.ts` finds surfaces and holes and closes the marked ones. Unions and cuts use `manifold-3d`.
+- `body.ts` adds the box or the driver, cuts the symmetry planes and calls `remesh.ts`, which makes even triangles that keep creases and the rim of the source. Sizes are 6 mm on the Quick tier and 3.5 mm on Full, growing to 20 and 12 mm far from the horn.
+- `store.ts` keeps the results.
+
+The local server still has an older importer (`python/waveopt_studio/imports.py`, `POST/GET /api/imports`), which finds the throat by itself and cannot take marks. The studio no longer sends files to it; meshes imported there before are still listed.
+
+### Marking the driven surface
+
+An STL does not say where the sound comes from. Without marks the source is the narrowest bore near the rear. To choose it yourself, use the 3D view that the import dialog shows once a file is chosen. The model stands as it will in the studio, so the view also shows whether the mouth axis is right.
+
+- **Click a surface** that moves: a closed throat, a cone, a dome. Faces that meet at less than 25° count as one surface. Set *One surface up to* to 10° if a fillet joins the source to its surroundings, or to 40° for coarse facets.
+- **Click a hole** where the driver sits. Two kinds are found: gaps in the triangles (a horn exported without its throat face) and the rims of openings in a solid (the throat of a print STL, a woofer cut-out, a side entry). A flat piston closes the hole. The eight largest holes are also listed below the view.
+- A click picks the smallest thing under the cursor, so a throat can be picked through the mouth. Click again to remove a mark. The yellow arrow shows which way the source pushes; **Flip** turns a hole's source around.
+
+You can mark several surfaces and holes. They form one source: all move at 1 m/s, in phase, along their normals. Separate drivers, each with its own drive, are not supported yet.
+
+What the mount does with a marked source:
+
+| | Flush in a baffle box | Free-standing |
+|---|---|---|
+| Source | must be visible from the front | anywhere on the outside |
+| Hole in the rear face | closed by the piston | also gets the driver plug, Ø100 × 60 mm |
+| Hole elsewhere | closed by the piston | closed by a piston with a 10 mm cap behind it, or a flush one if it fires outwards |
+| Open mesh | fine | tick *Close the other holes with rigid caps*, or the import is refused |
+
+A piston flush with a flat face is set back 1 mm, as cones are in cabinet meshes. The source plane becomes z = 0, and the axis runs through the centre of the marks that face the front (through the middle of the body if none do). The import is refused if less than 85% of the source reaches the outside air, for example when a hole fires into a sealed cabinet. The mesh is refined around small sources, down to 1.5 mm.
+
+### Print STLs
 
 A WaveOpt print STL (Export → Whole body) imports with its source on the rear face. That includes the straight throat-diameter bore through the rear plate (`print.rear_thickness`, often 14–20 mm), which the parametric BEM leaves out: its piston is at z = 0. Comparing the two runs shows what that bore does.
 
@@ -779,6 +811,7 @@ cargo test --workspace --release                     # geometry, meshing, watert
 python/.venv/bin/python -m pytest python/tests -q    # metrics, export, BEAT validation (slow ones need Julia)
 node web/tests/smoke.mjs [--simulate]                # headless Chrome UI smoke test, screenshots
 (cd web && node tests/polar_export_smoke.mjs <mesh.stl> [mouth|throat])  # Boundary Lab tier and polar export on an imported mesh
+(cd web && npm run build && node tests/source_smoke.mjs [--simulate])  # import a mesh and mark its driven surface, without a server
 (cd web && npm test)                                 # browser solver parity, hosted api/ and sign-in
 (cd web && npm run build && node tests/hosted_smoke.mjs [--no-designs] [--full-explore])  # hosted shape, in-browser solver
 ```

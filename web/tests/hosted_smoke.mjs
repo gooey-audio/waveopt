@@ -132,7 +132,7 @@ if (signedIn) check(/Sign out/.test(account), `account control: ${account}`);
 else check(!(await page.isVisible("#account")), `account control shown signed out: ${account}`);
 check(await page.isVisible("#preset-scores"), "no link to the preset scores");
 check(await page.isVisible("#share"), "no Copy link button");
-check(!(await page.isVisible("#import-mesh")), "Import shown although the deployment has no imports");
+check(await page.isVisible("#import-mesh"), "Import mesh runs in the browser, so the hosted site offers it");
 const backends = await page.$$eval("#wave-run select[aria-label=Solver] option", (os) => os.map((o) => o.value));
 check(backends.join() === "browser", `backends: ${backends}`);
 

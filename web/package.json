@@ -13,6 +13,7 @@
   },
   "dependencies": {
     "fflate": "^0.8.3",
+    "manifold-3d": "^3.5.5",
     "three": "^0.170.0"
   },
   "devDependencies": {

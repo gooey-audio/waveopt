@@ -1,4 +1,5 @@
-// Mesh import, end to end against the local studio server (needs "imports"):
+// Mesh import of a real print file: against the local studio server, which
+// exports the STL (source_smoke.mjs covers the import without a server):
 // export the Cross Ribs Mini as one STL, import it through the dialog, view
 // it, and (with --simulate) solve it.
 //   node tests/import_smoke.mjs [http://127.0.0.1:8765/studio] [--simulate]
