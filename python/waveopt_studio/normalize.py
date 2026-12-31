@@ -76,22 +76,16 @@ def load_parts(files: list[tuple[bytes, str]], units: str = "mm", largest: bool 
     return trimesh.util.concatenate(bodies + open_bodies), notes
 
 
-def frame_matrix(frame: str) -> np.ndarray:
-    """3×3 rotation from source to studio axes."""
+def reframe(t: trimesh.Trimesh, frame: str) -> trimesh.Trimesh:
     idx = {"x": 0, "y": 1, "z": 2}
-    R = np.zeros((3, 3))
+    M = np.zeros((4, 4))
+    M[3, 3] = 1.0
     for row, ax in enumerate(frame.split(",")):
         ax = ax.strip()
         sign = -1.0 if ax.startswith("-") else 1.0
-        R[row, idx[ax.lstrip("+-")]] = sign
-    if np.linalg.det(R) < 0:
+        M[row, idx[ax.lstrip("+-")]] = sign
+    if np.linalg.det(M[:3, :3]) < 0:
         raise ValueError(f"frame {frame} is a reflection; flip one axis sign")
-    return R
-
-
-def reframe(t: trimesh.Trimesh, frame: str) -> trimesh.Trimesh:
-    M = np.eye(4)
-    M[:3, :3] = frame_matrix(frame)
     return t.copy().apply_transform(M)
 
 
@@ -126,13 +120,10 @@ def find_throat(t: trimesh.Trimesh, at, step: float = 0.25) -> float:
     return best[0] - lo[2]
 
 
-def fill_back(t: trimesh.Trimesh, base: float = -5.0, cell: float = 0.4, bore: bool = True) -> trimesh.Trimesh:
+def fill_back(t: trimesh.Trimesh, base: float = -5.0, cell: float = 0.4) -> trimesh.Trimesh:
     """Solid under the front-visible surface, from z = base up: what a
     flush-mounted part presents to the room. Hidden back structure (ribs,
-    pockets, screw bosses) goes away; the open bore floor is z = 0.
-
-    Without a `bore` (the source is a surface of `t`), every through-hole is
-    plugged, and surfaces behind z = 0 are kept, with `base` below them."""
+    pockets, screw bosses) goes away; the open bore floor is z = 0."""
     import manifold3d as m3d
     from shapely.geometry import Polygon
     from shapely.geometry.polygon import orient
@@ -165,9 +156,7 @@ def fill_back(t: trimesh.Trimesh, base: float = -5.0, cell: float = 0.4, bore: b
     from scipy import ndimage
 
     lab, n_lab = ndimage.label(~np.isfinite(h))
-    bore_lab = lab[np.searchsorted(ys, 0.0), np.searchsorted(xs, 0.0)] if bore else 0
-    floor = 0.0 if bore else min(0.0, float(h[np.isfinite(h)].min(initial=0.0)))
-    base += floor
+    bore_lab = lab[np.searchsorted(ys, 0.0), np.searchsorted(xs, 0.0)]
     for k in range(1, n_lab + 1):
         if k == bore_lab:
             continue
@@ -175,7 +164,7 @@ def fill_back(t: trimesh.Trimesh, base: float = -5.0, cell: float = 0.4, bore: b
         ring = ndimage.binary_dilation(region, iterations=2) & ~region & np.isfinite(h)
         if ring.any() and not (region[0].any() or region[-1].any() or region[:, 0].any() or region[:, -1].any()):
             h[region] = h[ring].max()
-    h = np.maximum(np.where(np.isfinite(h), h, floor), floor)
+    h = np.maximum(np.where(np.isfinite(h), h, 0.0), 0.0)
     # Closed heightfield block over the grid, cut to the part's outline.
     ny, nx = h.shape
     gx, gy = np.meshgrid(xs, ys)
@@ -230,12 +219,6 @@ def symmetric(t: trimesh.Trimesh, axis: int) -> float:
     pts[:, axis] *= -1
     _, d, _ = trimesh.proximity.closest_point(t, pts)
     return float(np.percentile(d, 95))
-
-
-def baffle_mount(lo, hi, baffle: tuple[float, float, float] | None) -> dict:
-    """Manifest mount for a box W×H×D, by default fitted to the part's bounds."""
-    w, h, d = baffle or (max(260.0, hi[0] - lo[0] + 60.0), max(320.0, hi[1] - lo[1] + 60.0), 240.0)
-    return {"mode": "baffle", "width": round(w, 1), "height": round(h, 1), "depth": round(d, 1), "edge_radius": 12.0}
 
 
 def normalize(
@@ -305,11 +288,16 @@ def normalize(
         symmetry = "xy" if max(asym.values()) <= sym_tol else "x" if asym["x"] <= sym_tol else "off"
 
     lo, hi = t.bounds
+    if mount == "baffle":
+        w, h, d = baffle or (max(260.0, hi[0] - lo[0] + 60.0), max(320.0, hi[1] - lo[1] + 60.0), 240.0)
+        mount_entry = {"mode": "baffle", "width": round(w, 1), "height": round(h, 1), "depth": round(d, 1), "edge_radius": 12.0}
+    else:
+        mount_entry = {"mode": "free"}
     entry = {
         "throat_radius": round(throat_r, 2),
         "symmetry": symmetry,
         "plug": {"radius": plug_r or max(50.0, throat_r + 10.0), "length": plug_len},
-        "mount": baffle_mount(lo, hi, baffle) if mount == "baffle" else {"mode": "free"},
+        "mount": mount_entry,
         "size_mm": [round(float(x), 1) for x in hi - lo],
         "asymmetry_mm": {k: round(v, 2) for k, v in asym.items()},
         "source_plane_mm": round(float(throat_z), 2),

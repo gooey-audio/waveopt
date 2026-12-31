@@ -38,7 +38,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import blob, imports, sources
+from . import blob, imports
 from .config import ROOT, RUNS_DIR
 from .meshops import _axes, _drop_slivers, _manifold, _nonmanifold_verts, _outer_shell, _reduce, _remesh, _rounded_box, _snap
 
@@ -59,8 +59,6 @@ CATALOG_TTL_S = 300.0
 # surfaces away from the horn (baffle box, driver plug, outer walls).
 TIER_EDGE = {"quick": 6.0, "full": 3.5, "preview": 3.0}
 TIER_FAR_EDGE = {"quick": 20.0, "full": 12.0}
-#: Elements across the radius of a marked source, and the finest they get (mm).
-SOURCE_ELEMENTS, MIN_SOURCE_EDGE = 3.0, 1.5
 
 _lock = threading.Lock()
 _catalog: dict | None = None
@@ -184,8 +182,7 @@ def _body(ref: dict):
     """Closed simulation body. Free-standing: the part plus the driver as a
     plug behind the throat; the plug's face inside the bore (z = 0) is the
     source. Baffle: the part flush in the front of a rounded box, whose face
-    at the bottom of the bore is the source. An import with a marked source
-    already contains what closes it (`plug` is null)."""
+    at the bottom of the bore is the source."""
     import manifold3d as m3d
     from shapely.geometry.polygon import orient
 
@@ -199,8 +196,6 @@ def _body(ref: dict):
         sil = orient(_silhouette(t).buffer(-POCKET_INSET))
         pocket = m3d.CrossSection([np.asarray(sil.exterior.coords)[:-1]]).extrude(front + 5.0)
         return _outer_shell(((box - pocket) + part).to_mesh())
-    if ref.get("source"):
-        return part
     plug = ref.get("plug") or {}
     r, length = float(plug.get("radius", 50.0)), float(plug.get("length", 60.0))
     return part + m3d.Manifold.cylinder(length, r, r, 96).translate((0.0, 0.0, -length))
@@ -212,37 +207,6 @@ def _tag(v, f, throat_r: float) -> np.ndarray:
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
     src = (np.abs(c[:, 2]) < 0.05) & (np.hypot(c[:, 0], c[:, 1]) < throat_r) & (n[:, 2] > 0.99)
     return np.where(src, SOURCE_TAG, HORN_TAG)
-
-
-def _source_patch(ref: dict):
-    """The driven surface marked on an import, or None (the throat disk)."""
-    import trimesh
-
-    return trimesh.load(imports.source_path(ref["id"]), force="mesh") if ref.get("source") else None
-
-
-def _remesh_marked(body, mark: dict, patch, mode: str, edge: float, coarse: tuple[float, float, float], floor: float):
-    """Remeshed fundamental domain of a body with a marked source. Cut first,
-    as in `cabinet.py`: a boolean merges the triangles of flat faces, which
-    would leave a flat piston with a handful of large ones."""
-    for axis in _axes(mode):
-        body = body.trim_by_plane(tuple(1.0 if i == axis else 0.0 for i in range(3)), 0.0)
-    m = body.to_mesh()
-    fine = min(edge, max(MIN_SOURCE_EDGE, mark["min_radius_mm"] / SOURCE_ELEMENTS))
-    points = np.vstack([patch.vertices, patch.sample(4000, seed=1)])
-    v, f = _remesh(
-        np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), edge, coarse,
-        floor=floor, feature_deg=min(40.0, mark["edge_angle"]), source=(points, fine),
-    )  # fmt: skip
-    v = v.copy()
-    for axis in _axes(mode):
-        n = np.cross(v[f[:, 1]] - v[f[:, 0]], v[f[:, 2]] - v[f[:, 0]])
-        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
-        cap = (np.abs(v[f][:, :, axis]) < 0.2).all(axis=1) & (n[:, axis] < -0.95)
-        f = f[~cap]
-        v[np.abs(v[:, axis]) < 0.2, axis] = 0.0
-    used, inv = np.unique(f, return_inverse=True)
-    return v[used], inv.reshape(f.shape)
 
 
 def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
@@ -262,17 +226,11 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
     part = _load_body(ref)
     radius = float(np.hypot(part.vertices[:, 0], part.vertices[:, 1]).max()) + 30.0
     coarse = (TIER_FAR_EDGE.get(tier, TIER_FAR_EDGE["quick"]), radius, float(part.vertices[:, 2].max()))
-    body_v, body_f = np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts)
-    patch = _source_patch(ref)
-    floor = float(ref.get("floor_mm", 0.0))
-    if patch is None:
-        v, f = _remesh(body_v, body_f, edge, coarse)
-        v = v.copy()
-        for axis in _axes(mode):
-            v[np.abs(v[:, axis]) < 0.3 * edge, axis] = 0.0
-        v, f = _reduce(_manifold(v, f), mode)
-    else:
-        v, f = _remesh_marked(body, ref["source"], patch, mode, edge, coarse, floor)
+    v, f = _remesh(np.asarray(m.vert_properties)[:, :3], np.asarray(m.tri_verts), edge, coarse)
+    v = v.copy()
+    for axis in _axes(mode):
+        v[np.abs(v[:, axis]) < 0.3 * edge, axis] = 0.0
+    v, f = _reduce(_manifold(v, f), mode)
     v = _snap(v, mode)
     v, f = _drop_slivers(v, f)
     if _nonmanifold_verts(f):
@@ -282,14 +240,7 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
         f = f[~(v[f][:, :, axis] == 0.0).all(axis=1)]
     used, inv = np.unique(f, return_inverse=True)
     v, f = v[used], inv.reshape(f.shape)
-    if patch is None:
-        tags = _tag(v, f, throat_r)
-    else:
-        driven = sources.driven_faces(body_v, body_f, patch, sources.patch_tolerance(_mount(ref)["mode"]))
-        tags = np.where(sources.transfer(body_v, body_f, driven, v, f, patch, edge), SOURCE_TAG, HORN_TAG)
-        got = float(sources.face_areas(v, f)[tags == SOURCE_TAG].sum()) * 2 ** len(_axes(mode)) / patch.area
-        if not 0.9 < got < 1.1:
-            raise RuntimeError(f"{ref['name']}: the driven surface came out at {100 * got:.0f}% of the marked area; try a finer tier")
+    tags = _tag(v, f, throat_r)
     if not (tags == SOURCE_TAG).any():
         raise RuntimeError(f"reference {ref_id}: throat source faces not found")
     # Tag the coarsened exterior like the parametric meshes do, so resolution
@@ -299,7 +250,7 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
     n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-20)
     r = np.hypot(c[:, 0], c[:, 1])
     rest = tags != SOURCE_TAG
-    tags[rest & ((r > radius) | (c[:, 2] < floor - 2.0))] = ENCLOSURE_TAG  # box / driver plug
+    tags[rest & ((r > radius) | (c[:, 2] < -2.0))] = ENCLOSURE_TAG  # box / driver plug
     outward = (c[:, 0] * n[:, 0] + c[:, 1] * n[:, 1]) > 0.7 * r
     tags[rest & (tags == HORN_TAG) & ((n[:, 2] < -0.7) | (outward & (c[:, 2] < coarse[2] - 20.0)))] = OUTER_TAG
     e = np.stack([np.linalg.norm(v[f[:, k]] - v[f[:, (k + 1) % 3]], axis=1) for k in range(3)], axis=1).max(axis=1)
@@ -323,8 +274,6 @@ def bem_mesh(ref_id: str, tier: str = "quick") -> dict:
         },
         "mesh": {"vertices": v.round(6).tolist(), "triangles": f.tolist(), "tags": tags.tolist(), "symmetry": mode},
     }
-    if patch is not None:
-        payload["source"] = ref["source"]
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(payload))
     return payload
@@ -343,11 +292,7 @@ def preview_mesh(ref_id: str) -> dict:
         m = _body(ref).to_mesh()
         v = np.asarray(m.vert_properties)[:, :3].astype(float)
         f = np.asarray(m.tri_verts, dtype=np.int64)
-    patch = _source_patch(ref)
-    if patch is None:
-        tags = _tag(v, f, float(ref["throat_radius"]))
-    else:
-        tags = np.where(sources.driven_faces(v, f, patch, sources.patch_tolerance(_mount(ref)["mode"])), SOURCE_TAG, HORN_TAG)
+    tags = _tag(v, f, float(ref["throat_radius"]))
     out = {"positions": v.astype(np.float32).ravel().tolist(), "indices": f.ravel().tolist(), "tags": tags.tolist()}
     CACHE_DIR.mkdir(parents=True, exist_ok=True)
     cache.write_text(json.dumps(out))

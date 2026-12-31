@@ -44,11 +44,11 @@ describe("source marks", () => {
     const survey = { edge_angle: 25, holes: [hole({}), hole({ id: 1, kind: "open" })] } as unknown as MeshSurvey;
     let marks = toggle([], "hole", 0);
     marks = toggle(toggle(marks, "hole", 1), "surface", 4);
-    expect(JSON.parse(sourceField(survey, marks, Z, MIDDLE))).toEqual({
+    expect(sourceField(survey, marks, Z, MIDDLE)).toEqual({
       edge_angle: 25,
       patches: [{ kind: "hole", id: 0, fires: "in" }, { kind: "hole", id: 1 }, { kind: "surface", id: 4 }],
     });
-    expect(JSON.parse(sourceField(survey, [{ ...marks[0], flipped: true }], Z, MIDDLE)).patches[0].fires).toBe("out");
+    expect(sourceField(survey, [{ ...marks[0], flipped: true }], Z, MIDDLE).patches[0].fires).toBe("out");
     expect(toggle(marks, "hole", 0).map((m) => m.id)).toEqual([1, 4]);
   });
 

@@ -21,7 +21,7 @@
         <label class="model-picker">Model
           <select id="preset" aria-label="Model"></select>
         </label>
-        <button id="import-mesh" hidden>Import mesh…</button>
+        <button id="import-mesh" title="Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" hidden>Import mesh…</button>
         <div class="seg" id="workspace" role="group" aria-label="Workspace">
           <button data-workspace="design" aria-pressed="true" class="on">Design</button>
           <button data-workspace="analysis" aria-pressed="false" title="Analyze the current design or import a mesh">Analyze</button>
@@ -282,7 +282,7 @@
           Auto source plane: the narrowest bore nearest the rear, where the driver bolts on. A WaveOpt print STL then includes the straight bore through the
           rear plate, which the parametric model leaves out.
         </p>
-        <p class="muted import-note">Imports stay on this server.</p>
+        <p class="muted import-note">Imports stay in this browser; the file is not uploaded.</p>
         </div>
         </div>
         <div id="import-error" class="import-error" hidden></div>

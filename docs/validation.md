@@ -40,7 +40,7 @@ Why this part:
 python/.venv/bin/python -m waveopt_studio solve examples/designs/de250-validation-round130.json --tier full -o sim_param.json
 ```
 
-The as-printed reference imports `horn_ring_sim.stl` free-standing, with throat 25.4, `plug_r` 60 and `plug_len` 62 (Studio import, or `POST /api/imports` with those form fields). Simulate it at Full and use that run for the comparison.
+The as-printed reference imports `horn_ring_sim.stl` free-standing, with throat 25.4, `plug_r` 60 and `plug_len` 62 (`POST /api/imports` on the local server, with those form fields). Simulate it at Full and use that run for the comparison.
 
 At Full, the bore and driver body barely move the polars: about 1 dB at 90° and about 0.3 dB at 30°. The pattern-control frequency rises from 2.1 to 2.4 kHz. The bore does show up clearly in the throat impedance (ripple 0.09 → 0.44).
 

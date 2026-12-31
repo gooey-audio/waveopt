@@ -1,6 +1,7 @@
 // Results panel: run controls, instant checks, score card, plots, print report.
 
 import { api, followJob, type JobEvent } from "./api";
+import { isImportedHere } from "./import/store";
 import { FLAGS, hasFlag, isServerAvailable } from "./server";
 import { BROWSER_BACKEND, runLocalJob } from "./bem/local_job";
 import { ARC_DISTANCE_M, MIN_MESH_SCALE, TIERS, tiersFor, type PolarOrigin } from "./bem/pipeline";
@@ -375,7 +376,8 @@ export class ResultsPanel {
   }
 
   private isBrowser() {
-    return this.backendSel.value === BROWSER_BACKEND.name;
+    // A server has no copy of a mesh imported in this browser.
+    return this.backendSel.value === BROWSER_BACKEND.name || isImportedHere(this.getDesign().reference);
   }
 
   async submit(tier?: string) {

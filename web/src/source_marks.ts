@@ -1,6 +1,8 @@
 // Which surfaces and holes of an imported mesh drive the air: the data behind
-// the picker in the import dialog. Pure (no DOM, no three.js). The server
-// (`python/waveopt_studio/sources.py`) finds the surfaces and holes.
+// the picker in the import dialog. Pure (no DOM, no three.js). `import/sources.ts`
+// finds the surfaces and holes.
+
+import type { Source } from "./import/sources";
 
 export type Vec3 = [number, number, number];
 
@@ -17,7 +19,7 @@ export interface SurveyHole {
   cap: Vec3[];
 }
 
-/** `POST /api/imports/inspect`, in the file's own axes (mm). */
+/** What can be marked in a file, in its own axes (mm). */
 export interface MeshSurvey {
   vertices: Vec3[];
   triangles: Vec3[];
@@ -92,16 +94,16 @@ export function toggle(marks: Mark[], kind: Mark["kind"], id: number): Mark[] {
   return rest.length < marks.length ? rest : [...marks, { kind, id }];
 }
 
-/** The `source` field of `POST /api/imports`. */
-export function sourceField(survey: MeshSurvey, marks: Mark[], mouth: Vec3, middle: Vec3): string {
-  return JSON.stringify({
+/** The marks as the source of an import. */
+export function sourceField(survey: MeshSurvey, marks: Mark[], mouth: Vec3, middle: Vec3): Source {
+  return {
     edge_angle: survey.edge_angle,
     patches: marks.map((m) =>
       m.kind === "hole" && survey.holes[m.id].kind === "bore"
         ? { kind: m.kind, id: m.id, fires: fires(m, survey.holes[m.id], mouth, middle) }
         : { kind: m.kind, id: m.id },
     ),
-  });
+  };
 }
 
 export interface SurfaceInfo {

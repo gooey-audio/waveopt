@@ -3,7 +3,7 @@ import { forgetReference, referenceBody } from "../src/bem/reference";
 import { bemSetup, driverSettings, type BemMeshInfo } from "../src/bem/setup";
 import { setUnits } from "../src/units";
 
-const id = "import-test";
+const id = "some-horn";
 const info: BemMeshInfo = {
   depth: 92, throat_radius: 12.7,
   sizing: { uniform_edge: 6, far_edge: 20 },

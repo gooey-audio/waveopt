@@ -33,74 +33,28 @@ def _rounded_box(w: float, h: float, d: float, r: float):
     return m3d.Manifold.batch_hull(corners)
 
 
-def _remesh(
-    v,
-    f,
-    edge: float,
-    coarse: tuple[float, float, float] | None = None,
-    *,
-    floor: float = 0.0,
-    feature_deg: float = 40.0,
-    source: tuple[np.ndarray, float] | None = None,
-):
+def _remesh(v, f, edge: float, coarse: tuple[float, float, float] | None = None):
     """Isotropic remesh at `edge`; with `coarse=(edge, radius, front)`,
     exterior faces that don't see the sound field from the horn (outside
     `radius`, behind the throat plane, facing backwards or outwards below
-    the mouth rim at z = front) are then coarsened.
-
-    `floor` is the height of the throat plane. `source=(points, edge)` gives
-    points on a source that may be anywhere on the body: the surface near them
-    is meshed at that edge, and never coarsened."""
+    the mouth rim at z = front) are then coarsened."""
     import pymeshlab as ml
 
     ms = ml.MeshSet()
     ms.add_mesh(ml.Mesh(np.asarray(v, float), np.asarray(f, np.int32)))
-
-    # Keep the outline of a marked source: 1% of the body's size, the default,
-    # lets the remesher cut the corners of a throat.
-    stray = ml.PercentageValue(1) if source is None else ml.PureValue(0.1)
-
-    def remesh(length: float, selected: bool) -> None:
-        # Pass every option each time: pymeshlab keeps them between calls.
-        ms.meshing_isotropic_explicit_remeshing(targetlen=ml.PureValue(length), iterations=8, featuredeg=feature_deg, selectedonly=selected, maxsurfdist=stray)
-
-    far_from_source = ""
-    if source is not None:
-        from scipy.spatial import cKDTree
-
-        tree = cKDTree(source[0])
-
-        def mark() -> None:
-            """Face quality = distance of the face to the source."""
-            m = ms.current_mesh()
-            mv, mf = m.vertex_matrix(), m.face_matrix()
-            ms.clear()
-            ms.add_mesh(ml.Mesh(mv, mf, f_scalar_array=tree.query(mv[mf].mean(axis=1))[0]))
-
-        far_from_source = f" && (fq > {2 * edge})"
-        if source[1] < 0.8 * edge:
-            # Small source: fine everywhere first, so its outline survives.
-            remesh(source[1], False)
-            mark()
-            ms.compute_selection_by_condition_per_face(condselect=f"fq > {2 * edge}")
-            remesh(edge, True)
-        else:
-            remesh(edge, False)
-    else:
-        remesh(edge, False)
+    # Pass selectedonly every time: pymeshlab keeps it between calls.
+    ms.meshing_isotropic_explicit_remeshing(targetlen=ml.PureValue(edge), iterations=8, featuredeg=40, selectedonly=False)
     if coarse is not None:
-        if source is not None:
-            mark()
         c_edge, radius, front = coarse
         r = "sqrt(x0*x0+y0*y0)"
         far = [
             f"({r} > {radius})",  # beyond the part (baffle box)
-            f"(z0 < {floor - 2})",  # behind the throat plane (plug, box)
+            "(z0 < -2)",  # behind the throat plane (plug, box)
             "(fnz < -0.7)",  # back-facing exterior
             f"((x0*fnx+y0*fny) > 0.7*{r} && z0 < {front - 20.0})",  # outer side walls, away from the mouth rim
         ]
-        ms.compute_selection_by_condition_per_face(condselect=f"({' || '.join(far)}){far_from_source}")
-        remesh(c_edge, True)
+        ms.compute_selection_by_condition_per_face(condselect=" || ".join(far))
+        ms.meshing_isotropic_explicit_remeshing(targetlen=ml.PureValue(c_edge), iterations=8, featuredeg=40, selectedonly=True)
     m = ms.current_mesh()
     return m.vertex_matrix(), m.face_matrix()
 

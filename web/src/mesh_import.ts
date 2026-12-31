@@ -1,26 +1,17 @@
-// Import a waveguide mesh from other CAD (STL/3MF/OBJ/PLY). The server
-// normalizes it into a reference horn (`import-…` id) that simulates, views
-// and pins for A/B like the shared references. The driven surface is found by
-// the server, or marked by hand on the mesh in the dialog (source_picker.ts).
+// Import a waveguide mesh from other CAD (STL/3MF/OBJ/PLY). It is cleaned up,
+// turned into the studio's frame and kept in this browser (import/) as a fixed
+// body (`import-…` id) that simulates, views and pins for A/B like the shared
+// reference horns. The driven surface is found automatically, or marked by
+// hand on the mesh in the dialog (source_picker.ts).
 
-import { upload } from "./api";
+import { run } from "./import/client";
+import { readMesh } from "./import/read";
+import { importId, saveImport, type ImportEntry } from "./import/store";
+import type { ImportOptions } from "./import/tasks";
 import type { Design } from "./params";
-import { sourceField, toggle, type Mark, type MeshSurvey } from "./source_marks";
+import { sourceField, studioAxes, toggle, type Mark, type MeshSurvey } from "./source_marks";
 import { SourcePicker } from "./source_picker";
 import { fmtLen, fromDisp, getUnits, toDisp, unitLabel } from "./units";
-
-export interface ImportEntry {
-  id: string;
-  name: string;
-  throat_radius: number;
-  symmetry: "xy" | "x" | "off";
-  size_mm: [number, number, number];
-  source_plane_mm: number;
-  /** Marked by hand. */
-  source?: { area_mm2: number };
-  mount: { mode: "baffle" | "free"; width?: number; height?: number; depth?: number };
-  notes: string[];
-}
 
 interface Opts {
   /** The design on screen: its baffle box prefills the import's box. */
@@ -46,6 +37,8 @@ export function setupMeshImport(o: Opts): { open: () => void } {
   const go = el<HTMLButtonElement>("import-go");
   const errBox = el<HTMLDivElement>("import-error");
   let file: File | null = null;
+  /** The triangles of `file`. */
+  let triangles: Promise<Float32Array> | null = null;
   let fileName = "";
   let typedIn = getUnits();
   let picker: SourcePicker | null = null;
@@ -117,7 +110,7 @@ export function setupMeshImport(o: Opts): { open: () => void } {
     all(".import-close", !marks.length || baffle() || survey!.closed);
   };
 
-  /** Ask the server what can be marked in the file. */
+  /** Find what can be marked in the file. */
   const inspect = async () => {
     if (!file) return;
     const seq = ++surveySeq;
@@ -132,7 +125,7 @@ export function setupMeshImport(o: Opts): { open: () => void } {
     busy.hidden = false;
     renderSource();
     try {
-      const s = await upload<MeshSurvey>("/api/imports/inspect", file, { units: el<HTMLSelectElement>("import-units").value, edge_angle: el<HTMLSelectElement>("import-angle").value });
+      const s = await run("inspect", await triangles!, el<HTMLSelectElement>("import-units").value, Number(el<HTMLSelectElement>("import-angle").value));
       if (seq !== surveySeq) return;
       survey = s;
       picker.show(s);
@@ -146,6 +139,7 @@ export function setupMeshImport(o: Opts): { open: () => void } {
   const pick = (f: File | undefined | null) => {
     if (!f) return;
     file = f;
+    triangles = readMesh(f);
     el<HTMLSpanElement>("import-file-label").textContent = `${f.name} · ${(f.size / 1e6).toFixed(1)} MB`;
     const name = el("import-name");
     // Follow the file until a name is typed.
@@ -171,25 +165,33 @@ export function setupMeshImport(o: Opts): { open: () => void } {
 
   go.addEventListener("click", async () => {
     if (!file) return;
-    const fields: Record<string, string> = {
-      name: el("import-name").value,
+    const options: ImportOptions = {
       units: el<HTMLSelectElement>("import-units").value,
-      mouth: el<HTMLSelectElement>("import-mouth").value,
-      rotate: String(el("import-rotate").checked),
-      mount: el<HTMLSelectElement>("import-mount").value,
+      axes: studioAxes(mouth(), el("import-rotate").checked),
+      mount: baffle() ? "baffle" : "free",
+      box: [len("import-bw"), len("import-bh"), len("import-bd")],
+      source: marks.length ? sourceField(survey!, marks, picker!.axes[2], picker!.middle) : null,
+      closeOthers: !baffle() && el("import-close").checked,
+      throatZ: marks.length ? null : len("import-throat-z"),
+      throatD: marks.length ? null : len("import-throat-d"),
     };
-    const throat: Record<string, number | null> = marks.length ? {} : { throat_z: len("import-throat-z"), throat_d: len("import-throat-d") };
-    if (marks.length) {
-      fields.source = sourceField(survey!, marks, picker!.axes[2], picker!.middle);
-      fields.close_openings = String(!baffle() && el("import-close").checked);
-    }
-    const opt = { baffle_width: len("import-bw"), baffle_height: len("import-bh"), box_depth: len("import-bd"), ...throat };
-    for (const [k, v] of Object.entries(opt)) if (v !== null && Number.isFinite(v)) fields[k] = String(v);
+    const from = file;
     go.disabled = true;
     go.textContent = "Importing…";
     errBox.hidden = true;
     try {
-      const entry = await upload<ImportEntry>("/api/imports", file, fields);
+      const positions = await triangles!;
+      const { notes, ...part } = await run("import", positions, options);
+      const entry: ImportEntry = {
+        ...part.fields,
+        id: await importId(positions, options),
+        name: el("import-name").value.trim() || from.name.replace(/\.[^.]+$/, ""),
+        description: `Imported from ${from.name}`,
+        imported: true,
+        created: Date.now(),
+        notes,
+      };
+      await saveImport(entry, { part, options, file: from });
       dialog.close("import");
       await o.imported(entry);
     } catch (e: any) {

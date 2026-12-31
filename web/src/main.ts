@@ -38,7 +38,8 @@ import { PressureView } from "./pressure";
 import { ResultsPanel } from "./results";
 import { dispDigits, dispRange, fmtArea, fmtLen, fmtQty, fmtSize, fromDisp, getUnits, onUnitsChange, setUnits, toDisp, unitLabel, type Units } from "./units";
 import { Viewer, tagColor, type MeshData, type Symmetry, type ViewMode } from "./viewer";
-import { referenceBody, forgetReference } from "./bem/reference";
+import { forgetReference, referenceBody, referencePreview } from "./bem/reference";
+import { deleteImport as deleteStored, listImports } from "./import/store";
 import { ARC_DISTANCE_M, TIERS, tagName } from "./bem/pipeline";
 import { bemSetup, driverSettings, type BemMeshInfo, type SetupRow } from "./bem/setup";
 import { MATRIX_BUDGET, WORKER_MATRIX_LIMIT } from "./bem/pool";
@@ -426,11 +427,8 @@ function updateServerUi() {
           ? "Saved designs are stored in your account."
           : "Saved designs are stored in the shared Blob store.",
     canExportStl() ? "STL export (whole body, halves, quarters and the TPU casting mould) runs on this deployment." : `STL export: ${featureNote("export")}.`,
-    "Cabinet BEM, uploaded cabinets, reference horns, mesh imports and the RunPod GPU need the local studio server: scripts/studio.sh",
+    "Cabinet BEM, uploaded cabinets, reference horns and the RunPod GPU need the local studio server: scripts/studio.sh",
   ].join("\n");
-  const imp = $("import-mesh") as HTMLButtonElement;
-  // Imports are stored by the local studio server: hidden where it is absent.
-  imp.title = hasFeature("imports") ? "Import a waveguide mesh (STL, 3MF, OBJ, PLY) from other CAD and simulate it" : `Importing meshes ${featureNote("imports")}`;
   const btn = $("export") as HTMLButtonElement;
   btn.disabled = !canExportStl();
   if (!canExportStl()) {
@@ -620,7 +618,7 @@ async function renderReference(input: Design) {
   errBox.hidden = true;
   try {
     if (viewMode === "print") {
-      const mesh = await api<{ positions: number[]; indices: number[]; tags: number[] }>(`/api/references/${encodeURIComponent(input.reference)}/mesh`);
+      const mesh = await referencePreview(input.reference);
       if (seq !== referenceSeq) return;
       viewer.show({ positions: new Float32Array(mesh.positions), indices: new Uint32Array(mesh.indices), tags: new Uint8Array(mesh.tags) });
       let depth = -Infinity;
@@ -888,13 +886,14 @@ function render(fine: boolean, redraw = false) {
 type RefInfo = { id: string; name: string; available: boolean; description: string; author?: string; license?: string; imported?: boolean };
 let references: RefInfo[] = [];
 
+/** The meshes imported in this browser, and what the local server has. */
 async function loadReferences() {
-  if (!isServerAvailable()) return;
-  try {
-    references = (await api<RefInfo[]>("/api/references")).filter((r) => r.available);
-  } catch {
-    /* server optional */
-  }
+  const [here, there] = await Promise.all([
+    listImports().catch(() => []),
+    isServerAvailable() ? api<RefInfo[]>("/api/references").catch(() => []) : [],
+  ]);
+  const ids = new Set(here.map((r) => r.id));
+  references = [...there.filter((r) => r.available && !ids.has(r.id)), ...here.map((r) => ({ ...r, available: true }))];
 }
 
 function syncWorkspace() {
@@ -916,11 +915,9 @@ function syncWorkspace() {
   $("wave-run").hidden = box;
   $("box-run").hidden = !box;
   $("scenario").hidden = !!reference;
-  $("import-mesh").hidden = box || !hasFeature("imports");
+  $("import-mesh").hidden = box;
   $("delete-import").hidden = !reference?.reference.startsWith("import-");
-  $("source-note").textContent = reference
-    ? "Fixed mesh · mounting and source are defined by the mesh."
-    : !box && !hasFeature("imports") ? "Mesh import requires the local studio server." : "";
+  $("source-note").textContent = reference ? "Fixed mesh · mounting and source are defined by the mesh." : "";
   fillModels();
   const part = document.querySelector<HTMLButtonElement>('#view-mode button[data-mode="print"]')!;
   part.textContent = box ? "Cabinet" : "Original body";
@@ -949,9 +946,9 @@ function setWorkspace(analysis: boolean, input: Design | null = reference) {
 }
 
 async function deleteImport(id: string) {
-  if (!confirm(`Delete the imported mesh "${reference?.name ?? id}" from this server?`)) return;
+  if (!confirm(`Delete the imported mesh "${reference?.name ?? id}"?`)) return;
   try {
-    await api(`/api/imports/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (!(await deleteStored(id))) await api(`/api/imports/${encodeURIComponent(id)}`, { method: "DELETE" });
   } catch (e: any) {
     toast(`Delete failed: ${e.message}`);
     return;
@@ -1239,7 +1236,7 @@ async function main() {
       : `${location.origin}${designPath()}`;
     try {
       await navigator.clipboard.writeText(url);
-      toast(reference ? "Link copied · requires the same mesh on the local server" : "Link copied: it encodes the full design");
+      toast(reference ? "Link copied · it opens only where this mesh was imported" : "Link copied: it encodes the full design");
     } catch {
       toast("Copy failed; the URL in the address bar encodes the design");
     }
@@ -1258,13 +1255,7 @@ async function main() {
       toast(`Imported ${entry.name}: ${fmtSize(entry.size_mm, 0, "×")} · ${entry.source ? `marked source ${fmtArea(entry.source.area_mm2 / 100, 1)}` : `throat Ø${fmtLen(2 * entry.throat_radius, 1)}`} · ${sym}${notes}`, 7000);
     },
   });
-  $("import-mesh").addEventListener("click", () => {
-    if (!hasFeature("imports")) {
-      toast(`Importing meshes ${featureNote("imports")}`, 7000);
-      return;
-    }
-    meshImport.open();
-  });
+  $("import-mesh").addEventListener("click", () => meshImport.open());
   // Export opens a dialog to pick the type; the last choice is remembered.
   const exportDialog = $("export-dialog") as HTMLDialogElement;
   const optionText = (value: string, sel: string) => exportDialog.querySelector(`input[value="${value}"]`)!.closest("label")!.querySelector(sel)!.textContent ?? "";
