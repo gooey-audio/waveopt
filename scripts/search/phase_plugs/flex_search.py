@@ -12,6 +12,9 @@ C = cones(); c0, l0 = C[0]; E = lambda s: (dataclasses.replace(c0, E=s * c0.E), 
 SEEN = {"fit 1": C[0], "E -25 %": E(.75), "E +25 %": E(1.25)}
 UNSEEN = {"fit 3": C[2], "E -12 %": E(.88), "E +12 %": E(1.12), "thicker 10 %": (dataclasses.replace(c0, t=1.1 * c0.t), l0)}
 
+if KEY == "6":      # the best 6 in fits put 6 g, their limit, in the surround; judge also on the best one with a lighter surround
+    q = next(r for r in json.loads((RUNS / "cones6.json").read_text())["cones"] if r["dish"] == driver(KEY).dish and r["cone"]["rim_m"] < 3e-3)
+    UNSEEN["light surround"] = (Cone(**q["cone"]), q["le"])
 
 LOUD = os.environ.get("GOAL") == "loud"
 

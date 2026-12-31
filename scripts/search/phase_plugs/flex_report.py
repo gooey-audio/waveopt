@@ -19,7 +19,7 @@ def collect():
     six = {p.stem: {k: v for k, v in json.loads(p.read_text()).items() if k != "secs"} for p in sorted([*RUNS.glob("flex6-*-[0-9].json"), *RUNS.glob("loud6-*-[0-9].json")])}
     C6 = J("cones6.json") if (RUNS / "cones6.json").exists() else None
     FILE.write_text(json.dumps(rnd(dict(note="J: lower is better, throat.py measure(). cones: fits to the 8NSM64 data sheet, best first. not_retuned: section 3's horns on cones that bend. tuned: searched on three cones (seen: fit 1, E -25 %, E +25 %), judged also on four others (unseen), 10 Hz grid. loud: the same search with GOAL=loud, where seen, unseen and J_search are that goal and cones holds the usual J. unplugged: plug-free searches started from the loud plugged horns, opening held at 140 mm or more. six_inch: the same for the 6NSM51, 120 mm deep, 400-3400 Hz.",
-        cones=dict(f=C["f"], spl=C["spl"], ohm=C["ohm"], fits=C["cones"]), not_retuned=judge, tuned=tuned, loud=loud, checks=checks, unplugged=J("unplug.json"), six_inch=dict(cones=C6, runs=six))), separators=(",", ":")) + "\n"); print(FILE, FILE.stat().st_size // 1000, "kB")
+        cones=dict(f=C["f"], spl=C["spl"], ohm=C["ohm"], fits=C["cones"]), not_retuned=judge, tuned=tuned, loud=loud, checks=checks, unplugged=J("unplug.json"), six_inch=dict(cones=C6, runs=six, checks=dict(tolerance=J("flexrobust6.json"), **{p.stem: json.loads(p.read_text()) for p in sorted(RUNS.glob("flex6-*-3d.json"))})))), separators=(",", ":")) + "\n"); print(FILE, FILE.stat().st_size // 1000, "kB")
 
 
 def draw():

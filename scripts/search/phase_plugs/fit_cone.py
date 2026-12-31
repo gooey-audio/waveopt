@@ -22,7 +22,7 @@ def cone(x):
 
 def misfit(x, d, air, full=False):
     c, le = cone(x)
-    try: r = respond(dataclasses.replace(d, le=le), c, air)
+    try: r = respond(dataclasses.replace(d, le=le), c, air, least_coil=4e-3)      # no fit may leave less than 4 g for the voice coil
     except (ValueError, np.linalg.LinAlgError): return 99.
     L = level(r["p"])[:, 0]; o = np.mean(S - L); a = L + o - S; z = 20 * np.log10(abs(r["ze"]) / Z); z -= np.polyval(np.polyfit(np.log(FS), z, 1), np.log(FS))      # coil losses tilt the impedance; its bumps are the cone
     J = float(np.sqrt(np.mean(a**2)) + np.sqrt(np.mean(z**2)) + .1 * max(0, abs(o) - 2))

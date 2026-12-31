@@ -53,11 +53,11 @@ def shell(d, c, n=24):
     return M, K * (1 + 1j * c.eta), r
 
 
-def respond(d, c, air, volts=2.83):
+def respond(d, c, air, volts=2.83, least_coil=1e-3):
     """The driver on this air: r(dict) as study.solve gives, plus the electrical impedance and each ring's velocity."""
     M, K, r = shell(d, c); N = len(M); n = len(r) - 1; ax = np.arange(0, N, 3)
     dry = d.mms - 8 / 3 * RHO * (d.a * 1e-3) ** 3; coil = dry - M[np.ix_(ax, ax)].sum() - c.rim_m
-    if coil < 4e-3: raise ValueError("cone heavier than the driver")
+    if coil < least_coil: raise ValueError("cone heavier than the driver")
     ks = d.mms * (2 * np.pi * d.fs) ** 2; cs = 2 * np.pi * d.fs * d.mms / d.qms
     M = M.copy(); K = K.astype(complex); M[0, 0] += coil; M[-3, -3] += c.rim_m; M[-2, -2] += c.rim_m
     K[0, 0] += (1 - c.rim_k) * ks; K[-3, -3] += c.rim_k * ks
