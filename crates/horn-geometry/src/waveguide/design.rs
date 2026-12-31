@@ -29,6 +29,13 @@ pub struct WaveguideDesign {
     pub flutes: Flutes,
     /// Optional organic deformation of creases/flutes and botanical wall relief.
     pub organic: super::organic::Organic,
+    /// Folds pressed into the wall near the throat (X-shaped section).
+    /// Omitted from JSON while untouched.
+    #[serde(skip_serializing_if = "super::pinch::Pinch::is_unset")]
+    pub pinch: super::pinch::Pinch,
+    /// Smooth bumps on the wall (rings and lobes at any depth). Omitted while empty.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sculpt: Vec<super::sculpt::Bump>,
     pub faceplate: Faceplate,
     pub mount: Mount,
     pub print: Print,
@@ -900,6 +907,8 @@ impl WaveguideDesign {
         }
         let f = &self.flutes;
         errs.extend(self.organic.validation_errors());
+        errs.extend(self.pinch.validation_errors());
+        errs.extend(super::sculpt::validation_errors(&self.sculpt));
         errs.extend(self.lens.validation_errors(self));
         if f.count > 0 && !(0.0 <= f.start && f.start < f.end && f.end <= 1.0) {
             errs.push("flutes window must satisfy 0 <= start < end <= 1".into());

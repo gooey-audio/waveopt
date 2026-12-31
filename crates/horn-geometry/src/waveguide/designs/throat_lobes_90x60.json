@@ -1,0 +1,408 @@
+{
+ "name": "Throat lobes · 90×60, 1.4 in exit",
+ "throat": {
+  "diameter": 35.6,
+  "angle_deg": 0.0
+ },
+ "rim": {
+  "shape": "rectangle",
+  "width": 310.0,
+  "height": 180.0,
+  "corner_radius": 38.08,
+  "exponent": 4.0
+ },
+ "depth": 132.79,
+ "profile": {
+  "coverage_mode": "auto",
+  "coverage_h_deg": 90.0,
+  "coverage_v_deg": 60.0,
+  "term_q": 0.995,
+  "guide_fraction": 0.9429,
+  "os_k": 1.7936,
+  "term_s": 0.3623,
+  "term_s_hv": 0.2733,
+  "term_n": 7.7976
+ },
+ "creases": [],
+ "morph": {
+  "fixed_part": 0.1979,
+  "rate": 1.5809
+ },
+ "flutes": {
+  "count": 0,
+  "depth": 0.0
+ },
+ "mount": {
+  "mode": "baffle",
+  "baffle_width": 370.0,
+  "baffle_height": 240.0,
+  "box_depth": 260.0,
+  "edge_radius": 12.0
+ },
+ "faceplate": {
+  "margin": 15.0,
+  "thickness": 6.0,
+  "corner_radius": 14.0,
+  "hole_count": 0
+ },
+ "print": {
+  "wall": 4.0,
+  "rear_thickness": 12.0
+ },
+ "sculpt": [
+  {
+   "harmonic": 0,
+   "position": 0.1,
+   "width": 0.1,
+   "amount": -0.02871
+  },
+  {
+   "harmonic": 0,
+   "position": 0.2,
+   "width": 0.16,
+   "amount": 0.06653
+  },
+  {
+   "harmonic": 0,
+   "position": 0.32,
+   "width": 0.2,
+   "amount": 0.04574
+  },
+  {
+   "harmonic": 0,
+   "position": 0.46,
+   "width": 0.22,
+   "amount": -0.00149
+  },
+  {
+   "harmonic": 0,
+   "position": 0.6,
+   "width": 0.22,
+   "amount": -0.00215
+  },
+  {
+   "harmonic": 0,
+   "position": 0.74,
+   "width": 0.2,
+   "amount": -0.01404
+  },
+  {
+   "harmonic": 0,
+   "position": 0.87,
+   "width": 0.13,
+   "amount": -0.00091
+  },
+  {
+   "harmonic": 2,
+   "position": 0.1,
+   "width": 0.1,
+   "amount": 0.02275
+  },
+  {
+   "harmonic": 2,
+   "position": 0.2,
+   "width": 0.16,
+   "amount": -0.03834
+  },
+  {
+   "harmonic": 2,
+   "position": 0.32,
+   "width": 0.2,
+   "amount": 0.01671
+  },
+  {
+   "harmonic": 2,
+   "position": 0.46,
+   "width": 0.22,
+   "amount": 0.07474
+  },
+  {
+   "harmonic": 2,
+   "position": 0.6,
+   "width": 0.22,
+   "amount": 0.0187
+  },
+  {
+   "harmonic": 2,
+   "position": 0.74,
+   "width": 0.2,
+   "amount": 0.02863
+  },
+  {
+   "harmonic": 2,
+   "position": 0.87,
+   "width": 0.13,
+   "amount": -0.00138
+  },
+  {
+   "harmonic": 4,
+   "position": 0.1,
+   "width": 0.1,
+   "amount": 0.12097
+  },
+  {
+   "harmonic": 4,
+   "position": 0.2,
+   "width": 0.16,
+   "amount": 0.15755
+  },
+  {
+   "harmonic": 4,
+   "position": 0.32,
+   "width": 0.2,
+   "amount": -0.04547
+  },
+  {
+   "harmonic": 4,
+   "position": 0.46,
+   "width": 0.22,
+   "amount": -0.11596
+  },
+  {
+   "harmonic": 4,
+   "position": 0.6,
+   "width": 0.22,
+   "amount": -0.01465
+  },
+  {
+   "harmonic": 4,
+   "position": 0.74,
+   "width": 0.2,
+   "amount": -0.02179
+  },
+  {
+   "harmonic": 4,
+   "position": 0.87,
+   "width": 0.13,
+   "amount": 0.00631
+  },
+  {
+   "harmonic": 6,
+   "position": 0.1,
+   "width": 0.1,
+   "amount": 0.02344
+  },
+  {
+   "harmonic": 6,
+   "position": 0.2,
+   "width": 0.16,
+   "amount": 0.08139
+  },
+  {
+   "harmonic": 6,
+   "position": 0.32,
+   "width": 0.2,
+   "amount": 0.10854
+  },
+  {
+   "harmonic": 6,
+   "position": 0.46,
+   "width": 0.22,
+   "amount": 0.10889
+  },
+  {
+   "harmonic": 6,
+   "position": 0.6,
+   "width": 0.22,
+   "amount": 0.01194
+  },
+  {
+   "harmonic": 6,
+   "position": 0.74,
+   "width": 0.2,
+   "amount": 0.00937
+  },
+  {
+   "harmonic": 6,
+   "position": 0.87,
+   "width": 0.13,
+   "amount": 0.01583
+  },
+  {
+   "harmonic": 8,
+   "position": 0.1,
+   "width": 0.1,
+   "amount": 0.00921
+  },
+  {
+   "harmonic": 8,
+   "position": 0.2,
+   "width": 0.16,
+   "amount": -0.14135
+  },
+  {
+   "harmonic": 8,
+   "position": 0.32,
+   "width": 0.2,
+   "amount": -0.15114
+  },
+  {
+   "harmonic": 8,
+   "position": 0.46,
+   "width": 0.22,
+   "amount": 0.00131
+  },
+  {
+   "harmonic": 8,
+   "position": 0.6,
+   "width": 0.22,
+   "amount": 0.05403
+  },
+  {
+   "harmonic": 8,
+   "position": 0.74,
+   "width": 0.2,
+   "amount": 0.03172
+  },
+  {
+   "harmonic": 8,
+   "position": 0.87,
+   "width": 0.13,
+   "amount": -0.00019
+  },
+  {
+   "harmonic": 0,
+   "position": 0.05,
+   "width": 0.05,
+   "amount": 0.02138
+  },
+  {
+   "harmonic": 0,
+   "position": 0.1,
+   "width": 0.06,
+   "amount": 0.07869
+  },
+  {
+   "harmonic": 0,
+   "position": 0.16,
+   "width": 0.07,
+   "amount": 0.02424
+  },
+  {
+   "harmonic": 0,
+   "position": 0.23,
+   "width": 0.08,
+   "amount": 0.00226
+  },
+  {
+   "harmonic": 2,
+   "position": 0.05,
+   "width": 0.05,
+   "amount": 0.06581
+  },
+  {
+   "harmonic": 2,
+   "position": 0.1,
+   "width": 0.06,
+   "amount": 0.05752
+  },
+  {
+   "harmonic": 2,
+   "position": 0.16,
+   "width": 0.07,
+   "amount": 0.05173
+  },
+  {
+   "harmonic": 2,
+   "position": 0.23,
+   "width": 0.08,
+   "amount": 0.04321
+  },
+  {
+   "harmonic": 4,
+   "position": 0.05,
+   "width": 0.05,
+   "amount": 0.08949
+  },
+  {
+   "harmonic": 4,
+   "position": 0.1,
+   "width": 0.06,
+   "amount": 0.02797
+  },
+  {
+   "harmonic": 4,
+   "position": 0.16,
+   "width": 0.07,
+   "amount": 0.0518
+  },
+  {
+   "harmonic": 4,
+   "position": 0.23,
+   "width": 0.08,
+   "amount": -0.00761
+  },
+  {
+   "harmonic": 6,
+   "position": 0.05,
+   "width": 0.05,
+   "amount": -0.07921
+  },
+  {
+   "harmonic": 6,
+   "position": 0.1,
+   "width": 0.06,
+   "amount": -0.00416
+  },
+  {
+   "harmonic": 6,
+   "position": 0.16,
+   "width": 0.07,
+   "amount": -0.0112
+  },
+  {
+   "harmonic": 6,
+   "position": 0.23,
+   "width": 0.08,
+   "amount": -0.07399
+  },
+  {
+   "harmonic": 8,
+   "position": 0.05,
+   "width": 0.05,
+   "amount": 0.00798
+  },
+  {
+   "harmonic": 8,
+   "position": 0.1,
+   "width": 0.06,
+   "amount": 0.02419
+  },
+  {
+   "harmonic": 8,
+   "position": 0.16,
+   "width": 0.07,
+   "amount": 0.05289
+  },
+  {
+   "harmonic": 8,
+   "position": 0.23,
+   "width": 0.08,
+   "amount": 0.0476
+  },
+  {
+   "harmonic": 10,
+   "position": 0.05,
+   "width": 0.05,
+   "amount": 0.09084
+  },
+  {
+   "harmonic": 10,
+   "position": 0.1,
+   "width": 0.06,
+   "amount": -0.01184
+  },
+  {
+   "harmonic": 10,
+   "position": 0.16,
+   "width": 0.07,
+   "amount": 0.00583
+  },
+  {
+   "harmonic": 10,
+   "position": 0.23,
+   "width": 0.08,
+   "amount": 0.09377
+  }
+ ]
+}

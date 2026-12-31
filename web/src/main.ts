@@ -293,7 +293,7 @@ function onParam(field: Field, path: string, v: any, final: boolean) {
     // Net volume, Fb and clamped positions follow every edit.
     design = synced(design);
     syncInputs();
-  } else if (path.startsWith("organic.") || path.startsWith("lens.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
+  } else if (path.startsWith("organic.") || path.startsWith("pinch.") || path.startsWith("lens.") || path === "rim.shape" || path === "profile.coverage_mode" || path === "flutes.count" || path === "mount.mode" || path === "faceplate.style" || path.startsWith("print.driver.") || path === "print.seam.key" || path === "print.base.kind") syncInputs();
   dragging = !final;
   update(final);
   if (final) commit();

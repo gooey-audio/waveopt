@@ -1,0 +1,2644 @@
+{
+ "spend_usd": 9.91,
+ "horns": {
+  "rect": {
+   "designs": {
+    "smooth": 1640,
+    "pinch": 1680
+   },
+   "best_smooth_J": 2.67769477523729,
+   "by_fold_depth": [
+    {
+     "from": -1,
+     "to": 0.05,
+     "n": 515,
+     "best_J": 2.791
+    },
+    {
+     "from": 0.05,
+     "to": 0.15,
+     "n": 523,
+     "best_J": 2.802
+    },
+    {
+     "from": 0.15,
+     "to": 0.25,
+     "n": 311,
+     "best_J": 2.863
+    },
+    {
+     "from": 0.25,
+     "to": 0.35,
+     "n": 163,
+     "best_J": 3.361
+    },
+    {
+     "from": 0.35,
+     "to": 0.7,
+     "n": 168,
+     "best_J": 3.811
+    }
+   ],
+   "validated": {
+    "smooth-1": {
+     "J": 2.51477728133091,
+     "coverage": 0.09574376975111426,
+     "constancy": 0.6123496990998776,
+     "lobing": 0.07716514370690528,
+     "ripple": 0.02168924700596544,
+     "coverage_by_plane": [
+      0.08845676729879552,
+      0.07399339061202374,
+      0.12250167171283474,
+      0.09346383666508173,
+      0.0841190555496334
+     ],
+     "search_J": 2.7599617626408137,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.038897188138186135,
+      "min_crease_radius_mm": 8.708859533272227
+     },
+     "design": {
+      "name": "rect smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 126.1,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7863,
+       "os_k": 0.2,
+       "term_s": 0.1,
+       "term_s_hv": 0.2783,
+       "term_n": 5.9626
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1845,
+       "rate": 1.9442
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-2": {
+     "J": 2.4598603001121053,
+     "coverage": 0.08633804734083511,
+     "constancy": 0.6378413693129328,
+     "lobing": 0.06974271552436816,
+     "ripple": 0.02161830147913365,
+     "coverage_by_plane": [
+      0.08817859153407236,
+      0.06877310409374819,
+      0.10592255891887022,
+      0.08096771271494922,
+      0.08275509452771039
+     ],
+     "search_J": 2.7061101392085365,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.03851682589065572,
+      "min_crease_radius_mm": 8.481368518635515
+     },
+     "design": {
+      "name": "rect smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 129.94,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8085,
+       "os_k": 0.2,
+       "term_s": 0.1478,
+       "term_s_hv": 0.3599,
+       "term_n": 7.2693
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.214,
+       "rate": 1.7464
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-3": {
+     "J": 2.543284720860467,
+     "coverage": 0.09753763375328053,
+     "constancy": 0.642284673598556,
+     "lobing": 0.05624950859299159,
+     "ripple": 0.01989647732410624,
+     "coverage_by_plane": [
+      0.0873876327175558,
+      0.060673918616067656,
+      0.12678705072990032,
+      0.10146014918534099,
+      0.09149446224815994
+     ],
+     "search_J": 3.0001247937293574,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.699999999999996,
+      "min_flare_slope": 0.0024753481046642556,
+      "min_crease_radius_mm": 7.923016916222333
+     },
+     "design": {
+      "name": "rect smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 124.71,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.5532,
+       "os_k": 3.0,
+       "term_s": 0.2106,
+       "term_s_hv": 0.5,
+       "term_n": 7.1908
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0173,
+       "rate": 1.0
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-warm-1": {
+     "J": 2.467634945611695,
+     "coverage": 0.0875094403916791,
+     "constancy": 0.6409089698063911,
+     "lobing": 0.061085113731257426,
+     "ripple": 0.021909493148523557,
+     "coverage_by_plane": [
+      0.09006861913873504,
+      0.06739391508812206,
+      0.10438806806376967,
+      0.08416678640423697,
+      0.09002859629331594
+     ],
+     "search_J": 2.67769477523729,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.03673730002342231,
+      "min_crease_radius_mm": 8.538885186562975
+     },
+     "design": {
+      "name": "rect smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 130.33,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8035,
+       "os_k": 0.2,
+       "term_s": 0.166,
+       "term_s_hv": 0.3274,
+       "term_n": 7.3806
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1774,
+       "rate": 1.8939
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-warm-2": {
+     "J": 2.5021356264240504,
+     "coverage": 0.09167576305364228,
+     "constancy": 0.6421482175535859,
+     "lobing": 0.04799555900603999,
+     "ripple": 0.022908822227139615,
+     "coverage_by_plane": [
+      0.08467916490946541,
+      0.06638659406294757,
+      0.11023448696132976,
+      0.09267469203302173,
+      0.09884413094024808
+     ],
+     "search_J": 2.689258919275504,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.03580459293422249,
+      "min_crease_radius_mm": 8.472036415940842
+     },
+     "design": {
+      "name": "rect smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 129.04,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7959,
+       "os_k": 0.2,
+       "term_s": 0.1651,
+       "term_s_hv": 0.3107,
+       "term_n": 7.0235
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1522,
+       "rate": 2.0956
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "pinch-1": {
+     "J": 3.2451569678169125,
+     "coverage": 0.10088102568655057,
+     "constancy": 0.7319312740948052,
+     "lobing": 0.04224845670832831,
+     "ripple": 0.07091114776993039,
+     "coverage_by_plane": [
+      0.11347586197787833,
+      0.07966327759463154,
+      0.10055226804608151,
+      0.10064696665999004,
+      0.12395750436567492
+     ],
+     "search_J": 3.4900490406725546,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.699999999999998,
+      "min_flare_slope": 0.011355089066032715,
+      "min_crease_radius_mm": 7.982375575786163
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 138.93,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.9679,
+       "os_k": 1.3668,
+       "term_s": 0.1945,
+       "term_s_hv": 0.3021,
+       "term_n": 5.7185
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2373,
+       "rate": 4.0679
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.8118,
+       "side": -0.0416,
+       "top": -0.1726,
+       "diagonal": -0.1628,
+       "position": 0.1798,
+       "sharpness": 4.2188,
+       "relief": 0.683
+      }
+     }
+    },
+    "pinch-1-off": {
+     "J": 3.2325080409997806,
+     "coverage": 0.09386999293537952,
+     "constancy": 0.7331074478615484,
+     "lobing": 0.06885458659199999,
+     "ripple": 0.07243113360348888,
+     "coverage_by_plane": [
+      0.11922713877530426,
+      0.0670307213166778,
+      0.10532238809116135,
+      0.0896930665497534,
+      0.09495238558269255
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.699999999999998,
+      "min_flare_slope": 0.01030775754681733,
+      "min_crease_radius_mm": 7.982473251695186
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 138.93,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.9679,
+       "os_k": 1.3668,
+       "term_s": 0.1945,
+       "term_s_hv": 0.3021,
+       "term_n": 5.7185
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2373,
+       "rate": 4.0679
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.8118,
+       "side": -0.0416,
+       "top": -0.1726,
+       "diagonal": -0.1628,
+       "position": 0.1798,
+       "sharpness": 4.2188,
+       "relief": 0.683
+      }
+     }
+    },
+    "pinch-2": {
+     "J": 3.1695883024278695,
+     "coverage": 0.11027922304578099,
+     "constancy": 0.6809525992446978,
+     "lobing": 0.04124628029019291,
+     "ripple": 0.06430214530453748,
+     "coverage_by_plane": [
+      0.1009582622992549,
+      0.06810604452912981,
+      0.1368015492073169,
+      0.1177386716390966,
+      0.11255443849815161
+     ],
+     "search_J": 3.364925140691685,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.012091224885671336,
+      "min_crease_radius_mm": 7.928160686223097
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 126.89,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.98,
+       "os_k": 1.359,
+       "term_s": 0.1932,
+       "term_s_hv": 0.2835,
+       "term_n": 3.5731
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1163,
+       "rate": 2.587
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.5487,
+       "side": -0.1214,
+       "top": -0.0938,
+       "diagonal": -0.1196,
+       "position": 0.1436,
+       "sharpness": 4.7693,
+       "relief": 0.133
+      }
+     }
+    },
+    "pinch-2-off": {
+     "J": 3.449497429281247,
+     "coverage": 0.12056372783393494,
+     "constancy": 0.7086538660377171,
+     "lobing": 0.03835296826660694,
+     "ripple": 0.0769022966466553,
+     "coverage_by_plane": [
+      0.11712329154434684,
+      0.07969294860137423,
+      0.15059442797620642,
+      0.1290246744197299,
+      0.10589147994423473
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.010449236463262358,
+      "min_crease_radius_mm": 7.928160686223097
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 126.89,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.98,
+       "os_k": 1.359,
+       "term_s": 0.1932,
+       "term_s_hv": 0.2835,
+       "term_n": 3.5731
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1163,
+       "rate": 2.587
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.5487,
+       "side": -0.1214,
+       "top": -0.0938,
+       "diagonal": -0.1196,
+       "position": 0.1436,
+       "sharpness": 4.7693,
+       "relief": 0.133
+      }
+     }
+    },
+    "pinch-3": {
+     "J": 2.641552333096161,
+     "coverage": 0.09778219954729982,
+     "constancy": 0.6246881092577653,
+     "lobing": 0.08722176079276993,
+     "ripple": 0.02835214779184776,
+     "coverage_by_plane": [
+      0.08791473934140048,
+      0.0723401417145291,
+      0.1208539650197259,
+      0.09869553053048527,
+      0.09799335472915932
+     ],
+     "search_J": 2.7907532075732737,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.034593296696583245,
+      "min_crease_radius_mm": 8.982021338042804
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 127.08,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7787,
+       "os_k": 0.2077,
+       "term_s": 0.1,
+       "term_s_hv": 0.1702,
+       "term_n": 5.9038
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0908,
+       "rate": 2.8784
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.5935,
+       "side": 0.0093,
+       "top": 0.0206,
+       "diagonal": 0.0012,
+       "position": 0.0829,
+       "sharpness": 1.9355,
+       "relief": 0.3828
+      }
+     }
+    },
+    "pinch-3-off": {
+     "J": 2.621572233404863,
+     "coverage": 0.09786958279346376,
+     "constancy": 0.6267951830954759,
+     "lobing": 0.0828829876903743,
+     "ripple": 0.026496155774371206,
+     "coverage_by_plane": [
+      0.08760134104262257,
+      0.0695678864272165,
+      0.11869983134279466,
+      0.10078539460026391,
+      0.10382472654377453
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.036270801053291724,
+      "min_crease_radius_mm": 8.982021338042804
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 127.08,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7787,
+       "os_k": 0.2077,
+       "term_s": 0.1,
+       "term_s_hv": 0.1702,
+       "term_n": 5.9038
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0908,
+       "rate": 2.8784
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.5935,
+       "side": 0.0093,
+       "top": 0.0206,
+       "diagonal": 0.0012,
+       "position": 0.0829,
+       "sharpness": 1.9355,
+       "relief": 0.3828
+      }
+     }
+    },
+    "pinch-warm-1": {
+     "J": 2.5768255044594555,
+     "coverage": 0.08941112131209941,
+     "constancy": 0.6717647849508973,
+     "lobing": 0.09549376624740886,
+     "ripple": 0.019594407206555326,
+     "coverage_by_plane": [
+      0.07886997939439402,
+      0.07089710739451693,
+      0.11264507291092038,
+      0.08463575058365454,
+      0.08931556490821685
+     ],
+     "search_J": 2.805872115662841,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.03884537363471436,
+      "min_crease_radius_mm": 8.211909687224756
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 129.43,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7847,
+       "os_k": 0.2,
+       "term_s": 0.1,
+       "term_s_hv": 0.4178,
+       "term_n": 7.3641
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1662,
+       "rate": 2.1653
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.7147,
+       "side": 0.0954,
+       "top": 0.1152,
+       "diagonal": -0.0192,
+       "position": 0.3097,
+       "sharpness": 2.8838,
+       "relief": 0.8062
+      }
+     }
+    },
+    "pinch-warm-1-off": {
+     "J": 2.5119542459449167,
+     "coverage": 0.09103424790573457,
+     "constancy": 0.6482517798741324,
+     "lobing": 0.0511770849241192,
+     "ripple": 0.022834257975312734,
+     "coverage_by_plane": [
+      0.07908773942197667,
+      0.07387785586222068,
+      0.11326823069932618,
+      0.08688668095850736,
+      0.09148307934335667
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.03899108038619021,
+      "min_crease_radius_mm": 8.211909687224756
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 129.43,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7847,
+       "os_k": 0.2,
+       "term_s": 0.1,
+       "term_s_hv": 0.4178,
+       "term_n": 7.3641
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1662,
+       "rate": 2.1653
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.7147,
+       "side": 0.0954,
+       "top": 0.1152,
+       "diagonal": -0.0192,
+       "position": 0.3097,
+       "sharpness": 2.8838,
+       "relief": 0.8062
+      }
+     }
+    },
+    "pinch-warm-2": {
+     "J": 2.5783342952158455,
+     "coverage": 0.09353889635276891,
+     "constancy": 0.6387929215624575,
+     "lobing": 0.08078052578108565,
+     "ripple": 0.024418869989161252,
+     "coverage_by_plane": [
+      0.08849355250638312,
+      0.05981343513852997,
+      0.10730312496431049,
+      0.09979013229206082,
+      0.10984414370308161
+     ],
+     "search_J": 2.802014897083232,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.040056459203390564,
+      "min_crease_radius_mm": 8.909166015149149
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 128.83,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7923,
+       "os_k": 0.2,
+       "term_s": 0.1,
+       "term_s_hv": 0.2371,
+       "term_n": 7.6143
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2437,
+       "rate": 2.4629
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.369,
+       "side": 0.1087,
+       "top": 0.0302,
+       "diagonal": -0.0279,
+       "position": 0.1428,
+       "sharpness": 4.5215,
+       "relief": 0.5021
+      }
+     }
+    },
+    "pinch-warm-2-off": {
+     "J": 2.617230345709638,
+     "coverage": 0.0934539925207032,
+     "constancy": 0.6349249353034909,
+     "lobing": 0.09717798334380891,
+     "ripple": 0.026707357487991076,
+     "coverage_by_plane": [
+      0.0833433232277994,
+      0.06762446646891929,
+      0.11275250103540561,
+      0.09332273272255633,
+      0.1045582393803669
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.040396249746298796,
+      "min_crease_radius_mm": 8.909166015149149
+     },
+     "design": {
+      "name": "rect pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 310.0,
+       "height": 180.0,
+       "corner_radius": 14.0,
+       "exponent": 4.0
+      },
+      "depth": 128.83,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 60.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7923,
+       "os_k": 0.2,
+       "term_s": 0.1,
+       "term_s_hv": 0.2371,
+       "term_n": 7.6143
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2437,
+       "rate": 2.4629
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 350.0,
+       "baffle_height": 220.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.369,
+       "side": 0.1087,
+       "top": 0.0302,
+       "diagonal": -0.0279,
+       "position": 0.1428,
+       "sharpness": 4.5215,
+       "relief": 0.5021
+      }
+     }
+    }
+   }
+  },
+  "square": {
+   "designs": {
+    "smooth": 1640,
+    "pinch": 1680
+   },
+   "best_smooth_J": 2.314768785687649,
+   "by_fold_depth": [
+    {
+     "from": -1,
+     "to": 0.05,
+     "n": 450,
+     "best_J": 2.329
+    },
+    {
+     "from": 0.05,
+     "to": 0.15,
+     "n": 620,
+     "best_J": 2.438
+    },
+    {
+     "from": 0.15,
+     "to": 0.25,
+     "n": 415,
+     "best_J": 2.45
+    },
+    {
+     "from": 0.25,
+     "to": 0.35,
+     "n": 116,
+     "best_J": 2.913
+    },
+    {
+     "from": 0.35,
+     "to": 0.7,
+     "n": 79,
+     "best_J": 3.884
+    }
+   ],
+   "validated": {
+    "smooth-1": {
+     "J": 2.2768604214318247,
+     "coverage": 0.07192520261765535,
+     "constancy": 0.6006359088585072,
+     "lobing": 0.049047663078390334,
+     "ripple": 0.028276508292067164,
+     "coverage_by_plane": [
+      0.10253515921363365,
+      0.04979428425638741,
+      0.07119672030500047,
+      0.06149897875725009,
+      0.09061613028486078
+     ],
+     "search_J": 2.3953808134261036,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.05969740633323872,
+      "min_crease_radius_mm": 10.715599308037051
+     },
+     "design": {
+      "name": "square smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 116.29,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8058,
+       "os_k": 0.2,
+       "term_s": 0.7173,
+       "term_s_hv": 0.1678,
+       "term_n": 6.0887
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0569,
+       "rate": 1.9248
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-2": {
+     "J": 2.3490251103034407,
+     "coverage": 0.07722466415289958,
+     "constancy": 0.6461880850113225,
+     "lobing": 0.05763957905236601,
+     "ripple": 0.019794293017325073,
+     "coverage_by_plane": [
+      0.09963363221190535,
+      0.05365155815401622,
+      0.08073597683655968,
+      0.059340296302120905,
+      0.10929873070546735
+     ],
+     "search_J": 2.5144512787334565,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.06823416195493848,
+      "min_crease_radius_mm": 10.165444886256644
+     },
+     "design": {
+      "name": "square smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 117.0,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8738,
+       "os_k": 0.2,
+       "term_s": 0.9337,
+       "term_s_hv": -0.0547,
+       "term_n": 5.7511
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.221,
+       "rate": 1.5656
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-3": {
+     "J": 2.261280072486521,
+     "coverage": 0.07565996197672434,
+     "constancy": 0.6234854531113982,
+     "lobing": 0.04780579970583787,
+     "ripple": 0.018600084693772414,
+     "coverage_by_plane": [
+      0.11179150748130089,
+      0.054120110704043524,
+      0.07505733252043018,
+      0.06224112553424287,
+      0.09178781572013664
+     ],
+     "search_J": 2.386089659994192,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.06393359119215902,
+      "min_crease_radius_mm": 10.468479187875191
+     },
+     "design": {
+      "name": "square smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 116.89,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8532,
+       "os_k": 0.2,
+       "term_s": 0.7745,
+       "term_s_hv": 0.2356,
+       "term_n": 6.3479
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.202,
+       "rate": 1.5292
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-warm-1": {
+     "J": 2.2180466589280816,
+     "coverage": 0.06930554812294411,
+     "constancy": 0.6106306304959582,
+     "lobing": 0.06222747819089692,
+     "ripple": 0.021038869942037866,
+     "coverage_by_plane": [
+      0.10261947610595117,
+      0.0443107319112592,
+      0.07286159435433891,
+      0.04884714443597797,
+      0.09262139224218065
+     ],
+     "search_J": 2.314768785687649,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.699999999999998,
+      "min_flare_slope": 0.06619240559355019,
+      "min_crease_radius_mm": 10.31059379052436
+     },
+     "design": {
+      "name": "square smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 115.57,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8726,
+       "os_k": 0.2194,
+       "term_s": 0.9401,
+       "term_s_hv": 0.1114,
+       "term_n": 6.658
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2472,
+       "rate": 1.3867
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "smooth-warm-2": {
+     "J": 2.3192960178049784,
+     "coverage": 0.07374593837136618,
+     "constancy": 0.6467153883296892,
+     "lobing": 0.06416585886276849,
+     "ripple": 0.0192157069137785,
+     "coverage_by_plane": [
+      0.09782263062296037,
+      0.055518525994235894,
+      0.0821099548779032,
+      0.05934740831931619,
+      0.08512054841519401
+     ],
+     "search_J": 2.3576701555453554,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.07027812636160814,
+      "min_crease_radius_mm": 10.756538879651819
+     },
+     "design": {
+      "name": "square smooth",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 119.11,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8398,
+       "os_k": 0.2,
+       "term_s": 0.7562,
+       "term_s_hv": 0.1398,
+       "term_n": 6.531
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1683,
+       "rate": 1.7949
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "pinch-1": {
+     "J": 2.309626303985291,
+     "coverage": 0.07821494720776624,
+     "constancy": 0.6074018143900873,
+     "lobing": 0.06833612330157773,
+     "ripple": 0.021016901817508732,
+     "coverage_by_plane": [
+      0.11454528777037956,
+      0.05220100386185276,
+      0.07766185295161976,
+      0.05714457825317303,
+      0.10851902469021647
+     ],
+     "search_J": 2.450051553716831,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.07178487940023126,
+      "min_crease_radius_mm": 10.657503774672104
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 111.35,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8333,
+       "os_k": 0.2,
+       "term_s": 0.9221,
+       "term_s_hv": 0.0834,
+       "term_n": 6.7541
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0031,
+       "rate": 2.6066
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.9699,
+       "side": 0.1698,
+       "top": 0.1617,
+       "diagonal": 0.0899,
+       "position": 0.3858,
+       "sharpness": 4.8709,
+       "relief": 1.0
+      }
+     }
+    },
+    "pinch-1-off": {
+     "J": 2.541860805865868,
+     "coverage": 0.07644969146512677,
+     "constancy": 0.6888054491584503,
+     "lobing": 0.12128626247685743,
+     "ripple": 0.021782359918241297,
+     "coverage_by_plane": [
+      0.10035965782828654,
+      0.06117610472795579,
+      0.07741972988289468,
+      0.06449242839317904,
+      0.0943036283063532
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.07187131583502428,
+      "min_crease_radius_mm": 10.3122936269384
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 111.35,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8333,
+       "os_k": 0.2,
+       "term_s": 0.9221,
+       "term_s_hv": 0.0834,
+       "term_n": 6.7541
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0031,
+       "rate": 2.6066
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.9699,
+       "side": 0.1698,
+       "top": 0.1617,
+       "diagonal": 0.0899,
+       "position": 0.3858,
+       "sharpness": 4.8709,
+       "relief": 1.0
+      }
+     }
+    },
+    "pinch-2": {
+     "J": 2.5018382944274067,
+     "coverage": 0.07617773082570004,
+     "constancy": 0.6419023928844152,
+     "lobing": 0.07808613614611427,
+     "ripple": 0.03391269961824042,
+     "coverage_by_plane": [
+      0.09672568551170738,
+      0.04630915234818186,
+      0.0838698979460555,
+      0.07120039117329263,
+      0.09258579264917063
+     ],
+     "search_J": 2.6190814983271813,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.04262549722387596,
+      "min_crease_radius_mm": 10.709252301725234
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 119.8,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8725,
+       "os_k": 0.3294,
+       "term_s": 0.5248,
+       "term_s_hv": 0.3249,
+       "term_n": 5.3365
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1201,
+       "rate": 2.1844
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.9942,
+       "side": -0.0346,
+       "top": 0.0546,
+       "diagonal": -0.0027,
+       "position": 0.3828,
+       "sharpness": 3.8275,
+       "relief": 0.5296
+      }
+     }
+    },
+    "pinch-2-off": {
+     "J": 2.478635241433433,
+     "coverage": 0.07857798954304945,
+     "constancy": 0.6348874445302701,
+     "lobing": 0.054236583562335274,
+     "ripple": 0.03417255815988957,
+     "coverage_by_plane": [
+      0.10420119992481987,
+      0.049330005674280385,
+      0.08203083921762809,
+      0.07934284499193946,
+      0.08730706312362602
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.04257823229866422,
+      "min_crease_radius_mm": 10.671450855038962
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 119.8,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8725,
+       "os_k": 0.3294,
+       "term_s": 0.5248,
+       "term_s_hv": 0.3249,
+       "term_n": 5.3365
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1201,
+       "rate": 2.1844
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.9942,
+       "side": -0.0346,
+       "top": 0.0546,
+       "diagonal": -0.0027,
+       "position": 0.3828,
+       "sharpness": 3.8275,
+       "relief": 0.5296
+      }
+     }
+    },
+    "pinch-3": {
+     "J": 2.377266756818993,
+     "coverage": 0.07205720487229406,
+     "constancy": 0.6078586383252701,
+     "lobing": 0.050288920231947414,
+     "ripple": 0.03655440510975912,
+     "coverage_by_plane": [
+      0.06737101227268263,
+      0.06198830768830784,
+      0.09459580491422886,
+      0.05404433712175046,
+      0.07467033515858179
+     ],
+     "search_J": 2.492049786984042,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.04865614950437955,
+      "min_crease_radius_mm": 11.464350529564257
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 124.29,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8723,
+       "os_k": 0.4376,
+       "term_s": 0.5154,
+       "term_s_hv": -0.0927,
+       "term_n": 5.0617
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2823,
+       "rate": 3.4366
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.775,
+       "side": 0.1056,
+       "top": 0.1141,
+       "diagonal": 0.0634,
+       "position": 0.2738,
+       "sharpness": 4.815,
+       "relief": 0.4772
+      }
+     }
+    },
+    "pinch-3-off": {
+     "J": 3.1925735223892326,
+     "coverage": 0.0804387879946282,
+     "constancy": 0.7960179374951748,
+     "lobing": 0.23635412771667583,
+     "ripple": 0.04416185758775872,
+     "coverage_by_plane": [
+      0.054474518621600014,
+      0.07870380365501844,
+      0.11208513161753073,
+      0.0646981447190283,
+      0.05393778818379992
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.048921270792572115,
+      "min_crease_radius_mm": 11.464350529564257
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 124.29,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8723,
+       "os_k": 0.4376,
+       "term_s": 0.5154,
+       "term_s_hv": -0.0927,
+       "term_n": 5.0617
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2823,
+       "rate": 3.4366
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.775,
+       "side": 0.1056,
+       "top": 0.1141,
+       "diagonal": 0.0634,
+       "position": 0.2738,
+       "sharpness": 4.815,
+       "relief": 0.4772
+      }
+     }
+    },
+    "pinch-warm-1": {
+     "J": 2.439564983106194,
+     "coverage": 0.07349908779857368,
+     "constancy": 0.6702756736715229,
+     "lobing": 0.09471785322983574,
+     "ripple": 0.022194597793265762,
+     "coverage_by_plane": [
+      0.08774280458056082,
+      0.0608884792729484,
+      0.08237758002682752,
+      0.06322293468118405,
+      0.08085111850937651
+     ],
+     "search_J": 2.3939408780430016,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.07339781951799462,
+      "min_crease_radius_mm": 11.619642350337454
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 117.17,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7526,
+       "os_k": 0.2,
+       "term_s": 0.7454,
+       "term_s_hv": -0.0044,
+       "term_n": 7.8403
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1058,
+       "rate": 2.3068
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 1.0,
+       "side": -0.1333,
+       "top": -0.1577,
+       "diagonal": 0.0247,
+       "position": 0.4871,
+       "sharpness": 4.0842,
+       "relief": 0.7153
+      }
+     }
+    },
+    "pinch-warm-1-off": {
+     "J": 2.516833794183034,
+     "coverage": 0.08505469589107956,
+     "constancy": 0.6854242921286363,
+     "lobing": 0.057449711803767005,
+     "ripple": 0.020926368330931512,
+     "coverage_by_plane": [
+      0.10580233877618651,
+      0.07441627779044309,
+      0.08164379209205923,
+      0.07446173304238246,
+      0.10575534834900609
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.07333028195584726,
+      "min_crease_radius_mm": 11.313908250045777
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 117.17,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7526,
+       "os_k": 0.2,
+       "term_s": 0.7454,
+       "term_s_hv": -0.0044,
+       "term_n": 7.8403
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.1058,
+       "rate": 2.3068
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 1.0,
+       "side": -0.1333,
+       "top": -0.1577,
+       "diagonal": 0.0247,
+       "position": 0.4871,
+       "sharpness": 4.0842,
+       "relief": 0.7153
+      }
+     }
+    },
+    "pinch-warm-2": {
+     "J": 2.275280034850025,
+     "coverage": 0.07182357171734487,
+     "constancy": 0.62478057226156,
+     "lobing": 0.05984140745823304,
+     "ripple": 0.02177210619661071,
+     "coverage_by_plane": [
+      0.08927074774223824,
+      0.057956472786648484,
+      0.07892893166238774,
+      0.06049417595700345,
+      0.08248144397093043
+     ],
+     "search_J": 2.3292115011050334,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.0730967160945114,
+      "min_crease_radius_mm": 11.17766026668454
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 118.16,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7895,
+       "os_k": 0.2,
+       "term_s": 0.6471,
+       "term_s_hv": 0.0945,
+       "term_n": 6.7187
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0462,
+       "rate": 2.5526
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.5548,
+       "side": 0.0311,
+       "top": 0.0253,
+       "diagonal": -0.0017,
+       "position": 0.1761,
+       "sharpness": 3.0022,
+       "relief": 0.5305
+      }
+     }
+    },
+    "pinch-warm-2-off": {
+     "J": 2.4773705018921257,
+     "coverage": 0.07555048778042041,
+     "constancy": 0.6801283965718206,
+     "lobing": 0.09155375494809208,
+     "ripple": 0.02242781985221421,
+     "coverage_by_plane": [
+      0.0928308895377322,
+      0.06184154753957017,
+      0.0828493143555964,
+      0.0642426002470966,
+      0.0861071450167161
+     ],
+     "search_J": null,
+     "check": {
+      "min_area_ratio": 1.0,
+      "min_wall_radius_mm": 12.7,
+      "min_flare_slope": 0.0733779351772492,
+      "min_crease_radius_mm": 11.17766026668454
+     },
+     "design": {
+      "name": "square pinch",
+      "throat": {
+       "diameter": 25.4,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 118.16,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.7895,
+       "os_k": 0.2,
+       "term_s": 0.6471,
+       "term_s_hv": 0.0945,
+       "term_n": 6.7187
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.0462,
+       "rate": 2.5526
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": false,
+       "release": 0.5548,
+       "side": 0.0311,
+       "top": 0.0253,
+       "diagonal": -0.0017,
+       "position": 0.1761,
+       "sharpness": 3.0022,
+       "relief": 0.5305
+      }
+     }
+    }
+   }
+  },
+  "square2in": {
+   "designs": {
+    "smooth": 460,
+    "pinch": 480
+   },
+   "best_smooth_J": 10.109827875623099,
+   "by_fold_depth": [
+    {
+     "from": -1,
+     "to": 0.05,
+     "n": 207,
+     "best_J": 10.144
+    },
+    {
+     "from": 0.05,
+     "to": 0.15,
+     "n": 121,
+     "best_J": 10.231
+    },
+    {
+     "from": 0.15,
+     "to": 0.25,
+     "n": 87,
+     "best_J": 10.104
+    },
+    {
+     "from": 0.25,
+     "to": 0.35,
+     "n": 46,
+     "best_J": 10.39
+    },
+    {
+     "from": 0.35,
+     "to": 0.7,
+     "n": 19,
+     "best_J": 11.285
+    }
+   ],
+   "best": {
+    "smooth": {
+     "J": 10.109827875623099,
+     "design": {
+      "name": "square2in smooth",
+      "throat": {
+       "diameter": 50.8,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 147.73,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8344,
+       "os_k": 0.2456,
+       "term_s": 0.4205,
+       "term_s_hv": -0.0484,
+       "term_n": 7.4771
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.4737,
+       "rate": 1.6818
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      }
+     }
+    },
+    "pinch": {
+     "J": 10.104255120964982,
+     "design": {
+      "name": "square2in pinch",
+      "throat": {
+       "diameter": 50.8,
+       "angle_deg": 0.0
+      },
+      "rim": {
+       "shape": "rectangle",
+       "width": 300.0,
+       "height": 300.0,
+       "corner_radius": 20.0,
+       "exponent": 4.0
+      },
+      "depth": 136.77,
+      "profile": {
+       "coverage_mode": "auto",
+       "coverage_h_deg": 90.0,
+       "coverage_v_deg": 90.0,
+       "term_q": 0.995,
+       "guide_fraction": 0.8168,
+       "os_k": 0.2,
+       "term_s": 0.5005,
+       "term_s_hv": -0.1533,
+       "term_n": 6.4341
+      },
+      "creases": [],
+      "morph": {
+       "fixed_part": 0.2274,
+       "rate": 2.7726
+      },
+      "flutes": {
+       "count": 0,
+       "depth": 0.0
+      },
+      "mount": {
+       "mode": "baffle",
+       "baffle_width": 340.0,
+       "baffle_height": 340.0,
+       "box_depth": 260.0,
+       "edge_radius": 12.0
+      },
+      "faceplate": {
+       "margin": 5.0,
+       "thickness": 6.0,
+       "corner_radius": 14.0,
+       "hole_count": 0
+      },
+      "print": {
+       "wall": 4.0,
+       "rear_thickness": 12.0
+      },
+      "pinch": {
+       "enabled": true,
+       "release": 0.3849,
+       "side": 0.1768,
+       "top": -0.0299,
+       "diagonal": -0.0319,
+       "position": 0.1347,
+       "sharpness": 3.9856,
+       "relief": 0.3219
+      }
+     }
+    }
+   },
+   "runs": {
+    "pinch-1": 10.104,
+    "pinch-2": 10.279,
+    "smooth-1": 10.193,
+    "smooth-2": 10.11
+   }
+  }
+ }
+}

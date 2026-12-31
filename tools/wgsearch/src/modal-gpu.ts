@@ -87,7 +87,7 @@ export class Lane {
     });
     try {
       const answer = (async () => {
-        await this.proc.stdin.writeText(JSON.stringify({ id: job.key, design: req.design, tier: req.tier, scale: req.scale ?? 1, precision: req.precision ?? "f32" }) + "\n");
+        await this.proc.stdin.writeText(JSON.stringify({ id: job.key, design: req.design, tier: req.tier, scale: req.scale ?? 1, precision: req.precision ?? "f32", probe: req.probe }) + "\n");
         return this.readLine();
       })();
       answer.catch(() => {}); // it may still fail after the timeout won

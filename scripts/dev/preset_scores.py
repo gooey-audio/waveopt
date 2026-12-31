@@ -14,7 +14,9 @@ changing a preset, the geometry, the mesher or the score; python/tests/test_pres
 while the published scores are stale. From the repository root, with the studio venv and release binaries:
 
     cargo build --release -p horn-cli -p horn-bem
-    python/.venv/bin/python scripts/dev/preset_scores.py [--threads N] [--lens]
+    python/.venv/bin/python scripts/dev/preset_scores.py [--threads N] [--lens] [--new]
+
+`--new` keeps the published rows whose hash still matches and only solves the rest.
 """
 
 from __future__ import annotations
@@ -94,14 +96,19 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--threads", type=int, default=os.cpu_count() or 4)
     ap.add_argument("--lens", action="store_true", help="also solve the lens presets (slow)")
+    ap.add_argument("--new", action="store_true", help="keep published rows with a current hash, solve the rest")
     args = ap.parse_args()
 
     mgr = JobManager({"rust": RustBem(threads=args.threads)}, cache_dir=WAVEOPT / "runs" / "preset-scores" / "jobs")
     (OUT / "thumbs").mkdir(parents=True, exist_ok=True)
 
+    published = {r["hash"]: r for r in json.loads((OUT / "scores.json").read_text())["presets"]} if args.new else {}
     rows = []
     for i, d in enumerate(geometry.presets()):
         h = preset_hash(d)
+        if h in published and (OUT / published[h]["thumb"]).is_file():
+            rows.append({**published[h], "index": i})
+            continue
         t = tiers_for(d)
         skip = "lens presets take tens of minutes to solve; simulate it in the studio" if t["full"] != "full" and not args.lens else None
         row = {
