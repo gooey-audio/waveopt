@@ -109,6 +109,9 @@ the slot is a second source with a lumped resistance, and the inside of the box 
 
 ## Suggested next step
 
+**Done on 2026-12-29:** ideas 1–3 on real drivers are in [mid-horn.md](mid-horn.md). A fairer test of the plug in idea 3, which found it
+earns less than stated here, is in [pull request 95](https://github.com/gooey-audio/waveopt/pull/95).
+
 Combine 1 and 3: a compact 300–1400 Hz folded horn with a tuned chamber for a chosen mid driver, using its real parameters and
 directivity as a constraint. Grooves are the natural next experiment to print, because one straight horn with and without them tests the idea.
 
