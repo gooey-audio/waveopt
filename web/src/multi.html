@@ -1,0 +1,77 @@
+<main>
+  <div class="stack">
+    <section>
+      <div class="line">
+        <h2>Excited surfaces</h2>
+        <button id="reset">Reset view</button>
+      </div>
+      <div id="view"></div>
+      <div class="line">
+        <label><input type="checkbox" id="ghost" checked /> See through body</label>
+        <select id="tier" aria-label="Mesh resolution">
+          <option value="screen">Screen · 12 mm</option>
+          <option value="quick">Quick · 6 mm</option>
+          <option value="full">Fine · 3.5 mm</option>
+        </select>
+      </div>
+      <p id="size"></p>
+      <p id="frame"></p>
+    </section>
+    <section>
+      <h2>Full-body BEM</h2>
+      <label>Frequencies · Hz<input id="hz" value="1000, 2000, 3000" /></label>
+      <div class="line">
+        <button class="primary" id="solve" disabled>Solve unit fields</button>
+        <button id="stop" hidden>Stop after frequency</button>
+      </div>
+      <p id="status" role="status"></p>
+      <p>
+        Native F64 · symmetry off · one matrix factorization per frequency. Higher resolutions can require several times the
+        matrix size in RAM.
+      </p>
+    </section>
+    <section>
+      <h2>Reuse this analysis</h2>
+      <div class="line">
+        <a id="case" download>Case + mesh</a> <button id="fields" disabled>Complex fields</button
+        ><button id="save" disabled>Drives</button>
+        <button id="delete">Delete import</button>
+      </div>
+      <p>Unzip the case to open both files together or use them in a headless search. Drives are saved separately.</p>
+    </section>
+  </div>
+  <div class="stack">
+    <section>
+      <div class="line">
+        <h2>Source drives</h2>
+        <button id="restore">Load drives…</button><input type="file" id="drive-file" accept=".json" hidden /><button id="unit">
+          All at +1 m/s
+        </button>
+      </div>
+      <div id="drive-note" role="status"></div>
+      <div class="scroll">
+        <table>
+          <thead>
+            <tr>
+              <th>Excitation</th>
+              <th>cm²</th>
+              <th>m/s</th>
+              <th>Gain · dB</th>
+              <th>Phase · °</th>
+              <th>Delay · ms</th>
+              <th>Invert</th>
+              <th>Mute</th>
+              <th>Solo</th>
+            </tr>
+          </thead>
+          <tbody id="drives"></tbody>
+        </table>
+      </div>
+      <p>
+        Each drive follows the surface normal. Muted surfaces stay rigid. The coherent mix updates immediately from the solved
+        fields.
+      </p>
+    </section>
+    <div id="plots"></div>
+  </div>
+</main>

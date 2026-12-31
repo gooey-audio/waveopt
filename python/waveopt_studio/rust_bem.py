@@ -48,7 +48,11 @@ class RustBem:
     def start(self, warm_mesh: dict | None = None) -> None:
         pass
 
-    def solve(self, bem: dict, spec, on_result, cancel: threading.Event | None = None) -> dict:
+    def solve(
+        self, bem: dict, spec, on_result, cancel: threading.Event | None = None,
+        *, basis_tags: list[int] | None = None,
+    ) -> dict:
+        """Optional basis tags produce one unit column per tag in order at each frequency."""
         exe = horn_bem()
         if exe is None:
             raise RuntimeError("horn-bem binary not found")
@@ -73,6 +77,10 @@ class RustBem:
                 raise ValueError("frequency velocities must match frequencies × triangles and be finite")
             problem["element_velocities_by_frequency"] = np.stack([ev.real, ev.imag], axis=-1).tolist()
         args = [exe, "-"]
+        if basis_tags is not None:
+            if not basis_tags or sym != "Off" or velocities or spec.element_velocities_by_frequency is not None:
+                raise ValueError("Basis solves need explicit tags, symmetry off and no other drives")
+            args += ["--basis-tags", ",".join(map(str, basis_tags))]
         if self.threads:
             args += ["--threads", str(self.threads)]
         t0 = time.time()
@@ -114,6 +122,8 @@ class RustBem:
                 "elapsed_s": time.time() - t0,
                 "timings": msg.get("timings", {}),
             }
+            if basis_tags:
+                r["drive_tag"] = basis_tags[(n - 1) % len(basis_tags)]
             if len(extra):
                 r["extra"] = p[2 * n_arc :]
             on_result(r)

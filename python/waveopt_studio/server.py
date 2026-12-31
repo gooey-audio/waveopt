@@ -22,7 +22,7 @@ from .solvers import LocalBeat
 log = logging.getLogger(__name__)
 
 # What /api/health advertises; the hosted build lists only what it supports.
-FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics"]
+FEATURES = ["designs", "solve", "explore", "export", "references", "uploads", "imports", "cabinet-bem", "physics", "multi-source"]
 
 
 def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud=None) -> FastAPI:
@@ -193,6 +193,10 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         return {"ok": True}
 
     # ------------------------------------------------------------- imports
+    from .multi_source import router as multi_router
+
+    app.include_router(multi_router)
+
     @app.post("/api/imports")
     async def import_mesh(
         file: UploadFile = File(...),
@@ -208,6 +212,8 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
         throat_d: float | None = Form(None),
         plug_r: float | None = Form(None),
         plug_len: float | None = Form(None),
+        source: str | None = Form(None),
+        close_openings: bool = Form(False),
     ):
         data = await file.read(imports.MAX_BYTES + 1)
         box = (baffle_width, baffle_height, box_depth) if None not in (baffle_width, baffle_height, box_depth) else None
@@ -226,7 +232,19 @@ def create_app(*, start_solver: bool = True, backends: dict | None = None, cloud
                 throat_d=throat_d,
                 plug_r=plug_r,
                 plug_len=plug_len,
+                source=source,
+                close_openings=close_openings,
             )
+        except imports.MeshImportError as exc:
+            raise HTTPException(400, str(exc))
+
+    @app.post("/api/imports/inspect")
+    async def inspect_mesh(file: UploadFile = File(...), units: str = Form("auto"), edge_angle: float | None = Form(None)):
+        """The mesh and the surfaces and holes that can be marked as the
+        source of `POST /api/imports`. Nothing is stored."""
+        data = await file.read(imports.MAX_BYTES + 1)
+        try:
+            return await asyncio.to_thread(imports.inspect, data, file.filename or "model.stl", units=units, edge_angle=edge_angle)
         except imports.MeshImportError as exc:
             raise HTTPException(400, str(exc))
 
