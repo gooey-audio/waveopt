@@ -4,9 +4,9 @@ midrange drivers, their rear cups and the compression driver.
 
 Millimetres; the throat plane is z = 0 and the mouth is toward +z, x is horizontal, y is up.
 
-    python3 tools/acoustic-probes/mockup.py --preset A-fsn041
-    python3 tools/acoustic-probes/mockup.py --preset all
-    python3 tools/acoustic-probes/mockup.py --name mine --angle 0 --port-x 48 --port-len 10 --port-wid 10 \
+    python3 -m probes.mockup --preset A-fsn041          (from tools/acoustic-probes)
+    python3 -m probes.mockup --preset all
+    python3 -m probes.mockup --name mine --angle 0 --port-x 48 --port-len 10 --port-wid 10 \
         --port-area 2.0 --duct 14 --gap 3 --driver "LaVoce FSN041.00" --cup-l 0.5 --bore 18
 
 Writes into runs/probes/mid/mockup/ (or --out):
@@ -18,7 +18,7 @@ Writes into runs/probes/mid/mockup/ (or --out):
 
 What is exact and what is not:
   * the horn is the printable solid from `horn-cli wg print` (the studio's own print mesh);
-  * each pad is placed by `study_design.packaging` (one principal plane), then lifted until the duct
+  * each pad is placed by `midsystem.packaging` (one principal plane), then lifted until the duct
     has the asked length; the pad is a round plate with a boss down to the horn's shell;
   * drivers are bodies of revolution from the data-sheet frame and depth (basket 0.8 x frame,
     magnet 0.6 x frame, as `packaging` assumes); square frames are drawn round; the cone is flat,
@@ -33,17 +33,13 @@ import json
 import math
 import struct
 import subprocess
-import sys
 import tempfile
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent.parent
-sys.path.insert(0, str(HERE))
-import study_design as sd  # noqa: E402
+from . import midsystem as sd
+from .paths import DRIVERS, HORN_CLI, MID, ROOT
 
-OUT = ROOT / "runs" / "probes" / "mid" / "mockup"
-HORN_CLI = ROOT / "target" / "release" / "horn-cli"
+OUT = MID / "mockup"
 TAG_INNER = 1  # the acoustic surface of the print mesh; 4 = faceplate front, 5 = outer body
 
 PRESETS = {
@@ -408,7 +404,7 @@ def cup_shape(drv, gap, flange, target_l, style="fitted"):
 
 def build(cfg):
     cfg = {**DEFAULTS, **cfg}
-    drivers = {d["name"]: d for d in json.load(open(HERE / "drivers.json"))["drivers"]}
+    drivers = {d["name"]: d for d in json.load(open(DRIVERS))["drivers"]}
     drv = drivers[cfg["driver"]]
     design, printed = horn_print(cfg["points"], cfg["design_id"], cfg["bore"])
     bore = design["print"]["rear_thickness"]
@@ -1024,7 +1020,7 @@ def main():
     ap.add_argument("--port-area", type=float, help="area of one port (cm²); scales length and width to match")
     ap.add_argument("--duct", type=float)
     ap.add_argument("--gap", type=float, help="chamber depth under the cone (mm)")
-    ap.add_argument("--driver", help="name in drivers.json")
+    ap.add_argument("--driver", help="name in data/drivers.json")
     ap.add_argument("--drivers", type=int)
     ap.add_argument("--cup-l", type=float, help="net rear volume per driver (litres)")
     ap.add_argument("--cup-style", choices=("fitted", "can"), help="fitted (default): collar, taper along the basket, neck over the magnet; can: a straight can")

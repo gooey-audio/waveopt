@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Text summary of the waveguide probe: what the sample says about time and level.
 
-    python3 tools/acoustic-probes/analyze_wg.py [runs/probes/wg]
+    python3 tools/acoustic-probes/studies/2026-12-28-first-probes/analyze_wg.py [runs/probes/wg]
 """
 import json
 import math

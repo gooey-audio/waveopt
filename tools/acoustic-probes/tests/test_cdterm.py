@@ -1,15 +1,19 @@
 """Checks of the compression-driver termination model against cases with known answers.
 
-    python3 -m unittest -q test_cdterm      (from tools/acoustic-probes)
+    python3 -m unittest discover -s tests      (from tools/acoustic-probes)
 """
 import cmath
 import math
+import os
+import sys
 import unittest
 from dataclasses import replace
 
-import cdterm as cd
-import midnet as mn
-import study_design as sd
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/acoustic-probes
+
+from probes import cdterm as cd  # noqa: E402
+from probes import midnet as mn  # noqa: E402
+from probes import midsystem as sd  # noqa: E402
 
 AREA = cd.THROAT_AREA
 RHO, C0 = mn.RHO, mn.C0

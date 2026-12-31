@@ -37,8 +37,8 @@ One midrange driver (n_drivers identical ones, each feeding n_ports/n_drivers po
   the midrange surface is the cone, so C_f = 0 and the duct is left out; the driver
   attaches straight to the surface. "none" rows hold the unported horn (throat only).
 
-Driver database (`drivers.json` next to this file)
---------------------------------------------------
+Driver database (`data/drivers.json`)
+-------------------------------------
     {"drivers": [ {
         "name": "Maker Model",            required, unique
         "placeholder": false,             true for made-up data
@@ -77,9 +77,10 @@ from __future__ import annotations
 import cmath
 import json
 import math
-import os
 import sys
 from dataclasses import dataclass, field, replace
+
+from .paths import DRIVERS
 
 RHO = 1.21
 C0 = 343.0
@@ -438,8 +439,8 @@ class Driver:
 
 
 def load_drivers(path: str | None = None) -> dict[str, Driver]:
-    """Drivers by name from `drivers.json` (default: the one next to this file)."""
-    path = path or os.path.join(os.path.dirname(os.path.abspath(__file__)), "drivers.json")
+    """Drivers by name from a driver file (default: `data/drivers.json`)."""
+    path = path or str(DRIVERS)
     with open(path) as fh:
         data = json.load(fh)
     items = data["drivers"] if isinstance(data, dict) else data

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Text summary of the distortion probe.
 
-    python3 tools/acoustic-probes/analyze_hd.py [runs/probes/hd-dome]
+    python3 tools/acoustic-probes/studies/2026-12-28-first-probes/analyze_hd.py [runs/probes/hd-dome]
 """
 import json
 import math

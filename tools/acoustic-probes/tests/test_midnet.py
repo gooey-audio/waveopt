@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Tests of midnet against cases with known answers.
 
-    python3 tools/acoustic-probes/test_midnet.py
+    python3 -m unittest discover -s tests      (from tools/acoustic-probes)
 """
 
 import cmath
@@ -11,12 +11,13 @@ import sys
 import unittest
 from dataclasses import replace
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))  # tools/acoustic-probes
 
-import midnet as mn  # noqa: E402
-from midnet import C0, RHO, Driver, MidBranch, TwoPort  # noqa: E402
+from probes import midnet as mn  # noqa: E402
+from probes import paths  # noqa: E402
+from probes.midnet import C0, RHO, Driver, MidBranch, TwoPort  # noqa: E402
 
-SAMPLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "runs", "probes", "mid", "dev", "sample.jsonl")
+SAMPLE = str(paths.MID / "dev" / "sample.jsonl")
 
 
 def generic(le=0.3e-3) -> Driver:

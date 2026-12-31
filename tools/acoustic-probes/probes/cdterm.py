@@ -8,15 +8,15 @@ This module chains, from the throat plane backwards,
         ->  front (compression) chamber  ->  diaphragm: mass, suspension, loss, rear chamber, motor
 
 and returns the acoustic impedance looking back into the driver as f -> Z (Pa·s/m³, exp(+iωt)), which
-`midnet.solve(termination=...)` takes as it is. `full_eval` below is `study_design.full_eval` with that
+`midnet.solve(termination=...)` takes as it is. `full_eval` below is `midsystem.full_eval` with that
 impedance (or a named termination) at the throat.
 
 The B&C DE250's lumped parameters are not published. `nominal()` is built from a hobbyist AkAbak script
 fitted to B&C's impedance curve and from a teardown; `ensemble()` draws the uncertain ones inside ranges
 (see RANGES and SOURCES). Tubes are lossless; the amplifier is a short by default (active crossover).
 
-    python3 tools/acoustic-probes/cdterm.py ensemble        # runs/probes/mid/cd/ensemble.json
-    python3 tools/acoustic-probes/cdterm.py designs         # runs/probes/mid/cd/designs.json
+    python3 -m probes.cdterm ensemble        # runs/probes/mid/cd/ensemble.json      (from tools/acoustic-probes)
+    python3 -m probes.cdterm designs         # runs/probes/mid/cd/designs.json
 """
 from __future__ import annotations
 
@@ -26,14 +26,12 @@ import math
 import random
 import sys
 from dataclasses import asdict, dataclass, replace
-from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import midnet as mn  # noqa: E402
+from . import midnet as mn
+from . import paths
 
 RHO, C0 = mn.RHO, mn.C0
-OUT = HERE.parent.parent / "runs" / "probes" / "mid" / "cd"
+OUT = paths.MID / "cd"
 
 SOURCES = {
     "akabak": "https://forum.speakerplans.com/akabak-script-for-de250-compression-driver_topic69888.html (hobbyist AkAbak script for the DE250, fitted by eye to B&C's impedance curve; dimensions said to be measured on dismantled units)",
@@ -245,12 +243,12 @@ def from_dict(d: dict) -> CD:
     return CD(**{k: v for k, v in d.items() if k in CD.__dataclass_fields__})
 
 
-# --------------------------------------------------------------------------- study_design with any termination
+# --------------------------------------------------------------------------- midsystem with any termination
 
 
 def full_eval(tp, branch, fc, term, **kw):
-    """`study_design.full_eval` with `term` a name ('d26', 'rhoc'), a CD or an f -> Z callable."""
-    import study_design as sd
+    """`midsystem.full_eval` with `term` a name ('d26', 'rhoc'), a CD or an f -> Z callable."""
+    from . import midsystem as sd
 
     if isinstance(term, str):
         return sd.full_eval(tp, branch, fc, term, **kw)
@@ -263,8 +261,8 @@ def full_eval(tp, branch, fc, term, **kw):
 
 
 def port_null(pre, term):
-    """`report_mid.port_null` with any termination: (frequency, depth) of the midrange's reflection null."""
-    import report_mid as rm
+    """`midruns.port_null` with any termination: (frequency, depth) of the midrange's reflection null."""
+    from . import midruns as rm
 
     if isinstance(term, str):
         return rm.port_null(pre, term)
@@ -337,8 +335,8 @@ def study_ensemble(n=48, seed=20261229, area=THROAT_AREA):
 
 
 def study_designs(n=48, seed=20261229):
-    import report_mid as rm
-    import study_design as sd
+    from . import midruns as rm
+    from . import midsystem as sd
 
     drivers = mn.load_drivers()
     cands = json.load(open(rm.MID / "design" / "candidates.json"))["candidates"]

@@ -10,7 +10,7 @@ solved for the report; only the driver in the network changes.
           Any size, but it is the network model alone (it read 0.2 to 0.3 dB kinder than the real
           geometry on the original design).
 
-    python3 tools/acoustic-probes/study_swap.py [--extra more-drivers.json] [--fc 900] [--out swap.json]
+    python3 tools/acoustic-probes/studies/2026-12-29-driver-swap/study.py [--extra more-drivers.json] [--fc 900] [--out swap.json]
 """
 import argparse
 import json
@@ -18,11 +18,11 @@ import math
 import sys
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE))
-import midnet as mn  # noqa: E402
-import report_mid as rm  # noqa: E402
-import study_design as sd  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))  # tools/acoustic-probes, for the `probes` library
+from probes import midnet as mn  # noqa: E402
+from probes import midruns as rm  # noqa: E402
+from probes import midsystem as sd  # noqa: E402
+from probes.paths import DRIVERS  # noqa: E402
 
 TERMS = ("d0", "d14", "d26", "rhoc")
 GAP = 3e-3  # chamber depth under the cone (m)
@@ -65,7 +65,7 @@ def main():
     args = ap.parse_args()
 
     drivers = mn.load_drivers()
-    raw = raw_drivers(HERE / "drivers.json")
+    raw = raw_drivers(DRIVERS)
     for p in args.extra:
         drivers.update(mn.load_drivers(p))
         raw.update(raw_drivers(p))
