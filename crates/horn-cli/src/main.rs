@@ -13,6 +13,7 @@ mod enclosure;
 mod search;
 mod stereo;
 mod wg;
+mod wg_eval;
 
 #[derive(Parser)]
 #[command(name = "horn-optimizer")]

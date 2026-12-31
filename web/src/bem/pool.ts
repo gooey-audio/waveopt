@@ -18,7 +18,11 @@ export interface SolveJob {
   problem: string;
   unknowns: number;
   freqs: number[];
-  onResult: (json: string) => void;
+  onResult: (json: string, freq: number) => void;
+  /** The job left the queue and has this many workers. */
+  onWorkers?: (n: number) => void;
+  /** A worker began solving this frequency. */
+  onStart?: (freq: number) => void;
   signal: AbortSignal;
 }
 
@@ -49,6 +53,7 @@ function runJob(job: SolveJob): Promise<void> {
   const n = workerCount(job.unknowns, job.freqs.length);
   const workers: Worker[] = [];
   while (workers.length < n) workers.push(idle.pop() ?? spawn());
+  job.onWorkers?.(n);
   const pending = [...job.freqs];
   let outstanding = job.freqs.length;
   return new Promise<void>((resolve, reject) => {
@@ -71,7 +76,9 @@ function runJob(job: SolveJob): Promise<void> {
     job.signal.addEventListener("abort", onAbort);
     const next = (w: Worker) => {
       const f = pending.shift();
-      if (f !== undefined) w.postMessage({ type: "solve", job: id, freq: f });
+      if (f === undefined) return;
+      w.postMessage({ type: "solve", job: id, freq: f });
+      job.onStart?.(f);
     };
     for (const w of workers) {
       w.onerror = (e) => finish(new Error(e.message || "solver worker crashed (out of memory?)"));
@@ -82,7 +89,7 @@ function runJob(job: SolveJob): Promise<void> {
         if (m.type === "prepared") return next(w);
         if (m.type === "result") {
           try {
-            job.onResult(m.json);
+            job.onResult(m.json, m.freq);
           } catch (e: any) {
             return finish(e);
           }
